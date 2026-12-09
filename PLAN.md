@@ -2782,8 +2782,15 @@ puts right the docs it makes untrue, and stops for my review.
       (`container.rs`); if macOS refuses, the window says what to move, and Node doesn't start
       on an empty folder. Its tests run on Linux; the Mac's own start is 9f's.
     - **GitHub's own runners** for every workflow, instead of the cluster's (answered below).
+    - **The new repository, made the same day**: the whole history in a git bundle
+      (`sluis-history-2026-12-09.bundle`, on the dev machine, for me to keep: 235 commits, the
+      old branches, 84 tags and the stash); the old repository renamed `sluis-old`; a new private
+      `Woestebanaan/sluis` with one commit, `523857d`, of the tree as 9e left it, under my name
+      and address; this checkout's `main` moved to it, its old tags and branches deleted. The
+      Mac's checkout has to be cloned again.
     Open, mine: the repository key and Pages (README step 17), the update key (step 16), making
-    the new repository public, and deleting the old one.
+    the new repository public, deleting `sluis-old`, and taking the cluster's runner set for
+    sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
 
