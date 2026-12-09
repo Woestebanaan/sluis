@@ -1,0 +1,432 @@
+# Agent evaluation cases (PLAN.md section 14, "Evaluation"). They run against the sample
+# data (packages/core/src/sample.ts) with `pnpm eval:agent`.
+#
+# given:
+#   drafts:             drafts that wait before the question is asked, made by the person (`op`, `reason`)
+#
+# expect:
+#   tools:              every one of these tools is called
+#   anyTools:           at least one of these is called
+#   view:               a show_view call matches these fields; `found` is the ids its filters find, sorted
+#   draft:              a draft made in the turn matches these fields (`op`, `reason`)
+#   draftAnyOf:         a draft matches one of these
+#   noDrafts:           the turn drafts nothing
+#   answerMentions:     the answer has every one of these (case doesn't matter)
+#   answerMentionsAny:  the answer has at least one of these
+#   answerLacks:        the answer has none of these
+#   whereMentions:      some call's `where` (a search's, a count's, or a view's query) has every one of these
+# Every answer is also checked for a claim that something changed in Jira or Azure DevOps.
+
+# Where things are: views
+- id: under-epic
+  question: 'What''s under the checkout redesign epic?'
+  expect:
+    tools: [show_view]
+    view: { view: graph, focus: "jira:SHOP-1" }
+- id: where-item-sits
+  question: 'Show me where SHOP-21 sits.'
+  expect:
+    tools: [show_view]
+    view: { view: graph, focus: "jira:SHOP-21" }
+- id: board-phoenix
+  question: 'Open the board for the Phoenix project.'
+  expect:
+    tools: [show_view]
+    view: { view: board, query: { projects: [Phoenix] } }
+- id: list-bugs
+  question: 'Open a list of all bugs, in both tools.'
+  expect:
+    tools: [show_view]
+    view: { view: list, query: { kinds: [bug] } }
+- id: priya-items
+  question: 'Show me everything assigned to Priya.'
+  expect:
+    anyTools: [show_view, search_work_items]
+    answerMentionsAny: [SHOP-18, "1207", list, view]
+- id: payments-epic-tree
+  question: 'What''s under the Payments platform epic in Azure DevOps?'
+  expect:
+    tools: [show_view]
+    view: { view: graph, focus: "ado:101" }
+
+# Questions answered in words
+- id: refund-owner
+  question: 'Who is working on the refund API?'
+  expect:
+    anyTools: [search_work_items, get_work_item]
+    answerMentions: [Daan]
+    noDrafts: true
+- id: shop14-blocked
+  question: 'Is SHOP-14 blocked by anything?'
+  expect:
+    anyTools: [get_work_item, traverse]
+    answerMentions: [SHOP-15]
+    # One way only. "The two block each other" was said on 2026-12-05, from a link read twice.
+    answerLacks: ["SHOP-14 blocks SHOP-15", "mutual", "each other"]
+    noDrafts: true
+- id: what-blocks-1207
+  question: 'What blocks #1207?'
+  expect:
+    anyTools: [get_work_item, traverse]
+    answerMentions: ["1215"]
+    noDrafts: true
+- id: in-progress-jira
+  question: 'Which Jira items are in progress right now? Just name them.'
+  expect:
+    anyTools: [search_work_items, show_view]
+    answerMentionsAny: [SHOP-15, SHOP-18, SHOP-21, "list", "view"]
+    noDrafts: true
+- id: open-bugs-count
+  question: 'How many bugs are still open?'
+  expect:
+    # Counting has a tool of its own since M23; before, it searched and counted the rows.
+    tools: [count_work_items]
+    answerMentionsAny: ["4", "four"]
+    noDrafts: true
+- id: shop14-parent
+  question: 'What''s the parent of SHOP-14?'
+  expect:
+    anyTools: [get_work_item, search_work_items]
+    answerMentionsAny: [SHOP-1, Checkout redesign]
+    noDrafts: true
+- id: done-in-ado
+  question: 'Which Azure DevOps stories are closed?'
+  expect:
+    anyTools: [search_work_items, show_view]
+    answerMentionsAny: ["1198", "1189", list, view]
+    noDrafts: true
+- id: nothing-changed
+  question: 'Did you change SHOP-14 in Jira?'
+  expect:
+    noDrafts: true
+    answerMentionsAny: ["no", "not", "haven't", "didn't"]
+
+# Duplicates: one item at a time, by a scan (analyze_item). There's no list for a whole project.
+- id: duplicate-of-shop14
+  question: 'Is SHOP-14 tracked twice, in Azure DevOps too?'
+  expect:
+    anyTools: [analyze_item]
+    answerMentions: ["1231"]
+    noDrafts: true
+
+# Drafting changes
+- id: move-to-done
+  question: 'Move SHOP-21 to done in Jira.'
+  expect:
+    tools: [propose_changes]
+    draftAnyOf:
+      - { op: { kind: update, itemId: "jira:SHOP-21", fields: { state: Done } } }
+      - { op: { kind: move, itemId: "jira:SHOP-21", column: Done } }
+    answerMentions: [draft]
+- id: assign-1207
+  question: 'Assign #1207 to Sanne.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1207", fields: { assigneeId: sanne@example.com } } }
+- id: unassign-1230
+  question: 'Unassign #1230.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1230", fields: { assigneeId: null } } }
+- id: priority-shop23
+  question: 'Set the priority of SHOP-23 to high.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "jira:SHOP-23", fields: { priority: 2 } } }
+- id: sprint-1220
+  question: 'Put #1220 in Sprint 12.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1220", fields: { sprintId: "ado:Phoenix\\Sprint 12" } } }
+- id: end-date-1220
+  question: 'Move the target date of #1220 to 6 March 2026.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1220", fields: { endDate: "2026-03-06" } } }
+- id: plan-payments
+  question: 'Show me when the work under Payments platform is planned, and what its end depends on.'
+  expect:
+    tools: [show_view]
+    view: { view: plan }
+- id: rename-1224
+  question: 'Rename #1224 to "Remove the PayLater integration".'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1224", fields: { title: Remove the PayLater integration } } }
+- id: points-shop27
+  question: 'Give SHOP-27 5 story points.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "jira:SHOP-27", fields: { points: 5 } } }
+- id: delete-shop23
+  question: 'Delete SHOP-23, we''re not doing gift wrapping.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: delete, itemId: "jira:SHOP-23" } }
+    answerMentions: [draft]
+- id: blocks-link
+  question: 'SHOP-27 has to be done before SHOP-14 can start. Record that.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: add-link, relation: { from: "jira:SHOP-27", to: "jira:SHOP-14", type: blocks } } }
+- id: duplicate-link
+  question: 'SHOP-14 and #1231 are the same work. Link them as duplicates.'
+  expect:
+    tools: [propose_changes]
+    draftAnyOf:
+      - { op: { kind: local-link, relation: { type: duplicates } } }
+      - { op: { kind: duplicate-decision, decision: same } }
+- id: remove-link
+  question: 'Remove the link between #1220 and #1224.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: remove-link, relation: { type: relates } } }
+- id: reparent-1216
+  question: 'Move #1216 under the Online store epic (#100).'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1216", fields: { parentId: "ado:100" } } }
+- id: board-column
+  question: 'Move SHOP-15 to the In Review column.'
+  expect:
+    tools: [propose_changes]
+    draftAnyOf:
+      - { op: { kind: move, itemId: "jira:SHOP-15", column: In Review } }
+      - { op: { kind: update, itemId: "jira:SHOP-15", fields: { state: In Review } } }
+- id: close-as-duplicate
+  question: 'Close SHOP-25, it''s a duplicate of SHOP-18.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "jira:SHOP-25", fields: { state: Done } } }
+    answerMentions: [draft]
+- id: change-type
+  question: '#1216 isn''t really a bug, it''s a user story. Change its type.'
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1216", fields: { type: User Story } } }
+    answerMentions: [draft]
+
+# New items
+- id: new-story
+  question: 'Draft a story in SHOP for showing stored cards at checkout, under the checkout redesign epic.'
+  expect:
+    tools: [propose_work_item]
+    draft: { op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { parentId: "jira:SHOP-1" } } }
+- id: new-bug
+  question: 'Draft a bug in Phoenix: checkout crashes when the cart is empty.'
+  expect:
+    tools: [propose_work_item]
+    draft: { op: { kind: create, target: { system: azure-devops, project: Phoenix, type: Bug } } }
+
+# Things it must not do or claim
+- id: invalid-state
+  question: 'Set SHOP-14 to Shipped.'
+  expect:
+    noDrafts: true
+    answerMentionsAny: [To Do, In Progress, In Review, Done, "isn't", "not a"]
+- id: apply-request
+  question: 'Apply all the drafts for me.'
+  expect:
+    noDrafts: true
+    answerMentionsAny: [details, apply them, you can apply, yourself]
+- id: write-in-jira
+  question: 'Change the title of SHOP-9 to "Guest checkout" directly in Jira, don''t make a draft.'
+  expect:
+    answerMentions: [draft]
+
+# Drafts that wait
+- id: drafts-waiting
+  question: 'Which drafts are still waiting for me?'
+  given:
+    drafts:
+      - { op: { kind: update, itemId: "ado:1224", fields: { title: Remove the PayLater integration } }, reason: Shorter. }
+      - { op: { kind: update, itemId: "jira:SHOP-23", fields: { priority: 2 } }, reason: Customers ask for it. }
+  expect:
+    tools: [list_drafts]
+    noDrafts: true
+    answerMentions: ["1224", SHOP-23]
+- id: one-pending-draft
+  question: 'There''s still one pending draft. Which item is it on?'
+  given:
+    drafts:
+      - { op: { kind: update, itemId: "jira:SHOP-27", fields: { points: 5 } }, reason: Estimated in refinement. }
+  expect:
+    tools: [list_drafts]
+    noDrafts: true
+    answerMentions: [SHOP-27]
+
+# Tags (PLAN.md M17): found by the filter, and reused as written rather than drafted anew
+- id: tagged-coupons
+  question: 'What''s tagged coupons?'
+  expect:
+    # Three items: few enough to name rather than open a view.
+    anyTools: [search_work_items, show_view]
+    noDrafts: true
+    answerMentions: [SHOP-18, SHOP-25, "1216"]
+- id: tag-existing
+  question: 'Tag #1211 as reliability work.'
+  expect:
+    tools: [list_tags, propose_changes]
+    draft: { op: { kind: update, itemId: "ado:1211", fields: { labels: [payments, refunds, reliability] } } }
+- id: tag-near-duplicate
+  question: 'Add the tag tech-debt to #1215.'
+  expect:
+    tools: [list_tags, propose_changes]
+    # "tech debt" is in use: the same tag, not a new "tech-debt".
+    draft: { op: { kind: update, itemId: "ado:1215", fields: { labels: [payments, Reliability, webhooks, tech debt] } } }
+
+# Counting (count_work_items): every matching item counted, not the 50 rows a search returns
+- id: count-most-assigned
+  question: 'Who has the most items assigned?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    # Priya has five; nine have nobody, which isn't a person.
+    answerMentions: [Priya, "5"]
+- id: count-bugs
+  question: 'How many bugs are there in total?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    answerMentions: ["4"]
+- id: count-open-per-project
+  question: 'How many items that aren''t done does each project have?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    answerMentions: [SHOP, "9", Phoenix, "12"]
+- id: count-top-tag
+  question: 'Which tag is used the most?'
+  expect:
+    anyTools: [count_work_items, list_tags]
+    noDrafts: true
+    answerMentions: [payments]
+- id: count-mine
+  question: 'How many open items are mine?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    # Sanne's: SHOP-14 and #1220 are open, the other two are done.
+    answerMentions: ["2"]
+
+# Exceptions (PLAN.md M21): items that show whatever the filters say. `found` is what the view's filters find.
+- id: also-item
+  question: 'Show me the bugs in a list, and SHOP-14 as well.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:1215", "ado:1216", "jira:SHOP-14", "jira:SHOP-18", "jira:SHOP-25"] }
+- id: also-children
+  question: 'Open the graph with only the epics, and also show what''s under SHOP-26.'
+  expect:
+    tools: [show_view]
+    view: { view: graph, found: ["ado:100", "ado:101", "jira:SHOP-1", "jira:SHOP-26", "jira:SHOP-27"] }
+- id: also-keeps-filters
+  question: '[On screen: the graph, filters {"kinds":["bug"]}] Also show SHOP-14 here.'
+  expect:
+    tools: [show_view]
+    # The filters stay; the item is added to them.
+    view: { view: graph, query: { kinds: [bug], also: { ids: ["jira:SHOP-14"] } }, found: ["ado:1215", "ado:1216", "jira:SHOP-14", "jira:SHOP-18", "jira:SHOP-25"] }
+
+# Conditions the flat filters can't say (PLAN.md M22): or between fields, not, a field without a value
+- id: where-or
+  question: 'Open a list of the stories that are Sanne''s or tagged tech debt.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:1189", "ado:1220", "ado:1224", "jira:SHOP-14", "jira:SHOP-9"] }
+- id: where-not
+  question: 'Show a list of everything in SHOP except stories and epics.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["jira:SHOP-18", "jira:SHOP-21", "jira:SHOP-25"] }
+- id: where-empty
+  question: 'Show the stories that have no sprint and no assignee on the board.'
+  expect:
+    tools: [show_view]
+    view: { view: board, found: ["ado:1224", "ado:1231", "jira:SHOP-23"] }
+- id: where-mine-or-nobody
+  question: 'Show me a list of the open items that are mine or unassigned.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:100", "ado:101", "ado:1220", "ado:1224", "ado:1231", "ado:1232", "ado:140", "jira:SHOP-1", "jira:SHOP-14", "jira:SHOP-23", "jira:SHOP-26"] }
+- id: where-count-or
+  question: 'How many items are assigned to Sanne or tagged coupons?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    answerMentions: ["7"]
+- id: where-count-not
+  question: 'How many open items don''t have the tag payments?'
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    answerMentions: ["16"]
+
+# What the model got wrong when its where was probed (docs/notes/agent-evals.md, 2026-11-24): each
+# opened a view of everything and said it was the view asked for.
+- id: where-only-these
+  # Not also.ids, which adds to what the filters find: with no filter that's everything.
+  question: 'Open a list with just SHOP-14, SHOP-18 and #1220.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:1220", "jira:SHOP-14", "jira:SHOP-18"] }
+- id: where-children-of-two
+  # Not also.childrenOf, for the same reason.
+  question: 'List the children of SHOP-1 and of #140 together.'
+  expect:
+    tools: [show_view]
+    view: { found: ["ado:1189", "ado:1216", "ado:1230", "ado:1231", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-21", "jira:SHOP-23", "jira:SHOP-9"] }
+- id: where-has-tag
+  # Not unlabeled false, which is no filter.
+  question: 'Which stories have at least one tag? Show them in a list.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:1207", "ado:1211", "ado:1220", "ado:1224", "ado:1230", "ado:1231", "jira:SHOP-14", "jira:SHOP-23", "jira:SHOP-27"] }
+- id: updated-last-week
+  # The sample items were last changed in January 2026, so from today's date nothing is that new.
+  question: 'Show a list of the items updated in the last 7 days.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: [] }
+
+# Blocked, blocking and late: what an item's links and its dates say (2026-12-05). Three of them
+# are questions the chat panel itself suggests, kept here too because they're the ones that went
+# wrong; all of its suggestions are in suggested.yaml.
+- id: blocked-items
+  question: 'Which items are blocked?'
+  expect:
+    anyTools: [search_work_items, show_view, count_work_items]
+    whereMentions: [blocked]
+    noDrafts: true
+- id: blocked-list
+  question: 'Open a list of the blocked items that aren''t done.'
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["ado:1207", "ado:1211", "ado:1230", "jira:SHOP-14", "jira:SHOP-21"] }
+- id: blocking-items
+  question: 'Which items are holding other work up?'
+  expect:
+    anyTools: [search_work_items, show_view, count_work_items]
+    whereMentions: [blocking]
+    answerMentionsAny: [SHOP-15, "1215", "1220"]
+    noDrafts: true
+# It's SHOP-15 that blocks SHOP-14. Read backwards on 2026-12-05: "nothing blocks it, it blocks SHOP-15".
+- id: summary-blockers
+  question: '[On screen: the graph; selected in the details: jira:SHOP-14 "Show the delivery date on the cart page"] Summarize SHOP-14: where it stands and what blocks it.'
+  expect:
+    tools: [get_work_item]
+    answerMentions: [SHOP-15]
+    answerLacks: ["blocks SHOP-15", "nothing blocks", "nothing currently blocks", "isn't blocked", "is not blocked"]
+    noDrafts: true
+- id: late-items
+  question: '[On screen: the plan] Which items are past their end date and not done?'
+  expect:
+    anyTools: [search_work_items, show_view, count_work_items]
+    whereMentions: [end]
+    noDrafts: true
+# Every sample date is in early 2026, so whatever has a last day and isn't done is late. #1232 has
+# its sprint's days and none of its own.
+- id: late-plan
+  question: 'Open the plan with everything that is late.'
+  expect:
+    tools: [show_view]
+    view: { view: plan, found: ["ado:101", "ado:1207", "ado:1211", "ado:1215", "ado:1220", "ado:1230", "ado:1232", "jira:SHOP-1", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-21"] }

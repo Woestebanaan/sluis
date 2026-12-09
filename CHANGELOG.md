@@ -1,0 +1,35 @@
+# What's new in sluis
+
+Each version's changes, newest first, in plain words: what you'll notice, not how it's built. The app
+shows a version's entry once, on its first start after an update (What's new; PLAN.md M27, step 9d),
+and the command menu's What's new shows it again.
+
+Write a version's entry when it's tagged: rename **Unreleased** to `## 0.57.0 — 2026-12-20`, and start
+a new Unreleased above it. A heading is `## ` and the version; anything after the version (a date) is
+shown beside it.
+
+## Unreleased
+
+- **sluis is a desktop app** for the Mac, Windows and Linux: one window, everything on your computer,
+  nothing in a cluster. The phone version and the installed web app are gone.
+- **sluis is open source**, under the Apache License 2.0. What it carries from others, and their licenses,
+  is in `THIRD-PARTY-NOTICES.txt` inside the app.
+- **Updates come by themselves.** sluis looks for a new version, downloads it in the background and
+  checks that it's sluis's own. Restart to update, in the top bar, is your click; nothing restarts by
+  itself. Settings, Updates says when sluis looks: automatically, at start, or only when you ask.
+  Installed from a `.deb` or `.rpm`, your system's own updater brings new versions.
+- **Your data is copied before a new version changes it**, beside the data folder, and an older
+  sluis won't open data a newer one changed.
+- **Quitting waits for an apply under way**, so a change sent to Jira or Azure DevOps isn't cut off
+  halfway.
+- **Settings, Reset** clears what sluis keeps on your computer, a part at a time or all of it.
+- **Settings, AI** is where the agent and duplicate detection are turned on, with the models they
+  use.
+
+## 0.56.0 — 2026-11-27
+
+- **This is me**, under each connection in Settings: sluis asks each tool whose read token it is, and
+  shows who it found there. Pick someone else from the people the sync has seen. Mine, the agent's
+  "me" and the notifications go by it.
+- **Settings closes the selected item**, from the menu's gear and from the command menu; Back brings
+  the view back as it was.

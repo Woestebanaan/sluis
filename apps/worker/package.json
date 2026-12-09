@@ -1,0 +1,27 @@
+{
+  "name": "@planner/worker",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@opentelemetry/semantic-conventions": "catalog:",
+    "@planner/connectors": "workspace:*",
+    "@planner/core": "workspace:*",
+    "@planner/db": "workspace:*",
+    "@planner/telemetry": "workspace:*",
+    "@tanstack/ai": "catalog:",
+    "@tanstack/ai-openai": "catalog:",
+    "pg-boss": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "drizzle-orm": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

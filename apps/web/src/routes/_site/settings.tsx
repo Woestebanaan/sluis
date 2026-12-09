@@ -1,0 +1,15 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
+import { SETTINGS_SECTIONS, SettingsPage } from "@/components/settings-page";
+
+const searchSchema = z.object({
+  /** An item opened while on this page, from the command menu or the agent. Going to Settings leaves the selected item behind. */
+  focus: z.string().min(1).optional().catch(undefined),
+  /** Which section shows. Left out, it's the first: Connections. */
+  section: z.enum(SETTINGS_SECTIONS).optional().catch(undefined),
+});
+
+export const Route = createFileRoute("/_site/settings")({
+  validateSearch: (search: Record<string, unknown>) => searchSchema.parse(search),
+  component: SettingsPage,
+});

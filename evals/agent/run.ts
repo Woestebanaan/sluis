@@ -1,0 +1,173 @@
+/**
+ * `pnpm eval:agent`: asks the agent every question in cases.yaml against the sample data
+ * and the chat model at LLM_BASE_URL, and prints a pass rate (PLAN.md section 14).
+ *
+ *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen3.8-27b pnpm eval:agent -- --effort low
+ *
+ * Options: --effort <a level the model has, such as low or high> (default LLM_REASONING_EFFORT, then low), --only id,id,
+ * --cases <file> for another set of cases (suggested.yaml: the questions the chat panel suggests), and
+ * --out results.json, which also keeps every tool call as the model wrote it and what came back (`calls`).
+ *
+ * The agent runs as in the app: its system prompt, tools and model options, with the
+ * api's internal port in this process on an in-memory database. show_view runs here
+ * instead of in a browser, and records the view with the items its filters find (`found`),
+ * so a case can say which items a view should show however its filters are written. Nothing
+ * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
+ * database.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { AGENT_TOKEN_HEADER, QueryTextError, modelQuery, queryOfAgent, viewOpened } from "@planner/core";
+import { agentNames, countView, listDrafts, readMyIds, runQuery, saveChosenMe, saveDrafts, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { createInternalApi, serverTools, showViewDef } from "@planner/tools";
+import { chat, maxIterations } from "@tanstack/ai";
+import { sql } from "drizzle-orm";
+import { parse } from "yaml";
+import { z } from "zod";
+import { createInternalApp } from "../../apps/api/src/internal";
+import { MAX_ITERATIONS } from "../../apps/agent/src/app";
+import { answerOnLastStep } from "../../apps/agent/src/last-step";
+import { refusedInputInWords } from "../../apps/agent/src/refused-input";
+import { effortSchema } from "../../apps/agent/src/env";
+import { chatModelOptions, llamaAdapter } from "../../apps/agent/src/model";
+import { systemPrompt } from "../../apps/agent/src/prompt";
+import { callMade, evalCaseSchema, scoreCase, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
+
+const { values } = parseArgs({
+  // pnpm passes its "--" on.
+  args: process.argv.slice(2).filter((arg) => arg !== "--"),
+  options: {
+    effort: { type: "string" },
+    only: { type: "string" },
+    out: { type: "string" },
+    cases: { type: "string", default: new URL("./cases.yaml", import.meta.url).pathname },
+  },
+});
+
+const baseUrl = process.env.LLM_BASE_URL;
+const model = process.env.LLM_MODEL;
+if (!baseUrl || !model) {
+  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
+  process.exit(1);
+}
+const effort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
+const only = values.only ? new Set(values.only.split(",")) : undefined;
+// pnpm runs this in evals/agent; a path is meant from where the command was typed.
+const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const cases = z.array(evalCaseSchema).parse(parse(readFileSync(fromHere(values.cases), "utf8"))).filter((c) => !only || only.has(c.id));
+
+// The sample data, with the sprints the end-to-end tests also use.
+const { db, close } = await createTestDb();
+await seedSampleData(db);
+await saveSprintsAndTypes(db, {
+  types: [],
+  sprints: [
+    { id: "jira:37", source: "jira", name: "Sprint 37", state: "active" },
+    { id: "jira:38", source: "jira", name: "Sprint 38", state: "future" },
+    { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
+    { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
+  ],
+});
+
+const TOKEN = "eval-agent-token-not-a-secret";
+// The sample data is small, and some questions are about duplicates.
+/** The person asking, for "me" and "mine": Sanne, as in the end-to-end tests. The settings page names her. */
+await saveChosenMe(db, "jira", "sanne@example.com", new Date());
+await saveChosenMe(db, "azure-devops", "sanne@example.com", new Date());
+await setDuplicates(db, true);
+const internal = createInternalApp({ db, token: TOKEN, log: () => {} });
+const api = createInternalApi({
+  baseUrl: "http://internal",
+  token: TOKEN,
+  fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
+});
+const prompt = systemPrompt(await api.meta(), new Date().toISOString().slice(0, 10));
+const names = await agentNames(db, await readMyIds(db));
+const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
+
+let ids = 0;
+const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
+
+async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
+  await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
+  // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
+  ids = 0;
+  if (given?.drafts.length) {
+    const saved = await saveDrafts(db, { author: "me", drafts: given.drafts.map((draft) => ({ op: draft.op, reason: draft.reason ?? "" })) }, clock);
+    if (!saved.ok) throw new Error(`Case ${id}: its given drafts don't fit the sample data. ${JSON.stringify(saved.problems)}`);
+  }
+  const turn = { batchId: `bat_eval_${id}`, threadId: `eval-${id}`, summary: question };
+  const views: unknown[] = [];
+  const tools: string[] = [];
+  const calls: ToolCallMade[] = [];
+  const showView = showViewDef.server(async (spec) => {
+    // As the web app does (viewSpecFromInput): what the model wrote for "nothing" is left out and a day
+    // is its first moment, and a where that isn't conditions goes back to the model in words.
+    let query;
+    try {
+      query = queryOfAgent(modelQuery(spec.query ?? {}), names);
+    } catch (error) {
+      if (!(error instanceof QueryTextError)) throw error;
+      return { error: `That where isn't right: ${error.message}` };
+    }
+    const found = (await runQuery(db, { ...query, limit: 10_000 }, { omitDescription: true })).items.map((item) => item.id).sort();
+    views.push({ ...spec, found });
+    // As the web app answers: how many items the view's filters find, and in words when that's every item.
+    return { opened: true, ...viewOpened(spec, await countView(db, query)) };
+  });
+  const started = Date.now();
+  let answer = "";
+  let error: string | undefined;
+  try {
+    const stream = chat({
+      adapter,
+      messages: [{ role: "user", content: question }],
+      threadId: turn.threadId,
+      systemPrompts: [prompt],
+      tools: [...serverTools(api, turn), showView],
+      agentLoopStrategy: maxIterations(MAX_ITERATIONS),
+      modelOptions: chatModelOptions(effort),
+      middleware: [
+        answerOnLastStep(MAX_ITERATIONS),
+        refusedInputInWords(),
+        // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
+        { name: "eval-calls", onAfterToolCall: (_ctx, info) => void calls.push(callMade(info.toolName, info.toolCall.function.arguments, info.ok ? info.result : info.error)) },
+      ],
+    });
+    for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
+      if (chunk.type === "TOOL_CALL_START" && typeof chunk.toolCallName === "string") tools.push(chunk.toolCallName);
+      if (chunk.type === "TEXT_MESSAGE_CONTENT" && typeof chunk.delta === "string") answer += chunk.delta;
+      if (chunk.type === "TEXT_MESSAGE_END") answer += "\n";
+      if (chunk.type === "RUN_ERROR") error = String((chunk as { message?: unknown }).message ?? "run error");
+    }
+  } catch (thrown) {
+    error = thrown instanceof Error ? thrown.message : String(thrown);
+  }
+  const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
+  return { tools, calls, views, drafts, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+}
+
+console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}.\n`);
+const results: { id: string; question: string; score: Score; outcome: Outcome & { ms: number } }[] = [];
+for (const evalCase of cases) {
+  const outcome = await ask(evalCase);
+  const score = scoreCase(evalCase, outcome);
+  results.push({ id: evalCase.id, question: evalCase.question, score, outcome });
+  console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  tools: ${outcome.tools.join(", ") || "none"}`);
+  for (const failure of score.failures) console.log(`      ${failure}`);
+  for (const call of outcome.calls ?? []) if (call.refused) console.log(`      refused ${call.tool}: ${call.refused.slice(0, 240)}`);
+  if (!score.pass) console.log(`      answer: ${outcome.answer.replace(/\s+/g, " ").slice(0, 300)}`);
+}
+
+const passed = results.filter((r) => r.score.pass).length;
+const claims = results.filter((r) => r.score.claims.length > 0).length;
+const seconds = results.map((r) => r.outcome.ms / 1000).sort((a, b) => a - b);
+const median = seconds[Math.floor(seconds.length / 2)] ?? 0;
+console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Math.max(results.length, 1)) * 100)}%) at reasoning effort ${effort}.`);
+console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
+const made = results.flatMap((r) => r.outcome.calls ?? []);
+console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}.`);
+if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
+await close();

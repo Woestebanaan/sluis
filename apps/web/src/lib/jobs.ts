@@ -1,0 +1,53 @@
+/**
+ * The worker's jobs in the words the settings page and the activity use (PLAN.md section 12):
+ * each one's name, what it does and when it runs. The icons are in components/job-icon.tsx.
+ */
+import type { JobKey, JobSchedules, VersionJob } from "@planner/core";
+
+export interface JobWords {
+  name: string;
+  /** What it does, in a sentence. */
+  does: string;
+}
+
+export const JOB_WORDS: Record<JobKey, JobWords> = {
+  poll: { name: "Sync changes", does: "Reads what changed in Jira and Azure DevOps since the last read." },
+  full: {
+    name: "Nightly full sync",
+    does: "Reads everything again: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
+  },
+  notifyDaily: { name: "Daily check", does: "Looks for tokens that run out within a week, to warn you." },
+  placements: { name: "Board places", does: "Works out where each card sits on the boards, and counts the tags in use." },
+  reconcile: { name: "Drafts check", does: "Marks drafts that were already done in the tools, or that went out of date." },
+  embeddings: { name: "Duplicate search index", does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },
+  scanItem: { name: "Duplicate scans", does: "Compares one item with every open item, and lets the judge look at the closest." },
+  notify: { name: "Notifications", does: "Records what sluis would tell you. It doesn't show notifications yet." },
+};
+
+/** When a job runs that isn't on a clock. */
+export const JOB_TRIGGERS: Partial<Record<JobKey, string>> = {
+  placements: "After a sync that changed something.",
+  reconcile: "After the board places.",
+  embeddings: "After the board places, and when the worker starts.",
+  scanItem: "When you click Scan for duplicates on an item, or the agent asks.",
+  notify: "When a sync spots something for you, after an agent's answer you didn't see, and after the daily check.",
+};
+
+/** "Every 2 minutes", "Every night at 03:17", "Every day at 09:00", or "Off". */
+export function scheduleWords(key: keyof JobSchedules, schedules: JobSchedules): string {
+  if (key === "poll") {
+    const { on, everyMinutes } = schedules.poll;
+    if (!on) return "Off";
+    return everyMinutes === 1 ? "Every minute" : everyMinutes === 60 ? "Every hour" : `Every ${everyMinutes} minutes`;
+  }
+  const { on, at } = schedules[key];
+  if (!on) return "Off";
+  return key === "full" ? `Every night at ${at}` : `Every day at ${at}`;
+}
+
+/** How the activity says which job found a change in the tool. */
+export const VERSION_JOB_WORDS: Record<VersionJob, string> = {
+  poll: "Found by the sync of changes",
+  full: "Found by the nightly full sync",
+  apply: "Read back after a change made here",
+};

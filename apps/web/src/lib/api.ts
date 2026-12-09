@@ -1,0 +1,243 @@
+/** The api, with every response validated (CLAUDE.md: zod at every boundary). */
+import {
+  attachmentFileSchema,
+  type AttachmentFile,
+  boardPagesSchema,
+  boardRevealSchema,
+  type BoardReveal,
+  type BoardRevealRequest,
+  boardSchema,
+  listPagesSchema,
+  listSchema,
+  tagsInUseSchema,
+  type TagsInUse,
+  type Board,
+  type BoardPages,
+  type BoardPagesRequest,
+  type BoardRequest,
+  type List,
+  type ListPages,
+  type ListPagesRequest,
+  type ListRequest,
+  activityPageSchema,
+  applyResponseSchema,
+  chatListSchema,
+  chatSummarySchema,
+  chatThreadSchema,
+  type ChatSummary,
+  type ChatThread,
+  type SaveChatRequest,
+  createDraftsResponseSchema,
+  draftListSchema,
+  duplicateDecisionResponseSchema,
+  type DuplicateDecisionResponse,
+  draftResponseSchema,
+  fieldEditResponseSchema,
+  type CreateDraftsRequest,
+  type FieldEditRequest,
+  type FieldEditResponse,
+  type CreateDraftsResponse,
+  type DraftEntry,
+  type DraftList,
+  type EditDraftRequest,
+  editResponseSchema,
+  metaSchema,
+  resolvedViewSchema,
+  criticalPathSchema,
+  treeLevelsSchema,
+  type CriticalPathRequest,
+  type CriticalPathResult,
+  treeLinksSchema,
+  treeRevealSchema,
+  type TreeLevel,
+  type TreeLevelsRequest,
+  type TreeLink,
+  type TreeLinksRequest,
+  type TreeReveal,
+  type TreeRevealRequest,
+  revertResponseSchema,
+  itemDetailSchema,
+  itemScanSchema,
+  type ItemScan,
+  type ActivityPage,
+  type ApplyRequest,
+  type ApplyResult,
+  type EditRequest,
+  type Meta,
+  type ResolvedView,
+  type RevertResponse,
+  type ItemDetail,
+  type ViewSpec,
+  viewCountSchema,
+  type Query,
+  type ViewCount,
+  jobRunResponseSchema,
+  jobSchedulesSchema,
+  jobsOverviewSchema,
+  type JobSchedules,
+  type JobsOverview,
+  type RunnableJob,
+  settingsViewSchema,
+  resetStatusSchema,
+  type ResetRequest,
+  type ResetStatus,
+  appVersionSchema,
+  type AppVersion,
+  type AdoConnectionInput,
+  type AdoMappingInput,
+  type AiSettingsInput,
+  type JiraConnectionInput,
+  type JiraMappingInput,
+  type MeInput,
+  modelEffortsSchema,
+  modelListSchema,
+  type ModelEfforts,
+  type ModelEffortsInput,
+  type ModelList,
+  type ModelListInput,
+  type SettingsView,
+  type Source,
+} from "@planner/core";
+import { z } from "zod";
+
+/** A request that got no answer: the backend is on this machine, so it has stopped (PLAN.md M27). */
+export const BACKEND_GONE = "sluis doesn't answer: its backend has stopped. Start sluis again, then try once more.";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    /** 0 when the request never got an answer. */
+    readonly status: number,
+    /** Which fields of a form the api refused, and why, when it says (the settings page's forms). */
+    readonly fields: Record<string, string> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+const errorBodySchema = z.object({ error: z.string(), fields: z.record(z.string(), z.string()).optional() });
+
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+  // A change that gets no answer isn't kept to go out later (hard rule 1): it fails and says why.
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError(BACKEND_GONE, 0);
+  }
+
+  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const message = errorBodySchema.safeParse(body);
+    throw new ApiError(message.success ? message.data.error : `The api answered ${response.status}. Check its logs.`, response.status, message.success ? message.data.fields : undefined);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new ApiError(`The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`, response.status);
+  }
+  return parsed.data;
+}
+
+const postJson = (body: unknown, method = "POST"): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+const syncResponseSchema = z.object({ status: z.enum(["queued", "already-queued"]) });
+const discardedSchema = z.object({ status: z.literal("discarded") });
+const uploadedSchema = z.object({ file: attachmentFileSchema });
+
+/** Where a file stored here opens, until its draft sends it to the tool. */
+export const attachmentFileUrl = (id: string): string => `/api/attachments/${encodeURIComponent(id)}`;
+
+export const api = {
+  meta: (): Promise<Meta> => request("/api/meta", metaSchema),
+  tags: (): Promise<TagsInUse> => request("/api/tags", tagsInUseSchema),
+  resolveView: (spec: ViewSpec): Promise<ResolvedView> => request("/api/views/resolve", resolvedViewSchema, postJson(spec)),
+  /** How many items a view's filters find, and how many there are in all: what the agent is told about a view it opened. */
+  count: (query: Query): Promise<ViewCount> => request("/api/count", viewCountSchema, postJson(query)),
+  board: (body: BoardRequest): Promise<Board> => request("/api/board", boardSchema, postJson(body)),
+  boardPages: (body: BoardPagesRequest): Promise<BoardPages> => request("/api/board/pages", boardPagesSchema, postJson(body)),
+  /** Where the selected item's card is on the board, or why it isn't there. */
+  boardReveal: (body: BoardRevealRequest): Promise<BoardReveal> => request("/api/board/reveal", boardRevealSchema, postJson(body)),
+  list: (body: ListRequest): Promise<List> => request("/api/list", listSchema, postJson(body)),
+  listPages: (body: ListPagesRequest): Promise<ListPages> => request("/api/list/pages", listPagesSchema, postJson(body)),
+  /** Pages of the graph's levels (PLAN.md milestone 9): first pages, next pages, or pages read again. */
+  treeLevels: async (body: TreeLevelsRequest): Promise<TreeLevel[]> => (await request("/api/tree/levels", treeLevelsSchema, postJson(body))).levels,
+  /** What the graph loads to show one item, a level at a time from the top. */
+  treeReveal: (body: TreeRevealRequest): Promise<TreeReveal> => request("/api/tree/reveal", treeRevealSchema, postJson(body)),
+  /** The links between the graph's cards, for its dashed lines. */
+  treeLinks: async (body: TreeLinksRequest): Promise<TreeLink[]> => (await request("/api/tree/links", treeLinksSchema, postJson(body))).links,
+  /** The Planning view's critical path, over every planned item the filters match. */
+  criticalPath: (body: CriticalPathRequest): Promise<CriticalPathResult> => request("/api/plan/critical-path", criticalPathSchema, postJson(body)),
+  item: (id: string): Promise<ItemDetail> => request(`/api/items/${encodeURIComponent(id)}`, itemDetailSchema),
+  /** Newest first. `before` is the `next` of the page before. */
+  /** `search`: only what happened to items whose id or title matches (the activity page's search). */
+  activity: (before?: string, search?: string): Promise<ActivityPage> => {
+    const params = new URLSearchParams({ ...(before ? { before } : {}), ...(search ? { search } : {}) }).toString();
+    return request(params ? `/api/activity?${params}` : "/api/activity", activityPageSchema);
+  },
+  jobs: (): Promise<JobsOverview> => request("/api/jobs", jobsOverviewSchema),
+  saveJobSchedules: (schedules: JobSchedules): Promise<{ schedules: JobSchedules }> =>
+    request("/api/jobs/schedules", z.object({ schedules: jobSchedulesSchema }), postJson(schedules, "PUT")),
+  runJob: (key: RunnableJob) => request(`/api/jobs/${key}/run`, jobRunResponseSchema, { method: "POST" }),
+  // The settings page's connections and AI. A token goes up and never comes back: every answer only says whether one is saved.
+  settings: (): Promise<SettingsView> => request("/api/settings", settingsViewSchema),
+  saveJiraConnection: (connection: JiraConnectionInput): Promise<SettingsView> => request("/api/settings/jira", settingsViewSchema, postJson(connection, "PUT")),
+  saveAdoConnection: (connection: AdoConnectionInput): Promise<SettingsView> => request("/api/settings/azure-devops", settingsViewSchema, postJson(connection, "PUT")),
+  removeConnection: (tool: Source): Promise<SettingsView> => request(`/api/settings/${tool}`, settingsViewSchema, { method: "DELETE" }),
+  saveAiSettings: (ai: AiSettingsInput): Promise<SettingsView> => request("/api/settings/ai", settingsViewSchema, postJson(ai, "PUT")),
+  /** Asks a model server for its own list of models, for the form to pick from. Saves nothing; `problem` says why there's no list. */
+  listModels: (server: ModelListInput, signal?: AbortSignal): Promise<ModelList> => request("/api/settings/ai/models", modelListSchema, { ...postJson(server), ...(signal ? { signal } : {}) }),
+  modelEfforts: (question: ModelEffortsInput, signal?: AbortSignal): Promise<ModelEfforts> =>
+    request("/api/settings/ai/efforts", modelEffortsSchema, { ...postJson(question), ...(signal ? { signal } : {}) }),
+  saveJiraMapping: (mapping: JiraMappingInput): Promise<SettingsView> => request("/api/settings/mapping/jira", settingsViewSchema, postJson(mapping, "PUT")),
+  saveAdoMapping: (mapping: AdoMappingInput): Promise<SettingsView> => request("/api/settings/mapping/azure-devops", settingsViewSchema, postJson(mapping, "PUT")),
+  // Who I am in a tool: a person the sync has seen, or null to go by the read token's owner.
+  saveMe: (me: MeInput): Promise<SettingsView> => request("/api/settings/me", settingsViewSchema, postJson(me, "PUT")),
+  /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
+  resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
+  /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
+  version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),
+  /** Ends this run of sluis and starts another without what was picked. Answers with the run it ends. */
+  reset: (body: ResetRequest): Promise<ResetStatus> => request("/api/reset", resetStatusSchema, postJson(body)),
+  sync: () => request("/api/sync", syncResponseSchema, { method: "POST" }),
+  /** Queues a scan of one item's duplicates: a wider search, and the judge at once. Nothing changes in the tools. */
+  scanDuplicates: (id: string) => request(`/api/items/${encodeURIComponent(id)}/duplicates/scan`, syncResponseSchema, { method: "POST" }),
+  duplicateScan: (id: string): Promise<ItemScan> => request(`/api/items/${encodeURIComponent(id)}/duplicates/scan`, itemScanSchema),
+  /** Drafts one change and applies it in the same request. */
+  edit: async (edit: EditRequest): Promise<ApplyResult> => (await request("/api/edits", editResponseSchema, postJson(edit))).result,
+  applyDrafts: async (body: ApplyRequest): Promise<ApplyResult[]> => (await request("/api/drafts/apply", applyResponseSchema, postJson(body))).results,
+  discardDraft: (id: string) => request(`/api/drafts/${encodeURIComponent(id)}/discard`, discardedSchema, postJson({})),
+  revertChange: (id: string): Promise<RevertResponse> => request(`/api/changes/${encodeURIComponent(id)}/revert`, revertResponseSchema, postJson({})),
+
+  /** Drafts that wait for me: open, failed, or out of date. */
+  drafts: (): Promise<DraftList> => request("/api/drafts?state=open,failed,out_of_date", draftListSchema),
+  /** Keeps changes as drafts, to look at and apply later. Nothing reaches a tool. */
+  createDrafts: (body: CreateDraftsRequest): Promise<CreateDraftsResponse> => request("/api/drafts", createDraftsResponseSchema, postJson(body)),
+  editDraft: async (id: string, body: EditDraftRequest): Promise<DraftEntry> =>
+    (await request(`/api/drafts/${encodeURIComponent(id)}`, draftResponseSchema, postJson(body, "PATCH"))).draft,
+  /** Stores a file here until a draft sends it to its tool. Nothing reaches a tool. */
+  uploadAttachment: async (file: File): Promise<AttachmentFile> => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return (await request("/api/attachments", uploadedSchema, { method: "POST", body: form })).file;
+  },
+  /** An edit in an item's details: it goes into the drafts that wait for the item. Nothing reaches a tool. */
+  editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
+    request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
+
+  /** The agent's conversations, newest first, without their messages. */
+  chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,
+  chat: (id: string): Promise<ChatThread> => request(`/api/chats/${encodeURIComponent(id)}`, chatThreadSchema),
+  saveChat: (id: string, body: SaveChatRequest): Promise<ChatSummary> => request(`/api/chats/${encodeURIComponent(id)}`, chatSummarySchema, postJson(body, "PUT")),
+  deleteChat: (id: string) => request(`/api/chats/${encodeURIComponent(id)}`, z.undefined(), { method: "DELETE" }),
+  deleteChats: () => request("/api/chats", z.object({ deleted: z.number().int() }), { method: "DELETE" }),
+
+
+  /** Same work or not, applied here at once. A pair in one tool gets the tool's link as a draft to apply. */
+  decide: (pairId: string, decision: "same" | "different"): Promise<DuplicateDecisionResponse> =>
+    request(`/api/duplicates/${encodeURIComponent(pairId)}/decision`, duplicateDecisionResponseSchema, postJson({ decision })),
+};

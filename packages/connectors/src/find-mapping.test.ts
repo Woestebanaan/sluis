@@ -1,0 +1,84 @@
+import type { ToolAccess } from "@planner/core";
+import { adoMappingFrom, jiraMappingFrom } from "@planner/core";
+import { describe, expect, it } from "vitest";
+import { findMapping } from "./find-mapping";
+import { createReplayFetch, loadFixtureFile } from "./fixtures";
+import type { FetchLike } from "./http";
+import { FIXTURE_ADO_ORG, FIXTURE_JIRA_BASE_URL } from "./readers";
+
+const jiraFixture = loadFixtureFile("jira.json");
+const adoFixture = loadFixtureFile("azure-devops.json");
+const ADO_BASE = `https://dev.azure.com/${FIXTURE_ADO_ORG}`;
+const replayJira = createReplayFetch(jiraFixture.exchanges, FIXTURE_JIRA_BASE_URL);
+const replayAdo = createReplayFetch(adoFixture.exchanges, ADO_BASE);
+/** The recorded sites, each at its own address. */
+const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : replayAdo(url, init));
+
+const NOW = new Date("2030-01-01T08:00:00.000Z");
+/** Connected, with read tokens, and no mapping saved: a new installation after its first connection. */
+const access: ToolAccess = {
+  jira: { baseUrl: FIXTURE_JIRA_BASE_URL, email: "me@example.com", projects: jiraFixture.config?.projects ?? [], token: "not-a-token" },
+  azureDevOps: { org: FIXTURE_ADO_ORG, projects: adoFixture.config?.projects ?? [], token: "not-a-token" },
+  problems: [],
+};
+
+describe("looking in the tools for the mapping", () => {
+  it("finds each tool's fields and boards without a mapping to start from", async () => {
+    const found = await findMapping(access, {}, { now: NOW, fetch });
+    expect(found.jira).toMatchObject({
+      at: "2030-01-01T08:00:00.000Z",
+      problems: [],
+      storyPoints: [{ id: "customfield_10016", name: "Story point estimate" }, expect.objectContaining({ id: "customfield_10028" })],
+      sprint: [expect.objectContaining({ id: "customfield_10020" })],
+      rank: [expect.objectContaining({ id: "customfield_10019" })],
+      startDate: [expect.objectContaining({ id: "customfield_10015" })],
+    });
+    expect(found.jira?.boards.map((board) => board.id)).toContain(43);
+    expect(found.azureDevOps).toMatchObject({ at: "2030-01-01T08:00:00.000Z", problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"] });
+    expect(found.azureDevOps?.boards).toContainEqual({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" });
+
+    // Enough for a first mapping of both, with no board picked: that's mine to say.
+    expect(jiraMappingFrom(found.jira!)).toEqual({
+      storyPointsField: "customfield_10016",
+      sprintField: "customfield_10020",
+      rankField: "customfield_10019",
+      startDateField: "customfield_10015",
+      kinds: { Bug: "bug" },
+      priorities: {},
+    });
+    expect(adoMappingFrom(found.azureDevOps!)).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
+  });
+
+  it("looks only in a tool that has a read token", async () => {
+    const { token: _token, ...jiraWithoutToken } = access.jira!;
+    const found = await findMapping({ ...access, jira: jiraWithoutToken }, {}, { now: NOW, fetch });
+    expect(found.jira).toBeUndefined();
+    expect(found.azureDevOps?.storyPoints).toHaveLength(1);
+    expect(await findMapping({ problems: [] }, {}, { now: NOW, fetch })).toEqual({});
+  });
+
+  it("says why when a tool can't be asked, and finds nothing there", async () => {
+    const refused: FetchLike = async (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 }) : replayAdo(url, init));
+    const found = await findMapping(access, {}, { now: NOW, fetch: refused });
+    expect(found.jira?.storyPoints).toEqual([]);
+    expect(found.jira?.problems.join(" ")).toMatch(/Read the field list: .*the read token/);
+    expect(jiraMappingFrom(found.jira!)).toBeUndefined();
+    // The other tool is found all the same.
+    expect(found.azureDevOps?.problems).toEqual([]);
+  });
+
+  it("doesn't count a stand-in's own values as a problem, and does count a saved part's", async () => {
+    const saved = jiraMappingFrom((await findMapping(access, {}, { now: NOW, fetch })).jira!)!;
+    const found = await findMapping({ ...access, mapping: { jira: { ...saved, sprintField: "customfield_99999" }, jiraBoards: [] } }, {}, { now: NOW, fetch });
+    expect(found.jira?.problems).toEqual([expect.stringMatching(/Jira's sprint field in the mapping: customfield_99999 doesn't exist on this site\. Pick the right one on Settings, under Mapping\./)]);
+  });
+
+  it("says what's wrong with a connection that can't be used at all", async () => {
+    const found = await findMapping({ ...access, jira: { ...access.jira!, baseUrl: "http://example.atlassian.net" } }, {}, { now: NOW, fetch });
+    expect(found.jira?.problems.join(" ")).toMatch(/must start with https:\/\//);
+  });
+
+  it("looks for nothing on sample data", async () => {
+    expect(await findMapping(access, { CONNECTORS_MODE: "fixtures" }, { now: NOW, fetch })).toEqual({});
+  });
+});

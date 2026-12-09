@@ -1,0 +1,13 @@
+# The mapping that goes with fixtures/jira.json and fixtures/azure-devops.json.
+jira:
+  storyPointsField: customfield_10016
+  sprintField: customfield_10020
+  rankField: customfield_10019
+  startDateField: customfield_10015
+  kinds: { Bug: bug }
+azureDevOps:
+  storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints
+  kinds: { Bug: bug }
+  boards:
+    - { project: Phoenix, team: "Phoenix Team", backlog: Stories }
+jiraBoards: [42]

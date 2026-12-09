@@ -1,0 +1,303 @@
+/**
+ * The command menu, from the search field in the top bar, Ctrl/⌘+K or "/": one place to
+ * find work items and to get around. As you type it offers, in this order:
+ *
+ * - the item with that id, when what's typed is one (SHOP-14, #1207);
+ * - commands whose names match: the views and the activity (keeping the filters and the
+ *   selected item, like the menu on the left), New item and Settings; What's new, and in the
+ *   app's own window Check for updates and, once a new version is downloaded, Restart to update
+ *   (lib/updates.ts);
+ * - filtering the view that's open by the words (what the search field used to do), and
+ *   asking the agent them, while AI is on;
+ * - items whose title, description or id match, from both tools, which open in the details.
+ *
+ * What matches comes from lib/command-search.ts.
+ * Built from shadcn's Command (cmdk) in a Dialog, the same parts as its CommandDialog, which
+ * can't turn off cmdk's own filtering: the items come from the api's search, which also
+ * matches descriptions, so the menu filters only its own commands.
+ */
+import { SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Bot, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RotateCw, Search, Settings, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { shownId } from "@/components/draft-mark";
+import { NewItemDialog } from "@/components/new-item-dialog";
+import { toast } from "@/components/ui/toast";
+import { showWhatsNew } from "@/components/whats-new";
+import { ItemTypeIcon } from "@/components/tool-style";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAskAgent } from "@/lib/ask-agent";
+import { RESULTS, useCommandSearch, type MenuCommand } from "@/lib/command-search";
+import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
+import { useFocusId, useSelectItem } from "@/lib/details";
+import { itemRefText } from "@/lib/editing";
+import { errorMessage } from "@/lib/format";
+import { useAiOn, useMeta } from "@/lib/queries";
+import { canLook, useUpdates } from "@/lib/updates";
+import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { isMac } from "@/lib/keys";
+
+const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
+
+
+/** Typing in a field: "/" is a character there, not a way to open the menu. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+export function CommandMenu() {
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [text, setText] = useState("");
+  const navigate = useNavigate();
+  const select = useSelectItem();
+  const { ask } = useAskAgent();
+  const { data: meta } = useMeta();
+  // Ask the agent only while AI is on (Settings, under AI).
+  const ai = useAiOn();
+  const current = useCurrentView();
+  const query = useCurrentQuery();
+  const pathname = useLocation().pathname;
+  const onActivity = pathname === "/activity";
+  const focusId = useFocusId();
+  const updates = useUpdates();
+  const report = updates?.report;
+
+  // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
+  // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
+  // so the browser's find would miss the rest. Pressed again while the menu it opened is open,
+  // it closes the menu and lets the browser's own find through.
+  const findHere = useRef(false);
+  findHere.current = /^\/views\/(board|list)(\/|$)/.test(pathname);
+  const openedByFind = useRef(false);
+  const isOpen = useRef(open);
+  isOpen.current = open;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      if (event.key.toLowerCase() === "k" && command) {
+        event.preventDefault();
+        openedByFind.current = false;
+        setOpen((was) => !was);
+      } else if (event.key.toLowerCase() === "f" && command && findHere.current) {
+        if (isOpen.current && openedByFind.current) {
+          openedByFind.current = false;
+          setOpen(false);
+          return;
+        }
+        event.preventDefault();
+        openedByFind.current = true;
+        setOpen(true);
+      } else if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !isTyping(event.target)) {
+        event.preventDefault();
+        openedByFind.current = false;
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const close = () => {
+    setOpen(false);
+    setText("");
+  };
+  const run = (action: () => void) => () => {
+    close();
+    action();
+  };
+
+  const focus = focusId ? { focus: focusId } : {};
+  const allCommands: MenuCommand[] = [
+    ...VIEW_TYPES.map(
+      (type): MenuCommand => ({
+        id: `view-${type}`,
+        label: VIEW_LABELS[type],
+        group: "Go to",
+        icon: VIEW_ICONS[type],
+        keywords: ["view", "open", type === "graph" ? "tree" : type === "board" ? "kanban" : "table"],
+        // Filters and the selected item carry over, as in the menu on the left.
+        run: () => void navigate({ to: "/views/$type", params: { type }, search: Object.keys(query).length > 0 ? { query, ...focus } : focus }),
+      }),
+    ),
+    { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
+    {
+      id: "new-item",
+      label: "New item",
+      group: "Create",
+      icon: Plus,
+      keywords: ["create", "add", "issue", "work item", "story", "task", "bug"],
+      run: () => setCreating(true),
+      ...(meta && meta.projects.length === 0 ? { disabled: "No projects synced yet" } : {}),
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      group: "Go to",
+      icon: Settings,
+      keywords: ["version", "about", "preferences", "connections", "tokens", "models", "reset"],
+      // Without the selected item, as from the menu: its details close.
+      run: () => void navigate({ to: "/settings" }),
+    },
+    { id: "whats-new", label: "What's new", group: "Updates", icon: Sparkles, keywords: ["release notes", "changelog", "version", "changes"], run: showWhatsNew },
+    ...(updates && report && report.state !== "off"
+      ? [
+          report.state === "ready"
+            ? {
+                id: "restart-to-update",
+                label: "Restart to update",
+                group: "Updates",
+                icon: RotateCw,
+                keywords: ["update", "upgrade", "new version", report.version],
+                run: () => void updates.restart().catch((error: unknown) => toast.add({ type: "error", title: "sluis didn't restart", description: errorMessage(error), timeout: 0, priority: "high" })),
+              }
+            : {
+                id: "check-for-updates",
+                label: "Check for updates",
+                group: "Updates",
+                icon: CircleFadingArrowUp,
+                keywords: ["update", "upgrade", "new version", "version"],
+                // About says how it goes.
+                run: () => {
+                  void navigate({ to: "/settings", search: { section: "about" } });
+                  void updates.look().catch(() => undefined);
+                },
+                ...(canLook(report) ? {} : { disabled: report.state === "looking" ? "Looking now" : report.state === "downloading" ? "Downloading" : "Restarting" }),
+              },
+        ]
+      : []),
+  ];
+  const search = useCommandSearch(text, allCommands);
+  const { commands, words, typedId } = search;
+  const viewType = current ?? "list";
+  const filterView = () => {
+    const next = cleanQuery({ ...query, text: words });
+    void navigate({
+      to: "/views/$type",
+      params: { type: viewType },
+      // From a view, its other settings stay; from the activity, the list opens.
+      search: (previous: Record<string, unknown>) => {
+        const { query: _query, ...rest } = current ? previous : {};
+        return Object.keys(next).length > 0 ? { ...rest, query: next } : rest;
+      },
+    });
+  };
+
+  const results = search.items;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-keyshortcuts="Control+K Meta+K /"
+        className="flex h-9 w-full min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 text-sm text-muted-foreground shadow-xs outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:max-w-sm md:max-w-none title-bar:h-6 title-bar:gap-1.5 title-bar:px-2 title-bar:text-xs title-bar:shadow-none"
+      >
+        <Search className="size-4 shrink-0 title-bar:size-3.5" />
+        <span className="min-w-0 flex-1 truncate text-left">Search or run a command</span>
+        <kbd className="pointer-events-none hidden h-5 items-center rounded border bg-muted px-1.5 font-mono text-[11px] font-medium sm:inline-flex title-bar:h-4 title-bar:px-1 title-bar:text-[10px]">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
+      </button>
+
+      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+        <DialogContent className="top-[20%] translate-y-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={false}>
+          <DialogHeader className="sr-only">
+            <DialogTitle>Search or run a command</DialogTitle>
+            <DialogDescription>Find work items in both tools, open a view{ai ? ", create an item or ask the agent" : " or create an item"}.</DialogDescription>
+          </DialogHeader>
+          <Command
+            shouldFilter={false}
+            loop
+            className="**:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-2"
+          >
+            <CommandInput value={text} onValueChange={setText} placeholder="Search titles, descriptions and ids, or type a command" aria-label="Search or run a command" />
+            <CommandList className="max-h-[min(26rem,60vh)]">
+              <CommandEmpty>{search.searching ? "Searching…" : "Nothing matches. Try other words, or an id such as SHOP-14."}</CommandEmpty>
+
+              {typedId && (
+                <CommandGroup heading="Item">
+                  <CommandItem value={`open-${typedId}`} onSelect={run(() => select(typedId))}>
+                    <Search />
+                    Open {itemRefText(typedId)}
+                  </CommandItem>
+                </CommandGroup>
+              )}
+
+              {(["Go to", "Create", "Updates"] as const).map((group) => {
+                const inGroup = commands.filter((command) => command.group === group);
+                if (inGroup.length === 0) return null;
+                return (
+                  <CommandGroup key={group} heading={group}>
+                    {inGroup.map((command) => (
+                      <CommandItem key={command.id} value={command.id} disabled={!!command.disabled} onSelect={run(command.run)}>
+                        <command.icon />
+                        {command.label}
+                        {command.disabled && <CommandShortcut className="tracking-normal">{command.disabled}</CommandShortcut>}
+                        {command.id === `view-${current}` || (command.id === "activity" && onActivity) ? <CommandShortcut className="tracking-normal">Open now</CommandShortcut> : null}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                );
+              })}
+
+              {words && (
+                <CommandGroup heading="Search">
+                  <CommandItem value="filter-view" onSelect={run(filterView)}>
+                    <Filter />
+                    <Quoted before={`Filter the ${VIEW_LABELS[viewType].toLowerCase()} by`} text={words} />
+                  </CommandItem>
+                  {ai && (
+                    <CommandItem value="ask-agent" onSelect={run(() => ask(words))}>
+                      <Bot />
+                      <Quoted before="Ask the agent" text={words} />
+                    </CommandItem>
+                  )}
+                </CommandGroup>
+              )}
+
+              {results.length > 0 && (
+                <CommandGroup heading={search.truncated ? `Items, the first ${RESULTS}` : "Items"}>
+                  {results.map((item) => (
+                    <ItemResult key={item.id} item={item} onSelect={run(() => select(item.id))} />
+                  ))}
+                </CommandGroup>
+              )}
+              {search.searching && results.length === 0 && (
+                <p role="status" className="flex items-center gap-1.5 px-4 py-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                  Searching items…
+                </p>
+              )}
+              {search.problem && (
+                <p role="alert" className="px-4 py-2 text-xs text-destructive">
+                  Couldn't search the items. {search.problem}
+                </p>
+              )}
+            </CommandList>
+          </Command>
+        </DialogContent>
+      </Dialog>
+
+      <NewItemDialog open={creating} onOpenChange={setCreating} />
+    </>
+  );
+}
+
+/** `Filter the list by “checkout”`, with the words cut short when they're long. */
+function Quoted({ before, text }: { before: string; text: string }): ReactNode {
+  return (
+    <span className="min-w-0 truncate">
+      {before} <span className="font-medium">“{text}”</span>
+    </span>
+  );
+}
+
+function ItemResult({ item, onSelect }: { item: ViewItem; onSelect: () => void }) {
+  return (
+    <CommandItem value={`item-${item.id}`} onSelect={onSelect}>
+      <ItemTypeIcon item={item} />
+      <span className="shrink-0 font-mono text-xs text-muted-foreground">{shownId(item)}</span>
+      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+      <CommandShortcut className="tracking-normal">{SOURCE_LABELS[item.source.system]}</CommandShortcut>
+    </CommandItem>
+  );
+}

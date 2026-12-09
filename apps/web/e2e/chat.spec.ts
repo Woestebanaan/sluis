@@ -1,0 +1,441 @@
+/**
+ * Milestone 6's flows, with the real agent on a scripted model (apps/agent/test/fake-llm.ts)
+ * and the in-memory api: ask the agent for a draft, open its item from the step, apply it
+ * there; show_view opens the right view; "Thinking…" while the model reasons.
+ */
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const API = "http://127.0.0.1:18080";
+
+test.beforeEach(async ({ page, request }) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
+});
+
+test.afterAll(async ({ request }) => {
+  await request.post(`${API}/__test/reset`);
+});
+
+const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
+/** A sidebar eases to its new width when it collapses or expands: wait for that before measuring it. */
+const settled = (sidebar: Locator) => sidebar.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
+
+async function ask(page: Page, question: string) {
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  // Collapsed or not, once the page has drawn it.
+  await expect(expand.or(box)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await panel.getByRole("textbox", { name: "Message the agent" }).fill(question);
+  await panel.getByRole("textbox", { name: "Message the agent" }).press("Enter");
+  return panel;
+}
+
+test("the message box holds the eye and Send inside it", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await expect(expand.or(box)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  // Measured in one go, once the panel has opened.
+  const inside = () =>
+    box.evaluate((field) => {
+      // The field's own frame, with its border, around the buttons too.
+      const box = field.parentElement!;
+      const frame = box.getBoundingClientRect();
+      const panel = field.closest("form")!;
+      if (box === panel || getComputedStyle(box).borderTopWidth === "0px") return "no frame of its own";
+      return ["Share what's on screen with the agent", "Send"].map((name) => {
+        const at = panel.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect();
+        return at.left >= frame.left && at.right <= frame.right && at.top >= frame.top && at.bottom <= frame.bottom;
+      });
+    });
+  await expect.poll(inside).toEqual([true, true]);
+});
+
+test("an empty conversation's examples follow what's selected once the eye is on, and a click asks one", async ({ page }) => {
+  await page.goto("/views/list?focus=jira:SHOP-14");
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  await expect(expand.or(panel.getByRole("textbox", { name: "Message the agent" }))).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+
+  // The eye is off: the agent doesn't see the screen, and the examples are the general ones, whatever is selected.
+  const general = panel.getByRole("list", { name: "Examples" });
+  await expect(general.getByRole("button")).toHaveText(["What am I working on this sprint?", "Which items are blocked?", "Which open items have no assignee?"]);
+
+  // On: about the selected item, by its own name. Another item, other examples.
+  await panel.getByRole("button", { name: "Share what's on screen with the agent" }).click();
+  const about = panel.getByRole("list", { name: "About SHOP-14" });
+  await expect(about.getByRole("button", { name: "Improve the description of SHOP-14" })).toBeVisible();
+  await expect(general).toHaveCount(0);
+  await details(page).getByRole("navigation", { name: "Parents" }).getByRole("link", { name: "SHOP-1" }).click();
+  await expect(panel.getByRole("list", { name: "About SHOP-1" }).getByRole("button", { name: "What's under SHOP-1, and what's still open?" })).toBeVisible();
+
+  // Nothing selected: one for the page, and the general ones.
+  await details(page).getByRole("button", { name: "Clear selection" }).click();
+  await expect(general.getByRole("button").first()).toHaveText("List the open bugs, highest priority first");
+
+  // Off again, the general ones.
+  await panel.getByRole("button", { name: "Share what's on screen with the agent" }).click();
+  await expect(general.getByRole("button")).toHaveCount(3);
+
+  // A click asks it, and the examples make way for the conversation.
+  await general.getByRole("button", { name: "Which items are blocked?" }).click();
+  await expect(panel.locator('[data-role="user"]')).toContainText("Which items are blocked?");
+  await expect(general).toHaveCount(0);
+});
+
+test("the agent drafts a change, and its step opens the item, where I apply it", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "Draft SHOP-14 to In Progress");
+
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Drafted 1 change");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I drafted 1 change. Review and apply it in the item's details.");
+
+  // Its step links to the item the change is about; the draft waits in its activity.
+  await panel.getByRole("list", { name: "What the agent did" }).getByRole("link", { name: "Open" }).click();
+  await expect(page).toHaveURL(/[?&]focus=jira(%3A|:)SHOP-14/);
+  await details(page).getByRole("tab", { name: "Activity" }).click();
+  const draft = details(page).getByRole("region", { name: "Activity" }).locator("[id^=draft-]");
+  await expect(draft).toContainText("SHOP-14 Show the delivery date on the cart page: set status to In Progress.");
+  await expect(draft).toContainText("Drafted by the agent");
+  await expect(draft).toContainText("Why: Asked for in the chat.");
+  await draft.getByRole("button", { name: "Apply" }).click();
+  await expect(toast(page, "Changed in Jira")).toBeVisible();
+  await expect(details(page).getByRole("button", { name: "Apply" })).toHaveCount(0);
+});
+
+test("the agent changes a draft that waits, such as a new item's parent, in the draft that makes it", async ({ page, request }) => {
+  // A new item drafted in the app, without a parent.
+  const made = await request.post(`${API}/api/drafts`, { data: { drafts: [{ op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Export the report for the broker" } } }] } });
+  expect(made.status()).toBe(201);
+  const draftId = ((await made.json()) as { drafts: { id: string }[] }).drafts[0]!.id;
+  await page.goto(`/views/list?focus=${encodeURIComponent(`new:${draftId}`)}`);
+  await details(page).getByRole("tab", { name: "Parent and children" }).click();
+  await expect(details(page).getByRole("tabpanel")).toContainText("No parent");
+
+  const panel = await ask(page, `Make jira:SHOP-1 the parent of new:${draftId}`);
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Changed a draft");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I changed the draft.");
+  // The details follow: the same draft item, now under SHOP-1, still a draft for me to apply.
+  await expect(details(page).getByRole("link", { name: /SHOP-1 Checkout redesign/ })).toBeVisible();
+  await expect(details(page).getByRole("button", { name: "Apply" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`focus=new(%3A|:)${draftId}`));
+});
+
+test("the items the agent names are links: an id opens it beside the page, a link goes where it says", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "List my items");
+  const answer = panel.locator("[data-role=assistant]").last();
+  await expect(answer).toContainText("SHOP-14 — Show the delivery date on the cart page");
+  // Only what can be an item here: UTF-8 and code stay words.
+  await expect(answer.getByRole("link")).toHaveText(["SHOP-14", "#1220", "the graph at SHOP-1"]);
+
+  await answer.getByRole("link", { name: "#1220" }).click();
+  await expect(page).toHaveURL(/\/views\/list\?focus=ado(%3A|:)1220$/);
+  await expect(details(page)).toContainText("Upgrade the payment SDK");
+  await answer.getByRole("link", { name: "SHOP-14" }).click();
+  await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)SHOP-14$/);
+  await expect(details(page)).toContainText("Show the delivery date on the cart page");
+
+  // A link it wrote into the app opens in place, with the item in the details.
+  await answer.getByRole("link", { name: "the graph at SHOP-1" }).click();
+  await expect(page).toHaveURL(/\/views\/graph\?focus=jira(%3A|:)SHOP-1$/);
+  await expect(details(page)).toContainText("Checkout redesign");
+  await expect(panel.locator("[data-role=user]")).toHaveCount(1);
+});
+
+test("two windows show the same conversation, as it goes", async ({ page, browser }, info) => {
+  // One window, with nothing asked yet.
+  await page.goto("/views/list");
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await panel.getByRole("button", { name: "Expand the agent" }).click();
+  await expect(box).toBeVisible();
+
+  // Another, in a browser of its own, so nothing is shared but the api.
+  const otherContext = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: { width: 1440, height: 900 } });
+  const other = await otherContext.newPage();
+  await other.goto("/views/board");
+  const otherPanel = other.getByRole("complementary", { name: "Agent" });
+  const otherBox = otherPanel.getByRole("textbox", { name: "Message the agent" });
+  await otherPanel.getByRole("button", { name: "Expand the agent" }).click();
+  await expect(otherBox).toBeVisible();
+  const askInOther = async (question: string) => {
+    await otherBox.fill(question);
+    await otherBox.press("Enter");
+  };
+
+  // Asked in the other window, it's in the first too, without loading it again.
+  await askInOther("Hello from the other window");
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Hello from the other window"]);
+  await expect(panel.locator("[data-role=assistant]")).toContainText("I can search work items");
+  // And back.
+  await box.fill("List my items");
+  await box.press("Enter");
+  await expect(otherPanel.locator("[data-role=user]")).toHaveText(["Hello from the other window", "List my items"]);
+  await expect(otherPanel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+
+  // A new conversation in the other window: the first follows once something's asked in it, but
+  // not while I'm typing there; it does once the box is empty again.
+  await box.fill("Half a question");
+  await otherPanel.getByRole("button", { name: "New conversation" }).click();
+  await askInOther("Second thread");
+  await expect(otherPanel.locator("[data-role=assistant]")).toHaveCount(1);
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Hello from the other window", "List my items"]);
+  await box.fill("");
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Second thread"]);
+
+  // Opened again, either one shows the conversation used last.
+  await other.reload();
+  const expand = otherPanel.getByRole("button", { name: "Expand the agent" });
+  await expect(expand.or(otherBox)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await expect(otherPanel.locator("[data-role=user]")).toHaveText(["Second thread"]);
+
+  // All deleted in the other window: a new conversation in the first too.
+  await otherPanel.getByRole("button", { name: "Earlier conversations" }).click();
+  await other.getByRole("menuitem", { name: "Delete all conversations" }).click();
+  await other.getByRole("menuitem", { name: /Click again/ }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  await expect(panel.getByText("Ask about your work items")).toBeVisible();
+  await otherContext.close();
+});
+
+test("show_view opens the view the agent picked", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "Open the graph for SHOP-1");
+  await expect(page).toHaveURL(/\/views\/graph\?focus=jira%3ASHOP-1/);
+  await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Checkout redesign");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I opened it for you.");
+
+  await ask(page, "Open the board");
+  await expect(page).toHaveURL(/\/views\/board\?query=/);
+  await expect(panel.getByText("Opened the board")).toBeVisible();
+  // The agent is told how many items the view's filters find, so it can tell a view that came out wrong.
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText(/I opened it for you: [1-9]\d* items\./);
+  // The chat stays open, with the conversation, as the views change.
+  await expect(panel.locator("[data-role=user]")).toHaveCount(2);
+});
+
+test("shows Thinking… while the model reasons, and never the reasoning itself", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "Think hard about the backlog");
+  await expect(panel.getByRole("status").filter({ hasText: "Thinking…" })).toBeVisible();
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Done thinking.");
+  await expect(panel.getByText("Thinking…")).toHaveCount(0);
+  await expect(panel).not.toContainText("Let me think about this");
+});
+
+test("collapses to a strip on the edge, beside the details, and keeps the conversation", async ({ page }) => {
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const panel = await ask(page, "Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+
+  await panel.getByRole("button", { name: "Collapse the agent" }).click();
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  await expect(expand).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: "Message the agent" })).toBeHidden();
+  await settled(panel);
+  const strip = await panel.boundingBox();
+  expect(strip!.width).toBeLessThan(60);
+  expect(strip!.x + strip!.width).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
+  // The details sit to its left, whole.
+  const sidebar = await details(page).boundingBox();
+  expect(sidebar!.x + sidebar!.width).toBeLessThanOrEqual(strip!.x + 1);
+
+  // Collapsed stays collapsed on the next visit, and the conversation is there when it opens.
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expand.click();
+  await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
+  await expect(panel.getByRole("textbox", { name: "Message the agent" })).toBeVisible();
+});
+
+test("is resized from its left edge like the details and remembers it, and Ctrl+B leaves it alone", async ({ page }) => {
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  await panel.getByRole("button", { name: "Expand the agent" }).click();
+  const edge = panel.getByRole("separator", { name: "Resize the agent" });
+  await expect(edge).toHaveAttribute("aria-valuenow", "400");
+  await edge.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(edge).toHaveAttribute("aria-valuenow", "432");
+  await settled(panel);
+  expect((await panel.boundingBox())!.width).toBeCloseTo(432, 0);
+  await page.reload();
+  await expect(panel.getByRole("separator", { name: "Resize the agent" })).toHaveAttribute("aria-valuenow", "432");
+
+  // Ctrl+B collapses and expands the details, never the agent.
+  await expect(details(page)).toHaveAttribute("data-state", "expanded");
+  await page.keyboard.press("Control+b");
+  await expect(details(page)).toHaveAttribute("data-state", "collapsed");
+  await expect(panel).toHaveAttribute("data-state", "expanded");
+  await page.keyboard.press("Control+b");
+  await expect(details(page)).toHaveAttribute("data-state", "expanded");
+  await expect(panel).toHaveAttribute("data-state", "expanded");
+});
+
+test("the command menu asks the agent, which expands and answers", async ({ page }) => {
+  await page.goto("/views/list");
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  await expect(panel).toHaveAttribute("data-state", "collapsed");
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  const menu = page.getByRole("dialog", { name: "Search or run a command" });
+  await menu.getByRole("combobox").fill("Find checkout");
+  await menu.getByRole("option", { name: "Ask the agent “Find checkout”" }).click();
+  await expect(panel).toHaveAttribute("data-state", "expanded");
+  await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+});
+
+test("keeps the conversation: after a reload, in the history, until it's deleted", async ({ page }) => {
+  await page.goto("/views/list");
+  const saved = page.waitForResponse((response) => /\/api\/chats\//.test(response.url()) && response.request().method() === "PUT");
+  const panel = await ask(page, "Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+  expect((await saved).ok()).toBe(true);
+
+  await page.reload();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(1);
+  await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Searched");
+
+  await panel.getByRole("button", { name: "New conversation" }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  await ask(page, "Hello");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I can search work items");
+
+  await panel.getByRole("button", { name: "Earlier conversations" }).click();
+  // Each conversation, with its own × to delete it, then Delete all.
+  await expect(page.getByRole("menuitem")).toHaveCount(5);
+  const names = await page.getByRole("menuitem").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? item.textContent));
+  expect(names.map((name) => name?.replace(/\d+ \w+ ago$|just now$/, "").trim())).toEqual(["Hello", "Delete “Hello”", "Find checkout", "Delete “Find checkout”", "Delete all conversations"]);
+  await page.getByRole("menuitem", { name: /^Find checkout/ }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(1);
+  await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
+
+  // An × deletes that one; the menu stays open for the next.
+  await panel.getByRole("button", { name: "Earlier conversations" }).click();
+  await page.getByRole("menuitem", { name: "Delete “Hello”" }).click();
+  await expect(page.getByRole("menuitem", { name: /^Hello/ })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /^Find checkout/ })).toBeVisible();
+
+  // Delete all asks once more, then starts a new conversation.
+  await page.getByRole("menuitem", { name: "Delete all conversations" }).click();
+  await page.getByRole("menuitem", { name: /Delete the one conversation\? Click again/ }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Earlier conversations" }).click();
+  await expect(page.getByRole("menuitem", { name: /^None yet/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete all conversations" })).toBeDisabled();
+});
+
+test("/clear starts a new conversation, keeps the last one in the history, and asks the agent nothing", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/agent/chat")) asked.push(request.postData() ?? "");
+  });
+  await page.goto("/views/list");
+  const saved = page.waitForResponse((response) => /\/api\/chats\//.test(response.url()) && response.request().method() === "PUT");
+  const panel = await ask(page, "Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+  expect((await saved).ok()).toBe(true);
+  const questions = asked.length;
+
+  await ask(page, "/clear");
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  await expect(panel.getByRole("list", { name: "Examples" })).toBeVisible();
+  // The cursor stays in the message box, for the next question.
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("");
+  // In a new conversation already, it only empties the box.
+  await box.fill("/clear");
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  expect(asked).toHaveLength(questions);
+
+  // The last one is kept.
+  await panel.getByRole("button", { name: "Earlier conversations" }).click();
+  await page.getByRole("menuitem", { name: /^Find checkout/ }).click();
+  await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
+
+  // From the command menu too.
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  const menu = page.getByRole("dialog", { name: "Search or run a command" });
+  await menu.getByRole("combobox").fill("/clear");
+  await menu.getByRole("option", { name: "Ask the agent “/clear”" }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  expect(asked).toHaveLength(questions);
+});
+
+test("/clear typed while the agent answers stays in the new conversation once the answer is saved", async ({ page }) => {
+  await page.goto("/views/list");
+  const saved = page.waitForResponse((response) => /\/api\/chats\//.test(response.url()) && response.request().method() === "PUT");
+  const panel = await ask(page, "Think hard about the backlog");
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  // Words in the box hold back following a newer save, this answer's own too.
+  await box.fill("/clear");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Done thinking.");
+  // While the agent answered, Enter would have done nothing.
+  await expect(box).toHaveValue("/clear");
+  expect((await saved).ok()).toBe(true);
+  await page.waitForTimeout(500); // The history, refreshed by the save.
+  await box.press("Enter");
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+});
+
+test("/clear sent while the answer is still being saved stays in the new conversation", async ({ page }) => {
+  // A slow save: its answer comes after the new conversation has started.
+  await page.route(/\/api\/chats\//, async (route) => {
+    if (route.request().method() === "PUT") await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+  await page.goto("/views/list");
+  const saved = page.waitForResponse((response) => /\/api\/chats\//.test(response.url()) && response.request().method() === "PUT");
+  const panel = await ask(page, "Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+  await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+  await ask(page, "/clear");
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+  expect((await saved).ok()).toBe(true);
+  await page.waitForTimeout(700);
+  await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+});
+
+test("tells the agent what's on screen once the eye is on, and remembers it", async ({ page }) => {
+  await page.goto("/views/board?focus=jira%3ASHOP-14");
+  await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Show the delivery date on the cart page");
+  const panel = await ask(page, "What am I looking at?");
+  // Off at first: nothing goes with the question.
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I can't see what you have open.");
+  await expect(panel.locator("[data-role=user]").last()).not.toContainText("Board");
+
+  const eye = panel.getByRole("button", { name: "Share what's on screen with the agent" });
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await eye.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Doesn't see what's on screen");
+  await expect(page.getByRole("tooltip")).toContainText("Click to send Board · SHOP-14 Show the delivery date on the cart page with each question.");
+
+  await eye.click();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  // A click closes the tooltip; it opens again once the pointer has left and comes back.
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await eye.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Sees Board · SHOP-14 Show the delivery date on the cart page");
+  await ask(page, "What am I looking at?");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:SHOP-14 "Show the delivery date on the cart page"]');
+  await expect(panel.locator("[data-role=user]").last()).toContainText("Board · SHOP-14 Show the delivery date on the cart page");
+
+  await page.reload();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+});

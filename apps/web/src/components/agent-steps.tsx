@@ -1,0 +1,139 @@
+/**
+ * The agent's tool calls as short steps in its answer ("Searched 12 items", "Drafted 3
+ * changes" with a link to the item): what it did, not how (PLAN.md section 15).
+ */
+import { newItemId, showViewInputSchema, viewSpecFromInput, type QueryNames } from "@planner/core";
+import type { UIMessage } from "@tanstack/ai-react";
+import { Link } from "@tanstack/react-router";
+import { Check, CircleDashed, Eye, Hash, Search, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
+import { FocusLink } from "@/lib/details";
+import { shortId as shortItemId } from "@/lib/format";
+import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
+import { cn } from "@/lib/utils";
+
+export type Part = UIMessage["parts"][number];
+export type ToolCall = Extract<Part, { type: "tool-call" }>;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const shortId = (id: unknown) => (typeof id === "string" ? shortItemId(id) : "an item");
+
+function parsedArgs(call: ToolCall): Record<string, unknown> {
+  if (call.input && typeof call.input === "object") return call.input as Record<string, unknown>;
+  try {
+    return JSON.parse(call.arguments) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+interface Step {
+  icon: ReactNode;
+  text: string;
+  /** A view to open again, or an item to open in the details. */
+  link?: { label: string } & ({ to: string; search?: Record<string, unknown> } | { focusId: string });
+  tone?: "problem";
+}
+
+/** One tool call in words: what the agent did, not how. `names`: the people and sprints a view's conditions may name. */
+export function stepOf(call: ToolCall, names?: QueryNames): Step {
+  const running = call.state !== "complete" && call.state !== "error" && call.output === undefined;
+  const output = (call.output ?? {}) as Record<string, unknown>;
+  const args = parsedArgs(call);
+  const problem = typeof output.error === "string" ? output.error : undefined;
+  if (problem) return { icon: <TriangleAlert />, text: problem, tone: "problem" };
+  switch (call.name) {
+    case "search_work_items":
+      return { icon: <Search />, text: running ? "Searching…" : `Searched: ${plural((output.rows as unknown[] | undefined)?.length ?? 0, "item")}${output.truncated ? ", and more" : ""}` };
+    case "count_work_items": {
+      if (running) return { icon: <Hash />, text: "Counting…" };
+      const groups = (output.groups as unknown[] | undefined)?.length ?? 0;
+      const total = typeof output.totalItems === "number" ? output.totalItems : 0;
+      return { icon: <Hash />, text: `Counted: ${plural(total, "item")}${groups > 0 ? `, in ${plural(groups, "group")}${output.truncated ? " and more" : ""}` : ""}` };
+    }
+    case "get_work_item":
+      return { icon: <Eye />, text: running ? `Looking at ${shortId(args.id)}…` : `Looked at ${shortId(args.id)}` };
+    case "traverse":
+      return { icon: <Eye />, text: running ? `Looking around ${shortId(args.id)}…` : `Looked around ${shortId(args.id)}: ${plural((output.nodes as unknown[] | undefined)?.length ?? 0, "item")}` };
+    case "analyze_item":
+      return { icon: <Search />, text: running ? `Scanning ${shortId(args.id)} for duplicates…` : `Scanned ${shortId(args.id)}: ${plural((output.candidates as unknown[] | undefined)?.length ?? 0, "possible duplicate")}` };
+    case "propose_changes":
+    case "propose_work_item": {
+      if (running) return { icon: <CircleDashed />, text: "Drafting…" };
+      const problems = output.problems as { message: string }[] | undefined;
+      if (problems) return { icon: <TriangleAlert />, text: `The draft had ${plural(problems.length, "problem")}; the agent can fix it`, tone: "problem" };
+      const drafts = (output.drafts as { id?: unknown }[] | undefined) ?? [];
+      const focusId = call.name === "propose_work_item" ? newItemOf(drafts) : oneItemOf(args);
+      return {
+        icon: <CircleDashed />,
+        text: call.name === "propose_work_item" ? "Drafted a new item" : `Drafted ${plural(drafts.length, "change")}`,
+        ...(focusId ? { link: { focusId, label: "Open" } } : {}),
+      };
+    }
+    case "list_drafts": {
+      if (running) return { icon: <Eye />, text: "Looking at the drafts that wait…" };
+      const waiting = (output.drafts as unknown[] | undefined)?.length ?? 0;
+      return { icon: <Eye />, text: `Looked at the drafts that wait: ${waiting}${output.truncated ? ", and more" : ""}` };
+    }
+    case "edit_draft": {
+      if (running) return { icon: <CircleDashed />, text: "Changing a draft…" };
+      const draft = output.draft as { itemId?: unknown } | undefined;
+      return { icon: <CircleDashed />, text: "Changed a draft", ...(typeof draft?.itemId === "string" ? { link: { focusId: draft.itemId, label: "Open" } } : {}) };
+    }
+    case "show_view": {
+      const input = showViewInputSchema.safeParse(args);
+      let spec: ReturnType<typeof viewSpecFromInput> | undefined;
+      try {
+        spec = input.success ? viewSpecFromInput(input.data, names) : undefined;
+      } catch {
+        spec = undefined;
+      }
+      const label = spec ? VIEW_LABELS[spec.view].toLowerCase() : "view";
+      return {
+        icon: <Eye />,
+        text: running ? `Opening the ${label}…` : `Opened the ${label}`,
+        ...(spec ? { link: { to: `/views/${spec.view}`, search: toSearch(spec), label: "Open again" } } : {}),
+      };
+    }
+    default:
+      return { icon: <Check />, text: call.name };
+  }
+}
+
+/** The draft item propose_work_item made, by the id the api gave it. */
+const newItemOf = (drafts: { id?: unknown }[]) => (drafts.length === 1 && typeof drafts[0]?.id === "string" ? newItemId(drafts[0].id) : undefined);
+
+/** The one item a propose_changes call is about, when it's about one; a link's `from` end counts. */
+function oneItemOf(args: Record<string, unknown>): string | undefined {
+  const ops = Array.isArray(args.ops) ? (args.ops as { itemId?: unknown; from?: unknown }[]) : [];
+  const ids = new Set(ops.map((op) => (typeof op.itemId === "string" ? op.itemId : typeof op.from === "string" ? op.from : "")));
+  const [only] = ids;
+  return ids.size === 1 && only ? only : undefined;
+}
+
+const STEP_LINK = "font-medium text-foreground underline underline-offset-2 hover:no-underline";
+
+export function StepLine({ step }: { step: Step }) {
+  return (
+    <li className={cn("flex items-start gap-1.5 text-xs text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0", step.tone === "problem" && "text-amber-700 dark:text-amber-400")}>
+      {step.icon}
+      <span className="min-w-0">
+        {step.text}
+        {step.link && (
+          <>
+            {" "}
+            {"focusId" in step.link ? (
+              <FocusLink id={step.link.focusId} className={STEP_LINK}>
+                {step.link.label}
+              </FocusLink>
+            ) : (
+              <Link to={step.link.to} search={step.link.search} className={STEP_LINK}>
+                {step.link.label}
+              </Link>
+            )}
+          </>
+        )}
+      </span>
+    </li>
+  );
+}

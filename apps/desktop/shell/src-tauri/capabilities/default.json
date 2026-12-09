@@ -1,0 +1,20 @@
+{
+  "identifier": "default",
+  "description": "What the page in the app's window may ask the shell for: to move the window when its top bar is dragged, to zoom it when the bar is double-clicked, and four things about updates: their state, their mode, a look, and the restart that puts a downloaded version in place (updates.rs). Nothing else: not the updater plugin's own commands, which would let the page download and install anything. Only the page at the app's own address may, since that's the only page the window shows (main.rs, PORT).",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:8780/*"
+    ]
+  },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "allow-update-state",
+    "allow-update-mode",
+    "allow-update-look",
+    "allow-update-restart"
+  ]
+}

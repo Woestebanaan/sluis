@@ -1,0 +1,147 @@
+/**
+ * Architecture rules from PLAN.md section 18 and the hard rules in CLAUDE.md.
+ * They run as part of `pnpm lint`. Keep them passing and never loosen them.
+ *
+ * Paths are matched after resolving, so an import through a package name, a
+ * relative path or a re-export all count. `type` imports count too.
+ */
+
+const AGENT = "^(apps/agent|packages/tools)/";
+
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: "agent-no-connectors-or-db",
+      comment:
+        "Hard rule 3: the agent drafts and never writes. apps/agent and packages/tools may not depend on packages/connectors or packages/db, directly or through anything else they import.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^packages/(connectors|db)/", reachable: true },
+    },
+    {
+      name: "agent-no-connectors-or-db-by-name",
+      comment:
+        "Hard rule 3 again, for a package name that doesn't resolve because the agent doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^@planner/(connectors|db)($|/)" },
+    },
+    {
+      name: "writers-only-from-apply-routes",
+      comment:
+        "Hard rule 2: only apps/api/src/apply/** may import packages/connectors/src/*/writer.ts. Each writer's own test sits next to it.",
+      severity: "error",
+      from: {
+        pathNot: [
+          "^apps/api/src/apply/",
+          "^packages/connectors/src/[^/]+/writer\\.test\\.ts$",
+        ],
+      },
+      to: { path: "^packages/connectors/src/[^/]+/writer\\.ts$" },
+    },
+    {
+      name: "writers-only-from-apply-routes-by-name",
+      comment:
+        "Hard rule 2 again, for a writer path that doesn't resolve. Fails closed.",
+      severity: "error",
+      from: { pathNot: "^apps/api/src/apply/" },
+      to: { path: "^@planner/connectors/.*writer" },
+    },
+    {
+      name: "internal-port-no-apply",
+      comment:
+        "Hard rules 1 and 3: the agent's internal port reads and drafts. It may not import the apply path, where the writers are, directly or through anything else.",
+      severity: "error",
+      from: { path: "^apps/api/src/internal\\.ts$" },
+      to: { path: "^(apps/api/src/apply/|packages/connectors/)", reachable: true },
+    },
+    {
+      name: "jobs-no-writers",
+      comment:
+        "Hard rule 1: nothing writes in the background. The worker's jobs may not reach the apply path or a writer, directly or through anything else they import. In the desktop app they run in the same process as the apply routes, so this is what keeps the two apart there.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^(apps/api/src/apply/|packages/connectors/src/[^/]+/writer\\.ts$)", reachable: true },
+    },
+    {
+      name: "desktop-apply-only-where-the-app-is-built",
+      comment:
+        "Hard rule 2 in the desktop app (PLAN.md milestone 26): it gets its writers from the api's apply path, like the api itself, and only desktop.ts may import that path: the file that puts the public port together behind this run's key. No other file of apps/desktop can build a writer or an applier, and none may import a writer itself (writers-only-from-apply-routes).",
+      severity: "error",
+      from: { path: "^apps/desktop/", pathNot: "^apps/desktop/src/desktop\\.ts$" },
+      to: { path: "^apps/api/src/apply/" },
+    },
+    {
+      name: "desktop-no-agent-code",
+      comment:
+        "Hard rule 3 on the desktop: the agent is a second process that gets the internal token and nothing else. apps/desktop starts it and never imports it or its tools, so the agent's code never runs in the process that holds the database and the settings' key.",
+      severity: "error",
+      from: { path: "^apps/desktop/" },
+      to: { path: "^(apps/agent|packages/tools)/", reachable: true },
+    },
+    {
+      name: "desktop-is-a-leaf",
+      comment:
+        "Nothing imports apps/desktop: the api, the worker and the agent stay as they are, without the database in a folder or anything else of the desktop app.",
+      severity: "error",
+      from: { pathNot: "^apps/desktop/" },
+      to: { path: "^apps/desktop/" },
+    },
+    {
+      name: "web-no-server-code",
+      comment:
+        "The browser gets packages/core and nothing else of ours: no database, no connectors, no agent tools, and so no way to reach a writer.",
+      severity: "error",
+      from: { path: "^apps/web/" },
+      to: { path: "^(apps/(?!web/)|packages/(?!core/)|@planner/(?!core($|/)))" },
+    },
+    {
+      name: "core-no-node-builtins",
+      comment: "packages/core is pure TypeScript: no I/O, no clock, no env.",
+      severity: "error",
+      from: { path: "^packages/core/" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "core-no-io-libraries",
+      comment:
+        "packages/core may use zod, and vitest in its tests. Nothing else from npm, so no I/O library can get in.",
+      severity: "error",
+      from: { path: "^packages/core/" },
+      to: {
+        dependencyTypesNot: ["local", "core"],
+        pathNot: "node_modules/(zod|vitest)/",
+      },
+    },
+    {
+      name: "core-no-other-workspace-packages",
+      comment: "Everything depends on packages/core, and it depends on nothing of ours.",
+      severity: "error",
+      from: { path: "^packages/core/" },
+      to: { path: "^(apps/|packages/(?!core/)|@planner/)" },
+    },
+    {
+      name: "no-unresolvable",
+      comment:
+        "An import that can't be resolved can't be checked by the rules above, so it isn't allowed either.",
+      severity: "error",
+      from: {},
+      to: { couldNotResolve: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    // Build output and the migrations. `target` is Rust's, for the desktop app's shell: it holds a copy of dist.
+    exclude: { path: "(^|/)(dist|migrations)/|^apps/desktop/shell/src-tauri/target/" },
+    tsPreCompilationDeps: true,
+    // The base settings, plus the web app's import alias.
+    tsConfig: { fileName: "tsconfig.depcruise.json" },
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default", "types"],
+      mainFields: ["module", "main", "types"],
+      extensions: [".ts", ".tsx", ".js", ".mjs", ".cjs", ".json"],
+    },
+  },
+};

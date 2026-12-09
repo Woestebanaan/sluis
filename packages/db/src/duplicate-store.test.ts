@@ -1,0 +1,102 @@
+import { pairKey, type Candidate } from "@planner/core";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Db } from "./client";
+import { markEmbeddingsChecked, readJudgeExamples, saveEmbeddings, saveItemPairs, saveVerdict } from "./duplicate-store";
+import { appliedChanges, draftBatches, drafts, duplicateCandidates, EMBEDDING_DIMENSIONS, embeddings, workItems } from "./schema";
+import { seedSampleData } from "./seed";
+import { createTestDb } from "./test-support";
+
+let db: Db;
+let close: () => Promise<void>;
+
+beforeEach(async () => {
+  ({ db, close } = await createTestDb());
+  await seedSampleData(db);
+});
+
+afterEach(async () => {
+  await close();
+});
+
+const MODEL = "test-model";
+const NOW = new Date("2026-11-15T10:00:00.000Z");
+const vector = (first: number) => [first, ...Array.from({ length: EMBEDDING_DIMENSIONS - 1 }, () => 0)];
+const embedding = (itemId: string, textHash: string, first = 1) => ({ itemId, model: MODEL, textHash, vector: vector(first), itemRevision: "1", parentTitle: null });
+const stored = async () => (await db.select().from(embeddings).orderBy(embeddings.itemId)).map((row) => ({ itemId: row.itemId, textHash: row.textHash, first: row.vector[0], itemRevision: row.itemRevision, parentTitle: row.parentTitle }));
+
+describe("embeddings", () => {
+  it("stores many vectors at once, and replaces the ones it has", async () => {
+    await saveEmbeddings(db, [embedding("jira:SHOP-14", "a"), embedding("ado:1231", "b")], NOW);
+    await saveEmbeddings(db, [{ ...embedding("jira:SHOP-14", "a2", 0.5), itemRevision: "2", parentTitle: "Checkout redesign" }, embedding("jira:SHOP-18", "c")], NOW);
+    expect(await stored()).toEqual([
+      { itemId: "ado:1231", textHash: "b", first: 1, itemRevision: "1", parentTitle: null },
+      { itemId: "jira:SHOP-14", textHash: "a2", first: 0.5, itemRevision: "2", parentTitle: "Checkout redesign" },
+      { itemId: "jira:SHOP-18", textHash: "c", first: 1, itemRevision: "1", parentTitle: null },
+    ]);
+  });
+
+  it("keeps the last of two vectors for one item in a batch, and takes an empty batch", async () => {
+    await saveEmbeddings(db, []);
+    await saveEmbeddings(db, [embedding("jira:SHOP-14", "a"), embedding("jira:SHOP-14", "b")], NOW);
+    expect((await stored()).map((row) => row.textHash)).toEqual(["b"]);
+  });
+
+  it("remembers items as checked without touching their vectors", async () => {
+    await saveEmbeddings(db, [embedding("jira:SHOP-14", "a"), embedding("ado:1231", "b"), embedding("jira:SHOP-18", "c")], NOW);
+    await markEmbeddingsChecked(db, MODEL, []);
+    await markEmbeddingsChecked(db, MODEL, [
+      { itemId: "jira:SHOP-14", itemRevision: "7", parentTitle: "Checkout redesign" },
+      { itemId: "ado:1231", itemRevision: "8", parentTitle: null },
+    ]);
+    await markEmbeddingsChecked(db, "another-model", [{ itemId: "jira:SHOP-18", itemRevision: "9", parentTitle: null }]);
+    expect(await stored()).toEqual([
+      { itemId: "ado:1231", textHash: "b", first: 1, itemRevision: "8", parentTitle: null },
+      { itemId: "jira:SHOP-14", textHash: "a", first: 1, itemRevision: "7", parentTitle: "Checkout redesign" },
+      { itemId: "jira:SHOP-18", textHash: "c", first: 1, itemRevision: "1", parentTitle: null },
+    ]);
+  });
+});
+
+describe("a scan's pairs", () => {
+  const candidate = (other: string, wordScore: number): Candidate => ({ pairId: pairKey("jira:SHOP-23", other), aId: "jira:SHOP-23", bId: other, scope: "same-project", status: "candidate", wordScore });
+  const pairs = async () => (await db.select().from(duplicateCandidates).where(eq(duplicateCandidates.aId, "jira:SHOP-23"))).map((row) => ({ b: row.bId, score: row.score, verdict: row.verdict, decision: row.decision })).sort((x, y) => x.b.localeCompare(y.b));
+
+  it("are stored at once; a pair found again keeps its verdict, the undecided rest goes, decisions stay", async () => {
+    expect(await saveItemPairs(db, "jira:SHOP-23", [candidate("jira:SHOP-14", 0.4), candidate("jira:SHOP-15", 0.3), candidate("jira:SHOP-16", 0.2)], NOW)).toEqual({ added: 3, removed: 0 });
+    await saveVerdict(db, pairKey("jira:SHOP-23", "jira:SHOP-14"), { verdict: "related", confidence: 0.8, reason: "Both about the cart." }, { pairHash: "h" });
+    await db.update(duplicateCandidates).set({ decision: "different" }).where(eq(duplicateCandidates.pairId, pairKey("jira:SHOP-23", "jira:SHOP-16")));
+
+    expect(await saveItemPairs(db, "jira:SHOP-23", [candidate("jira:SHOP-14", 0.5), candidate("jira:SHOP-17", 0.1)], NOW)).toEqual({ added: 1, removed: 1 });
+    expect(await pairs()).toEqual([
+      { b: "jira:SHOP-14", score: 0.5, verdict: "related", decision: null },
+      { b: "jira:SHOP-16", score: 0.2, verdict: null, decision: "different" },
+      { b: "jira:SHOP-17", score: 0.1, verdict: null, decision: null },
+    ]);
+    expect(await saveItemPairs(db, "jira:SHOP-23", [], NOW)).toEqual({ added: 0, removed: 2 });
+  });
+});
+
+describe("the judge's examples", () => {
+  it("are the pairs I decided on most recently, by when I decided, not by when they were scanned", async () => {
+    const decide = async (n: number, a: string, b: string, decision: "same" | "different", at: string, scanned: string) => {
+      const pairId = pairKey(a, b);
+      await db.insert(duplicateCandidates).values({ pairId, aId: a, bId: b, score: 0.5, decision, computedAt: new Date(scanned) }).onConflictDoUpdate({ target: duplicateCandidates.pairId, set: { decision, computedAt: new Date(scanned) } });
+      const op = { kind: "duplicate-decision" as const, pairId, decision };
+      await db.insert(draftBatches).values({ id: `bat_${n}`, author: "me" });
+      await db.insert(drafts).values({ id: `dft_${n}`, batchId: `bat_${n}`, author: "me", reason: "", op, state: "applied" });
+      await db.insert(appliedChanges).values({ id: `chg_${n}`, draftId: `dft_${n}`, at: new Date(at), system: "app", itemId: pairId, op });
+    };
+    // Scanned first, decided last.
+    await decide(1, "jira:SHOP-14", "jira:SHOP-15", "different", "2026-11-14T12:00:00Z", "2026-11-01T00:00:00Z");
+    await decide(2, "jira:SHOP-18", "jira:SHOP-21", "different", "2026-11-12T12:00:00Z", "2026-11-10T00:00:00Z");
+    const different = (await readJudgeExamples(db)).filter((example) => example.decision === "different");
+    const titleOf = async (id: string) => (await db.select({ title: workItems.title }).from(workItems).where(eq(workItems.id, id)))[0]!.title;
+    expect(different.map((example) => [example.a, example.b].sort())).toEqual([
+      [await titleOf("jira:SHOP-14"), await titleOf("jira:SHOP-15")].sort(),
+      [await titleOf("jira:SHOP-18"), await titleOf("jira:SHOP-21")].sort(),
+    ]);
+    // The sample's confirmed pair has no applied change: it still counts, after the dated ones.
+    expect((await readJudgeExamples(db)).some((example) => example.decision === "same")).toBe(true);
+  });
+});

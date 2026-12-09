@@ -1,0 +1,579 @@
+/**
+ * Runs a Query against the database. compileQuery in packages/core fills in the
+ * defaults; this renders the result to SQL, including the `around` traversal,
+ * and overlays open drafts when asked.
+ *
+ * filtersOf is the one place a view's filters become SQL: the flat fields, the `where` tree
+ * (PLAN.md M22) and the exceptions (`also`, PLAN.md M21). The graph, the board, the list and
+ * the search all go through it.
+ */
+import {
+  compileQuery,
+  draftEdgeChanges,
+  draftedItemIds,
+  externalIdInText,
+  fullTextSearch,
+  titleSearchTerms,
+  isTempId,
+  matchesQuery,
+  overlayDrafts,
+  type Blocks,
+  type CompiledQuery,
+  type Condition,
+  type DayComparison,
+  type Draft,
+  type DraftEdgeChanges,
+  type DraftTarget,
+  type OverlaidRelation,
+  type OverlaidItem,
+  type OverlayResult,
+  type Person,
+  type Query,
+  type Relation,
+  type Source,
+  type SprintRef,
+  type StatusCategory,
+  type Where,
+  UNASSIGNED,
+} from "@planner/core";
+import { and, arrayContains, arrayOverlaps, desc, asc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import type { Db } from "./client";
+import { personFromRow, rowToDraft, rowToRelation, rowToItem } from "./mapping";
+import { drafts, localLinks, people, relations, sprints, workItemTypes, workItems } from "./schema";
+
+export interface QueryResult {
+  items: OverlaidItem[];
+  /** Every link touching a returned item. */
+  relations: OverlaidRelation[];
+  /** Rank drafts on returned data. Only with includeDrafts. */
+  ranks: OverlayResult["ranks"];
+  /** Duplicate decisions in draft. Only with includeDrafts. */
+  decisions: OverlayResult["decisions"];
+  /** More items matched than the limit, so some were left out. */
+  truncated: boolean;
+}
+
+export interface RunQueryOptions {
+  /** Leaves descriptions out, for views that don't show them. They can be long. */
+  omitDescription?: boolean;
+}
+
+/**
+ * A sprint's start or end as a day. Azure DevOps keeps an iteration's dates as midnight UTC of
+ * the day meant, and Jira's sprints start and end during the day, so the UTC day is the day.
+ */
+const sprintDay = (column: typeof sprints.start) => sql<string | null>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+
+export const itemColumns = {
+  id: workItems.id,
+  source: workItems.source,
+  project: workItems.project,
+  externalId: workItems.externalId,
+  url: workItems.url,
+  kind: workItems.kind,
+  type: workItems.type,
+  title: workItems.title,
+  description: workItems.description,
+  status: workItems.status,
+  state: workItems.state,
+  parentId: workItems.parentId,
+  assigneeId: workItems.assigneeId,
+  priority: workItems.priority,
+  sprintId: workItems.sprintId,
+  rank: workItems.rank,
+  labels: workItems.labels,
+  points: workItems.points,
+  remainingHours: workItems.remainingHours,
+  startDate: workItems.startDate,
+  endDate: workItems.endDate,
+  createdAt: workItems.createdAt,
+  updatedAt: workItems.updatedAt,
+  revision: workItems.revision,
+  assigneeName: people.name,
+  sprintName: sprints.name,
+  sprintStart: sprintDay(sprints.start),
+  sprintEnd: sprintDay(sprints.end),
+};
+
+/**
+ * Planned items (PLAN.md M20): a date of their own, or a sprint that has both of its dates. As
+ * isPlanned in packages/core decides for an item a draft changed.
+ */
+export const plannedFilter = (): SQL =>
+  sql`(${workItems.startDate} IS NOT NULL OR ${workItems.endDate} IS NOT NULL OR ${workItems.sprintId} IN (SELECT id FROM sprints WHERE "start" IS NOT NULL AND "end" IS NOT NULL))`;
+
+/**
+ * The first or the last day of an item's bar on the plan chart, as planSpan in packages/core has
+ * it: its own dates when it has either (the earlier first, should they be the wrong way round),
+ * else its sprint's when that has both. Null for an item that has no such day.
+ */
+const spanDay = (field: "start" | "end"): SQL => {
+  const own = field === "start" ? sql`LEAST(${workItems.startDate}, ${workItems.endDate})` : sql`GREATEST(${workItems.startDate}, ${workItems.endDate})`;
+  const one = field === "start" ? workItems.startDate : workItems.endDate;
+  const ofSprint = field === "start" ? sql`"start"` : sql`"end"`;
+  return sql`(CASE
+    WHEN ${workItems.startDate} IS NOT NULL AND ${workItems.endDate} IS NOT NULL THEN ${own}
+    WHEN ${workItems.startDate} IS NOT NULL OR ${workItems.endDate} IS NOT NULL THEN ${one}
+    ELSE (SELECT (${ofSprint} AT TIME ZONE 'UTC')::date FROM sprints WHERE sprints.id = ${workItems.sprintId} AND "start" IS NOT NULL AND "end" IS NOT NULL)
+  END)`;
+};
+
+const DAY_COMPARES: Record<DayComparison, SQL> = { "<": sql`<`, "<=": sql`<=`, "=": sql`=`, ">=": sql`>=`, ">": sql`>` };
+
+/** Items with their assignee and sprint names joined on. */
+export const selectItems = (db: Db, options: RunQueryOptions = {}) =>
+  db
+    .select(options.omitDescription ? { ...itemColumns, description: sql<string | null>`NULL` } : itemColumns)
+    .from(workItems)
+    .leftJoin(people, eq(people.id, workItems.assigneeId))
+    .leftJoin(sprints, eq(sprints.id, workItems.sprintId));
+
+export const textQuery = (text: string) => sql`websearch_to_tsquery('english', ${fullTextSearch(text)})`;
+
+/** JSON goes in as text, cast on the database side, so every driver sends it the same way. */
+const jsonParam = (value: unknown) => sql`(${JSON.stringify(value)}::text)::jsonb`;
+
+/** Whether a row's own id is what the search asked for, as in "SHOP-14" or "#1207". */
+export function idMatch(text: string): SQL | undefined {
+  const id = externalIdInText(text);
+  return id ? sql`lower(${workItems.externalId}) = ${id}` : undefined;
+}
+
+/** Text for a LIKE pattern, with its own % and _ taken as they are. */
+export const likeText = (term: string) => term.replace(/[\\%_]/g, (character) => `\\${character}`);
+
+/** A LIKE pattern for text anywhere. */
+export const anywhere = (term: string) => `%${likeText(term)}%`;
+
+/**
+ * Titles with each word inside them, joined to other words or not: "northgate" finds
+ * "NorthGateDock", which full-text search reads as one word. The trigram index makes it quick
+ * (work_items_title_trgm_idx). Undefined when no word is long enough to look for (titleSearchTerms).
+ */
+export function titleMatch(text: string): SQL | undefined {
+  const terms = titleSearchTerms(text);
+  if (!terms) return undefined;
+  return and(
+    ...terms.include.map((term) => sql`${workItems.title} ILIKE ${anywhere(term)}`),
+    ...terms.exclude.map((term) => sql`${workItems.title} NOT ILIKE ${anywhere(term)}`),
+  );
+}
+
+/** The words as whole words in the title or description, the item's key, or the words inside its title. */
+function textFilter(text: string): SQL | undefined {
+  return or(sql`${workItems.search} @@ ${textQuery(text)}`, idMatch(text), titleMatch(text));
+}
+
+/**
+ * Items with any (or all) of the tags, or without tags when `unlabeled`. The overlap and
+ * containment operators use the GIN index on labels (work_items_labels_idx).
+ */
+function labelsFilter(plan: CompiledQuery): SQL | undefined {
+  const tagged = plan.labels && (plan.labelsMatch === "all" ? arrayContains(workItems.labels, plan.labels) : arrayOverlaps(workItems.labels, plan.labels));
+  return or(tagged, plan.unlabeled ? sql`cardinality(${workItems.labels}) = 0` : undefined);
+}
+
+/** People's ids, and UNASSIGNED for items without an assignee. */
+function assigneeFilter(ids: readonly string[]): SQL | undefined {
+  const people = ids.filter((id) => id !== UNASSIGNED);
+  return or(people.length > 0 ? inArray(workItems.assigneeId, people) : undefined, ids.includes(UNASSIGNED) ? isNull(workItems.assigneeId) : undefined);
+}
+
+const DEFAULT_STATUS = new Set(["todo", "in_progress", "done"]);
+
+/**
+ * Whether the plan asks for anything beyond the default statuses. Without filters, "todo, in
+ * progress or done" is "not removed", which the views' partial indexes answer alone. A new
+ * filter on the plan belongs here and in filtersOf.
+ */
+export function isFiltered(plan: CompiledQuery): boolean {
+  const statusFiltered = plan.status.length !== DEFAULT_STATUS.size || plan.status.some((status) => !DEFAULT_STATUS.has(status));
+  return (
+    statusFiltered ||
+    plan.drafted ||
+    plan.unlabeled ||
+    plan.planned ||
+    [plan.sources, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
+  );
+}
+
+/** The stored items among those open drafts touch: draft items aren't in the table, the overlay adds them. */
+const draftedFilter = (draftedIds: ReadonlySet<string>): SQL => {
+  const stored = [...draftedIds].filter((id) => !isTempId(id));
+  return stored.length > 0 ? inArray(workItems.id, stored) : sql`false`;
+};
+
+/** Every blocking link, the tools' and the ones this app keeps between them, as (from_id, to_id). */
+const BLOCKS_LINKS = sql`(SELECT from_id, to_id FROM relations WHERE type = 'blocks' UNION ALL SELECT from_id, to_id FROM local_links WHERE type = 'blocks')`;
+
+/**
+ * Blocked items: an item that isn't done blocks it, as openBlockers in packages/core says for the
+ * details ("Blocked by 1 open item"). A list of ids from the links, so it costs by how many
+ * blocking links there are, not by how many items.
+ */
+const blockedFilter = (): SQL =>
+  sql`${workItems.id} IN (SELECT link.to_id FROM ${BLOCKS_LINKS} AS link JOIN work_items AS blocker ON blocker.id = link.from_id WHERE blocker.status NOT IN ('done', 'removed'))`;
+
+/** Blocking items: not done themselves, and blocking an item that isn't done. */
+const blockingFilter = (): SQL =>
+  sql`(${workItems.status} NOT IN ('done', 'removed') AND ${workItems.id} IN (SELECT link.from_id FROM ${BLOCKS_LINKS} AS link JOIN work_items AS held ON held.id = link.to_id WHERE held.status NOT IN ('done', 'removed')))`;
+
+const NO_BLOCKS: Blocks = { blocked: new Set(), blocking: new Set() };
+
+/**
+ * Which of these items are blocked and which block others, for a check in memory (matchesQuery):
+ * an item a draft changed is checked there, and its links aren't on it. Undefined when the plan
+ * doesn't ask (plan.usesBlocks), so nothing is read for it.
+ */
+export async function blocksAmong(db: Db, plan: CompiledQuery, ids: readonly string[]): Promise<Blocks | undefined> {
+  if (!plan.usesBlocks) return undefined;
+  const stored = ids.filter((id) => !isTempId(id));
+  if (stored.length === 0) return NO_BLOCKS;
+  const rows = await db
+    .select({ id: workItems.id, blocked: sql<boolean>`${blockedFilter()}`, blocking: sql<boolean>`${blockingFilter()}` })
+    .from(workItems)
+    .where(inArray(workItems.id, stored));
+  return { blocked: new Set(rows.filter((row) => row.blocked).map((row) => row.id)), blocking: new Set(rows.filter((row) => row.blocking).map((row) => row.id)) };
+}
+
+/** One condition of `where`, as conditionMatches in packages/core says it in memory. */
+function conditionFilter(condition: Condition, draftedIds: ReadonlySet<string>): SQL {
+  if ("empty" in condition) {
+    if (condition.field === "assignee") return isNull(workItems.assigneeId);
+    if (condition.field === "sprint") return isNull(workItems.sprintId);
+    if (condition.field === "tag") return sql`cardinality(${workItems.labels}) = 0`;
+    if (condition.field === "start" || condition.field === "end") return sql`${spanDay(condition.field)} IS NULL`;
+    return isNull(workItems.parentId);
+  }
+  if ("day" in condition) return sql`${spanDay(condition.field)} ${DAY_COMPARES[condition.compare]} ${condition.day}::date`;
+  if ("has" in condition) return textFilter(condition.has) ?? sql`false`;
+  if ("since" in condition) return gte(workItems.updatedAt, new Date(condition.since));
+  if ("before" in condition) return lt(workItems.updatedAt, new Date(condition.before));
+  if ("is" in condition) {
+    if (condition.field === "drafted") return draftedFilter(draftedIds);
+    if (condition.field === "planned") return plannedFilter();
+    return condition.field === "blocked" ? blockedFilter() : blockingFilter();
+  }
+  switch (condition.field) {
+    case "tool":
+      return inArray(workItems.source, condition.in);
+    case "project":
+      return inArray(workItems.project, condition.in);
+    case "kind":
+      return inArray(workItems.kind, condition.in);
+    case "status":
+      return inArray(workItems.status, condition.in);
+    case "assignee":
+      return assigneeFilter(condition.in) ?? sql`false`;
+    case "sprint":
+      return inArray(workItems.sprintId, condition.in);
+    case "tag":
+      return arrayOverlaps(workItems.labels, condition.in);
+    case "id":
+      return inArray(workItems.id, condition.in);
+    case "parent":
+      return inArray(workItems.parentId, condition.in);
+  }
+}
+
+/**
+ * A `where` as SQL. `not` holds wherever the condition doesn't, an empty field included: SQL's
+ * own NOT would leave out an item without an assignee from "assignee not in (…)", and the check
+ * in memory (whereMatches) wouldn't.
+ */
+function whereFilter(where: Where, draftedIds: ReadonlySet<string>): SQL {
+  if ("and" in where) return and(...where.and.map((part) => whereFilter(part, draftedIds)))!;
+  if ("or" in where) return or(...where.or.map((part) => whereFilter(part, draftedIds)))!;
+  if ("not" in where) return sql`(${whereFilter(where.not, draftedIds)}) IS NOT TRUE`;
+  return conditionFilter(where, draftedIds);
+}
+
+/**
+ * The plan's own filters as one SQL condition, exceptions and `parentId` aside: the flat fields
+ * and `where`. `draftedIds`: the items open drafts change (draftedItemIds), for `drafted`.
+ * Undefined when nothing filters, which only a plan that asks for every status can be.
+ */
+export function ownFiltersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string>, draftedIds: ReadonlySet<string> = new Set()): SQL | undefined {
+  const filters: (SQL | undefined)[] = [
+    inArray(workItems.status, plan.status),
+    plan.sources && inArray(workItems.source, plan.sources),
+    plan.projects && inArray(workItems.project, plan.projects),
+    plan.kinds && inArray(workItems.kind, plan.kinds),
+    plan.assigneeIds && assigneeFilter(plan.assigneeIds),
+    plan.sprintIds && inArray(workItems.sprintId, plan.sprintIds),
+    plan.labels || plan.unlabeled ? labelsFilter(plan) : undefined,
+    plan.updatedSince !== undefined ? gte(workItems.updatedAt, new Date(plan.updatedSince)) : undefined,
+    plan.text ? textFilter(plan.text) : undefined,
+    aroundIds && inArray(workItems.id, [...aroundIds]),
+    plan.drafted ? draftedFilter(draftedIds) : undefined,
+    plan.planned ? plannedFilter() : undefined,
+    plan.where ? whereFilter(plan.where, draftedIds) : undefined,
+  ];
+  return and(...filters);
+}
+
+/**
+ * The plan's exceptions as SQL (PLAN.md M21): the items named, and the children of the items
+ * and graph groups named, by their place in the stored tree (`tree_parent`, which is a group's id
+ * for an item without a parent). Never a removed item. Undefined without exceptions.
+ */
+function exceptionsOf(plan: CompiledQuery): SQL | undefined {
+  if (!plan.also) return undefined;
+  const { ids, childrenOf } = plan.also;
+  return and(sql`${workItems.status} <> 'removed'`, or(ids.length > 0 ? inArray(workItems.id, ids) : undefined, childrenOf.length > 0 ? inArray(workItems.treeParent, childrenOf) : undefined));
+}
+
+/**
+ * What a plan shows, as one SQL condition: the items that pass its filters, or are exceptions.
+ * `parentId` holds for both. `draftedIds`: the items open drafts change (draftedItemIds), for
+ * `drafted`; draft items aren't in the table, the overlay adds them.
+ */
+export function filtersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string>, draftedIds: ReadonlySet<string> = new Set()): SQL | undefined {
+  const own = ownFiltersOf(plan, aroundIds, draftedIds);
+  const exceptions = exceptionsOf(plan);
+  return and(plan.parentId !== undefined ? eq(workItems.parentId, plan.parentId) : undefined, exceptions ? or(own, exceptions) : own);
+}
+
+const NO_EDGE_CHANGES: DraftEdgeChanges = { added: [], removed: [], reparented: [] };
+
+/**
+ * The ids within `depth` steps of an item, following links in either direction.
+ *
+ * A step never passes through a removed item: it's gone from the tool, and its
+ * old links shouldn't connect two items that are still there. Unjudged and
+ * judged-similar duplicate suggestions count as links; decided pairs don't,
+ * because a confirmed pair has a real "duplicates" link instead.
+ */
+export async function neighborhood(
+  db: Db,
+  around: NonNullable<CompiledQuery["around"]>,
+  changes: DraftEdgeChanges = NO_EDGE_CHANGES,
+): Promise<Set<string>> {
+  const types = sql.join(
+    around.links.map((type) => sql`${type}`),
+    sql`, `,
+  );
+  const rows = await db
+    .select({ id: sql<string>`neighborhood.id` })
+    .from(
+      sql`(
+        WITH RECURSIVE
+          draft_added AS (SELECT * FROM jsonb_to_recordset(${jsonParam(changes.added)}) AS x(a text, b text, type text)),
+          draft_removed AS (SELECT * FROM jsonb_to_recordset(${jsonParam(changes.removed)}) AS x(a text, b text, type text)),
+          reparented AS (SELECT value AS id FROM jsonb_array_elements_text(${jsonParam(changes.reparented)})),
+          gone AS (SELECT id FROM work_items WHERE status = 'removed'),
+          stored(a, b, type) AS (
+            SELECT parent_id, id, 'parent'::text FROM work_items
+              WHERE parent_id IS NOT NULL AND id NOT IN (SELECT id FROM reparented)
+            UNION ALL
+            SELECT from_id, to_id, type FROM relations WHERE type <> 'link'
+            UNION ALL
+            SELECT from_id, to_id, type FROM local_links WHERE type <> 'link'
+            UNION ALL
+            SELECT a_id, b_id, 'possible-duplicate'::text FROM duplicate_candidates
+              WHERE decision IS NULL AND (verdict IS NULL OR verdict IN ('duplicate', 'overlap'))
+          ),
+          edges(a, b) AS (
+            SELECT a, b FROM stored s
+              WHERE s.type IN (${types})
+                AND NOT EXISTS (
+                  SELECT 1 FROM draft_removed r
+                  WHERE r.type = s.type AND ((r.a = s.a AND r.b = s.b) OR (r.a = s.b AND r.b = s.a))
+                )
+            UNION ALL
+            SELECT a, b FROM draft_added d WHERE d.type IN (${types})
+          ),
+          steps(a, b) AS (SELECT a, b FROM edges UNION SELECT b, a FROM edges),
+          walk(id, depth) AS (
+            SELECT ${around.id}::text, 0
+            UNION
+            SELECT steps.b, walk.depth + 1
+              FROM walk JOIN steps ON steps.a = walk.id
+              WHERE walk.depth < ${around.depth} AND steps.b NOT IN (SELECT id FROM gone)
+          )
+        SELECT DISTINCT id FROM walk
+      ) AS neighborhood`,
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Active open drafts, oldest first. */
+export async function loadOpenDrafts(db: Db): Promise<Draft[]> {
+  const rows = await db
+    .select()
+    .from(drafts)
+    .where(eq(drafts.state, "open"))
+    .orderBy(asc(drafts.createdAt), asc(drafts.id));
+  return rows.map(rowToDraft);
+}
+
+export async function loadRelations(db: Db, itemIds: string[]): Promise<Relation[]> {
+  if (itemIds.length === 0) return [];
+  const [native, local] = await Promise.all([
+    db
+      .select()
+      .from(relations)
+      .where(or(inArray(relations.fromId, itemIds), inArray(relations.toId, itemIds)))
+      .orderBy(asc(relations.id)),
+    db
+      .select()
+      .from(localLinks)
+      .where(or(inArray(localLinks.fromId, itemIds), inArray(localLinks.toId, itemIds)))
+      .orderBy(asc(localLinks.id)),
+  ]);
+  return [...native, ...local].map(rowToRelation);
+}
+
+/** The links with both ends among `itemIds`: the graph's lines between the cards it shows. */
+export async function loadRelationsBetween(db: Db, itemIds: string[]): Promise<Relation[]> {
+  if (itemIds.length < 2) return [];
+  const [native, local] = await Promise.all([
+    db
+      .select()
+      .from(relations)
+      .where(and(inArray(relations.fromId, itemIds), inArray(relations.toId, itemIds)))
+      .orderBy(asc(relations.id)),
+    db
+      .select()
+      .from(localLinks)
+      .where(and(inArray(localLinks.fromId, itemIds), inArray(localLinks.toId, itemIds)))
+      .orderBy(asc(localLinks.id)),
+  ]);
+  return [...native, ...local].map(rowToRelation);
+}
+
+/** The projects whose states an overlay needs: the drafted items' own, and where new items go. */
+function overlayProjects(scope: OverlayScope): { system: Source; project: string }[] {
+  const keys = new Map<string, { system: Source; project: string }>();
+  for (const item of scope.items) keys.set(`${item.source.system}|${item.source.project}`, { system: item.source.system, project: item.source.project });
+  for (const draft of scope.drafts) {
+    if (draft.op.kind === "create") keys.set(`${draft.op.target.system}|${draft.op.target.project}`, { system: draft.op.target.system, project: draft.op.target.project });
+  }
+  return [...keys.values()];
+}
+
+export interface OverlayScope {
+  /** The items the drafts will be laid over. */
+  items: readonly { source: { system: Source; project: string } }[];
+  /** The drafts, for the projects new items go to. */
+  drafts: readonly Draft[];
+}
+
+/**
+ * Names and state categories for draft values, which only hold ids and state names. Views and a
+ * draft item's details use it. A state's category comes with each synced item, so it's learned
+ * from those, in the projects of `scope` only: reading every item's states took a quarter of a
+ * second at a million items. A type's kind, for a drafted type, comes from the types the sync read.
+ */
+export async function overlayContext(db: Db, scope: OverlayScope) {
+  const projects = overlayProjects(scope);
+  const [peopleRows, sprintRows, stateRows, typeRows] = await Promise.all([
+    db.select({ id: people.id, name: people.name }).from(people),
+    db.select({ id: sprints.id, name: sprints.name }).from(sprints),
+    projects.length > 0
+      ? db
+          .selectDistinct({ system: workItems.source, project: workItems.project, type: workItems.type, state: workItems.state, status: workItems.status })
+          .from(workItems)
+          .where(or(...projects.map((p) => and(eq(workItems.source, p.system), eq(workItems.project, p.project)))))
+      : [],
+    projects.length > 0
+      ? db
+          .select({ system: workItemTypes.source, project: workItemTypes.project, type: workItemTypes.name, kind: workItemTypes.kind })
+          .from(workItemTypes)
+          .where(or(...projects.map((p) => and(eq(workItemTypes.source, p.system), eq(workItemTypes.project, p.project)))))
+      : [],
+  ]);
+  // First for the exact type, then for any type in the project unless the types disagree on it.
+  const exactKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${t.type}|${state}`;
+  const projectKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${state}`;
+  const exact = new Map<string, StatusCategory>();
+  const inProject = new Map<string, StatusCategory | "conflict">();
+  for (const row of stateRows) {
+    if (row.status === "removed") continue;
+    exact.set(exactKey(row, row.state), row.status);
+    const key = projectKey(row, row.state);
+    const seen = inProject.get(key);
+    inProject.set(key, seen === undefined || seen === row.status ? row.status : "conflict");
+  }
+  const projectCategory = (target: DraftTarget, state: string) => {
+    const found = inProject.get(projectKey(target, state));
+    return found === "conflict" ? undefined : found;
+  };
+  const typeKey = (t: DraftTarget) => `${t.system}|${t.project}|${t.type}`;
+  const kinds = new Map(typeRows.map((row) => [typeKey(row), row.kind]));
+  return {
+    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personFromRow(p.id, p.name)])),
+    sprints: new Map<string, SprintRef>(sprintRows.map((s) => [s.id, s])),
+    statusOfState: (target: DraftTarget, state: string) => exact.get(exactKey(target, state)) ?? projectCategory(target, state),
+    kindOfType: (target: DraftTarget) => kinds.get(typeKey(target)),
+  };
+}
+
+/** Runs a query. Throws a ZodError when `query` isn't valid. */
+export async function runQuery(db: Db, query: Query, options: RunQueryOptions = {}): Promise<QueryResult> {
+  const plan = compileQuery(query);
+  const open = plan.includeDrafts ? await loadOpenDrafts(db) : [];
+  const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
+  const touched = draftedItemIds(open);
+
+  // An item's own id comes first, whatever the text ranks.
+  const byId = plan.text ? idMatch(plan.text) : undefined;
+  const order = plan.text
+    ? [
+        ...(byId ? [desc(byId)] : []),
+        desc(sql`ts_rank(${workItems.search}, ${textQuery(plan.text)})`),
+        desc(workItems.updatedAt),
+        asc(workItems.id),
+      ]
+    : [desc(workItems.updatedAt), asc(workItems.id)];
+
+  // A draft can move any touched item out of the results, so fetch enough to still fill the
+  // limit, and one more to tell whether anything was left out. The overlay reads descriptions.
+  const matched = await selectItems(db, plan.includeDrafts ? {} : options)
+    .where(filtersOf(plan, aroundIds, touched))
+    .orderBy(...order)
+    .limit(plan.limit + touched.size + 1);
+  const matchedIds = new Set(matched.map((row) => row.id));
+
+  if (!plan.includeDrafts || open.length === 0) {
+    const items = matched.slice(0, plan.limit).map(rowToItem);
+    return {
+      items,
+      relations: await loadRelations(db, items.map((item) => item.id)),
+      ranks: [],
+      decisions: [],
+      truncated: matched.length > plan.limit,
+    };
+  }
+
+  // Drafted items count too, even if the database wouldn't match them as they stand.
+  const missing = [...touched].filter((id) => !matchedIds.has(id));
+  const extra = missing.length > 0 ? await selectItems(db).where(inArray(workItems.id, missing)) : [];
+  const snapshot = [...matched, ...extra].map(rowToItem);
+  const overlay = overlayDrafts(
+    { items: snapshot, relations: await loadRelations(db, snapshot.map((item) => item.id)) },
+    open,
+    await overlayContext(db, { items: snapshot, drafts: open }),
+  );
+
+  // The database already vouched for matched items no draft changed. The rest get checked here.
+  const blocks = await blocksAmong(db, plan, overlay.items.map((item) => item.id));
+  const keep = overlay.items.filter((item) => {
+    const vouched = matchedIds.has(item.id) && !item.draft?.changed.length && !item.draft?.isNew;
+    return vouched || matchesQuery(item, plan, aroundIds, blocks);
+  });
+
+  // Items that only match because of a draft come first: they're what's being worked on.
+  const rank = new Map(matched.map((row, index) => [row.id, index]));
+  keep.sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1));
+  const items = keep.slice(0, plan.limit);
+
+  const ids = new Set(items.map((item) => item.id));
+  return {
+    items,
+    relations: overlay.relations.filter((r) => ids.has(r.from) || ids.has(r.to)),
+    ranks: overlay.ranks.filter((r) => ids.has(r.itemId)),
+    decisions: overlay.decisions,
+    truncated: keep.length > plan.limit,
+  };
+}

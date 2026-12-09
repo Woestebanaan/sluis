@@ -1,0 +1,37 @@
+{
+  "name": "work-planner",
+  "version": "0.56.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
+    "desktop": "pnpm --filter @planner/web build && pnpm --filter @planner/desktop start",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint . && depcruise --config .dependency-cruiser.cjs apps packages && knip",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm --filter @planner/web test:e2e",
+    "license:check": "node scripts/license-check.mjs",
+    "license:rust": "node scripts/rust-licenses.mjs",
+    "desktop:app": "pnpm --filter @planner/desktop app",
+    "release": "node scripts/release.mjs",
+    "db:generate": "pnpm --filter @planner/db db:generate",
+    "sync:check": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop sync:check",
+    "sync:verify": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop verify",
+    "fixtures:record": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop fixtures:record",
+    "eval:agent": "pnpm --filter @planner/evals eval",
+    "eval:duplicates": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/evals duplicates"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "eslint": "catalog:",
+    "knip": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
+  }
+}

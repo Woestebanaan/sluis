@@ -1,0 +1,97 @@
+import { Link } from "@tanstack/react-router";
+import { RefreshCw, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CommandMenu } from "@/components/command-menu";
+import { UpdateButton } from "@/components/update-button";
+import { Logo } from "@/components/logo";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { dateTime, timeAgo } from "@/lib/format";
+import { useSyncNow } from "@/lib/sync-now";
+import { inMacTitleBar } from "@/lib/title-bar";
+import { cn } from "@/lib/utils";
+
+function SyncStatus() {
+  const [now, setNow] = useState(() => Date.now());
+
+  // Keeps "3 min ago" honest while the page sits open.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const { loaded, last, syncing: busy, problem, sync } = useSyncNow(useCallback(() => setNow(Date.now()), []));
+  const status = busy ? "Syncing…" : last ? `Synced ${timeAgo(last, now)}` : loaded ? "Not synced yet" : "";
+
+  // One small button: the icon alone on a narrow window, with when it last synced beside it on a
+  // wide one; the tooltip and its name say both, and the time to the minute.
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {problem && (
+        <>
+          <span role="alert" className="sr-only lg:not-sr-only lg:max-w-64 lg:text-destructive">
+            {problem}
+          </span>
+          <TriangleAlert className="size-4 shrink-0 text-destructive lg:hidden" aria-hidden />
+        </>
+      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs font-normal text-muted-foreground title-bar:h-6" disabled={busy} onClick={sync} aria-label={`Sync now. ${status}`}>
+            <RefreshCw className={cn("size-4 title-bar:size-3.5", busy && "animate-spin motion-reduce:animate-none")} />
+            <span aria-live="polite" className="hidden whitespace-nowrap lg:inline">
+              {status}
+            </span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="end" className="max-w-64">
+          {problem ?? `Sync now. ${status}${last && !busy ? ` (${dateTime(last)})` : ""}`}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+/**
+ * The app's mark, the command menu's search field in the middle (command-menu.tsx: items,
+ * views, New item and the agent), and Sync now; before it, in the app's own window, Restart to
+ * update once a new version is downloaded (update-button.tsx). The views and the activity are also in the
+ * menu on the left (nav-menu.tsx), and the mark sits above it.
+ * The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
+ *
+ * In the desktop app's window on a Mac the bar is the window's title bar (lib/title-bar.ts): the
+ * window's three buttons sit where the mark was, so the mark isn't drawn, and dragging the bar
+ * anywhere but on the search field or a button moves the window (the shell's own script reads
+ * the attribute; double-clicking it zooms the window, as a title bar does).
+ */
+export function TopBar() {
+  const titleBar = inMacTitleBar();
+  return (
+    // In the desktop app's title bar on a Mac (index.css), the bar and its parts are smaller, as in code-server.
+    <header
+      data-slot="top-bar"
+      {...(titleBar && { "data-tauri-drag-region": "deep" })}
+      className="flex items-center gap-2 border-b py-2 pr-2 pl-2 sm:gap-4 sm:pr-4 md:grid md:grid-cols-[1fr_minmax(16rem,32rem)_1fr]"
+    >
+      {titleBar ? (
+        // Room for the window's three buttons, which the shell places (main.rs): they end 73 points from the left.
+        <div data-slot="window-buttons" aria-hidden className="h-full w-19 shrink-0" />
+      ) : (
+        <Link
+          to="/"
+          aria-label="sluis"
+          title="sluis"
+          className="flex size-8 shrink-0 title-bar:size-5 title-bar:rounded-md items-center justify-center overflow-hidden rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <Logo className="size-full" />
+        </Link>
+      )}
+      <CommandMenu />
+      {/* One row at every width: the search takes what the mark and the sync button leave. */}
+      <div className="flex shrink-0 items-center justify-end gap-1">
+        <UpdateButton />
+        <SyncStatus />
+      </div>
+    </header>
+  );
+}

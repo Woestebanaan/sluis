@@ -1,0 +1,44 @@
+#!/bin/sh
+# sluis's .deb, once it's installed or upgraded (PLAN.md M27, step 9e): asks, as VS Code's .deb
+# does, whether to add sluis's apt repository, and adds it when the answer is yes, the default when
+# nothing can ask. Asked once; an upgrade keeps the answer and writes the repository's file again.
+# A repository already in apt's sources some other way is left as it is.
+#
+# Tauri's .deb has no place for debconf's templates, so they come with the package's files and
+# are loaded here. DPKG_ROOT is dpkg's own: empty, unless dpkg installs into another root.
+set -e
+
+. /usr/share/debconf/confmodule
+db_x_loadtemplatefile "${DPKG_ROOT:-}/usr/share/sluis/debconf.templates" sluis
+
+REPOSITORY=https://woestebanaan.github.io/sluis/apt
+SOURCES="${DPKG_ROOT:-}/etc/apt/sources.list.d/sluis.sources"
+KEYRING=/usr/share/keyrings/sluis.asc
+
+if [ "$1" = "configure" ]; then
+  # Another source for the same repository, made by hand, say: apt would warn of it twice.
+  if grep -rqs --exclude=sluis.sources "${REPOSITORY#https://}" "${DPKG_ROOT:-}/etc/apt/sources.list" "${DPKG_ROOT:-}/etc/apt/sources.list.d"; then
+    exit 0
+  fi
+  db_input high sluis/add-repository || true
+  db_go || true
+  db_get sluis/add-repository
+  if [ "$RET" = "true" ]; then
+    mkdir -p "${DPKG_ROOT:-}/usr/share/keyrings" "${DPKG_ROOT:-}/etc/apt/sources.list.d"
+    install -m 0644 "${DPKG_ROOT:-}/usr/share/sluis/repository.asc" "${DPKG_ROOT:-}$KEYRING"
+    cat > "$SOURCES.new" <<SOURCES
+# sluis's own repository, added when sluis was installed. Remove this file, and
+# $KEYRING, to take it away; dpkg --purge sluis removes both.
+Types: deb
+URIs: $REPOSITORY
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: $KEYRING
+SOURCES
+    chmod 0644 "$SOURCES.new"
+    mv "$SOURCES.new" "$SOURCES"
+  fi
+fi
+
+exit 0

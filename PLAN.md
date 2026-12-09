@@ -1,0 +1,2999 @@
+# Work Planner: implementation plan
+
+This plan is written for Claude Code. Read `CLAUDE.md` first: its hard rules override anything
+here that seems to conflict.
+
+**Don't read this file top to bottom.** Comments in the code point here by number ("PLAN.md
+section 15", "PLAN.md milestone 13"), so the numbers never change. Find the heading with
+`grep -n '^##' PLAN.md` and read that part.
+
+| Sections | What they hold |
+|---|---|
+| 1 to 5 | What it is, the principles, the architecture, the stack, and the values only I have |
+| 6 to 8 | The domain model, the database and the two connectors |
+| 9 to 12 | The api, applying drafts, reconcile, and the worker's jobs |
+| 13, 14 | Duplicate detection and the agent with its tools |
+| 15 | The web app: routes, views, the filter bar, the agent's sidebar, drafts, editing, Settings and notifications |
+| 16 to 18 | The desktop app (where the cluster was), local development, testing and CI |
+| 19 | The milestones in a few lines each, with what is still open and the budgets they set |
+| 20 | Questions to ask me |
+
+What changed and when is in `docs/progress-log.md`. What was learned about an outside API or
+measured is in `docs/notes/`. Where a feature lives in the code is in `docs/code-map.md`.
+
+## 1. What we're building
+
+A personal planning layer over Jira Cloud and Azure DevOps Services:
+
+- **One model for both tools.** Work items (epics, features, stories, tasks, bugs) and the links
+  between them, synced into Postgres.
+- **Three views.** A graph of how items relate, a list (table), and a Kanban board. Every view is
+  a URL.
+- **Duplicates.** Items that describe the same work are found when I scan an item, between the two tools, within one
+  tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
+  I confirm or reject.
+- **An AI agent in a chat panel.** It answers questions, opens views, and drafts changes and new
+  work items. I review the drafts, change them where their item shows, and apply or discard them
+  myself.
+- **Editing.** I can edit, create, move, link and delete items directly in the app. Changes reach
+  Jira or Azure DevOps only when I click.
+
+Not in scope for now: other users, real-time collaboration, other tools (GitHub Issues, Linear),
+Jira Server/Data Center, writing anything without a human click.
+
+## 2. Principles
+
+1. Jira and Azure DevOps stay the source of truth.
+2. Only I change them, through an explicit action in the app's own window. Nothing writes in the background.
+3. The agent drafts and never writes. Drafts live locally until I apply or discard them.
+4. The setup enforces this: the agent has no tokens and no network route to anything that writes.
+5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
+   views and copied text are produced by code.
+
+## 3. Architecture
+
+```
+window (the Tauri shell) ──key made at each start──▶ api :8780 (public) ──/agent/*──▶ agent :8790 ──▶ chat model
+                                                      │  and the web build            (a second process)
+                                                      ▼                                     │
+                                         PGlite (the data folder) ◀──── api :8781 (internal) ◀┘
+                                                      ▲
+                                            jobs (pg-boss) ──▶ chat model, embeddings model
+                                                      │
+                                                      ▼
+                                       Jira, Azure DevOps (read token)
+   api :8780 apply routes ──▶ Jira, Azure DevOps (write token, only on my click)
+
+   The api's two ports, the jobs and the web build are one Node process; the agent is a second.
+```
+
+| Part | Runs in | Uses | Holds |
+|---|---|---|---|
+| the window | the shell (`apps/desktop/shell`), a process of its own | `127.0.0.1:8780`, with the key | the run's key, which it makes; no token |
+| api, public port | the backend's process (`apps/desktop`) | the database, Jira, Azure DevOps, the agent | both settings keys, handed to the settings and apply routes alone |
+| api, internal port | the backend's process | the database: read and draft | the first settings key (the models' settings), the agent's token |
+| jobs (the worker's) | the backend's process | the database, Jira and Azure DevOps (reading), the chat and embeddings models | the first settings key, not the write tokens' |
+| agent | a second process (`apps/desktop/src/agent-process.ts`) | the internal port, the chat model | the agent's token, made at each start |
+| chat model, embeddings model | any server with OpenAI's API that I name under Settings, AI | | |
+
+The api listens on two ports, both on 127.0.0.1 (`PORT` and `INTERNAL_PORT`):
+
+- **8780, public**: answers only what carries the key made at each start (section 9,
+  "Authentication"). Queries, drafts, apply, direct edits, live events, the web build, and
+  `/agent/*`, passed on to the agent with its token.
+- **8781, internal** (agent only): read and propose routes, nothing that applies. Requires the
+  `x-agent-token` header, a token the backend makes at each start and gives the agent alone.
+
+The tools' tokens are saved on the settings page and kept in the database (M24), each sealed with
+a key from the data folder: `settings.key` for the read tokens and the models' keys, `write.key`
+for the write tokens. The public port's settings and apply routes hold both; the jobs and the
+internal port hold the first alone, so no job can open a write token; the agent holds neither, and
+gets only the chat model from the internal port. The agent runs as the same user, though, so what
+keeps it from the keys' files is its code, which `.dependency-cruiser.cjs` and the tests hold
+(`docs/notes/desktop.md`, "The agent as a second process"). Section 16 has the rest of the app.
+
+From M3 to M26 the same parts ran in a Kubernetes cluster instead: web, api, agent and worker as
+Deployments behind a sign-in, on a Postgres server, each workload let through to what it
+needed by NetworkPolicies. It went in M27 (section 16).
+
+## 4. Stack and licenses
+
+Only open-source libraries (see `CLAUDE.md`, rule 5). Pin exact versions when you install.
+
+| Area | Libraries | License |
+|---|---|---|
+| Monorepo | pnpm workspaces, TypeScript, tsx | MIT, Apache-2.0, MIT |
+| Frontend | React, Vite, @tanstack/react-router, @tanstack/react-query, @tanstack/react-table, @tanstack/react-virtual, @tanstack/react-form | MIT |
+| UI | shadcn/ui (CLI-installed components), Radix UI, Base UI (the toasts only), cmdk, Tailwind CSS, lucide-react, react-day-picker (shadcn's Calendar, for the date fields; it brings date-fns and @date-fns/tz) | MIT, MIT, MIT, MIT, MIT, ISC, MIT |
+| Board dragging | @dnd-kit/react (with @dnd-kit/dom, abstract and collision) | MIT |
+| Graph | @xyflow/react (React Flow), @dagrejs/dagre | MIT, MIT |
+| AI | @tanstack/ai, @tanstack/ai-openai (OpenAI-compatible adapter), @tanstack/ai-react | MIT |
+| MCP | @modelcontextprotocol/sdk | MIT |
+| API | hono, @hono/node-server, zod | MIT |
+| Database | drizzle-orm, drizzle-kit | Apache-2.0; confirm drizzle-kit with the license check |
+| Database in a folder | @electric-sql/pglite, @electric-sql/pglite-pgvector: PostgreSQL in the process, for the desktop app and the tests (M25, M27) | Apache-2.0 |
+| The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 384 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
+| Jobs | pg-boss | MIT |
+| Markdown conversion | turndown (HTML to Markdown), marked (Markdown to HTML), react-markdown and remark-gfm (showing descriptions, with raw HTML off) | MIT |
+| Testing | vitest, @playwright/test (writer tests use a scripted fetch instead of msw, like the reader tests) | MIT, Apache-2.0 |
+| Lint | eslint, typescript-eslint, dependency-cruiser, knip (unused code and dependencies, M27) | MIT, ISC for knip |
+| Observability | @opentelemetry/* | Apache-2.0 |
+| Model server | llama.cpp, or any server with OpenAI's API; not part of sluis, which only calls it | MIT |
+| Models | Qwen3.8 27B (chat), Qwen3-Embedding 0.6B (embeddings) | verify the chat model's license; embeddings: Apache-2.0 |
+
+Atlassian Document Format (ADF) to and from Markdown is our own small converter,
+`packages/connectors/src/jira/adf.ts`, for the node types we use (paragraph, heading, lists, code,
+links, text marks), not a library.
+
+## 5. Inputs I need to provide
+
+What I set, in `.env` for `pnpm dev` and the tools beside it, or in the shell for `pnpm desktop`.
+The app the shell starts takes none of them: the shell sets what it needs. `.env.example` has the
+common ones; the README's Getting Started says where each value comes from.
+
+| Variable | Used by | Example |
+|---|---|---|
+| `CONNECTORS_MODE` | the backend, the tools beside it | `fixtures` (recorded data, and a pretend tool for edits) or `live` |
+| `SLUIS_DATA_DIR` | the backend, the tools beside it | the data folder: the database, `settings.key` and `write.key`, with the copy kept before an update beside it. `pnpm dev`'s is `.sluis-dev` in the repository; `pnpm desktop`'s `~/.local/share/sluis` (`XDG_DATA_HOME`); the Mac's app keeps its own in its container |
+| `PORT`, `INTERNAL_PORT`, `AGENT_PORT` | the backend | `8780`, `8781`, `8790`, on 127.0.0.1 |
+| `SLUIS_KEY` | the backend | the run's key, when whatever starts sluis makes it (the shell does); 32 characters or more. Without it sluis makes one and prints the address with it |
+| `SLUIS_AGENT` | the backend | `off` leaves the agent out |
+| `SLUIS_STOP_WITH_STDIN` | the backend | `true`: stop when standard input closes, for an app that starts it and holds the other end |
+| `SLUIS_HOSTS` | the backend | another name the requests may give as their host, for a tunnel |
+| `SYNC_DONE_DAYS` | the jobs | `90` (the default), or `all`: how long a finished item keeps being synced |
+| `MAPPING_CONFIG` | the jobs | optional, and only to bring an earlier installation's `mapping.yaml` along: saved to the settings page once, when no mapping is saved there |
+| `TZ` | the backend | the jobs' times are in the machine's time zone; this overrides it |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the backend, the agent | optional: traces and metrics over OTLP/HTTP. Without it nothing leaves the machine |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the other standard `OTEL_*` | the backend; the agent takes only the endpoint and `OTEL_LOG_LEVEL` | optional (`docs/notes/observability.md`) |
+| `LOG_FORMAT` | the backend, the agent | `json` or `text` |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `EMBED_BASE_URL`, `JUDGE_REASONING_EFFORT` | `pnpm eval:agent`, `pnpm eval:duplicates` | the models to measure with; the app itself takes its models from Settings |
+
+The agent's own variables (`API_INTERNAL_URL`, `AGENT_INTERNAL_TOKEN`, `AGENT_HOST`, `AGENT_PORT`,
+`APP_URL`, `AGENT_STOP_WITH_STDIN`) are set by the backend when it starts it, with the token made
+at that start; nobody types them. Until M27 the cluster's services also took `DATABASE_URL`,
+`SETTINGS_KEY`, `SETTINGS_WRITE_KEY` and the sign-in and push variables.
+
+Not variables any more (M24): which tools are read (Jira's address, account and projects; Azure
+DevOps's organization and projects), their read and write tokens with the day each runs out, the
+chat model (address, key, name, the agent's effort and the duplicate judge's), the embeddings model (address, key, name) and whether duplicate
+detection runs. I enter those on the settings page, and the services read them from the database.
+
+The field mapping is on the settings page too, since 2026-12-04 (it was a file, `mapping.yaml`,
+mounted from a ConfigMap): per connected tool, the story points, sprint, rank and date fields,
+kinds by type name, priorities, what Resolved means, and the Jira and Azure DevOps boards to read
+placements from. Nobody copies a field id: before a tool's first read the worker looks in it
+(the reads `pnpm sync:check` does), keeps what the tool offers for the page to pick from, and
+fills that tool's part in; no board is switched on for me. What I save on the page counts, and
+a part that's there is never filled in again. A tool whose part couldn't be filled in (no field
+named like story points, a token that can't read the field list) isn't read until I fill it in,
+and its jobs say so with where. Saving the mapping starts a full sync. A tool's part goes with
+its connection. `config/mapping.example.yaml` shows the shape, and a `mapping.yaml` from before
+is saved to the page once, when no mapping is saved (`MAPPING_CONFIG`, or the data folder's
+`mapping.yaml`). The model is `packages/core/src/mapping.ts`.
+
+## 6. Domain model (`packages/core`)
+
+All ids are prefixed by tool: `jira:SHOP-14`, `ado:1207`.
+
+```ts
+export type Source = "jira" | "azure-devops";
+export type Kind = "epic" | "feature" | "story" | "task" | "bug";
+export type StatusCategory = "todo" | "in_progress" | "done";
+
+export interface Person { id: string; name: string; email?: string }  // id: lowercased email when known
+
+export interface WorkItem {
+  id: string;
+  kind: Kind;
+  title: string;
+  description?: string;            // Markdown, converted from ADF (Jira) or HTML (Azure DevOps)
+  status: StatusCategory | "removed";
+  parentId?: string;
+  assignee?: Person;
+  priority?: 1 | 2 | 3 | 4;
+  sprint?: { id: string; name: string };
+  rank?: string;                   // opaque; comparable only within one tool
+  estimate?: { points?: number; remainingHours?: number };
+  labels: string[];                // Jira labels, Azure DevOps tags
+  startDate?: string;              // a calendar day, "2026-11-19" (M20): never a moment
+  endDate?: string;                // Azure DevOps' Target Date (else Due Date, Finish Date), Jira's due date
+  createdAt: string;
+  updatedAt: string;
+  source: {
+    system: Source;
+    project: string;
+    externalId: string;            // "SHOP-14" | "1207"
+    url: string;
+    type: string;                  // "Story", "User Story"
+    state: string;                 // "In Review", "Active"
+    revision: string;              // Jira: updated timestamp; Azure DevOps: rev number
+  };
+}
+
+export type RelationType = "relates" | "blocks" | "duplicates" | "clones" | "tests" | "link";
+
+export interface Relation {
+  from: string;
+  to: string;                      // item id, or URL when type is "link"
+  type: RelationType;
+  comment?: string;
+  source: { system: Source | "app"; rawType: string; linkId?: string };
+}
+```
+
+Each relation is stored once in a fixed direction ("from blocks to"). Undirected types store
+sorted ends. Parent/child is `WorkItem.parentId`, not a relation.
+
+### Drafts
+
+Every change, from me or the agent, is a draft first. Direct edits create a draft and apply it in
+the same request.
+
+```ts
+export interface EditableFields {
+  title?: string;
+  description?: string;            // Markdown
+  type?: string;                   // another type in the item's project (M19); with a state of it, unless its state is one. Not on a create
+  state?: string;                  // a real state/status name in the target project's workflow
+  assigneeId?: string | null;
+  priority?: 1 | 2 | 3 | 4;
+  sprintId?: string | null;
+  labels?: string[];
+  points?: number | null;
+  parentId?: string | null;
+  startDate?: string | null;       // planning dates as days (M20); null clears
+  endDate?: string | null;
+}
+
+export type DraftOp =
+  | { kind: "update"; itemId: string; fields: EditableFields }
+  | { kind: "move"; itemId: string; boardId: string; column: string }
+  | { kind: "rank"; itemId: string; beforeId?: string; afterId?: string }
+  | { kind: "create"; tempId: string; target: { system: Source; project: string; type: string }; fields: Omit<EditableFields, "type"> & { title: string } }  // tempId: the api gives it, new:<draft id>; its type is the target's
+  | { kind: "delete"; itemId: string }
+  | { kind: "add-link"; relation: Relation }
+  | { kind: "remove-link"; relation: Relation }
+  | { kind: "local-link"; relation: Relation }          // stored only in this app: a cross-tool link, or a confirmed duplicate no tool can hold
+  | { kind: "duplicate-decision"; pairId: string; decision: "same" | "different" }
+  | { kind: "add-comment"; itemId: string; body: string }                // Markdown; posted when I click Comment
+  | { kind: "add-attachment"; itemId: string; file: AttachmentFile };    // a file stored here; sent when I add it
+
+// A create also carries `attachments?: AttachmentFile[]`: files stored here, attached once Apply creates the item.
+// AttachmentFile is { id: "att_…", name, size, contentType }; its bytes stay in attachment_files until the tool has it.
+
+export type DraftState = "open" | "applied" | "discarded" | "failed" | "out_of_date";
+
+export interface Draft {
+  id: string;
+  batchId: string;                 // one agent turn or one UI action
+  author: "agent" | "me";
+  createdAt: string;
+  reason: string;                  // why; shown in the panel and in copied text
+  op: DraftOp;
+  baseRevision?: string;           // source.revision when drafted, for conflict checks
+  state: DraftState;
+  error?: string;
+  appliedChangeId?: string;
+}
+```
+
+`local-link` and `duplicate-decision` apply locally (no tool call) when I click Apply. Everything else needs the apply path in section 10.
+
+### Views and queries
+
+```ts
+export interface Query {
+  sources?: Source[];
+  projects?: string[];
+  kinds?: Kind[];
+  status?: (StatusCategory | "removed")[];
+  assigneeIds?: string[];
+  sprintIds?: string[];
+  labels?: string[];               // tags as written (M17): items with any of them
+  labelsMatch?: "any" | "all";     // "all": items with every one of labels
+  unlabeled?: boolean;             // items without tags; with labels, those or these
+  text?: string;                   // full-text over title and description, each word inside a title, or an item's own id
+  parentId?: string;               // direct children
+  around?: { id: string; depth: 1 | 2 | 3; links?: EdgeType[] };   // neighborhood traversal
+  updatedSince?: string;
+  includeDrafts?: boolean;         // overlay open drafts (ghost changes, draft items); the web app's views send true unless "Show drafts" is off
+  drafted?: boolean;               // only items an open draft changes or creates; turns includeDrafts on
+  limit?: number;                  // default 500
+  also?: {                         // exceptions (M21): what shows whatever the filters say
+    ids?: string[];                //   these items
+    childrenOf?: string[];         //   the children of these: an item's, or a graph group's ("group:jira:bug")
+  };
+  where?: Where;                   // conditions the fields above can't say (M22): or between fields, not, brackets
+}
+
+// One condition, or conditions joined; an item passes `where` and every field above.
+export type Where = { and: Where[] } | { or: Where[] } | { not: Where } | Condition;
+
+export type EdgeType = "parent" | Exclude<RelationType, "link"> | "possible-duplicate";
+
+export type ViewSpec =
+  | { view: "graph"; query: Query; focus?: string }
+  | { view: "board"; query: Query; groupBy?: "none" | "source" | "project" | "assignee" | "parent" | "priority" }
+  | { view: "list"; query: Query; columns?: string[]; sort?: { field: string; dir: "asc" | "desc" }[]; groupBy?: string }
+  | { view: "plan"; query: Query; focus?: string; zoom?: "week" | "month" | "quarter"; criticalPath?: boolean; hideSprints?: boolean; allItems?: boolean };
+```
+
+`Query` also has `planned` (M20): only items with a start or end date, or in a sprint that has dates.
+
+An item shows when it passes the filters (the flat fields and `where`) or is an exception
+(`also`), and it isn't removed. An exception beats every filter, the words, `around`, `drafted`
+and `planned`; it doesn't beat `parentId`, `limit` or the tree's `hideDone`. `where` is at most 50
+conditions, 4 deep; a condition is a field (`tool`, `project`, `kind`, `status`, `assignee`,
+`sprint`, `tag`, `id`, `parent`, `text`, `updated`, `start`, `end`, `drafted`, `planned`,
+`blocked`, `blocking`) with values, or without a value (`empty`). `start` and `end` are the first
+and the last day of the item's bar on the plan chart (`planSpan`: its own dates, or its sprint's
+when it has none), compared with a day. `blocked` is the details' "Blocked by 1 open item": an
+item that isn't done blocks it; `blocking` is an item that isn't done and blocks one that isn't
+done. Both go by the links the tools and this app hold, so a link that's only drafted doesn't
+count yet. `not` holds wherever the condition doesn't, an empty field included. The query
+line (section 15) reads and writes all of it as text (`packages/core/src/query-text.ts`,
+`docs/notes/query-language.md`). The agent's tools take the flat fields and `also`, and `where` as
+that text (`agentQuerySchema`, section 14).
+
+These are zod schemas in `packages/core/src/schemas.ts` with the types derived from them, so
+the web app's route search params, the api, and the agent's `show_view` tool share one definition.
+
+## 7. Database (`packages/db`)
+
+Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `raw jsonb`, `synced_at`, `removed_at` |
+| `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`), `valid_to`, `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
+| `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
+| `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
+| `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
+| `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
+| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name` |
+| `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
+| `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
+| `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
+| `placements` | computed card positions | `item_id`, `board_id`, `column`, `done_half` |
+| `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
+| `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
+| `drafts` | everything proposed or applied | columns from `Draft`; `op jsonb`; index on `state` |
+| `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
+| `local_links` | cross-tool links | same shape as `relations` with `source_system = 'app'` |
+| `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
+| `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(N)` (N from the embeddings model), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
+| `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
+| `app_settings` | settings every device shares (app data: the api writes it) | `key` pk (`job-schedules`: when the scheduled jobs run, section 12), `value jsonb`, `updated_at` |
+| `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
+| `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
+| `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
+
+Full-text: a generated `tsvector` column on `work_items` over title and description with a GIN index.
+Words inside titles ("northgate" in "NorthGateDock"): `ILIKE` on the title with a `pg_trgm` GIN index
+(migration 0014; `pg_trgm` is trusted, so the migrations' role creates it).
+
+## 8. Connectors (`packages/connectors`)
+
+Each tool has a `reader.ts` (used by the worker) and a `writer.ts` (used only by the api's apply
+routes), plus a `map.ts` that turns raw responses into `WorkItem` and `Relation`. Validate every
+response with zod. Record real responses (with tokens and personal data scrubbed) as fixtures for
+tests.
+
+Shared HTTP client: retries on 429 and 503 using the `Retry-After` header, exponential backoff
+otherwise, max 5 attempts, and a per-tool concurrency limit (start with 4).
+
+### Jira Cloud (REST API v3 and Agile API 1.0)
+
+Auth: Basic `email:token`. A scoped API token must call `https://api.atlassian.com/ex/jira/<cloudId>`
+instead of the site URL; find the cloud id at `https://<site>.atlassian.net/_edge/tenant_info`.
+
+Reader:
+- Changed issues: `POST /rest/api/3/search/jql` per project with JQL
+  `project = "X" AND updated >= "-<minutes>m" ORDER BY updated ASC`, paginated with `nextPageToken`.
+  A relative time, because JQL reads absolute dates in the token owner's time zone
+  (`docs/notes/jira-read-api.md`). Request the fields you map (summary, description, status,
+  issuetype, project, parent, assignee, priority, labels, created, updated, issuelinks, timeestimate,
+  duedate, the story points, sprint and rank custom fields, and the start date one when
+  the mapping names it).
+- Planning dates (M20): `duedate` is the end, `jira.startDateField` the start; both are plain days
+  (`docs/notes/dates.md`).
+- Kinds: `GET /rest/api/3/issuetype` (or per project) for `hierarchyLevel`, overridden by the mapping.
+- Status category comes with each status (`statusCategory.key`: `new`, `indeterminate`, `done`).
+- Links come in `issuelinks` with `type.name`, `inward`/`outward` labels and `inwardIssue`/`outwardIssue`.
+  Map "Blocks", "Duplicate", "Relates", "Cloners" to our types; anything else to `relates` with `rawType`.
+- Remote links (`GET /rest/api/3/issue/{key}/remotelink`) only for items that have a local cross-tool link.
+- Boards: `GET /rest/agile/1.0/board/{id}/configuration` for columns and their statuses.
+- Sprints: `GET /rest/agile/1.0/board/{id}/sprint`.
+- Deleted issues don't show up in search. The nightly full sync marks anything it no longer finds
+  as `removed`.
+
+Writer:
+- Update fields: `PUT /rest/api/3/issue/{key}` (description as ADF). Planning dates (M20) as plain
+  days: `duedate`, and the start in `jira.startDateField`.
+- Change status: `GET /rest/api/3/issue/{key}/transitions`, pick the transition whose target
+  status matches; if none exists, fail with "Jira's workflow has no transition from X to Y".
+- Change type (M19): `PUT /rest/api/3/issue/{key}` with only `issuetype: { name }`, then the other
+  fields and the status as above, on the issue with its new type. Jira takes it when both types are
+  subtasks or neither is, and the new type's workflow has the issue's status; a draft that breaks
+  the second is refused before it's stored, and either refusal says to use Jira's Move instead.
+  The bulk move API (`POST /rest/api/3/bulk/issues/move`), which maps statuses, isn't used: it
+  runs as a task to poll, needs the global Bulk change permission, and is an early version
+  (`docs/notes/jira-write-api.md`).
+- Move on a board: take the statuses mapped to the target column in the board configuration and
+  run the transition that reaches the first of them. Jira stores no column on the issue.
+- Create: `POST /rest/api/3/issue` (project, issue type, summary, description, parent).
+- Links: `POST /rest/api/3/issueLink`; delete with `DELETE /rest/api/3/issueLink/{id}`.
+  Inward and outward direction: `docs/notes/jira-links.md`.
+- Cross-tool link to an Azure DevOps item: `POST /rest/api/3/issue/{key}/remotelink`.
+- Rank: `PUT /rest/agile/1.0/issue/rank` with `rankBeforeIssue` or `rankAfterIssue`.
+- Delete: `DELETE /rest/api/3/issue/{key}`. Permanent; the UI must confirm first.
+- After any write, return the fresh issue so the api can re-sync it.
+
+### Azure DevOps Services (REST API 7.1)
+
+Auth: Basic with an empty username and the PAT as password.
+
+Reader:
+- Changed items: `POST https://dev.azure.com/{org}/{project}/_apis/wit/wiql?api-version=7.1&timePrecision=true`
+  with `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > <lastId> AND [System.ChangedDate] > '<cursor>' ORDER BY [System.Id]`
+  and `$top=20000`, repeated from the last id: WIQL refuses more than 20,000 results at once.
+  Without `timePrecision=true`, WIQL compares dates by day. The cursor never passes the query's
+  `asOf` (`docs/notes/ado-read-api.md`).
+- Details: `POST /_apis/wit/workitemsbatch?api-version=7.1` in chunks of 200 ids with
+  `$expand: "relations"`. `$expand` and `fields` can't be combined, so this returns all fields;
+  keep the ones you map and store the rest in `raw`.
+- Kinds: `GET /{project}/_apis/wit/workitemtypecategories` (Epic, Feature, Requirement, Task,
+  Bug categories), overridden by the mapping.
+- State categories: `GET /{project}/_apis/wit/workitemtypes/{type}/states` (Proposed, InProgress,
+  Resolved, Completed, Removed). Resolved counts as `in_progress` unless the mapping says otherwise.
+- Relations: `System.LinkTypes.Hierarchy-Reverse` gives the parent. `Dependency-Forward/Reverse`
+  maps to blocks, `Related` to relates, `Duplicate-Forward/Reverse` to duplicates,
+  `Microsoft.VSTS.Common.TestedBy-Forward/Reverse` to tests, `Hyperlink` and `ArtifactLink` to link.
+- Boards: `GET /{project}/{team}/_apis/work/boards/{board}?api-version=7.1` for columns, their
+  state mappings, and `fields.columnField` and `fields.doneField`, the per-board field names that
+  hold each item's column and done flag. The tools' swimlanes aren't read.
+- Iterations: `GET /{project}/{team}/_apis/work/teamsettings/iterations`.
+- Planning dates (M20): the start is `azureDevOps.startDateField` (StartDate), the end the first
+  of `endDateFields` that's set (TargetDate, DueDate, FinishDate). Azure DevOps stores a picked day
+  as its midnight where the person is, in UTC, so each is read as the day it is in
+  `azureDevOps.timeZone` (Europe/Amsterdam unless set): `dayInTimeZone` in `packages/core/src/dates.ts`,
+  `docs/notes/dates.md`.
+
+Writer:
+- Update: `PATCH /_apis/wit/workitems/{id}?api-version=7.1` with `application/json-patch+json`.
+  Always start with `{ "op": "test", "path": "/rev", "value": <baseRevision> }` so a stale draft
+  fails instead of overwriting someone's change. A planning date (M20) goes in as its day's
+  midnight in `azureDevOps.timeZone`, in UTC, on the field the item reads it from
+  (`docs/notes/dates.md`, "Writing").
+- Move on a board: set the board's column field and `System.State` to the column's mapped state
+  in one patch; for split columns also set the done field.
+- Change type (M19): `System.WorkItemType` and `System.State` in the same patch, after the
+  revision test, as Microsoft's "Change work item type" example. The state is the drafted one, or
+  the one the item has, which the new type has too. The description and points go to the new
+  type's fields; a description drafted elsewhere moves along (a bug's Repro Steps become a task's
+  Description and back), so the form shows what the app showed (`docs/notes/ado-write-api.md`).
+- Create: `POST /_apis/wit/workitems/${type}?api-version=7.1`, with a parent relation if given.
+- Links: add with `{ "op": "add", "path": "/relations/-", ... }`. Remove by index:
+  read the item, find the relation's index, then patch `remove /relations/{index}` with the rev test.
+- Cross-tool link to a Jira issue: a `Hyperlink` relation with a comment.
+- Rank: `PATCH /{project}/{team}/_apis/work/workitemsorder` with `previousId`/`nextId`.
+  The api-version and body: `docs/notes/ado-reorder.md`.
+- Delete: `DELETE /_apis/wit/workitems/{id}?api-version=7.1` without `destroy`. The item goes to
+  the Recycle Bin and can be restored.
+- Descriptions are HTML: convert Markdown to HTML on write and HTML to Markdown on read.
+
+## 9. The api (`apps/api`)
+
+Hono on Node, in the desktop app's process. Two listeners on 127.0.0.1: `:8780` public and `:8781`
+internal (`PORT` and `INTERNAL_PORT`).
+
+### Authentication
+
+- Public port: the api itself asks nobody who they are. In the desktop app its checks stand in
+  front of it (M25, `apps/desktop/src/desktop.ts`): the request names the app's own host, carries
+  the key made at each start, and comes from the app's own page; anything else gets a 401 that
+  says to open sluis from its app. In `pnpm dev`, Vite stands in front and adds the key of its
+  run (section 17). Until M27 (step 2, 2026-12-08) the cluster's api checked the sign-in's
+  token here instead.
+- Internal port: requires `x-agent-token`, the token the backend makes at each start and gives the
+  agent alone (`AGENT_INTERNAL_TOKEN` in the agent's environment). It serves only the routes
+  listed under "Internal" below. Write tokens are never used by any internal route.
+
+### Public routes (`:8780`)
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/query` | Run a `Query`, return items and relations (with drafts overlaid when asked) |
+| `POST /api/count` | How many items a `Query` finds and how many there are in all: what the browser tells the agent about a view it opened (section 14) |
+| `GET /api/items/:id` | One item with links, history, drafts and duplicate candidates. A draft item's tempId (`new:<draft id>`) gets the item its draft makes, with its draft mark; once applied, the item it became |
+| `GET /api/activity?before=&search=` | What happened to every item, newest first, a page at a time: changes made from here, versions the sync stored (with the job that stored each and who changed it in the tool), drafts that went nowhere; drafts waiting for me on the first page. `search` keeps the entries about items whose id starts with it or whose title has all its words, and new items' drafts by their title |
+| `GET /api/jobs` | The worker's jobs for Settings: the schedules and their time zone (this machine's), and per job whether it runs now, how many runs wait, its last finished run and when its schedule starts it next |
+| `PUT /api/jobs/schedules` | Change when the scheduled jobs run (section 12): saved in `app_settings`, then put in pg-boss. Read-only work only |
+| `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
+| `GET /api/settings` | The connections and AI as Settings shows them (M24): whether AI is on, the models, everything but the secrets, and of each token and key only whether one is saved. Also whether this api can seal a token (it has the keys) and whether it runs on sample data |
+| `PUT /api/settings/jira`, `PUT /api/settings/azure-devops` | Save a connection, with whichever tokens come along (text replaces the saved one, `null` removes it, left out keeps it), all or nothing. 400 says what's wrong and at which fields; 409 when a token can't be sealed, or the Azure DevOps organization would change while the first one's items are stored. Then the writers follow, a first read is queued, and `settings.changed` goes to every open page. Changes nothing in a tool |
+| `DELETE /api/settings/jira`, `DELETE /api/settings/azure-devops` | Take a connection away, with both its tokens |
+| `PUT /api/settings/ai` | Save AI: whether it's on (`enabled`, off until I turn it on; 400 at `chat.baseUrl` when it's on without a chat model), the chat model and the embeddings model (each with its key, as a token above), and whether duplicate detection runs. Off keeps the models |
+| `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address it was saved with only. 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
+| `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
+| `PUT /api/settings/me` | Who I am in a tool (`{ tool, personId }`): a person the sync has seen, or `null` to go by the read token's owner, whom the sync found. Decides `meta.me`, the agent's "me" and the notifications; changes nothing in a tool |
+| `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
+| `POST /api/tree/level`, `/levels`, `/reveal`, `/search` | The graph, one level at a time (section 15, "Views"); with `spans`, the Planning view's outline |
+| `POST /api/plan/critical-path` | The Planning view's critical path over every planned item the filters match (M20) |
+| `POST /api/board`, `/api/board/pages` | The board, a cell at a time |
+| `POST /api/board/reveal` | Where the selected item's card is on the board (lane, column, cards and lanes before it), or why it isn't there |
+| `POST /api/list`, `/api/list/pages` | The list, a page at a time |
+| `POST /api/items/:id/draft` | An edit in the details, put into the drafts that wait for the item (section 15, "Editing directly"). Changes drafts only |
+| `POST`, `GET /api/items/:id/duplicates/scan` | Queue a scan of one item for duplicates, and how it's going (section 13) |
+| `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people, token expiry dates, which tools are writable, which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
+| `GET /api/tags` | The tags in use (M17): each project's tags with how many items have them (open ones apart) and the color most boards give them, most used first |
+| `GET /api/drafts`, `GET /api/drafts/:id` | Drafts with filters (state, batch, author), or one, with their words, a diff and the items they name |
+| `POST /api/drafts` | Drafts I make by hand ("Save as draft"), checked like the agent's, stored as one batch |
+| `PATCH /api/drafts/:id` | Change a draft that waits; a failed or out-of-date one opens again. The web app uses it for a draft item, edited in its details (the form that edited any draft went after v0.49.3) |
+| `POST /api/attachments` | Store one file I add (multipart, field `file`, at most 25 MB) until a draft sends it; says how drafts name it. No tool changes |
+| `GET /api/attachments/:id` | A stored file, for its link in the details: sandboxed, and anything but images, PDFs, plain text, audio and video downloads |
+| `POST /api/drafts/:id/discard` | Discard one draft |
+| `POST /api/drafts/apply` | Apply selected drafts (section 10) |
+| `POST /api/edits` | Direct edit from the UI: create a draft from my change and apply it right away |
+| `POST /api/changes/:id/revert` | Create the draft that undoes an applied change; the Revert button applies it right after (section 10) |
+| `POST /api/duplicates/:pairId/decision` | Same work / not the same: creates and applies the local drafts, and for "same" in one tool drafts the tool's Duplicate link for me to apply (section 13) |
+| `POST /api/sync` | "Sync now": queue a poll for all projects |
+| `GET /api/events` | Server-sent events: sync finished, drafts changed, apply results |
+| `GET /api/chats` | The agent's conversations, newest first (30), without their messages |
+| `GET /api/chats/:id` | One conversation with its messages |
+| `PUT /api/chats/:id` | Save a conversation whole (title and messages, at most 2 MB) |
+| `DELETE /api/chats/:id` | Delete a conversation |
+| `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
+| `GET /api/push/devices` | The devices that get notifications, without their addresses or keys (M16) |
+| `POST /api/push/devices` | Turn notifications on for this browser's subscription, or again; `replaces` moves a device's settings to a subscription the browser replaced. Only push services' addresses |
+| `PATCH /api/push/devices/:id` | A device's kinds, comment preview or name |
+| `DELETE /api/push/devices/:id` | Remove a device: it gets no more |
+| `POST /api/push/devices/:id/test` | Queue a test notification for that device |
+
+### Internal routes (`:8781`, agent only)
+
+| Method and path | What it does |
+|---|---|
+| `POST /internal/query` | Same as the public query, results trimmed to compact rows. Its `where` is text (M22): the api reads it with every person and sprint it knows, and a mistake comes back in words |
+| `POST /internal/count` | How many items a query finds, in all and per group (`{ query, groupBy?, measure?, order?, limit? }`): counted in Postgres over every item, for `count_work_items` (M23) |
+| `GET /internal/items/:id` | One item, compact, with what blocks it and what it blocks said outright (`blockedBy`, `blocks`). A draft item (`new:…`) is read from the draft that makes it |
+| `POST /internal/traverse` | Neighborhood around an item |
+| `POST /internal/analyze` | Scan one item for duplicates, as Scan for duplicates does, wait for the judge (at most 45 s) and answer with its pairs; a note when the scan failed or is still running |
+| `GET /internal/drafts` | The drafts that wait (open or failed), compact, oldest first, at most 50; `?item=<id>` for those that change or name one item |
+| `POST /internal/drafts` | Create drafts (author `agent`) in one batch per agent turn |
+| `PATCH /internal/drafts/:id` | Change a draft that waits, mine or the agent's (`DraftEdit`: fields to set or take out, the type, the reason); it keeps its author and still waits for me to apply it |
+| `GET /internal/meta` | Projects, types, states and people, and who's asking (`me`, whom the settings page names), for the agent's system prompt |
+| `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
+| `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
+| `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
+
+There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
+a device or sending a notification.
+
+### Live updates
+
+The api runs `LISTEN planner_events`. The worker and the apply path `NOTIFY` with a small JSON
+payload. The api forwards events to browsers on `/api/events`; the web app invalidates the
+matching TanStack Query keys.
+
+## 10. Applying drafts
+
+`POST /api/drafts/apply { draftIds: string[] }` processes drafts one at a time, in the order they
+were created, and returns a result per draft. There is no transaction across Jira and Azure DevOps.
+
+For each draft:
+1. Skip if it isn't `open` (or `failed`, to retry).
+2. Local ops (`local-link`, `duplicate-decision`): write to Postgres, mark `applied`, done.
+3. Re-read the item from the tool. If its revision differs from `baseRevision`, return
+   `{ status: "conflict", current, draft }` without writing. The UI shows the difference and lets me
+   apply anyway (which refreshes `baseRevision`) or discard. The item just read is stored in the snapshot
+   then too, as the re-sync after this apply, so the page and a discard show what the tool has.
+4. Translate the op to writer calls (section 8). For `create`, record the new external id. No
+   draft can name a draft item, so nothing else waits for it; drafts stored before that rule
+   still have its `tempId` replaced in their batch.
+5. On success: insert `applied_changes` (before, after, tool response), mark the draft `applied`,
+   re-sync the item into the snapshot, `NOTIFY`. An `add-link` also drops this app's own copy of the
+   link it added (for duplicates, either way round), so it can't linger behind the tool's.
+6. On failure: mark the draft `failed` with the tool's error message in plain words. The draft
+   stays visible so I can change it in the item's details and retry.
+
+Revert: `POST /api/drafts/apply` is the only way to change a tool, so revert is a new draft. The
+"Revert" button on an applied change creates the inverse draft from `applied_changes.before`
+(status back, link removed, field restored) and applies it straight away: clicking Revert is my
+explicit action, like Save. If the tool refuses, the draft waits with its reason for me to retry
+or discard. Its reason ("Revert: …") only says what it does, so the activity doesn't show it as a
+"Why". Deletes can't be reverted in Jira;
+in Azure DevOps, show a note that the item is in the Recycle Bin.
+
+Delete safety: the UI offers "Close" (move to a done or removed state) as the default action and
+puts "Delete" behind an in-page confirmation that names the tool and says whether it can be undone.
+
+Same origin: every request on the public port that isn't a GET must come from the app's own page.
+`Sec-Fetch-Site` has to be `same-origin` (or `none`), or, from a browser that only sends `Origin`,
+that has to match the host. Access's cookie goes along on requests other sites start, so the JWT
+check alone can't tell them apart. The desktop app's cookie, which carries the key made at that
+start, is `SameSite=Strict`, and the same check runs behind it (M26).
+
+Writes aren't retried the way reads are: a create that timed out may have happened. Only 429 is.
+
+## 11. Drafts and reconcile
+
+- Each agent turn creates one `draft_batch`. Each UI action that produces drafts (for example
+  "confirm 3 duplicates") also gets one. A draft that waits is applied, discarded or edited one at
+  a time, where it shows: its item's activity, or a draft item's details. Applied changes are
+  undone with Revert; there is no rewind of a whole batch.
+- Views with drafts on compute the state as snapshot plus open drafts, in order. Draft items
+  (`create`) appear with a "Draft" badge and a dashed outline.
+- After each sync, the worker reconciles open drafts:
+  - the tool now matches the draft → `applied` (someone did it by hand),
+  - the item's revision changed and the draft no longer fits → `out_of_date`,
+  - the item was removed → `out_of_date` with a reason.
+
+## 12. Worker (`apps/worker`)
+
+pg-boss on the same database: PGlite, in the desktop app's process (M25). Jobs:
+
+| Job | When | What |
+|---|---|---|
+| `sync.poll` | every 2 minutes (by default; Settings changes it), and on "Sync now" | Read items changed since the cursor per project, leaving out work finished more than `SYNC_DONE_DAYS` ago (90 by default); upsert snapshot and versions; advance the cursor to the latest `updated` seen minus 1 minute (overlap catches clock skew) |
+| `sync.full` | nightly at 02:00 in this machine's time zone (by default, since 2026-12-04; it was 03:17, and 03:17 UTC before the schedules were settings). Only while something runs to do it: a night's run that the app wasn't open for isn't made up | Read everything in the configured projects except work finished more than `SYNC_DONE_DAYS` ago; forget finished items the read left out (rows, history, places, vectors); mark other missing items `removed`; refresh boards, sprints, people, issue types and states |
+| `placements.rebuild` | after a sync that changed items | Jira: column from status and board config. Azure DevOps: column and done from the board's field names |
+| `embeddings.update` | after `placements.rebuild`, and when the worker starts | Drop the pairs of done and removed items; embed open items that are new or changed (text: kind, title, description trimmed to ~2,000 characters, parent title), found with one query on the revision and parent title stored with each vector; skip when `text_hash` is unchanged; drop vectors of done and removed items. 200 items a page, 16 texts a request |
+| `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | The only search and the only judging (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
+| `drafts.reconcile` | after a sync | Mark drafts applied or out of date (section 11) |
+| `notify` | after a sync that spotted something, after an unseen agent turn, on sync trouble | One notification (M16, `docs/notes/notifications.md`). Web Push sent it to the devices that wanted its kind until M27 step 4 (2026-12-08); now the run records its kind and nothing shows it, until the system's own notifications (M27, step 8) |
+| `notify.daily` | daily at 09:00 in this machine's time zone (by default) | Warn about tokens within a week of running out |
+
+The chat model has one slot (llama.cpp `parallel = 1`), shared by chat and a scan's judge: a judge
+call waits behind a chat answer in progress, and a scan's closest items show before it. Nothing
+judges in the background. Every job is idempotent and safe to retry.
+
+**Settings, Background jobs** (`components/job-settings.tsx`, `apps/api/src/job-routes.ts`,
+`packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
+`sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
+it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
+1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
+`notify` (about something). The three on a clock can be changed and saved: how often the sync reads
+what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
+the daily check (or off), all in this machine's time zone. The api saves them in `app_settings` and puts them
+in pg-boss; the worker reads them when it starts. The worker records each run in `job_runs`, and a
+run left unfinished when a worker stopped as interrupted (pg-boss runs that job again). Each version
+a sync stores keeps which job read it and who made the change in the tool, for the activity.
+
+## 13. Duplicate detection
+
+A **scan of one item on request**: when I click **Scan for
+duplicates** in an item's details, or the agent's `analyze_item` asks. Nothing searches or judges in
+the background; after each sync only the embeddings of changed items are brought up to date, so every
+open item has a vector when I scan. The aim: the most accurate answer in about 10 seconds, for sets
+of about 20,000 open items. Measurements: `docs/notes/duplicate-scan.md`.
+
+Off until I turn it on under Settings, AI (M24), because it wants an embeddings model: any
+server with OpenAI's embeddings API, whose address I give there. Off, the details' Links have no Possible duplicates, and scans and the
+agent's `analyze_item` say it's off. With AI off it still runs when it's on, by words only: neither
+the embeddings model nor the judge is asked (`modelSettingsOf` in `apps/worker/src/models.ts`).
+
+1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
+   no index, so nothing is missed (about 140 ms at 20,000), the 15 nearest from each tool so one tool
+   can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
+   any of the item's own words (its title's first, then what its description repeats, 40 at most),
+   and the title's letters (`pg_trgm`), 30 each. The three lists are merged by rank (reciprocal rank
+   fusion). Pairs the tool links as duplicates are confirmed, and not judged.
+2. **The rules** take out what can't be the same work:
+   - **Compatible kinds.** Within one project: the same kind, or bug↔story. Between projects or tools
+     also epic↔feature and story↔task, because processes draw those levels differently.
+   - **Never a suggestion:** an item with its own ancestor or descendant, or two items linked by
+     `blocks` or `tests`. Pairs I decided stay as I decided.
+3. **Shown at once.** The ten closest are stored for the item (its other undecided pairs go) and the
+   details show them, about a second after the click, while the judge looks at them.
+4. **One judge call** for all ten (`judgePrompt`): the item, then C1 to C10 side by side (tool, type,
+   project, title, state, parent, assignee, linked items, the start of the description), with my last
+   decisions as examples. Through TanStack AI with `outputSchema`, one verdict per candidate:
+   `duplicate` (the same work), `overlap` (one covers part of the other), `related` (connected,
+   different work) or `different`, a confidence, and a reason of at most 15 words only for duplicates
+   and overlaps. The model doesn't think (the judge's effort is off, a setting under AI): the cluster's GPU, where this was
+   measured, wrote about 50 tokens a second, so thinking took 20 to 35 s and this takes about 7. A scan that finds the same
+   pairs with the same texts keeps their verdicts without asking again.
+5. **Decision.** The details show `duplicate` and `overlap` verdicts as suggestions, the others folded
+   under "Compared, not suggested". "Same work" creates a `duplicate-decision` draft and applies it
+   locally, and links the pair. Two items of one tool that the api can write to get that tool's own
+   Duplicate link as an `add-link` draft, the newer item "Duplicate Of" the older (by created date,
+   then the number in the id), which waits for Apply: its toast has an Apply button, and the details
+   show it as a drafted link. Across the tools, or without the tool's write token, the link is a
+   `local-link` applied with the decision, as neither tool can link to the other's items. Once the
+   tool has a link, this app's own copy of it is dropped. A link this app keeps between two items of
+   one tool (as "Same work" made them before 2026-11-26) says so in Links, with a button that drafts
+   it into the tool. Closing one of the two is a separate draft I apply.
+
+Without an embeddings model a scan compares words only; without a chat model the pairs show by how
+alike their titles are, and those 0.6 or more alike count as suggestions.
+
+## 14. Agent (`apps/agent`, `packages/tools`)
+
+### Endpoint
+
+Hono route `POST /agent/chat` on `:8790` (`apps/agent/src/app.ts`), on 127.0.0.1. The public port
+passes `/agent/*` on to it with the agent's token, which every route of the agent requires
+(`apps/agent/src/auth.ts`), so the agent answers what the window sends and nothing else. It runs TanStack AI's `chat` with the OpenAI-compatible
+adapter pointed at the chat model the settings page names (asked from the api's internal port
+before each answer, so another model is used from the next question; without one it answers 409
+with where to name it), the system prompt built from the api's
+meta (`prompt.ts`), the tools of `packages/tools` bound to the internal api client, at most 6
+model calls a question, and a middleware that traces each tool call. The answer streams as
+server-sent events.
+
+A turn goes on when its page goes away (`apps/agent/src/turns.ts`): the chat runs on a
+controller of its own and the response only reads from it, so a window that reloads doesn't stop it.
+Stop is `POST /agent/chat/stop` (`{ threadId }`), a new question in the conversation stops a turn
+still running there, and a turn nobody watches stops after 10 minutes. When a turn whose page went
+away ends, the agent tells the api (`POST /internal/turns/unseen`). The answer of a turn nobody saw
+isn't kept; its drafts are.
+
+`CHAT_MODEL_OPTIONS`: reasoning effort `low` through `chat_template_kwargs`
+(`{ "reasoning_effort": "low" }`), temperature 1.0, top_p 0.95, top_k 20, min_p 0 (Qwen's
+recommended thinking settings). How they reach
+llama.cpp: `docs/notes/llama-settings.md`.
+
+### Tools (`packages/tools`)
+
+Each is a `toolDefinition({ name, description, inputSchema, outputSchema })` with the zod
+schemas from `packages/core`. Server tools call the internal api with `x-agent-token`.
+
+| Tool | Runs | Input | Returns |
+|---|---|---|---|
+| `search_work_items` | server | the agent's query: `Query`'s flat fields and `also`, and `where` as text (M22) | up to 50 compact rows: id, kind, title, state, assignee, parent id, and its dates (its sprint's when it has none, with `datesFrom: "sprint"`) |
+| `count_work_items` | server | the same filters, with `groupBy` (none, one or two of assignee, status, state, kind, type, project, tool, sprint, tag, parent, priority), `measure` (items, points, remainingHours), `order` and `top` | `totalItems`, and a row a group, biggest first, with names for the answer and ids for another call. Counts every matching item, where a search returns 50 rows (M23) |
+| `get_work_item` | server | `{ id }` | one item with links and description (trimmed); `blockedBy` and `blocks` list the other end of each "blocks" link with its state, and those links aren't among `links` as well: the model read a link's direction backwards, and with both to read it argued with itself. Also a draft item, by its `new:…` id |
+| `traverse` | server | `{ id, depth, links? }` | nodes and edges around the item, compact |
+| `analyze_item` | server | `{ id }` | a scan of one item (section 13), waited for: its pairs with the judge's verdicts. Duplicates are only found this way, one item at a time |
+| `list_drafts` | server | `{ itemId? }` | the drafts that wait: summary, item, author, when, and why one failed. Reads only |
+| `list_tags` | server | `{ text? }` | the tags in use per tool and project with their counts, at most 100; `text` finds a tag ignoring case, spaces, dashes and underscores. Reads only (M17) |
+| `propose_changes` | server | `{ reason, ops: DraftOp[] }` (no `create`) | draft ids, plus validation errors to fix |
+| `propose_work_item` | server | `{ reason, target, fields }` | draft id |
+| `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
+| `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
+
+`show_view` is a client tool: the web app implements it by calling
+`router.navigate({ to: "/views/$type", params: { type: spec.view }, search: spec })`.
+On the MCP endpoint it returns the view's URL instead. Its input is one flat object with every
+view's fields, made into a `ViewSpec` by `viewSpecFromInput`: a union at the top of a tool's input
+leaves Qwen's tool-call format with no parameters, and the model then called `show_view` empty, over
+and over (`docs/notes/llama-settings.md`).
+
+**The tools go to the model with their own schemas** (2026-12-05). TanStack AI's OpenAI adapter
+sends every tool in OpenAI's strict mode: every field required, an optional one widened to "or
+null". The model then fills in all of a search's 19 fields, with `""`, `null`, `None` or the quote
+marks themselves where it means nothing, and one of those was refused three times in one question
+(`labelsMatch: "\"\""`). The adapter has no switch for it, so the agent rewrites the request on its
+way out (`withOwnToolSchemas` in `apps/agent/src/model.ts`, from `toolParameters()` in
+`packages/tools`): each tool carries the JSON Schema its zod schema makes, where a field that can be
+left out isn't required. Measured on one question: 23 fields and 349 tokens became 2 fields and 73.
+What a model still writes for "nothing" is read as left out before the input is checked (`said()`
+and `modelQuerySchema` in `packages/core/src/agent.ts`): `""`, `None`, `null` and `""` in quotes,
+for the fields that name or pick something (not for a draft's fields, where null clears). A search's
+`updatedSince` takes a plain day too. And when an input is refused all the same, the model reads
+which field and why (`apps/agent/src/refused-input.ts`) rather than the message without the field
+and every argument repeated back.
+
+**A tool says what its filters did.** The model can't see the view it opens, so `show_view`
+answers with `items`, how many items the view's filters find (`POST /api/count` from the browser,
+the internal count over MCP), and a `note` in words when that's every item: a view of everything
+is what a filter that didn't take looks like. With exceptions and no filter, the note says `also`
+only adds and names `where` with `id in (…)`. A view opened at one item with nothing filtered
+says neither. And a query with `unlabeled: false` and no tags comes back from all three query
+tools with a note that it filters nothing: a model writes it for "has a tag", but it also fills
+in false where it means none, so it's said and not read that way (`viewOpened` and
+`unlabeledFalseNote` in `packages/core`; measured in `docs/notes/agent-evals.md`).
+
+A question gets `MAX_ITERATIONS` (6) model calls. The last one has no tools and a note from the app
+asking for an answer from what the tools found (`apps/agent/src/last-step.ts`), so a question that
+uses every step still ends with an answer. The tools are left out rather than sent with
+`tool_choice: "none"`: llama.cpp still shows them to the model then, and it wrote a tool call out as
+text.
+
+`propose_changes` takes links as `{ from, to, type, comment? }`; the tools fill in the source and raw
+type, and a link between the two tools becomes a `local-link`.
+
+Validation in `propose_changes`: target states must exist in that project's workflow (the new
+type's, when a draft changes the type), a new type must be one of the project's and, without a
+state, have the item's state (`typeChangeProblem`), ids must exist, links can't duplicate existing
+ones. Return errors as text the model can act on. The same
+checks run on drafts I make by hand.
+
+A draft item stands alone until its draft is applied: no draft can name it, as a parent, a link
+end or an item to change (`draftItemProblem` in `packages/core`), and the graph won't move
+anything under it. So discarding one leaves nothing behind. Its id is the api's to give,
+`new:<its draft's id>` (`newItemId`), so new items from different batches never share one; a
+request can leave `tempId` out, and one it sends is replaced.
+
+### System prompt (outline)
+
+1. Who it helps and what the tool does, in two sentences.
+2. The rule: it drafts, I apply. Never claim something was changed in Jira or Azure DevOps.
+   Then, finding and counting (M21 to M23): how many, who has the most, or a number per something
+   is `count_work_items`, never a count of a search's rows; what the fields can't say goes in
+   `where`; an item to show beside the filters goes in `also`, with the filters kept; "me" is the
+   person asking, named with the people when the settings page says who. `also` only adds to what the
+   filters find, so just some items and nothing else is `where` with `id in (…)`; "the last 7
+   days" counts from today's date, which is the prompt's last line. Which items are blocked is
+   `blocked = yes` and which hold others up `blocking = yes`, never a search for the word; what
+   blocks one item is `blockedBy` from `get_work_item`; what is late is `end <` today's date. A
+   call fills in only the fields the question needs.
+3. The model: work items, kinds, links, the two tools, id format.
+4. Which view fits which question: where an item sits, or what's under an epic → graph with
+   `focus`; status of a sprint or a team → board; finding or comparing many items → list. Links,
+   blockers and possible duplicates are in the item's details, which open beside any view with
+   `focus` set (`/views/graph?focus=jira:SHOP-14`); an answer links there. An item and what's
+   around it is the graph with `query.around`. A view I ask for is opened also when it finds
+   nothing: once a search cost two fields instead of nineteen, the model searched first and left
+   the empty list unopened (2026-12-05).
+5. Keep answers short; open a view instead of listing more than 5 items in text.
+6. Projects, types and workflow states from `/api/meta` (compact), so drafts use real names. A
+   state or a type I name that isn't there ("Shipped") isn't swapped for the closest one: it
+   says which there are and asks. A change I ask for outright is drafted, not asked about
+   first, with a doubt (it's still blocked) said beside the draft. So is what an item still
+   needs, its stories or its tasks, which the chat panel suggests: the few that are missing,
+   under it, with what each is for, instead of a question back. Of two tags that differ only
+   in capitals, the one written as I wrote it.
+7. What's on screen (below): a question can start with the app's note on the page, its filters
+   and the selected item; "this" means the selected item.
+8. Only ids a tool returned or I gave, in tool calls too: the ids in the prompt are examples.
+   Which drafts wait comes from `list_drafts`, not from opening items one by one. A draft that
+   waits, a new item's included, changes with `edit_draft` rather than another draft beside it.
+
+### What's on screen
+
+The agent's sidebar sends what I have open with each question, in the message's metadata
+(`screenContextSchema`: the page, the view's filters, the item selected in the details with its
+title). The agent puts it in front of the question as one line, `[On screen: the board, filters
+{…}; selected in the details: jira:SHOP-14 "…"]`. The filters are written the way the tools take
+them (`agentQueryOf`): the flat fields and `also` as they are, `where` as its text, so the model
+can use them in a tool call as they stand (M22). Every question keeps its own note, written the
+same way on every request, so the conversation the model sees doesn't change and llama.cpp's
+cached prefix still matches; the system prompt only explains the note. A toggle in the panel stops
+sending it.
+
+Keep the system prompt and tool definitions identical across requests and first in the prompt so
+llama.cpp reuses its cached prefix.
+
+### MCP endpoint
+
+`/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools.
+Another MCP client reaches it through the public port like the chat, with the run's key as the
+`sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
+drafts, like the MCP tools themselves.
+
+### Evaluation
+
+`evals/agent/*.yaml`: each case is a question and what's expected of the answer (the tools called,
+the view or draft's shape, words a `where` must have, words the answer must or must not say; a
+change request must never be answered as if Jira or Azure DevOps were changed). A run also counts
+the tool calls whose input was refused, and `--out` keeps every call as the model wrote it. `pnpm eval:agent` runs them against the fixture database
+and `LLM_BASE_URL` and prints a pass rate. Baselines at reasoning effort `low` and `medium`:
+`docs/notes/agent-evals.md`.
+
+## 15. Web app (`apps/web`)
+
+Vite, React, TanStack Router (file-based routes), TanStack Query, shadcn/ui. The desktop app's
+process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it through Vite.
+
+### Routes
+
+| Route | Content |
+|---|---|
+| `/` | Redirects to the last view, or `/views/graph` |
+| `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off |
+| `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
+
+The routes sit under a layout route without a path (`routes/_site.tsx`); the root holds the
+changes flow and questions for the agent. The phone's routes under `/m` went in M27, step 4.
+`/?item=<id>` opens an item in the list and `/?open=drafts` the activity, for step 8's
+notification clicks.
+
+There's no page per item, and no drafts page. The page's title is "sluis", and its icon is the
+top bar's mark: a wave in one stroke over a straight line, on a sky that goes from pale
+(`#FFC4B0`) to warm coral (`#FF6F61`). The stroke is navy (`#1B3B6F`) along the line and up the
+wave's back, and fades to white where the crest curls back in (`components/logo.tsx`). The
+drawing is mine, given as a file on 2026-11-25. Its colours are fixed, the same in the light and
+the dark theme. (Until v0.49.3 the mark was lucide's Blend, two circles, on a tile that followed
+the theme; v0.49.4 had the same wave in cream on a red stamp, for an hour; a great wave after
+Hokusai was drawn before that and never released.) The drawing is kept once, in
+`components/logo-drawing.json`. `docs/logo.svg` is the mark as a file;
+`apps/web/scripts/render-icons.mjs` writes it, the favicon and the desktop app's icon from
+that drawing. On every route the layout has:
+
+- **A top bar**, on one row at every width: the **command menu**'s search field and one small
+  **Sync now** button (the icon alone on a narrow window, with the last sync time beside it from
+  `lg` up; its tooltip and name say both). Under it, the token expiry banner when a token expires
+  within 14 days. In the desktop app's window on a Mac the top bar is the window's title bar
+  (2026-12-04, asked for as "integrate the search/command bar and the sync button into the macos
+  title bar? and remove the logo"): 38 points tall with smaller parts (the `title-bar:`
+  variant in `index.css`), the window's three buttons where the mark was, and dragging it moves the
+  window (`lib/title-bar.ts`; `docs/notes/desktop.md`, "The top bar in the title bar").
+- **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list, planning and
+  activity, each named in a tooltip. Activity carries the number of drafts waiting for me as a
+  badge. At the bottom Settings.
+- **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
+
+Both sidebars are built the same way (`components/resizable-sidebar.tsx`): shadcn's Sidebar, each
+with its own provider, staying in the layout at every window size. Each collapses in place to a
+narrow strip from a button in its header and expands from the strip, and can be dragged wider or
+narrower from its left edge (or the arrow keys, or a double click for the usual width), remembered
+in this browser. On a narrow window the page keeps some room and the sidebars give way, down to a
+floor. Escape collapses them one press at a time, the details first, then the agent, and does
+nothing once both are collapsed; a dialog, menu, drag or list cell's edit that uses the press
+keeps it (`CollapseOnEscape`). A sidebar with nothing to show can be hidden instead, taking no
+room at all (`hidden` on its provider), which the details are while nothing is selected.
+
+The details sidebar (`components/details-sidebar.tsx`, `ItemDetails`) shows the selected item:
+fields, parent and children, description, discussion, attachments, links and activity, a
+category at a time behind icons. Links holds the item's possible duplicates too, in a section
+under its links (an amber dot on the icon while there are any to decide on), since deciding
+"same work" makes a link. Links has the same icon there, on Add a link and on the graph
+toolbar's toggle for its lines (`LinksIcon` in `item-links.tsx`). How it's edited is under "Editing directly" and "Drafts" below. A draft item (a create
+draft's, `?focus=new:<draft id>`) shows the same way, built from its draft (`draftItemDetail` in
+`packages/core`), with Apply and Discard; once applied, the item it became takes its place, and
+once discarded, nothing is selected. The selected item is in the URL of whichever page is open
+(`lib/details.tsx`): `?focus=<id>`, part of the `ViewSpec` on the views and a search param on
+`/activity`, and the menu's links keep it. Every link to an item opens it there. Selecting an
+item expands the details, and so does Ctrl/⌘+B, which only the details answer. While nothing is
+selected they're hidden: no sidebar and no strip, so the page reaches the agent's, and Ctrl/⌘+B
+doesn't bring them out. Selecting an item slides them in, expanded also after I collapsed them,
+and clearing the selection (Clear selection in the header, which an item that's loading or
+missing has too) slides them out. The open category's icon is framed. Collapsed with an item
+selected, the strip shows the item's type icon, then its id (darker, as in the header) and
+title down the strip as its drafts would leave them ("Draft item" for a draft item's id), cut
+off with an ellipsis where the strip ends; the tooltip has the whole title.
+
+Toasts sit at the bottom right of the page, beside the two sidebars rather than over them. A
+change's toast says what happened in the activity's words, and a click anywhere on it opens the
+item in the details (the new one, for a create; `focusId` on each apply result, `itemToFocus` in
+`packages/core`), or, when the change deleted it or names no item, the change's entry on the
+activity page.
+
+### Views
+
+- **Graph.** Each tool's own tree of parents (Epic, Feature, Story, Task), Jira's and Azure
+  DevOps' side by side, on React Flow with dagre for the layout (`components/work-item-graph`). Cards look like their tool's own: Azure Boards' type colors, icons
+  and state dots, and Jira's square type icons and status lozenges. It loads one level at a time
+  from the api (milestone 9: `POST /api/tree/levels`, `/reveal`, `/search`; the tree is stored
+  with each item by triggers, migration 0009): the top level's first 50 cards, and each card's
+  children as it opens, 50 at a time, in the tools' backlog order. A level with more ends in a
+  "Show 50 more" card. It opens two levels deep; each card opens or closes its children, and the
+  toolbar collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
+  so, and goes back to the selected item (the one in the details: it pans there, and opens the
+  graph down to it when its level is closed); pressing the middle mouse button twice on the
+  canvas does the same. Done items show unless the filter bar's Status
+  leaves them out; the toolbar's own "Hide done" is gone, and a link with `hideDone` opens
+  without it. It has no search box: the command menu finds items, and opening one opens the
+  graph down to it (`POST /api/tree/reveal`; `/api/tree/search` stays in the api, unused). Filters show matches under their real parents: a card holds
+  only children that match or have a match below, the chip says "3/40" (3 of 40 match), and a
+  card that's only there for what's below it is dimmed. Exceptions (M21): an item the filters
+  hide becomes one when it's opened here (the command menu, a link, the details) and shows
+  anyway, with an "Also showing" badge and a toast that has Undo; a card's chip shows whenever it
+  has children, "0/40" when none match, and opening those makes them exceptions; where some match,
+  the level ends in a card "Show 37 that don't match". What's open on the canvas stays open when
+  exceptions change: what's loaded is read again with them (`use-tree-pages.ts`). Items without a parent that aren't epics
+  sit in a group per tool and kind, after their tool's top-level items. React Flow only draws the
+  cards on screen. The selected item is in the URL; an item from the URL opens
+  the graph down to it. Clicking a card shows it in the details sidebar; there, the path up and
+  the parent come from the loaded tree, the children from the item's details (all of them), and
+  parents and children open on the graph. The + on a card (on hover) opens New item for an item
+  under it, left out on a draft item and where nothing can go under it ("Editing directly").
+  Dragging a card onto another, or "Change" and "Remove"
+  in the details, drafts a new parent, and nothing reaches the tool
+  until I apply it: the card moves at once, outlined as a draft, and goes back if the draft isn't
+  saved; then the levels it touched load again. The "Saved as a draft" toast offers Apply when the
+  app can change that tool (the canvas goes to the card once it's applied), and the item's
+  details (Activity) have Apply and Discard. A card with a draft waiting doesn't move again
+  until that draft is applied or discarded.
+  After a sync, the levels on the canvas load again in one request. "Change" offers parents
+  from the api: the item's tool and project, one backlog level up (`packages/core/src/tree.ts`),
+  narrowed down by typing. Links between cards on the canvas (blocks, relates to, duplicates,
+  clones, tests; both tools' and this app's own between them) show as dashed lines with their
+  kind halfway along and an arrow at the card a directed link points to (`POST /api/tree/links`
+  for the loaded cards, `relation-lines.ts`). The selected card's lines stand out; with drafts
+  shown, a link a draft adds is amber and one a draft removes has no line. Hovering a line names
+  both items, says when the app keeps it, and gives its comment. A toggle in the toolbar, after
+  "Go to the selected item", turns the lines off and on, remembered in this browser; they're on
+  at first. Web links and possible duplicates are only in the item's details.
+- **Board.** shadcn Card, Badge and ScrollArea with @dnd-kit/react for dragging between columns
+  and reordering within a column (keyboard and touch sensors on; `docs/notes/dnd-kit.md`). The
+  column mapping is `packages/core/src/board.ts`. The tools' own swimlanes
+  aren't shown: lanes group the cards by assignee or priority (lanes by tool, project and parent
+  were taken out on 2026-11-26; an old link with them opens without lanes). One board in view
+  keeps its own columns, unless the "To do · In progress · Done" switch beside Lanes in the board's
+  toolbar (there only then, `statusColumns: true` in the URL) asks for the three; several share To do, In progress and
+  Done, by status category. An Azure DevOps column's category comes from the states it holds (the
+  most of them, its column type on a tie), so a Refinement column of New items is to do. Boards in
+  view are those holding a card that shows, plus those drafts put ghosts on. Each item has one card,
+  on its first board by (source, name, id), stored with the item (milestone 11). It loads a cell at
+  a time from the api (`POST /api/board`, `/api/board/pages`): the first look has the totals, the
+  first lanes and their cells' first pages; without lanes a column loads 25 more as its end comes
+  near, with lanes each cell shows 8 and ends in "Show more", and lanes (by assignee, up to
+  hundreds of thousands) load 50 at a time as the board scrolls. A cell stops at 2,000 cards and
+  says to filter. Only the lanes and cards on screen are in the page. The toolbar, left to right:
+  Go to the selected item, Lanes, the status switch, Stack under parents, and the one board's name,
+  a link to that board in its tool (`config.url`, built by the connectors at sync;
+  `docs/notes/board-links.md`), or "2 boards, by status" for several. "Go to the
+  selected item" (as on the graph) finds the card of the item in the details: loaded already, or
+  `POST /api/board/reveal` says its lane, column and how many lanes and cards come before it (or why
+  the board doesn't show it, in a toast: the filters, no board, past the 2,000). The board then
+  loads its lane and its cell up to it in one page each (a page's `size`), opens the stacks above
+  it, even one closed by hand, and scrolls it into the middle. A drop is my explicit action: create a `move` or `rank` draft and
+  apply it immediately, with an optimistic update and rollback on failure. Only rank against cards
+  from the same tool. Within a column, each tool's cards follow that tool's rank, Jira's first, so
+  a drag up or down shows where the card now sits; over another cell, that cell is ringed.
+  **Stacks.** On unless "Stack under parents" beside Lanes is off (`unstacked: true` in the URL):
+  items on no board (in Azure DevOps tasks, features and epics, as only
+  the Stories boards are read) come onto the board in the first column of their status (`NO_BOARD`
+  in `packages/core/src/board.ts`, read from `work_items_loose_card_idx`, migration 0021), and each
+  column is a tree, like the graph (`stacks.ts`, `stack-card.tsx`, `card-parts.tsx`). A card sits
+  under its highest ancestor that passes the filters, with every level between: one that doesn't
+  pass shows dimmed. With no filters the top of a column is the top of the tree; Kind on Story and
+  Task gives stories with their tasks under them. A stack's top is the item in its tool's style,
+  with the cards' edges behind it and how many items are below it in that column; it's a card
+  itself in its own column (and drags like one). In other columns it's only a slim, dashed pointer
+  that says where its card is ("card in In progress", or "not in your filters" when it's a dimmed
+  level), so nothing looks as if it were on the board twice. The line along a stack's bottom
+  ("› 11 items · 3 don't match") opens it and shows what's below it, indented on the tree's lines;
+  a click on its title shows it in the details, as on any card. A
+  card drags on its own: a card on a board moves on its board, one on no board changes its state to
+  the target column's status (the first state of that category for its type); the stacks it lands
+  in open. Up and down, a card is ranked only among the cards beside it under the same item, and
+  an Azure DevOps item on no board can't be (Azure DevOps orders items on a team's board). A stack
+  holding the selected item starts open; closed, it says how many of its cards have a draft and how
+  many of its children in that column the filters hide, and open it ends in "Show 3 that don't
+  match", which makes them exceptions as on the graph (M21). The api names what's above each page's
+  cards with whether it passes the filters, how many of the cell's cards are below it (one lookup
+  in the path index each) and how many children it hides, so a count is right before every page
+  has loaded; an open stack missing cards loads the cell's next pages.
+- **List.** TanStack Table with TanStack Virtual in shadcn's data table pattern: column picking,
+  inline edit of title, state, assignee and points (each edit goes through `POST /api/edits`).
+  Start and End are columns to pick and sort by (planning dates, M20; off at first).
+  Sorting and grouping happen in Postgres over every matching item (milestone 12, `POST /api/list`,
+  `/api/list/pages`), in the order each column had in the table; rows load 100 at a time as the
+  list scrolls, up to 10,000, and groups 100 at a time, each open with its count. A word search
+  ranks by relevance, or newest first above 20,000 matches, and says so.
+- **Planning.** A Gantt chart on the full site only (`components/plan`, M20): the tree as an
+  outline with a bar per planned item on a time axis, the sprints as bands, blocking links as
+  arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
+- **Ctrl+F** (⌘F) on the board and the list opens the command menu's search, since only what's on
+  screen is in the page; pressed again, it leaves the browser's find to the browser.
+- **Show drafts** on every view, on unless I turn it off (only "off" goes in the URL,
+  `includeDrafts: false`): open drafts appear as ghosts (dashed links, faded card in its target
+  column, draft items with a "Draft" badge).
+
+### The filter bar
+
+One component over every view (`components/filter-bar.tsx`): Tool, Project, Kind, Status,
+Assignee, Sprint and Tags as dropdowns, Show drafts, a view's own switches, the words from the
+command menu as a chip, and Clear filters. All of it is the query in the view's address.
+
+- **Also showing** (M21, `components/also-showing.tsx`): a chip with the count of the view's
+  exceptions (`Query.also`). It opens a list of them with id and title ("SHOP-14 …", "Children of
+  #140 …"), a × on each and "Remove all". The graph and the Planning view add exceptions; the
+  list and the board show the ones in the address. Exceptions stay when a filter changes, go with
+  Clear filters, and aren't remembered for the next view.
+- **The query line** (M22, `components/query-line.tsx`): a "Query" button at the bar's end opens
+  a line under it with the view's filters as text, to read and to type:
+  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. Enter (or
+  Show) shows the view for what's typed; Escape puts back what was there; a mistake shows under
+  the line, with the cursor where it is, and changes nothing. The line and the dropdowns are two
+  views of one query, so each follows the other: what a dropdown can show goes to its flat field,
+  the rest to `where`. Whether the line is open is remembered in the browser. A "?" beside it
+  says how to write one.
+- **The condition chip**: what the dropdowns can't show (`Query.where`) is a chip with its text
+  beside them; a click opens the line, its × takes the condition away.
+
+### Agent sidebar
+
+On the right edge of every page (`components/agent-sidebar.tsx`), built like the details sidebar,
+while AI is on (Settings, under AI; `meta.ai`, `useAiOn`; what the api said last is kept in the
+window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until I turn it on with a chat model, nothing of the agent
+shows anywhere: no sidebar, no Ask
+the agent in the command menu, and no button that has it write (New item's title, the
+description's wording).
+The conversation stays mounted while it's collapsed, and the strip shows a spinner while an answer
+is still coming.
+
+`useChat` from `@tanstack/ai-react` connected with `fetchServerSentEvents("/agent/chat")`.
+Registers the `show_view` client tool. Shows tool calls as compact steps ("Searched 12 items",
+"Drafted 3 changes"), with an "Open" link to the item when the drafts are about one item, or to
+the draft item for a new one. Shows a "Thinking…" state while
+the model reasons; never displays raw reasoning text.
+
+An empty conversation offers example questions, and a click asks one (`lib/agent-examples.ts`):
+three general ones. While the screen is shared (the eye before the message box), they follow what
+the agent then sees, which also shows what the eye is for: with an item in the details, up to four
+about it, by its own name ("Improve the description of SHOP-14", "Draft the stories #140 still
+needs"), chosen by its kind, whether it's done and whether it has a description; without one, a
+question for the page that's open before the general ones.
+
+Enter sends (Shift+Enter is a new line). "Earlier conversations" is a speech bubble, not the
+activity's clock.
+
+`/clear` in the message box starts a new conversation, as the New conversation button does, and
+the cursor stays in the box. It's the app's own (`lib/agent-commands.ts`): the model never sees
+it, and it's only `/clear` by itself, in any case. It also works from the command menu's "Ask the
+agent". While the agent answers it does nothing, like the button, and in an empty conversation it
+only empties the box.
+
+Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
+the agent is done answering, and every window shows the same one: each save or
+delete is announced (`chats.changed` on `/api/events`), a device takes a newer save of the
+conversation it shows, follows to another one saved after anything it had seen (not while it's
+answering or there are words in its message box, and not back to one I just left by starting or
+opening another, whose save came in meanwhile), starts a new one when its conversation is
+deleted elsewhere, and after a reload opens the one used last on any device. It lists earlier ones under "Earlier conversations", each with an × that deletes it, and "Delete
+all conversations", which asks once more in the menu first. Sharing
+what's on screen is off until I press the round eye before the message box (remembered in this
+browser), since every note stays in the model's context; its tooltip says what the agent will be
+told ("Sees Board · SHOP-14 …"), and each question shows what was sent with it.
+
+### Drafts
+
+There's no drafts panel or page: views show drafts by default, and each draft
+that waits is handled where it shows. While drafts wait for an item, its details' header has
+Apply at the left of its buttons (`apply-drafts.tsx`): "Apply 2 drafts" applies all of them,
+oldest first, and its menu discards them all or opens the activity, where each waiting draft has
+its own Apply and Discard (`DraftButtons`). A line under the buttons says so when the tool
+didn't take a draft, or when there's no write token to apply with. The fields a draft changes
+show its value with the dashed outline and Keep beside the label, which takes that field out of
+the draft; hovering shows what the tool has and who drafted it and why. A toggle beside the state
+in the header, Drafted or the tool's name, shows what the tool has instead, read only. A draft
+item's details show its own draft, and edit it in place like any item's, with its tool, project and
+type a choice too; nothing is outlined there, since all of it is drafted.
+
+- Each draft shows the op in words, the reason and the author.
+- A draft has no form of its own. Until v0.49.3 an Edit button beside Apply and Discard opened
+  one, a dialog with the fields the draft sets and its reason; it went at my request. What a draft
+  does changes where its item shows: the fields, the description and the parent in the details,
+  which go into the item's waiting drafts, and a draft item in its own details. What went with
+  the form: changing a draft's reason, a move draft's column or a link draft's comment after it's
+  made, and opening a draft that went out of date again. Such a draft has Apply off, saying to
+  discard it and make the change again; the agent's `edit_draft` can still change it.
+- Conflict dialog when apply returns `conflict`: current values next to the draft's, then
+  "Apply anyway" or "Discard".
+- "Saved as a draft" and the agent's steps link to the item, so the draft is a click away.
+
+### Command menu
+
+The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
+outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
+Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, keeping the filters
+and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
+(SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
+that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
+once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from both tools whose title,
+description or id match, from the views' own search, each opening in the details.
+
+### Discussion
+
+A Discussion category in the details (`item-discussion.tsx`), after Description: the item's comments
+from the tool, newest first, as Azure DevOps shows them, each with its author, when, "(edited)" and
+its Markdown, and a box above them. **Comment** (or Ctrl/⌘+Enter) posts it to the tool at once, an
+explicit click like an edit in the list: an `add-comment` draft applied in the same request
+(`POST /api/edits`), so hard rules 2 and 4 hold; the toast says how it went, and what didn't post
+stays in the box. Without a write token the box says why it can't post. A comment never conflicts
+with someone's change to the item, and can't be reverted from here (the app doesn't delete
+comments). A draft item has no discussion until it's in its tool.
+
+The worker reads the discussions (`docs/notes/comments.md`): Azure DevOps through its comments API,
+only for items whose `System.CommentCount` is above 0; Jira with the issue (`comment` in the fields),
+paging through the rest when the field holds only part. Each synced item that carries its comments
+replaces the stored ones; one read without them keeps what's stored. The agent reads an item's
+latest 5 comments (trimmed) with `get_work_item`, and can't propose one: the internal port refuses
+an `add-comment` op. Editing and deleting comments, reactions and mentions aren't supported.
+
+### Attachments
+
+An Attachments category in the details (`item-attachments.tsx`), after Discussion: the item's files from
+the tool, each a link that opens it there (for someone signed in to the tool), with its size, who added it
+(Jira says; Azure DevOps doesn't) and when, and **Add files**, a button or files dropped on the category.
+Every file I add is stored in the api first (`POST /api/attachments`, at most 25 MB: see
+`docs/notes/attachments.md`), then a draft names it, so hard rules 2 and 4 hold:
+
+- On an item in its tool, it's attached at once, an explicit action like Comment: an `add-attachment`
+  draft applied in the same request (`POST /api/edits`). It never conflicts with someone's change to the
+  item. A file the tool doesn't take waits in the list, outlined with the tool's words, with Try again and
+  Discard (and among the header's Apply). Without a write token Add files says why it can't.
+- On a draft item, it goes into the item's create draft (`attachments`), shown in the list with a link to
+  the stored copy and a button that takes it out, at most 20. Apply creates the item, then attaches each
+  file; one the tool refuses becomes a failed `add-attachment` draft on the new item, and the create stays
+  applied with a note. The New item dialog has **Add files** too (and takes other files dropped on its
+  description), which go into the same `attachments`.
+- **Images in a description:** pasted or dropped into a description (the details, New item), an image is stored the same way and goes into the Markdown at the cursor as
+  `![name](/api/attachments/att_…)`, shown from here (`lib/description-images.ts`, core's
+  `description-images.ts`). Saving waits while one is on its way. On a description that only shows, a
+  dropped image (or one pasted while no field has the focus) opens its text area with the image at the end. Apply sends each to Azure DevOps'
+  attachment store first (the writer's `uploadImage`), then the description pointing there, written as
+  `<img>`; only the organization's own attachments become images, other pictures stay links. Jira has
+  no such store (its images are Media Services files), so its descriptions say to add a file instead.
+
+The api deletes its copy once the tool has the file, and clears away files no waiting draft names (as a
+file or an image in its description) a day after they were added. The worker reads the files with the items: Azure DevOps from the `AttachedFile`
+relations it already reads, Jira from the issue's `attachment` field. The agent can't add or propose
+files (the internal port refuses them), and an attached file can't be reverted from here (the app doesn't
+remove files from the tools).
+
+### Editing directly
+
+The details sidebar and the list allow edits. Delete lives in the details, and create in a "New
+item" dialog, from the command menu and the + on a graph card. It asks
+for a title and a description, both needed, and saves a draft in the tool, project and type used
+last; from a graph card, in that card's tool and project, as the type used last if it can sit
+under the card, else the most everyday one that can (`childChoice` in `lib/new-item.ts`). A
+**Parent** dropdown opens the same "Move under…" list the graph's details use
+(`components/parent-list.tsx`), with the card's item chosen to start with; it isn't there for a
+type that can't have a parent. The draft item's details open next, where
+everything else is filled in, the tool, project and type too, into its own create draft, until
+Apply there creates it. A button with the agent's icon inside the title
+field writes the title from the description (`POST /agent/chat/title`, one call to the chat model
+without tools; it reads and drafts nothing). A direct edit in the list (and
+Delete and links) calls `POST /api/edits`, which creates a draft with
+author `me` and applies it in the same request.
+
+The full site's details are draft first and in place; there is no Edit button. The title
+and each field change where they show (type, state, assignee, priority and sprint a click away, points
+an input, Enter or leaving it keeps it and Escape puts it back; tags chips with × and Add, M17), the description
+too (a click on its text opens a text area; Ctrl+Enter, Save draft or leaving it keeps it, Escape
+and Cancel put it back; going to another window isn't leaving it, so what I copy there can be pasted); closing an item is its Status or State like any other (the header's
+"Close as …" is gone; while drafts wait, Apply and Discard sit there, in one group with Delete,
+without a menu: each draft on its own is in Activity). Each goes to `POST /api/items/:id/draft`,
+which puts it into the drafts that wait for the item: a field a waiting draft sets changes in that
+draft, whoever drafted it; any other field goes into my draft for the item, so my edits to one item
+are one draft; a field set back to the tool's value leaves its draft, and a draft with nothing left
+is discarded (`planFieldEdit` in `packages/core`). A new type (M19) goes into the draft with a
+state of that type, in the same draft: the item's own when the new type has it, else the new
+type's first in the same category, else its first (`stateForNewType`); the State list then offers
+the new type's states, and Keep on the type takes the state out too when the tool's type doesn't
+have it. Parent and children: Change (by searching, one
+backlog level up) and Remove draft the parent the same way; Add a child opens the New item dialog
+under it, as a graph card's + does; Add an existing child (by searching, one level
+down) and a child's Take out draft that child's parent, into the child's drafts, and the item's
+details carry those drafts (`readItemDetail`), outlined or struck through with Keep. Links: adding
+or removing one is a draft of its own, outlined or struck through, and Keep discards it. A linked
+item shows as a child does, with its state the way its tool shows it, and "Cross-tool, kept in
+this app" and the link's comment under its title. Add a link picks the other item by searching,
+as a parent or a child is picked, in both tools, without the item itself and the items it already
+has that link with; one in the other tool says it's in that tool, and once picked the form says
+the link is kept in this app. The
+assignee choices start with me, by my name, and Unassigned; so does the Assignee filter, where
+Unassigned is `UNASSIGNED` in a query's `assigneeIds`. Nothing reaches the tool until Apply in the
+header, which applies every draft the details show, oldest first; its menu
+discards them all or shows each in the activity. Applying several drafts of one item one after
+another isn't a conflict when the only changes since a draft's base revision are this app's own
+(`onlyOwnChangesBetween`); a change made in the tool meanwhile still is.
+
+### On a phone (removed, M27)
+
+Gone since 2026-12-08 (M27, step 4): the to-do list at `/m`, its item pages, filter screen,
+activity and agent mode, with their components, lib files and Playwright projects; sluis is a
+desktop app. What it brought that stays: **This is me** under Settings, Connections, which Mine and
+the agent's "me" go by (`PUT /api/settings/me`); one conversation with the agent that every window
+shows ("Agent sidebar", above); and turns that go on when their page goes away (section 14). How
+it was: M13 and M18 (section 19), and `docs/progress-log.md`.
+
+### As an app (removed, M27)
+
+Gone since 2026-12-08 (M27, step 4): the manifest, the service worker, new versions, offline,
+Install and the badge, with vite-plugin-pwa and Workbox. sluis is the desktop app (M25, M26,
+section 16), whose window the shell opens. What's left: a request that gets no answer says the
+backend has stopped (`BACKEND_GONE` in `lib/api.ts`), and nothing else watches the network; the
+top bar sits in the Mac window's title bar (the `title-bar:` variant, which only the shell's
+window turns on); and `/?item=<id>` and `/?open=drafts` open an item or the drafts, for the
+system's notifications to open (M27, step 8). How it was: M15 (section 19), and
+`docs/progress-log.md`.
+
+### Notifications
+
+What sluis tells me about (M16), kept for the system's own notifications (M27, step 8): an item
+assigned to me by someone else, someone else's comment on an item of mine, the agent's drafts from
+a turn I'd left before it ended, and sync trouble (three failed reads in a row, a token within a
+week of running out; once a day). The kinds and their words are `notificationOf` in
+`packages/core/src/notifications.ts`. They're found by the sync, `SyncTrouble` and the daily check
+(`apps/worker/src/notify.ts`) and by the agent's unseen turn through the internal port, each
+queued as a `notify` job (section 12). Until step 8 the job's run says what it found, and nothing
+shows it. A notification will only read and point into the app: no buttons, no token, and a
+comment's first words only when I turn that on. Web Push carried them to each device until M27,
+step 4 (2026-12-08), with a Settings section of its own; step 8 brings the section back, saved
+once for the app instead of per device.
+
+- **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
+  the bottom of the menu or Settings in the command menu. Its sections are a list down the left
+  side, one showing at a time, with the section in the address (`?section=ai`): Connections,
+  Mapping and AI (M24) come first, then Planning, Background jobs and About, and Reset last
+  (M26). Its Background jobs (section 12) list the jobs with Run now and their schedules; its
+  About shows the version (the root `package.json`'s, which each release sets), the commit and
+  when it was built, baked in by `vite.config.ts` from git.
+- **Stop** in the agent sends `POST /agent/chat/stop` before it closes the stream, since a turn
+  goes on without its page.
+
+## 16. The desktop app (the cluster's place, until M27)
+
+Until M27 this section was the deployment to Kubernetes: a Helm chart that Argo CD deployed from
+the cluster's repository, the sign-in in front through a tunnel, a CloudNativePG database,
+NetworkPolicies that let each workload reach only what it needed, and the Secrets from Vault. It
+left the repository on 2026-12-08 (M27, steps 1 to 4), and from the cluster the same day
+(the cluster's repository's "sluis: remove it from the cluster"), its data with it. The images CI had pushed
+to GitHub's registry (`planner-api`, `planner-web`, `planner-worker`, `planner-agent`) were
+deleted on 2026-12-09. How it was built is in `docs/progress-log.md` and the git history.
+
+What runs instead (M25, M26; `docs/notes/desktop.md`; the parts in section 3):
+
+- **One process** (`apps/desktop/src/desktop.ts`): the api's two ports, the worker's jobs on
+  pg-boss, live updates and the web build, on PGlite, everything on 127.0.0.1. It migrates the
+  database when it starts. `pnpm desktop` runs it from the repository (README, step 14), and
+  `apps/desktop/build.mjs` makes it a folder that runs with Node alone.
+- **The agent** as a second process (`agent-process.ts`), with the internal port's address and the
+  token made at that start, and nothing else of the backend's environment. Its code is never
+  imported by the backend (`desktop-no-agent-code` in `.dependency-cruiser.cjs`).
+- **The data folder** (`folder.ts`): the database in `db/`, `settings.key` and `write.key`,
+  readable by me only, a lock, so two processes never open it at once, and `version.json`, the
+  version that last opened it. Before a new version migrates the database, the folder is copied
+  beside itself (`data-before-0.57.0`, the last copy kept), and a database a newer version
+  migrated is refused (`database.ts`, M27 step 9a). Settings, Reset empties parts of it or starts
+  it new (M26, `packages/db/src/reset.ts`). Where it is: `SLUIS_DATA_DIR`,
+  else `~/.local/share/sluis` (XDG's) for `pnpm desktop`; the Mac App Store's shape keeps it in its
+  container, `~/Library/Containers/cloud.smeding.sluis/Data/Library/Application Support/cloud.smeding.sluis/data`,
+  and the cask's in `~/Library/Application Support/cloud.smeding.sluis/data`, where its first start
+  moves the store's (`container.rs`, M27 step 9e).
+  Linux's and Windows' apps come with M27, step 7.
+- **The shell** (`apps/desktop/shell`, Rust and Tauri): carries Node and the built backend, makes
+  the run's key, starts the backend with it (`SLUIS_KEY`, `SLUIS_DATA_DIR`,
+  `SLUIS_STOP_WITH_STDIN`), writes the backend's output to `backend.log` beside the data folder,
+  and opens one window on `127.0.0.1:8780` with the key. If the backend can't start, the window
+  says why, with the log's last lines, and it says so when the backend stops. Quitting stops
+  everything it started. It holds no
+  token and calls no tool. `pnpm desktop:app` builds it on a Mac (README, step 15).
+- **Keeping other programs out**: the run's key on the public port, a host that has to be the
+  app's own, and a change only from the app's own page (section 9); the agent's token on the
+  internal port; the write key handed to the settings and apply routes alone.
+- **The log**: to the console as `LOG_FORMAT` says, which the shell writes to `backend.log`;
+  traces and metrics only when `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector.
+
+## 17. Local development
+
+PGlite only, as the app ships (M27): no Postgres server, no Docker.
+
+- `pnpm dev` (`scripts/dev.mjs`) runs the desktop app's backend under `tsx watch`, on a data folder
+  of its own (`.sluis-dev` in the repository, or `SLUIS_DATA_DIR`), and Vite in front of it. It
+  makes the run's key and hands it to both; Vite's proxy adds it to `/api` and `/agent` as the
+  app's window carries it in its cookie, so the backend answers only Vite. A change to the backend
+  or the agent restarts the backend, which gives the folder and its ports back first.
+- The backend runs its migrations when it starts. `pnpm db:generate` makes one from the schema.
+- `CONNECTORS_MODE=fixtures` makes readers and writers use recorded fixtures and an in-memory fake
+  tool, so the whole app runs without tokens; the first full sync reads the fixtures.
+- Connections, tokens and models are entered in the running app, under Settings (M24). The keys
+  that seal them are files in the data folder; `.env` holds no tool, token, model or key.
+- `pnpm sync:check`, `pnpm sync:verify`, `pnpm fixtures:record` and `pnpm eval:duplicates` open
+  the same folder (`apps/desktop/src/cli/data-folder.ts`), so `pnpm dev` is stopped first.
+- For the agent, turn AI on under Settings, AI, and name a model server there, or run
+  `apps/agent/test/fake-llm.ts`, an OpenAI-compatible fake that returns scripted tool calls (used
+  by e2e tests).
+- The tests run on PGlite in memory (`packages/db/src/test-support.ts`); Playwright starts an
+  api on one with the sample data (`apps/api/src/e2e-server.ts`, `packages/core/src/sample.ts`:
+  24 items, with their possible duplicates), an agent and the production build.
+
+## 18. Testing and CI
+
+- **Unit (vitest):** core (query compile, drafts overlay, duplicate candidates), connector mapping against fixtures, writer translation (op to HTTP requests,
+  asserted with a scripted fetch that records each request), the apply path (success, failure, conflict, `tempId` replacement), reconcile.
+- **Architecture (dependency-cruiser):**
+  - `apps/agent` and `packages/tools` may not depend on `packages/connectors` or `packages/db`.
+  - Only `apps/api/src/apply/**` may import `packages/connectors/src/*/writer.ts`.
+  - `packages/core` may not import Node built-ins or any I/O library.
+  - `apps/worker` may not reach `apps/api/src/apply/**` or a writer, directly or through anything
+    it imports: nothing writes in the background, also where the jobs run in the api's process.
+  - `apps/desktop` (M25, M26) may import `apps/api/src/apply/**` only from `desktop.ts`, where the
+    public port is put together; it may reach none of the agent's code, and nothing imports it.
+- **Nothing unused (knip, `knip.json`, since M27 step 5):** no file nothing reaches, no export
+  nothing imports (our own packages' too, `includeEntryExports`), no dependency nothing uses,
+  and no catalog entry no package names. Tests count as users: an export only a test imports
+  stays. Left out: shadcn/ui's components (`components/ui`, kept as the CLI installs them) and
+  `reference/`. An export kept for a later step carries `@public` with the step it waits for.
+- **Security tests:** the internal port's route table contains no apply, edit, decision or sync
+  route; in the desktop app, every route answers 401 without the key made at each start
+  (`desktop.test.ts`); the agent answers 401 without its token, on every route.
+- **End to end (Playwright):** seeded data plus fixture connectors and the fake LLM. Flows: open
+  each view from a URL; confirm a duplicate; drag a card and see it applied; trigger a conflict;
+  ask the agent for a draft, open its item from the step and apply it there.
+- **Agent evals:** `pnpm eval:agent` against the real model, run by hand or nightly. Not part of
+  the CI gate, but track the pass rate.
+- **CI pipeline:** install, typecheck, lint, test, license check and the Playwright suite. It
+  builds no images and checks no chart since M27. The license check reads the shell's Rust packages from the committed
+  `rust-licenses.json`, which has to be the one made from today's `Cargo.lock`; the runners have
+  no cargo, so the list is read again from cargo only where it's installed. The shell itself is
+  not built or linted in these checks. Windows' installer and Linux's packages are workflows of
+  their own (`.github/workflows/windows.yml` and `linux.yml`), on the same runners, for a
+  version's tag or by hand (M27, step 7); Linux's runs the shell's tests too. The Mac's app is
+  built by hand on a Mac (M25): Apple's terms allow its SDK on Apple's computers only.
+
+## 19. Milestones
+
+Every milestone is built except the open boxes below. What each built is described in the sections
+named; how it came about is in `docs/progress-log.md`. For new work: run all checks, add an entry
+to `docs/progress-log.md`, and stop for my review.
+
+Still open:
+
+- [x] M8: CloudNativePG backups: dropped with the cluster (M27, 2026-12-08). A backup of the
+      data folder comes after M27 (below).
+- [x] M16: the push keys (VAPID) and notifications arriving on a real iPhone and laptop: dropped
+      with Web Push (M27, step 4, 2026-12-08). The system's own notifications are M27, step 8.
+- [x] M17: see that the tags have Azure DevOps's colors (`docs/notes/tags.md`), once the fix of
+      2026-11-23 is deployed and a full sync has read the boards' card rules: Azure DevOps sends
+      `isEnabled` as `"True"`, which the reader took for off. Removing a tag in the app took it
+      off the item in Azure DevOps too (seen 2026-11-23). The colors seen by me (said
+      2026-12-09).
+- [ ] M19: change a Jira issue's type from the app, once Jira is on (below). In Azure DevOps it
+      works (seen 2026-11-23). I'll connect a Jira site to try it (said 2026-12-09).
+- [ ] M20: the Planning view (below) is built and tried by me in the real Azure DevOps project
+      (2026-11-25; a date changed from the app lands on the right day there, seen 2026-11-23);
+      open are Jira's side, once Jira is on (I'll connect a Jira site, as for M19), and
+      `pnpm fixtures:record`.
+- [x] M24: the connections and the models on the settings page (below) are built and deployed
+      (v0.55.0 and v0.56.0, 2026-11-27). The keys are in Vault and my Azure DevOps connection and
+      tokens are entered: after v0.56.0 the api writes to Azure DevOps again and the sync reads.
+      Seen in production's settings on 2026-11-29: the sync found an owner for the Azure DevOps
+      read token, so `@Me` works for a token there (`docs/notes/who-am-i.md`), and the chat
+      model and the embeddings are set under Models. What was left to look at in production
+      (that the name **This is me** shows is mine, and a change made from the app with the saved
+      write token) is dropped with the cluster (M27); the desktop app made such a change on
+      2026-12-04 (M26).
+- [ ] M25: the desktop app's spike (below), started 2026-11-28 and not released: one process on a
+      database in a folder runs the api, the jobs (pg-boss on PGlite), live updates and the web
+      build, with the agent beside it, and stays within the budget on 20,000 and 100,000
+      generated items; a million loads and works, in seconds rather than under one. The real
+      project was read into it (2026-11-29): 1,337 items in 22.5 s, every count matching the
+      tool, first looks under 270 ms (`docs/notes/desktop.md`). The verdict is in since
+      2026-12-04: go on, and the app replaces the cluster. The shell is in the repository since
+      the same day and `pnpm desktop:app` builds the app. I looked at its window that day: "all
+      pages seem to work". Open: a duplicate scan with an embeddings server.
+- [x] M26: the desktop app applies changes (below), built 2026-12-04 and not released. I made
+      the change from the app that day, in Azure DevOps's test projects, with a write token I
+      entered on its settings page: "I can change items so that works too".
+- [ ] M27: desktop only, on macOS, Linux and Windows (below), decided and planned 2026-12-08: the
+      cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the
+      installed web app and Web Push go, with every piece of code nothing uses; Linux and Windows
+      builds; the system's own notifications; and updates, the way VS Code does them (step 9,
+      planned 2026-12-09; 9a, the data folder across versions, built that day, and its choices
+      answered that day).
+
+### M0. Scaffold
+The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
+Dockerfile per app and the chart's skeleton.
+
+### M1. Core and database
+The schemas of section 6, the graph builder and board mapping ported from the prototype, the
+drafts overlay, the tables of section 7, the query compiler and `db:seed`. The sample data's 24
+items merge into 16 nodes with its 8 possible duplicates (`sampleDuplicates` in
+`packages/core/src/sample.ts`, listed by hand; the prototype's matcher is gone).
+
+### M2. Read connectors and sync
+The readers of section 8, the fixture recorder, `sync.poll`, `sync.full` and `placements.rebuild`
+(section 12), and `GET /api/meta`.
+
+### M3. Read-only web app and first deploy
+The public read routes behind the sign-in check, the three views, and the first deployment.
+Descriptions render with raw HTML off: they can hold literal text like `<tag>`. Sprint states are
+one set: Azure DevOps says `past`, `current`, `future`, and Jira `closed`, `active`, `future`.
+
+### M4. Editing and the apply path
+The writers (section 8), `POST /api/edits` and `POST /api/drafts/apply` with conflicts, re-sync and
+`applied_changes` (section 10), revert, delete behind a confirmation, and dragging on the board.
+
+### M5. Drafts
+Drafts by hand, drafts shown in every view, and `drafts.reconcile` (section 11).
+
+### M6. Agent
+`packages/tools`, the internal routes, the agent's service and its sidebar (section 14), the fake
+LLM for e2e, and the evals (`docs/notes/agent-evals.md`, `docs/notes/llama-settings.md`).
+
+### M7. Duplicates
+A scan of one item on request (section 13). Its budget: on 20,000 open items the closest show
+within a second of the click and the verdicts within 10 seconds while the model is free
+(`docs/notes/duplicate-scan.md`, `docs/notes/duplicate-test-data.md`).
+
+### M8. Harden
+The NetworkPolicies and the `helm test` (the cluster's, gone with it in M27), OpenTelemetry for the api, the agent and the
+worker (`docs/notes/observability.md`), and `docs/runbook.md`.
+
+### M9. A graph for a million items
+The graph loads one level at a time from Postgres (section 15, "Views"). `path` and `top_id` on
+`work_items` are kept by triggers (migration 0009). Budget on a million generated items, at the
+api with warm caches: the top level under a second, a branch or its next page under 300 ms, a
+reveal with each match's parents under 500 ms; no request returns more than one page of cards.
+Measurements and indexes: `docs/notes/graph-scale.md`.
+
+### M10. Dropped
+Duplicates at a million items, dropped on 2026-11-14 when M7 became a scan of one item. What was
+measured for it: `docs/notes/duplicates-scale.md`.
+
+### M11. A board for a million items
+The board loads a cell at a time (section 15, "Views"). Each item's card is stored with it
+(`board_id`, `board_column`, `board_lane`; migration 0010), kept by triggers on `placements`.
+Budget on a million items: the first look under a second, with filters and with 250 drafts too; a
+cell's next page under 300 ms; dragging drops no frames. Lane pages with a filter take 460 to
+500 ms (`docs/notes/board-list-scale.md`).
+
+### M12. A list for a million items
+Postgres sorts and groups every matching item (section 15, "Views"). Budget: the first page under
+a second for every sort and grouping, the next rows under 300 ms. Sorts without an index take 280
+to 400 ms a page, and by assignee on a broad filter up to 624 ms (`docs/notes/board-list-scale.md`).
+
+### M13. A phone version
+Removed in M27, step 4. `/m` (section 15, "On a phone"; `docs/notes/phone.md`, removed with it in
+M27, step 6, and in the git history). Rules that hold for anything added there:
+what I tap often sits in the bottom half; tap targets are at least 44 by 44 px and fields 16 px;
+nothing scrolls sideways at 360 px; no swipe gestures of its own, which fight the browser's back
+swipe: every screen is an entry in the history instead, so that swipe goes back from it; the
+phone's first load fetches none of React Flow, dagre or dnd-kit; Mine's first page is under 300 ms
+at the api on a million items. Playwright runs it as the `phone` (Pixel 7) and `iphone` projects,
+both on Chromium.
+
+### M14. Editing in the details, draft first
+An edit in the full site's details goes into a draft, one draft per item for my edits, applied
+from the details (section 15, "Editing directly" and "Drafts"; `planFieldEdit`,
+`POST /api/items/:id/draft`). The phone kept its edit screen until M18.
+
+### M15. A progressive web app: install, update, offline shell, badge
+Removed in M27, step 4. Section 15, "As an app"; `docs/notes/pwa.md`, removed with it in M27, step 6,
+and in the git history. The service worker caches the app's own files and
+never work items, drafts or conversations; nothing is stored to be sent later (hard rule 1). The
+web container serves `sw.js`, `manifest.webmanifest` and `index.html` with
+`Cache-Control: no-cache` and the hashed assets as immutable, so a deploy reaches an installed app.
+Signing in through Access from the home-screen app on the iPhone and on Android and from the
+installed desktop app: tried by me, and it works (2026-11-25).
+
+### M16. Notifications
+Web Push until M27, step 4; the system's own notifications in M27, step 8 (section 15, "Notifications"; section 12's `notify` jobs; `docs/notes/notifications.md`).
+A notification only reads and points into the app: no buttons that change anything and no token.
+The sync never notifies about changes this app made, nor on a project's first read. The agent
+can't subscribe a device or send one.
+
+### M17. Tags
+Azure DevOps tags and Jira labels (`WorkItem.labels`) to see, find and edit (`docs/notes/tags.md`,
+what the tools allow and how they write tags). The screen says "Tags" for Azure DevOps and
+"Labels" for Jira, "Tags" where both mix. Chosen with me on 2026-11-15; left out: search that
+matches tags, grouping the list by tag, bulk tagging, a tags page, tags in the duplicate scan.
+
+- **Writing.** Azure DevOps appends on `add`, so the writer sends `replace` for an item that has
+  tags, `add` for one that has none and `remove` to clear them (before, a removed tag stayed in the
+  tool). Apply adds and removes a draft's tags on the item as it is then (`mergedLabels` in
+  `packages/core/src/labels.ts`), against the version it was drafted on: a tag someone added in the
+  tool meanwhile stays. A draft that only changes tags doesn't conflict, and `drafts.reconcile`
+  doesn't call it out of date for someone else's tags. Stored drafts are unchanged.
+- **Rules**, one function per tool (`labelProblem`, `labelsProblems`), checked in every draft and
+  as I type: Azure DevOps no `,` or `;`, at most 400 characters and 100 tags; Jira no spaces; a
+  warning for an Azure DevOps tag starting with `@`. Tags mean the same whatever their case,
+  spaces, dashes or underscores (`tagMeaning`) when finding one in use, never when writing.
+- **Seen everywhere** as chips (`components/tag-chips.tsx`): the details, the list's Tags column
+  (on by default), board cards (one line under the title, only when tagged), graph nodes (at most
+  two and "+N" in the fixed height: in the assignee's name's place on Azure DevOps cards, beside
+  the children's progress on Jira's) and the phone's item page and list rows. A chip in the
+  details or the list shows the view with only its tag's items.
+- **The filter**: `labels`, `labelsMatch` and `unlabeled` in the query (section 6), on a GIN index
+  (`work_items_labels_idx`, migration 0019). The filter bar's Tags picker (`components/tag-filter.tsx`)
+  finds tags by typing, shows their counts and colors, has "No tags", and "any of them" or "all
+  of them" for two or more; the phone's filter screen has the most used tags to tap (any of them).
+  The agent's `search_work_items` takes the same fields.
+- **The tags in use**: the `tags` table (section 7), rebuilt whole by the worker after placements
+  and when it starts (`rebuildTags` in `packages/db/src/tags.ts`); `GET /api/tags`,
+  `GET /internal/tags` and the agent's `list_tags`.
+- **Editing** as chips (`components/tag-editor.tsx`) in the details and the
+  phone's item page: × removes, Add opens a search over the tags in use (same tool and project
+  first, most used first), Enter or a comma adds, Backspace removes the last; one that means the
+  same as a tag in use says so. On the phone everything is 44 px and the search 16 px.
+- **The agent** calls `list_tags` before drafting tags and reuses one in use; three eval cases.
+- **Budget**, met on a million items: with a tag filter, the views' first look stays within M9, M11
+  and M12 (4 to 63 ms for a tag, up to 528 ms for "No tags", half the items); rebuilding the tags
+  about a second in the worker (`docs/notes/tags.md`, "Measured at a million items").
+- **Colors** come from Azure DevOps's boards: `sync.full` reads each board's card rules
+  (`tagStyle`, enabled ones) into its config, and a tag gets the color most boards give it, ties to
+  the first board by name. A chip is light in that color's hue: a pale fill with darker text of
+  the same hue, and a deep fill with light text on a dark page, the text always at a contrast of
+  4.5 to 1 or more on its fill (`tagChipColors`). The board's own fill was too heavy, and its dark
+  colors left the text unreadable. Jira labels and uncolored tags are neutral. On one line, chips
+  that don't fit cut their text short instead of lying over each other.
+
+### M18. The phone, closer to the full site
+The same things in the same way on both, without the phone growing views or sidebars (asked for
+on 2026-11-15, after reading the phone's code against the full site's; a rewrite of `/m` or one
+responsive site were weighed and dropped: the phone is a thin shell over shared components, and
+what differs is its item page and its edit screen).
+
+- [x] Agent mode is an entry in the history, so the swipe from the edge goes back to the list.
+- [x] The activity: at the end of an item's page, and a page of its own (`/m/activity`).
+- [x] The item's page edits its title, fields and description in place and draft first, with
+  the full site's fields (`useItemDrafts`, `FieldsInPlace`, `TitleField`, `DescriptionField`, 44 px
+  and 16 px on the phone), and Apply in the dock; the edit screen and
+  `components/phone/item-editor.tsx` are gone. The phone still fetches none of React Flow, dagre
+  or dnd-kit (its end-to-end test).
+- [ ] The rest of the details on the phone, from the full site's own parts with 44 px controls:
+  changing the parent and children (`Hierarchy`), links (`Links`) and attachments
+  (`Attachments`), and each waiting draft's own Apply and Discard. Duplicates stay on the
+  full site at first.
+
+### M19. Changing an item's type
+Asked for on 2026-11-18: an item in Jira or Azure DevOps can become another type of its project,
+from its details or the agent, draft first like any field (sections 6, 8, 14 and
+15, "Editing directly"; `packages/core/src/drafts/type-change.ts`). The kind, the board and the
+graph follow the new type once it's applied; while it waits, views show the drafted type's kind,
+and the details' header, the State list and the parent and child pickers follow the drafted type.
+Jira's Move, which changes types across workflows and between subtasks and standard issues, stays
+in Jira.
+
+- [x] Change a type in the real Azure DevOps project from the app, and see the state, the
+  description and the board follow (`docs/notes/ado-write-api.md`, "Changing the type", lists what
+  to look at): it works (seen 2026-11-23).
+- [ ] Once Jira is on again, change a Jira issue's type from the app.
+
+### M20. Planning: a Gantt chart
+Asked for on 2026-11-19: a fourth view, **Planning** (`/views/plan`), that shows the filtered items
+as bars on a time axis, with the sprints behind them and the critical path on request, under the same
+filter bar as the graph, the board and the list. What the tools hold is in `docs/notes/dates.md`: in
+the production project about a sixth of the items have a Target Date, mostly epics, features and
+stories; tasks get their dates from their sprint. It came in four parts: the first two make
+the page, the last two make it editable (decided on 2026-11-19, with the end date's fallback, the
+setting kept per browser, and the critical path built whatever the count of blocking links). All
+four are built; the open boxes are things only I can try.
+
+**Part 1. Dates in the model** (sections 6, 7 and 8)
+
+- [x] `WorkItem.startDate` and `WorkItem.endDate`: calendar days (`"2026-11-19"`), never moments.
+  `work_items.start_date` and `end_date` (`date`, nullable; migration 0020). The migration only adds
+  columns; the next full sync fills them (the migration writes no snapshot rows, hard rule 4). No
+  index yet: it comes in part 2 with the query that needs it, measured. A sync also gives a
+  revision stored before this its dates (the open row in `work_item_versions`), so an item's next
+  change doesn't read as its dates being set.
+- [x] Azure DevOps: `mapping.yaml` names the start field (`Microsoft.VSTS.Scheduling.StartDate`) and
+  the end fields in order (`TargetDate`, then `DueDate`, then `FinishDate`: the first that's set), and
+  `timeZone` (`Europe/Amsterdam`). `map.ts` reads each as the day it is in that time zone, since the
+  tool stores midnight there in UTC (`docs/notes/dates.md`). Tests: a winter and a summer date, and
+  one with an odd time. All three settings have these defaults, so the cluster's mapping needs no
+  change.
+- [x] Jira: `duedate` and the start date custom field (named in `mapping.yaml`, found by
+  `pnpm sync:check`: the date picker named "Start date") join the field list. Tested on fixtures.
+- [ ] Jira, once it's on: see the Start date field filled in on Settings, under Mapping (the
+  worker finds it since 2026-12-04), and see an issue's dates.
+- [x] History: a changed date is a field change in an item's activity, in the tool's word ("Target
+  date" for Azure DevOps, "Due date" for Jira, "End" where both mix).
+- [x] The details' Fields (when an item has either date; on the phone's item page too) and the
+  list (columns Start and End, sortable, off at first) show the dates, read only for now. The
+  agent's reads carry them (`search_work_items`, `get_work_item`).
+- [x] The scrubber keeps the scheduling fields, and the sample data has dates on eleven items
+  (both, one or none; two blockers that end after what they block has started).
+- [ ] Record again with `pnpm fixtures:record` (mine to run), so the recorded responses have dates.
+
+**Part 2. The page** (section 15, "Views", Planning; built 2026-11-19)
+
+- [x] The sample data has sprints with dates (`sampleSprints`) and an item its sprint plans;
+  `seed-scale` has item dates, dated sprints and blocking links.
+- [x] `ViewSpec` has `{ view: "plan"; query; focus?; zoom?: "week" | "month" | "quarter";
+  criticalPath?; hideSprints?; allItems? }`, so the route (`/views/plan`), the remembered filters,
+  the menu (a Planning icon after the list), the command menu and the agent's `show_view` get it
+  from the one schema. Each switch is named for what isn't the first look, since a view's address
+  leaves out what's false. **The filter bar is the same component**; the chart's switches (Week,
+  Month, Quarter; Sprints; Critical path; Only planned items) sit in its `extra` slot
+  (`components/plan/plan-switches.tsx`).
+- [x] **Rows are the graph's tree as an outline** (`components/plan/plan-view.tsx`): read through
+  the tree routes with `spans: true` and the graph's own loader (`use-tree-pages.ts`,
+  `loaded-tree.ts`), so there's no second tree reader. Each tool's top level, each row opening its
+  children 50 at a time, "Show 50 more", the "3/40" count and dimmed parents with filters, a group
+  per tool and kind for items without a parent. Left, a fixed column: the type icon, id, title and
+  state. Rows are drawn with TanStack Virtual; expanding a level stops at 2,000 loaded rows and
+  says so.
+- [x] **Only planned items**, on at first: `Query.planned`, items with a date of their own or in
+  a sprint that has both its dates (`isPlanned` in `packages/core/src/dates.ts`, `plannedFilter` in
+  `packages/db/src/query.ts`), under their real parents. Off (`allItems`) shows every row.
+- [x] **Bars** (`planSpan`, `plan-layout.ts`): both dates, a bar in the tool's type color, lighter
+  once done; only an end, a diamond on that day; only a start, a bar that fades out; no dates but a
+  dated sprint, a hatched bar over the sprint ("From its sprint" on hover; a sprint's days are its
+  UTC days). A parent without either gets a bracket over what's planned below it, from the api
+  with its card (`below`, counted over what the filters show, loaded or not). Past its end and not
+  done: red at the end. A click selects the item; hovering gives the dates in words.
+- [x] **The axis** (`time-scale.ts`): months over weeks at "month" (the first look), months over
+  days with weekends shaded at "week", quarters over months at "quarter"; a line for today and a
+  Today button. It opens with today a quarter of the way in, reaches five years either way (dates
+  beyond stop at its edge), and a new zoom keeps the same day at that quarter. `?focus=` opens the
+  outline down to the item and scrolls to its bar. The router's scroll restoration is off on this
+  route, since the chart places itself.
+- [x] **Sprints** (on at first, `hideSprints` turns them off): the sprints with both dates as
+  bands down the chart, named in a strip under the axis, the running one tinted; a strip per
+  project in view (three at most), leaf iterations only.
+- [x] **Blocking links** between two rows on the chart: arrows from the end of the bar that blocks
+  to the start of the one it blocks (`/api/tree/links`), a drafted one amber, red when the blocked
+  item starts before its blocker ends. One drawing the size of the chart on screen.
+- [x] **The critical path**, a switch that's off at first:
+  - `criticalPath(items, links, { end?, days })` in `packages/core/src/plan.ts`, pure. A link's
+    room is the days between its blocker's end and the blocked item's start (`roomBetween`); an
+    item's room is 0 for the end item, else the least of (link's room + the blocked item's room)
+    over the links that lead to the end. On the path: room of 0 or less, on a chain to the end.
+    Links in a circle are left out and named. The end item is the one asked for (the selected
+    item) when it's planned and linked, else **the linked item that ends last** (the last-ending
+    item of all usually has nothing blocking it, which would show nothing).
+  - `POST /api/plan/critical-path` (`packages/db/src/plan.ts`) reads the blocking links whose two
+    ends match the view's filters and are planned, both tools' and this app's own, up to 20,000
+    linked items (it says so beyond), and each one's place in time.
+  - On the chart: bars and arrows on the path stand out, the rest steps back, a bar's hover says
+    its room, a line says whose end it is and in which days, and "Show the path" opens the rows
+    that hold it. With no blocking links in view the switch stays on and the line says so.
+- [x] **How room is counted** is a setting: Settings, a **Planning** card between Notifications
+  and About, "Count the critical path in" **Calendar days** (at first) or **Working days** (Monday
+  to Friday; an end on a weekend counts as the Friday before, a start as the Monday after;
+  holidays aren't known). Kept in this browser (`planner.plan.days`, `lib/plan-settings.ts`), sent
+  with each critical path request.
+- [x] No drawing library: positioned boxes, one SVG for the arrows, TanStack Virtual. (Ruled out:
+  SVAR's Gantt, from memory GPL-3.0; frappe-gantt and gantt-task-react, MIT, draw every row.)
+- [x] **Desktop only.** The chart is part of the full site: no touch targets, no touch dragging,
+  no narrow layout. The phone version (`/m`) has no Planning entry and loads none of its code
+  (its end-to-end test checks); a `plan` view the agent opens there becomes the phone's list. The
+  full site opened on a phone on purpose shows the page as it is.
+- [x] Tests: unit (the axis and its header at each zoom, bars, arrows, sprint strips, the critical
+  path in calendar and working days, a circle, a 20,000 item chain), db and api (planned, spans,
+  the route), Playwright `plan.spec.ts` (17 tests).
+- [x] **Budget**, measured on a million generated items of which 548,000 are planned (117,000 by
+  their own dates, the rest by a sprint) and 27,000 blocking links (`docs/notes/plan-scale.md`):
+  the first look 473 ms and an opened level about 280 ms, as the graph's own with a filter that
+  matches half the table (M17's "No tags": 528 ms); the critical path 688 ms over 14,659 linked
+  items; scrolling 2,000 rows 16 ms a frame, none over 20 ms. No index for the dates: half the
+  table is planned, so none would be used.
+- [x] Counted in the production project (read only): 1,201 blocking links; 120 join two items
+  with dates of their own, 1,063 two items with dates or an iteration below the project's own
+  (`docs/notes/dates.md`).
+
+**Part 3. Changing dates, draft first** (sections 6, 8 and 15; built 2026-11-19)
+
+- [x] `EditableFields.startDate` and `endDate` (a day, or null to clear), through everything a
+  field goes through: one draft per item, the overlay, the words ("set the target date to 6 Mar
+  2026", in the tool's word for the end), the conflict dialog's rows, revert, reconcile. Checked in
+  every draft: a start after the end is refused, counting the date the item keeps.
+- [x] In the details' Fields both dates always show and change in place, on the phone's item page
+  too through the same fields, and a draft item's details have them. Every date field
+  is shadcn's Date Picker (`components/date-picker.tsx`): its Popover around its Calendar, which
+  is react-day-picker. A click opens the calendar on the date's month, or with no date yet on the
+  item's other date's, with the day it has under the arrow keys; picking a day saves and closes,
+  **Clear** takes the date away, and Escape or a click outside changes nothing (in the details
+  Escape closes the calendar, not the sidebar). Weeks start on Monday, as the Planning view's do;
+  the days are 44 px on the phone, and where the window is too short the calendar scrolls inside.
+  Until v0.49.2 these were the browser's own date field, to keep react-day-picker out; a date can't be typed
+  any more. The docs' Base UI page puts `render` on the trigger; the Popover here is the Radix
+  one the app already had, so it's `asChild`.
+- [x] Writers: Azure DevOps gets the day's midnight in the mapping's time zone as UTC
+  (`midnightInTimeZone`), on the field the item reads the date from, else the first of the
+  mapping's fields its type has; a type with none is refused before anything is sent; clearing
+  removes every end field that holds a value. Jira gets plain days: `duedate`, and the start in
+  `jira.startDateField`, refused with what to add when the mapping doesn't name it.
+- [x] The agent drafts dates with `propose_changes` and `edit_draft`, and opens the chart with
+  `show_view` (`plan`, with `criticalPath`); two eval cases (`end-date-1220`, `plan-payments`).
+- [x] Change a date in the real Azure DevOps project from the app and see it there on the right
+  day: it works (seen 2026-11-23).
+- [ ] Once Jira is on, change a Jira issue's date from the app.
+- [x] `pnpm eval:agent` with the two new cases: both pass (2026-11-23, in the run for M21 to M23).
+
+**Part 4. Dragging on the chart** (built 2026-11-19)
+
+- [x] Dragging a bar moves both dates, dragging an end changes one, a day at a time; an end never
+  passes the other. The dates it would get show while it's held. Dropped, it saves a draft: the
+  bar is there at once, outlined as a draft, and goes back if the draft isn't saved; the "Saved as
+  a draft" toast offers Apply. With drafts shown, its old place stays faint behind it (`was` on the
+  tree's card). A bar with a draft waiting doesn't move again until that's applied or discarded;
+  a hatched sprint bar and a parent's bracket don't drag; offline nothing drags.
+- [x] The critical path counts drafted dates while Show drafts is on, so a move shows what it
+  would do before it's applied. Drafted links and a parent's bracket follow once applied.
+
+Left out, unless I ask: drawing a dependency by dragging between bars (Add a link in the details
+does it), holidays and working weeks other than Monday to Friday, moving what an item blocks
+along with it, resources and capacity, baselines, releases (Jira's fix versions), export, dates
+in the New item dialog (a new item's draft has them).
+
+### M21. Exceptions: items that show whatever the filters say
+Asked for on 2026-11-23, and built that day: a view's filters can have exceptions. An item I open
+that the filters hide shows anyway, and on the graph a card always says how many children it has:
+opening the ones that don't match makes them exceptions. A query language was weighed for this and
+became M22. Exceptions keep a clause of their own in either: they aren't filters, since they stay
+when a filter changes and aren't remembered with the filters. What it does is in sections 6
+(`Query.also`) and 15 ("Views", Graph; "The filter bar").
+
+**Part 1. The clause** (sections 6 and 7)
+
+- [x] `Query.also` (`ids`, `childrenOf`), in the query's schema with the rest, so the URL, the api
+  and the agent share it. At most 100 of each. `childrenOf` is a rule and not a list of the
+  children, so a card with 400 children costs one id in the URL, and a child a sync adds shows too.
+- [x] What an exception beats: every filter of the filter bar, the words, `around`, `drafted` and
+  the Planning view's "Only planned items" (the row shows without a bar). What it doesn't: an item
+  that's removed, `parentId`, the api's `hideDone`, and `limit`. Without filters, exceptions change
+  nothing and the views read as they did (`isFiltered` stays false).
+- [x] One place in SQL: `filtersOf` (`packages/db/src/query.ts`) gives "the filters, or an
+  exception", so the graph, the board, the list, the agent's search and its counts follow.
+  `matchesQuery` says the same in memory for what a draft changes or creates (`isException`,
+  `passesFilters` in `packages/core/src/query.ts`).
+- [x] The graph's matches stay a MATERIALIZED CTE, with the exceptions as a plain `or` beside the
+  filters: measured, Postgres answers both lookups by index, so the branches of their own that
+  were planned weren't needed. A card says why it shows: `matches` (it passes the filters) or
+  `also` (it doesn't, and shows as an exception). A level whose parent is in `childrenOf` is read
+  as a level without filters: an index range, however many children it has.
+- [x] Budget, on a million items with 100 ids and 100 parents excepted: the graph's top level 21
+  to 710 ms, a branch 3 to 5 ms, the list's first page 11 to 603 ms, the board's first look 158 to
+  794 ms, all within M9, M11 and M12 (`docs/notes/graph-scale.md`, "Exceptions and conditions").
+  Not within M9's 500 ms: opening the graph at an item under a broad filter, 0.7 to 1.7 s. It was
+  that slow before exceptions, which add about 5%; the fix is in `docs/refactor-backlog.md`.
+
+**Part 2. The filter bar, and opening an item the filters hide** (section 15)
+
+- [x] The filter bar's "Also showing" chip, with its list, a × on each and "Remove all"
+  (`components/also-showing.tsx`).
+- [x] On the graph and the Planning view, opening an item the filters hide adds it to `also.ids`
+  and opens the tree down to it. A toast says "SHOP-14 doesn't match the filters. Showing it
+  anyway." with Undo. The address is replaced, not added to, so Back doesn't stop on the view
+  without it. An item that's gone from its tool still gets its own notice; at 100 exceptions a
+  notice says to remove some in the filter bar (`use-exceptions.ts`).
+- [x] Exceptions are in the URL, stay when a filter changes, go with "Clear filters", and aren't
+  remembered for a view opened without filters (`rememberedFilters`).
+- [x] The list and the board show the exceptions of the URL, with the same chip. Opening an item
+  there doesn't add one: its details open beside the view as before.
+
+**Part 3. The graph's counts** (section 15, "Views")
+
+- [x] A card that's an exception has an "Also showing" badge, with why in its tooltip. Not the
+  dashed outline that was planned: drafts have that.
+- [x] The children's chip shows on every card that has children, "0/40" when none match.
+- [x] Opening a card where none match adds it to `also.childrenOf`, and all its children load.
+  Where some match ("3/40") the card opens those, and the level ends in a card "Show 37 that don't
+  match", which adds the exception. A group of items without a parent works the same.
+- [x] Closing a card keeps its exception. The toolbar's "expand a level" and the first look open
+  matches only, so they never add exceptions. Another filter starts the graph from the top again,
+  as before; other exceptions don't: what's open stays open, and what's loaded is read again from
+  each level's first card (`refresh` in `use-tree-pages.ts`), since an exception can put cards
+  anywhere in a level and a cursor's place was counted for the view as it was.
+- [x] The Planning view has the same counts and the same row, "Show 2 that aren't planned" when
+  only "Only planned items" leaves rows out.
+
+**Part 4. The agent** (section 14)
+
+- [x] `also` in the agent's query, described by when to use it. It only reads: no hard rule is
+  touched.
+- [x] The system prompt: an item to see beside the filters goes in `also`, and the filters stay.
+- [x] Three eval cases (`also-item`, `also-children`, `also-keeps-filters`): the evals now check
+  which items a view's filters find (`found`), however they're written.
+- [x] `pnpm eval:agent` with the new cases: all three pass (2026-11-23, `docs/notes/agent-evals.md`).
+
+**Checks and where it's written**
+
+- [x] Unit tests beside each change, and end-to-end: an item opened from the command menu, a
+  "0/1" card, "Show 3 that don't match", the chip's list, Undo, the list and the board, and the
+  Planning view (`e2e/views.spec.ts`, `e2e/plan.spec.ts`).
+- [x] Sections 6, 9, 14 and 15, `docs/code-map.md`.
+- [x] Tried by me on the real project (2026-11-25): an item the filters hide, opened from the
+  command menu, and a card's "0/40".
+
+Left out, unless I ask: the other way round (hiding an item that does match), exceptions on the
+phone (it has no graph, and an item opens on its own page there), everything under an item at
+every level as one exception (each level I open is its own), a place to save a set of exceptions.
+
+### M22. A query line: the filters as text, with or, not and brackets
+Asked for on 2026-11-23, with M21, and built that day after it. The filters can be read and typed
+as one line, in the shape Jira's JQL and Azure DevOps's WIQL share, over this app's own fields for
+both tools:
+
+```
+project in (SHOP) and status in (todo, "in progress") and (assignee = me or tag = urgent)
+also SHOP-14, children of #1207
+```
+
+It adds what the dropdowns can't say: `or` between fields, `not`, and brackets. The `also` part is
+M21's exceptions and this app's own; nothing in JQL or WIQL stands for it. It's not JQL or WIQL
+themselves: no functions, no custom fields, no `order by`, none of WIQL's link queries. Free SQL
+was weighed and dropped: the dropdowns couldn't read it back, drafts are overlaid in memory and
+need the filter as a structure, and it could read every table. The query stays a structure
+(`Query`); the text is a way to read and write it. What it does is in sections 6 (`Query.where`)
+and 15 ("The filter bar").
+
+**Part 1. The language** (`packages/core`, no I/O)
+
+- [x] `docs/notes/query-language.md`: what it takes from JQL and WIQL, with the links, and where
+  it differs. Microsoft's pages were read in full; Atlassian's only gave their navigation to this
+  machine, so the JQL points come from a search's reading of them and say so. The difference to
+  know: `assignee != x` also finds items without an assignee, where JQL leaves them out.
+- [x] The grammar: `=`, `!=`, `in (…)`, `not in (…)`, `is empty`, `is not empty`, `text ~ "words"`,
+  `updated >= 2026-11-01` and `<`; `and`, `or`, `not` and brackets, `not` before `and` before
+  `or`; words in any case; values bare or in quotes. Then `also` with ids and `children of` an id.
+- [x] The fields: `tool`, `project`, `kind`, `status`, `assignee`, `sprint`, `tag`, `text`,
+  `updated`, `id`, `parent`, `drafted`, `planned`, and the names people write from habit (`label`,
+  `key`, `source`). People and sprints by the names on screen, or `me`; a name is only written
+  when it reads back as the same ids, so one of two people of the same name stays an id. The
+  agent's neighborhood (`around`) isn't in the text.
+- [x] `parseQueryText` and `printQueryText` in `packages/core/src/query-text.ts`, by hand, with no
+  new dependency. An error says what and where ("Unknown field "priority" at 1. Fields: …"; a
+  name that fits two people lists them). Tested both ways: what's printed parses back to the same
+  query.
+
+**Part 2. The structure** (sections 6 and 7)
+
+- [x] `Query.where`: a tree of `and`, `or` and `not` over conditions on the same fields, at most 4
+  deep and 50 conditions. The flat fields stay what the dropdowns edit: typed text puts what a
+  dropdown can show into its flat field (also "no assignee", "no tags" and "all of these tags")
+  and the rest into `where`. The URL holds the structure, so every link that existed still works.
+- [x] `filtersOf`, `matchesQuery` and `isFiltered` read it: the three places every view's filters
+  go through.
+- [x] Measured on a million items: `or` between two fields with an index, `not` on one field, both
+  in brackets, and an `or` with the words, on the graph's top level and a branch, the list's first
+  page and the board's first look. The slowest is 689 ms (an `or` with the words, the graph's top
+  level): M9, M11 and M12 hold for all of them (`docs/notes/graph-scale.md`).
+
+**Part 3. The line in the filter bar** (section 15)
+
+- [x] A "Query" button opens the line; Enter shows the view, Escape puts back what was there, an
+  error shows under the line and changes nothing; the line and the dropdowns follow each other
+  (`components/query-line.tsx`).
+- [x] What the dropdowns can't show is a chip with its text and a ×; a click opens the line.
+
+**Part 4. The agent** (section 14)
+
+- [x] The note on what's on screen gives the filters the way the tools take them: the flat fields
+  and `also` as they are, `where` as its text. Not all of it as text, as first planned: the model
+  uses the note's filters in a tool call as they stand, and its tools take fields.
+- [x] The agent's tools take the flat fields, `also`, and `where` as text (`agentQuerySchema`):
+  a flat schema its model fills in field by field. The api reads the text for a search and a
+  count, the web app for a view the agent opens; a mistake goes back to the model in words.
+- [x] Decided by `pnpm eval:agent`, with six cases that need it (`where-or`, `where-not`,
+  `where-empty`, `where-mine-or-nobody`, `where-count-or`, `where-count-not`): all six
+  pass, and the cases from before pass as before (54 of 56 in the full run; the two that didn't
+  were an old case that expected a search for a count, since corrected, and a miss in an answer's
+  wording that passed three times of three alone). So `where` stays in the agent's tools. Where
+  the flat fields could say it, the model used those (`docs/notes/agent-evals.md`).
+- [x] Tried by me on the real project (2026-11-25): a query with `or` typed in the line.
+
+**Added 2026-12-05**, when the chat panel's own suggested questions were tried and two had no
+answer ("Which items are blocked?", "Which items are past their end date and not done?";
+`docs/notes/agent-evals.md`):
+
+- [x] `blocked = yes` and `blocking = yes`: what an item's "blocks" links say, as the details'
+  banner counts them (an open item blocks it; it's open and blocks an open item). In SQL
+  (`blockedFilter`, `blockingFilter`) and in memory for an item a draft changed (`blocksAmong`
+  reads the links, since an item doesn't hold them). Not measured at a million items yet.
+- [x] `start` and `end` with `<`, `<=`, `=`, `>=`, `>` and a day, and `is empty`: the first and the
+  last day of the item's bar on the plan chart. Also read as `startDate`, `endDate`, `due` and
+  `dueDate`, which is what the model wrote before the field existed. Not measured at a million
+  items either (`docs/refactor-backlog.md`).
+- [x] The query line's help says how both are written.
+
+Left out, unless I ask: completion while typing, saving a query under a name, sorting in the text
+(the list has its own), typing a query in the command menu, the line on the phone, and JQL or WIQL
+as their tools read them.
+
+### M23. Counting, for the agent
+Asked for on 2026-11-23, while M21 and M22 were being built: "who has the most items assigned?"
+got 50-row searches and a guess. Not that question alone: every question the agent has to make a
+query for. Built that day.
+
+- [x] `count_work_items` (section 14): the filters of a search, with `groupBy` (none, one or two
+  of assignee, status, state, kind, type, project, tool, sprint, tag, parent, priority),
+  `measure` (items, points, remaining hours), `order` (most or fewest first) and `top`. It answers
+  with `totalItems` and a row a group: the names to tell me, and the ids for another call.
+- [x] `POST /internal/count` (section 9), `agentCount` in `packages/db/src/agent-reads.ts`:
+  counted in Postgres over every matching item, through `filtersOf`, so exceptions and `where`
+  count as they show. The tools' own values: a draft that waits isn't counted. An item with
+  several tags counts once for each, and the answer says so.
+- [x] The system prompt: how many, who has the most or fewest, or a number per something is this
+  tool, never a count of a search's rows. "Me" is the person asking: `GET /internal/meta` says who
+  by MY_EMAILS (since M24: by whom the settings page names), and the prompt names them.
+- [x] The agent's panel says "Counted: 24 items, in 5 groups".
+- [x] Five eval cases (`count-most-assigned`, `count-bugs`, `count-open-per-project`,
+  `count-top-tag`, `count-mine`): all five pass, and `open-bugs-count`, which used to search and count rows, counts now.
+- [x] Tried by me on the real project (2026-11-25): "who has the most items assigned?" to the
+  agent.
+
+Left out, unless I ask: sorting a search (the oldest, the newest), averages, counts over time,
+and counts on the web app's own pages.
+
+### M24. Connections and models on the settings page
+Asked for on 2026-11-27, as the first step towards a desktop app (M25): "start with moving the
+configuration to the settingspage. Like the access tokens for Jira and Azure DevOps", then "And
+the llama configuration + model". Decided by me that day: tokens are kept encrypted in the
+database, and the settings page is the only source, with nothing of it left in the environment,
+the chart or the ExternalSecrets. Hard rule 7 was reworded for it. Built that day.
+
+- [x] **What moved**: Jira (address, account email, projects, the read and the write token and
+  the day each runs out), Azure DevOps (organization, projects, the same tokens and days), the
+  chat model (address, name, key, how much the agent and the duplicate judge think), the
+  embeddings model (address, name) and whether duplicate detection runs. Their shapes, checks and
+  words are `packages/core/src/settings.ts`. Still the environment's: how a process runs
+  (`DATABASE_URL`, `CONNECTORS_MODE`, the ports), who may call it (the sign-in, the agent's
+  token) and what's about the installation (`SYNC_DONE_DAYS`, the push keys, OpenTelemetry; and
+  `MAPPING_CONFIG` until 2026-12-04, when the mapping came to the page too).
+- [x] **Stored** (`packages/db/src/settings.ts`, migration 0023, a new empty table): what isn't
+  secret in `app_settings` ("jira", "azure-devops", "ai", which was "models" until migration 0024); the tokens and the models' keys
+  in `app_secrets`, each sealed with AES-256-GCM, its name sealed with it (`secrets.ts`). Two
+  keys, from the environment and never in the database: `SETTINGS_KEY` for the api and the
+  worker, and `SETTINGS_WRITE_KEY` for the api alone, which seals the write tokens, so the worker
+  still can't open one. Without a key the services start, and the page says which one is missing.
+  Nothing that reads the table returns a token except the three reads the services make for
+  themselves (`readToolAccess`, `readModelAccess`, `readAgentModel`).
+- [x] **The model is picked from the server's list** (2026-12-05, asked for as "On top of the
+  screen just make a suggestion of llama.cpp. But any other openAI API should be able to be
+  used. Also add the key below the address, if valid the model should be choosen via a dropdown
+  with the available models"). AI starts with a note: any server that speaks OpenAI's API
+  works, and llama.cpp's `llama-server` is a suggestion, with the flags it needs; the fields'
+  own words no longer ask for llama.cpp. The chat model's fields are Address, Key, Model, in
+  that order. Once an address is one, the api asks that server for its models
+  (`apps/api/src/model-list.ts`, `POST /api/settings/ai/models`) and the name becomes a choice
+  among them, for the embeddings model too; a saved name the server doesn't list stays in the
+  choice, marked. A server that gives no list, or none I can reach, still works: the page says
+  why and the name is typed, which "Type a name instead" also allows when there is a list (a
+  deployment's name, which such a list doesn't have). The key I typed goes along; the saved one
+  only to the address it was saved with; the answer never carries a key or the server's own
+  words, and the address isn't followed when the server sends it on.
+- [x] **The effort levels are the model's own** (2026-12-05, asked for as "can you just call it
+  effort? and can you get these levels from the api? medium for my current qwen4 model doesnt
+  exist for example"). "The agent thinks" and "The duplicate judge thinks" are **Agent effort**,
+  under Chat model, and **Judge effort**, under Duplicate detection (moved there the same day,
+  on "why is duplicate judge effort not part of the duplication detection part of the
+  settings?"; its levels are still the chat model's), and a level is a name the model's server gives (`effortSchema`
+  in core), no longer one of low, medium and xhigh. The api asks the server which levels the
+  chosen model has (`POST /api/settings/ai/efforts`; llama.cpp's `/props`, which names what
+  the model's chat template takes: `docs/notes/llama-settings.md`) and the fields offer exactly
+  those, the judge's with Off on top. OpenAI's API has no such question, so of any other server
+  the page says it doesn't tell and offers the usual four (low, medium, high, extra high).
+  llama.cpp tells only while the model is loaded: asking never loads it, the page has a button
+  that does ("Load the model and ask"), and what a server named is remembered by address and
+  model (`app_settings`, "model-efforts") and offered while the model isn't loaded. A level
+  that's set and that the model doesn't have stays, marked, with the field saying so. Not done:
+  sending the effort as OpenAI's own `reasoning_effort` to servers that aren't llama.cpp; it
+  still goes in `chat_template_kwargs`, which only llama.cpp reads.
+- [x] **Duplicate detection reads like the chat model, and says how a scan goes** (2026-12-05,
+  asked for as "can you make the duplicate detection in the settings page follow a similar
+  pattern?" and "think of an better way how to explain or maybe even visualize in the
+  settingspage how the duplication detection works. Try to keep the page still simple"). Under
+  Duplicate detection the embeddings model has the chat model's three fields: Address, Key,
+  Model from the server's list. The key is new (`embeddings.key` in `app_secrets`, sealed and
+  opened as the chat model's is; the scan's call sends it, and says when the server refuses it
+  or asks for one), so a server that asks for one can make the embeddings. Above the fields,
+  three steps say how a scan goes and who does each: 1 finds the closest (the embeddings model,
+  by meaning and by words, or by words only without one), 2 judges each one (the chat model, or
+  nobody without one), 3 I decide. They follow the form as I fill it in.
+- [x] **The page** (section 15; `connection-settings.tsx`, `ai-settings.tsx`,
+  `settings-fields.tsx`): Connections and AI (Models until 2026-12-08), sections of Settings. Asked for
+  the same day: the page in sections, one showing at a time. Tabs first, which I didn't like;
+  now a list down the left side (Connections, Mapping, AI, Notifications, Planning, Background jobs,
+  About), across the top on a narrow window, with the section in the address
+  (`/settings?section=ai`), so a message that says where to set something links straight
+  there. Going from section to section isn't a step to go back through. A token goes in and
+  is never shown again: its field says one is saved, takes a new one to replace it, and has
+  Remove. Each token has the day it runs out, for the banner and the daily check. A tool's badge
+  says Not connected, No read token, Read-only or Connected. Remove connection asks first.
+- [x] **The api** (section 9, `settings-routes.ts`): every answer is the page's view, which says
+  of a token only whether one is saved. A refused form says what's wrong and at which fields. It
+  refuses another Azure DevOps organization while the first one's items are stored: an item's id
+  is its number, which each organization counts from 1, so a waiting draft could reach the wrong
+  item. The internal port has `GET /internal/settings/model` and nothing else of the settings.
+- [x] **AI, a section with a switch** (2026-12-08, asked for as "rename the "Models" section in
+  the settingspage to "AI" (or) "Agents" and make this consistent in the whole interface and
+  code. Then add a functionality to enable and disable AI. It should be disabled by default. If
+  enabled a chat model needs to be set. If disabled all agent functionality should be hidden",
+  and "change also the icon in the settingspage to an agent icon"). The section is **AI**, with
+  the agent's own icon (`Bot`), at `?section=ai`; AI rather than Agents because it also holds
+  the embeddings model and duplicate detection. The name follows through the code: the settings
+  are `aiSettingsSchema` (core), `readAiSettings` and `saveAiSettings` (db), the `app_settings` row
+  "ai" (migration 0024 moves the "models" row, and turns AI on where a chat model was named, as
+  the agent was then), `PUT /api/settings/ai` with `/ai/models` and `/ai/efforts`, `ai` in the
+  page's view, `SETTINGS_AI` in messages ("Settings, under AI"), the Reset part `ai`, and
+  `ai-settings.tsx`. What is a model keeps the name (the chat model, `readModelAccess`, the
+  model lists). On top of the section, the **AI** switch: off until I turn it on, and turned
+  on only with a chat model (the page's check and `saveAiSettings` both refuse it otherwise,
+  on the chat model's address). Off, the models are hidden and stay saved; `meta.ai` is false,
+  so the app shows nothing of the agent (section 15, "Agent sidebar"); the agent refuses its
+  chat and writing routes (`AI_OFF`); and the worker asks neither the embeddings model nor the
+  judge, so duplicate detection, which keeps its own switch, compares words only. The MCP
+  endpoint is left as it was: it asks no model of its own, and only a client I set up reaches it.
+- [x] **A change is used without a restart.** Every change counts up a revision, and what a
+  process built from the settings is built again when it moved (`fromSettings`): the worker's
+  readers and model clients when a job starts (`apps/worker/src/live.ts`), the api's writers at
+  once and on `settings.changed`, and the agent asks which model before each answer
+  (`settingsModel`). A project never read in full starts the full sync by itself. With nothing
+  connected every service starts and waits: the jobs say so, a banner says so, and the agent says
+  where to name a model.
+- [x] **The command-line tools** (`sync:check`, `sync:now`, `sync:verify`, `fixtures:record`, now
+  in the worker) read the connections from the database, with `SETTINGS_KEY`. The evals name their
+  own models in the shell: they run beside the app, on a database of their own.
+- [x] **The chart** holds no tool, token or model: `settings.keysSecretName`
+  (`planner-settings-keys`), both keys into the api and `SETTINGS_KEY` alone into the worker.
+  `llm.*` only opens the NetworkPolicy to the cluster's chat model, `duplicates.enabled` only
+  deploys the embeddings server, and `NOTES.txt` prints the addresses to type.
+- [x] Tests: core (the forms' checks), db (sealing, the two keys, the revision, the organization
+  guard), connectors (readers and writers from what Settings holds, nothing from the
+  environment), api (`settings-routes.test.ts`; the internal port's route table and that it hands
+  out no tool's token), worker (`live.test.ts`), agent (no model, another model without a
+  restart), e2e (`settings.spec.ts`).
+- [x] **Who I am** (asked for the same day: "a dropdown to select myself ... or is there a
+  smarter way"). The smarter way: the sync asks each tool whose read token it is (`whoAmI` on
+  both readers; `detectMe` in `apps/worker/src/jobs.ts`, at a connection's first poll and every
+  full sync) and the settings keep it per tool (`app_settings`, "me"). Jira has a call for it
+  (`GET /rest/api/3/myself`). A read token for Azure DevOps may call nothing that names its
+  owner, so there it's the newest item in the connected projects that `@Me` is assigned, made or
+  changed, and the person in that field (`docs/notes/who-am-i.md`). Under each connection **This
+  is me** shows who was found, and lists the people the sync has seen in that tool to pick
+  someone else, saved at once (`PUT /api/settings/me`); the list fills once the connection has
+  been read. `meta.me`, the agent's "me" and the notifications go by it. `MY_EMAILS` and the
+  chart's `me.emails` are gone. Not seen against a real tool: whether `@Me` names the token's
+  owner in my organization.
+- [x] Deployed as v0.55.0 (2026-11-27), and "This is me" as v0.56.0 the same day.
+- [ ] The keys in Vault and my connection, tokens and models entered on the page; tried by me on
+  the real project (the open box at the top of this section).
+
+Left for the next step, unless I say otherwise: `SYNC_DONE_DAYS` and the push settings on the
+page; a Check button that tries a connection or a model before it's saved; a key for the
+embeddings server. The field mapping and which boards to read were on this list and are on the
+page since 2026-12-04 (M25, "The mapping on the settings page").
+
+### M25. A desktop app: the spike
+Asked for on 2026-11-27: sluis as a desktop app for macOS, Windows and Linux, for people who run
+llama.cpp with a model of their own. Started on 2026-11-28. M24 was its first step: a desktop app
+has no chart and no Vault, so what connects it had to be entered in the app. This milestone is only the
+spike that says whether the rest holds: the whole backend in one process, on a database in a
+folder, with no cluster, no Postgres server and no sign-in in front. The app itself (setup, installers)
+is planned after it, from what it finds.
+
+What made it likely: the Playwright server (`apps/api/src/e2e-server.ts`) already ran the real
+routes on PGlite, an in-process Postgres, with pgvector and `pg_trgm`, and every migration passes
+there; the api and the agent are built by `createPublicApp` and `createAgentApp`; the models are
+an OpenAI-compatible address, which is what `llama-server` serves. What wasn't known: the jobs,
+how PGlite holds up with one connection and real amounts, and which shell rule 5 allows.
+
+The spike changes nothing for the cluster: Postgres, pg-boss, the sign-in and the chart stay
+as they are, and so do the hard rules. It only reads: it's given no write token, so nothing it
+opens on this machine can change a tool. What it finds goes in `docs/notes/desktop.md`. (Since
+2026-12-04 the app applies changes, with rules 1 and 2 reworded for it: M26.)
+
+`pnpm desktop` starts it (README step 14). It's `apps/desktop`: `desktop.ts` puts the cluster's
+own parts together, `database.ts` is the database in a folder, `folder.ts` the data folder,
+`web.ts` what nginx and the tunnel do, `agent-process.ts` the agent's process.
+
+- [x] **One process, no cluster** (`apps/desktop`, built 2026-11-28): opens PGlite on a data
+  folder that survives a restart (`~/.local/share/sluis`, or `SLUIS_DATA_DIR`), runs the
+  migrations when it starts, and serves the public routes, the agent's internal port, the
+  worker's jobs and the web build from that one process, on 127.0.0.1 only. A second process on
+  the same folder is refused (a lock file). A stop finishes running jobs and closes the database;
+  after `kill -9` in the middle of a sync the next start had everything. Tried on the sample
+  data (`CONNECTORS_MODE=fixtures`, where changes go to the pretend tools), and in its own test
+  (`desktop.test.ts`). The worker's jobs moved to `startWorker` (`apps/worker/src/worker.ts`),
+  which takes its database and queue; the worker's own process runs as before, tried on a real
+  PostgreSQL.
+- [x] **Jobs without a Postgres server.** pg-boss runs on PGlite as it is: version 12.38.0 has a
+  backend for it (`backend: "pglite"`, `db: fromPglite(...)`, verified in its docs), so no
+  scheduler of our own was needed. Queues, singleton keys, schedules and each run's record
+  survive a restart, and Settings, Background jobs works as in the cluster. The api's side sends
+  through the worker's queue (`jobsOn` in `apps/api/src/jobs.ts`).
+- [x] **Live updates** reach the browser: NOTIFY on PGlite to `/api/events` (seen after "Sync
+  now"; in the test).
+- [x] **What PGlite leaves to the app**, found by measuring and done in `database.ts`: its
+  write-ahead log is capped at 64 MB (a server's 1 GB default left 673 MB beside 288 MB of
+  data); the database is vacuumed and analyzed after each sync that changed something, a table
+  at a time, since nothing does it by itself; and every statement waits a turn of the event
+  loop first, or a page's request waits for a whole job instead of one statement (619 ms
+  against 215 ms on 20,000 items). Its `fsync` is off and can't be turned on: a power cut can
+  lose the last writes.
+- [x] **The real project, read only** (2026-11-29): a full sync into the data folder, 1,337
+  items in 22.5 s (the cluster's worker: 17 to 18 s); the counts per type match the tool on all
+  20 types (`pnpm --filter @planner/desktop verify`, which is `pnpm sync:verify` for a folder);
+  then the sync of changes on its schedule, every two minutes, 0.3 to 0.5 s each. The longest
+  wait of a view's read was 21 ms during a sync of changes and 143 ms during a full sync
+  (`measure:waits ... poll` and `full`). The read token was saved through the local settings
+  page's route; the app can hold no write token. Who I am was found from the token, the same
+  person as in production.
+- [x] **Measured**, on the real project and on generated items (20,000, 100,000, and as far
+  towards a million as it loads): the first look of the graph, the board, the list, the Planning
+  view and the activity; a search; starting with the folder there; the folder's size; the
+  process's memory. **Budget**, for going on: on 20,000 items every first look under a second,
+  and no request waits more than a second on a sync of changes. The larger sizes say where it
+  ends; they aren't a bar to pass.
+  **Done on generated items** (2026-11-28, `seed:scale`, `measure:looks` and `measure:waits` in
+  `apps/desktop`; the table is in `docs/notes/desktop.md`). On 20,000: first looks 185 to 542 ms,
+  a search 27 to 130 ms, start 360 ms, the folder 372 MB, 553 MB of memory, and 457 ms the
+  longest wait while every board's cards are rebuilt and the database is tidied. On 100,000:
+  first looks 174 to 606 ms, start 585 ms, 1.7 GB, 629 MB, and 870 ms the longest wait. The
+  budget is met on 20,000, with the sync stood in for by the cards' rebuild on the sample
+  tools. A million (82 minutes to generate, 13 GB) loads and every view works, but it's where
+  a second ends: first looks 0.2 to 2.6 s, a common word's search 2.8 s, start 2.1 s, and up
+  to 3.3 s of waiting while the cards are rebuilt, which takes 25 s there.
+  **Done on the real project** (2026-11-29, 1,337 items): first looks 118 to 263 ms, a search
+  6 to 10 ms, start 302 ms, the folder 121 MB, 438 to 615 MB of memory.
+- [ ] **A duplicate scan** end to end on PGlite, with an embeddings server through a
+  port-forward: the closest by meaning on 20,000 open items within M7's budget.
+- [x] **The agent as a second process**, as in the cluster: the internal token and nothing else,
+  no database, no key of the settings. It's started with an environment of its own and never
+  imported. Its routes want the token (`AGENT_AUTH=internal-token`), which the desktop adds when
+  it passes `/agent` on; it listens on 127.0.0.1 (`AGENT_HOST`) and stops when the desktop goes,
+  however it goes (`AGENT_STOP_WITH_STDIN`). `apps/desktop` has its own dependency rules, and
+  none was loosened: it may reach no writer (until M26, which gives it the api's apply path)
+  and none of the agent's code, and nothing imports it. Tried in the browser with the scripted
+  model.
+- [x] **A build that runs without the repository** (2026-11-29, the first thing a package for
+  the Mac needs): `pnpm --filter @planner/desktop build` makes `apps/desktop/dist`, 39 MB, which
+  plain Node runs with `node dist/desktop.mjs`: the backend and the agent as one file each, with
+  the web build, the migrations and PGlite beside them. Tried from a copy outside the
+  repository, on an empty folder and on 20,000 generated items, where it's as fast as from the
+  repository. Not in it yet: Node itself, every license notice, and a check in CI
+  (`docs/notes/desktop.md`, "A real build").
+- [x] **A key made at each start** (2026-12-01, `apps/desktop/src/key.ts`): the app answers only
+  what carries it, since any program of any user on the machine can call a port on 127.0.0.1.
+  sluis makes the key, or takes the one the shell that starts it made (`SLUIS_KEY`). The address
+  that opens the app carries it once (`/?sluis_key=…`) and is traded for a cookie no script can
+  read; without it `/api`, `/agent` and the page answer 401 in plain words, and the web build's
+  files stay open. It lasts until sluis stops and never goes through the log. Tried in a
+  browser, from the repository and from a built copy. Not covered: the cookie goes to every
+  port on 127.0.0.1 in an ordinary browser, and an MCP client can't keep a configuration across
+  starts (`docs/notes/desktop.md`, "Who can reach it").
+- [x] **The shell**, last: a window on the web build, opened with the key above. What a macOS and
+  a Windows build need is written down, not built. Since 2026-11-29 the aim is Homebrew and the
+  Mac App Store, so what a macOS build needs is written down (`docs/notes/desktop.md`,
+  "Publishing"). Decided on 2026-12-01: **Tauri is tried first**, and the try is on a Mac: the
+  Node backend as a sandboxed helper inside a Tauri app's bundle, signed as Apple's page on
+  helper tools says ("The first try on a Mac"). **Tried on 2026-12-01 on a Mac of my own**,
+  outside the repository ("What the try found"): a Node signed with just `app-sandbox` and
+  `inherit`, without the hardened runtime, runs the backend as the child of a sandboxed Tauri
+  2.12.7 app, ad hoc signed: PGlite, the migrations, the jobs, a call out to Azure DevOps and
+  the agent as Node's child all work, all three processes sandboxed, the data in the app's
+  container, 20,000 items' first looks 146 to 396 ms. The cask's shape (hardened runtime, Node
+  with `allow-jit`) runs too; without `allow-jit` Node doesn't start. **Its open points, on
+  2026-12-04** ("After the try: its open points"): Node stops when the app that started it is
+  gone, killed or not (`SLUIS_STOP_WITH_STDIN`; gone 300 ms after a `kill -9`); the shell opens
+  its window only on its own Node, and says so in a window when Node ends; signing after the
+  build is a script; and Settings says the app only reads. Rule 5's list has `Unicode-3.0` and
+  `Zlib` since the same day (section 20), so Tauri's packages may come in. Before the shell
+  joins the repository: a look at the window by eye, and a check of the Rust packages'
+  licenses, which `pnpm license:check` doesn't read.
+  **In the repository since 2026-12-04** (after "continue", with the shell next in line):
+  `apps/desktop/shell`, and `pnpm desktop:app` builds the app from it on a Mac (README step 15;
+  `docs/notes/desktop.md`, "The shell in the repository"). The Rust packages have their check:
+  `pnpm license:rust` lists the 239 the Mac's build uses in `rust-licenses.json`, and
+  `pnpm license:check` holds them to rule 5 and fails when `Cargo.lock` changed without the
+  list. The app built from the repository starts sandboxed on a container of its own, opens its
+  1280×820 window and leaves nothing running. **My look at the window, 2026-12-04:** "all pages
+  seem to work", and after my quit nothing of the app was left running. One thing found: "the
+  link to the work item in the details sidepanel does not work. It does not start a browser."
+  **Fixed the same day:** a link out of the window (each asks for a new window) opens in my own
+  browser when it's a web address outside the app, and opens nothing otherwise; the window
+  never gets a second one (`for_my_browser` in the shell, with tests that `pnpm desktop:app`
+  runs before it builds; `docs/notes/desktop.md`, "Links out of the window"). Still without an
+  answer in the window: the link of a file I added that isn't in its tool yet, which points at
+  the app itself.
+  **The top bar is the window's title bar** since the same day (section 15's list has what I
+  asked for): the window's own title bar lies over the page with no title in it, the shell
+  tells the page so before it loads and places the window's three buttons for a bar 38 points
+  tall, and the page's top bar leaves the mark out and moves the window when dragged. For that
+  the page at the app's own address may ask the shell for two things, to move the window and to
+  zoom it (`capabilities/default.json`); before, it could ask for nothing. Seen working in the
+  real window by a script of the page's own that double-clicked the bar: the window zoomed.
+  How it looks with the window's buttons in it is mine to see.
+- [x] **The mapping on the settings page** (2026-12-04, asked for as "put the mapping on the
+  settings page"): the first of the "after it" list below, done now because a desktop app has no
+  file to edit and no chart. Settings has a Mapping section with a block per connected tool; the
+  worker looks in a tool before its first read and at each full sync, keeps what it found
+  (`mapping-found` in `app_settings`) and fills in a missing part (`mapping`); the readers and
+  the api's writers are built from the saved mapping, and `MAPPING_CONFIG` names nothing they
+  read. Section 5 says how it behaves, section 20 what was decided without my saying. An
+  earlier `mapping.yaml` is saved to the page once. Tested on the recorded fixtures (a tool
+  connected with no mapping is read) and in the browser against the sample data. Not seen yet:
+  a first look in my real Azure DevOps project and in a real Jira site, and the cluster's
+  upgrade, where the worker brings the chart's `mapping` value along.
+- [x] **The verdict** in `docs/notes/desktop.md`: go on or not, on PGlite or on a Postgres that
+  ships with the app, and the milestones after this one written here. **Go on, and all the
+  way** (2026-12-04, my words: "I want to pivot completely to a desktop implementation of sluis
+  and ditch the web / kubernetes implementation"): the desktop app replaces the cluster. On
+  PGlite, which is what everything above was built and measured on and within the budget; not
+  said by me in so many words, and mine to change. The first milestone after this one is M26,
+  below, with the ones to follow listed under it.
+
+After it, if it holds, and not part of this milestone: the two settings keys kept in the system's
+keychain; the embeddings model's width a setting (the vectors are 1,024 wide); the system's own notifications in
+place of Web Push; installers, signing and updates for the three systems; a README for someone who
+isn't me, with the `llama-server` lines.
+
+What a desktop app doesn't have: syncing and notifications while it's closed, and the phone
+version, unless the cluster stays beside it. Since 2026-12-04 it doesn't: those go with it.
+
+### M26. The desktop app applies changes
+Asked for on 2026-12-04, after "I want to pivot completely to a desktop implementation of sluis
+and ditch the web / kubernetes implementation": "use your rewording for rules 1 and 2, start with
+apply". M25's app only read, and an app that can't apply a change is half of sluis. Built that
+day, on the `desktop` branch.
+
+**The rules, reworded** (`CLAUDE.md`). Rule 1: only I change a tool, through an explicit action
+in the app's own window. Rule 2: the writers are imported only by `apps/api/src/apply` and
+reached only from the apply routes on the public port, which answers only the app's own window:
+in the desktop app what carries the key made at each start (M25), in the cluster, while it's
+there, what passed the sign-in. Rules 3 and 4 are as they were: the agent is a second
+process with the internal token and nothing else, and the internal port has no apply.
+
+- [x] **A second key in the data folder** (`apps/desktop/src/folder.ts`): `write.key` beside
+  `settings.key`, made at the first start, readable by me only, and refused when it's the same
+  key. It seals the write tokens, as `SETTINGS_WRITE_KEY` does in the cluster. A folder from
+  before this gets one at its next start.
+- [x] **Who is handed which key** (`desktop.ts`): the public port's settings and apply routes
+  get both; the worker's jobs and the agent's internal port get `settings.key` alone, so
+  nothing that runs in the background can open a write token, though it's all one process. This
+  keeps code apart, not memory: one process can't hide a key from itself.
+- [x] **The writers come from the api's apply path**, the one place a writer is made:
+  `writersFromSettings` in `apps/api/src/apply/writers.ts` builds them from the connections and
+  the mapping on the settings page, at start and after each change, one build at a time. The
+  api's own process uses it too (it was `followSettings` in `index.ts`). The desktop follows
+  when I save a connection or the mapping, and when a job fills the mapping in after its first
+  look (`settings.changed`). On sample data changes go to the pretend tools, as before.
+- [x] **The dependency rules** (`.dependency-cruiser.cjs`, section 18): `desktop-no-writers` is
+  replaced by `desktop-apply-only-where-the-app-is-built` (only `desktop.ts` may import the
+  apply path), and `jobs-no-writers` is new (the worker's jobs reach neither the apply path
+  nor a writer). Both were seen to fail on a file that breaks them. Unchanged: only
+  `apps/api/src/apply/**` imports a writer, the internal port reaches no apply, the desktop
+  reaches none of the agent's code.
+- [x] **Settings** offers the write token in the app, as in the cluster. The page's `readsOnly`
+  and its sentence "This app reads your tools and can't change them yet" are gone.
+- [x] Tests: `apps/api/src/apply/writers.test.ts` (a writer once a tool has a write token and
+  its fields, gone with the connection, none without the write tokens' key, the pretend tools
+  built once); `apps/desktop/src/desktop.test.ts` (an edit from the app's window reaches the
+  pretend tool and the item is read again; the apply routes answer 401 without this run's key
+  and 403 to another site; two keys, each readable by me only, kept across starts; a write key
+  equal to the settings key is refused; with a write token and the tool's fields Azure DevOps
+  is writable, and what the jobs hold can't open that token). No test calls a tool.
+- [x] **Tried in a built copy and in the sandboxed build** (`docs/notes/desktop.md`, "Applying
+  changes"): a copy of `apps/desktop/dist` outside the repository takes a write token and says
+  Azure DevOps is writable once its fields are saved, with no call to a tool; the try's app,
+  rebuilt with this backend (`~/repos/sluis-tauri-try/apply/sluis try.app`), starts on its
+  container's folder, makes `write.key` there and offers the write token. (The try's app was
+  uninstalled later that day, at my request; the app is the one `pnpm desktop:app` builds.)
+- [x] **A change in Azure DevOps itself from the app.** Mine to do, by rule 1, and done on
+  2026-12-04 in the app `pnpm desktop:app` builds: a read and a write token entered on its
+  settings page, then, in my words, "It reads items and I can change items so that works too."
+  The projects were the test ones (`sluis`, `sluis-agile`), not the one with my work in it.
+- [x] **Reset on the settings page** (2026-12-08, asked for as "add and implement a
+  functionality in the settingspage that will reset everything (databases, tokens, etc)").
+  Decided with me that day: rule 4 is reworded so a reset I start from Settings in the app's
+  window may empty the synced tables, whole and never a row at a time; it's the desktop app's
+  alone, and the cluster's api has no reset route, so its page lists no Reset; what to reset is
+  picked on the page, with a factory reset for all of it. **The parts** (core's `reset.ts`):
+  Connections (with their tokens, who I am and the mapping), AI (off again, with the models and their keys), Work
+  items (every synced table and the sync's state, so a tool still connected is read in full
+  again), Drafts and changes (the drafts, their files, the applied changes and the links kept
+  only here), Duplicates (with my decisions), Chats, Background jobs (their runs, and their
+  schedules back to the usual), New keys (`settings.key` and `write.key` made again, which takes
+  Connections and AI along: new keys can't open what the old ones sealed), and, the page's
+  alone, this window's choices (every `planner.` key in its storage and the menu's cookie).
+  **A factory reset** is all of them and the data folder made new: the database, both keys and
+  an old `mapping.yaml` go, by name; any other file in the folder stays. **How it runs**
+  (`apps/desktop/src/desktop.ts`): `POST /api/reset` answers, then this run stops as it does at
+  a quit, its running jobs finished, and the next run clears what was picked before anything
+  opens (`resetData` in `packages/db/src/reset.ts`, which empties each part's tables with one
+  `TRUNCATE`; the folder's files in `folder.ts`), and starts on the same address with the same
+  key, so the window carries on. `GET /api/reset` says which run answers; the page waits for
+  another, then loads `/settings?section=reset` afresh and says what was reset. Each reset is
+  asked about in a dialog that lists what goes and wants "reset" typed. A restart that fails
+  ends the process, so the shell says Node is gone. Tests: core (the parts and what each takes
+  along), db (each part empties its tables and leaves the rest; every table belongs to a part,
+  is a setting, or waits for a factory reset), api (`reset-routes.test.ts`), desktop (a reset of
+  parts on sample data that reads the items in again, one reset at a time, new keys, a factory
+  reset that keeps a file of mine), web (forgetting the window's choices, the wait). Seen by me
+  in the Mac app's own window (said 2026-12-09).
+
+Not changed by this: the keys are still files beside the database (the keychain is next), and a
+program running as me can read them, as it can read the database. The cluster's api behaves as
+before.
+
+**After it**: the rest of the pivot is M27, below, and what comes after it is listed at its end.
+
+### M27. Desktop only, on macOS, Linux and Windows
+Decided on 2026-12-08 ("I want to pivot completely and make sluis a desktop only application",
+and "it should be available for mac, linux and windows"): sluis is a desktop app and nothing
+else. The cluster goes, and with it the code that only it used: the chart, the images, the sign-in
+Access, the Postgres server, Web Push, the installed web app and the phone version. The running
+cluster wasn't touched by this repository: the cluster's repository had its own copy of the chart and pinned
+its images (deleted from GitHub's registry on 2026-12-09), and removed sluis itself on
+2026-12-08. Decided the same day:
+
+- **Development runs what ships: PGlite only.** `pnpm dev` is the desktop backend with Vite in
+  front, for hot reload. The Postgres server, Docker Compose and `db:migrate` go. Every unit test
+  already runs on PGlite (`createTestDb`, unless `TEST_DATABASE_URL` is set, which CI never does).
+- **The system's own notifications replace Web Push**, in this milestone, for the same events.
+- **The cluster's data is left behind.** The drafts, applied changes, tags, links, duplicate
+  decisions and chats only it holds aren't brought over; the desktop app reads the tools again.
+- **Rule 5 takes "Apache-2.0 WITH LLVM-exception"**, for `target-lexicon`, which Tauri's build
+  for Linux uses (`docs/notes/desktop.md`, "The shell in the repository").
+- **And, on 2026-12-09, a second list for the AppImage's libraries**: Linux gets a `.deb`, an
+  `.rpm` and an AppImage, and the system libraries the AppImage carries (GTK, WebKitGTK and what
+  they load, unchanged) may also be under the licenses of rule 5's second list: LGPL, GPL-2.0 or
+  later, GCC's runtime, and the permissive ones the first list lacks (CLAUDE.md). Asked because
+  LGPL is why Electron was turned down (`docs/notes/desktop.md`, "The shell and rule 5"); then,
+  with what the first build carried in front of me, "AppImage only": npm's and Rust's packages
+  keep the first list. Each package is recorded with its license in
+  `apps/desktop/shell/appimage-libraries.json`, which the Linux build and the license check hold
+  it to. The `.deb` and `.rpm` use the system's, as the Mac and Windows do.
+- **All work is on `main`.** `desktop` was merged into it and deleted, and so was
+  `ci/runners` (pull request 1), whose change `main` already had.
+
+What goes was found on 2026-12-08 by reading the code, and by a dead-code check (knip 5.88.1, run
+without adding it to the repository; every finding checked by hand with a search). Each step
+is one commit that passes `pnpm typecheck && pnpm lint && pnpm test` and the Playwright suite,
+puts right the docs it makes untrue, and stops for my review.
+
+- [x] **1. The deployment goes** (2026-12-08). `deploy/helm`, the four Dockerfiles, `apps/web/nginx.conf` and
+  `.dockerignore`; in CI, the chart's lint and render and the `images` job. The checks keep
+  running on the cluster's runners, which belong to the cluster's repository, not to sluis.
+- [x] **2. The sign-in goes** (2026-12-08). The api's `auth.ts`, the `CF_ACCESS_*` variables and
+  `/internal/access-keys`; the agent's check of Access's token and `accessKeysFromApi`; in the
+  web app the handling of Access's sign-in redirect, and `useCredentials`. The agent keeps one
+  way in, the token the desktop gives it at each start; Playwright gives it one too, and
+  `DEV_AUTH_BYPASS` goes. A refused request means the window's key is wrong, and says so, not
+  that a sign-in expired. Rule 2 loses its clause about the cluster.
+- [x] **3. One database: PGlite** (2026-12-08). Out of `packages/db`: the Postgres server's
+  client (postgres.js, `connect`, `databaseUrl`), `migrate.ts`, `wait-for-migrations.ts`,
+  `health.ts`, the seeds' command lines and `TEST_DATABASE_URL`; `pending-migrations.ts` is
+  `migrations-folder.ts`, the folder's path alone. The api's and the worker's own processes went
+  (their `index.ts`, `createSyncRequester`, the health ports), and so did `docker-compose.yml` and
+  the keys from the environment (`settingsKeys`, `SETTINGS_KEY`, `SETTINGS_WRITE_KEY`): the keys
+  are the data folder's files, and the messages no longer name variables. The agent's `index.ts`
+  stays, as the desktop's agent process, without its health server or pod defaults: it listens
+  on 127.0.0.1 and needs `API_INTERNAL_URL`. `pnpm dev` (`scripts/dev.mjs`) runs the desktop
+  backend under watch on `.sluis-dev` with Vite in front, which reaches it with the key made at
+  that start (section 17). The command lines moved to `apps/desktop/src/cli` and open a data
+  folder (`data-folder.ts`): `pnpm sync:check`, `pnpm sync:verify` (the desktop's `verify`, on
+  `pnpm dev`'s folder), `pnpm fixtures:record` and `pnpm eval:duplicates --data live`;
+  `sync:now`, `db:migrate`, `db:wait` and `db:seed` went (Settings has Run now, sluis migrates
+  when it starts, `CONNECTORS_MODE=fixtures` brings the sample). Playwright waits for the api's
+  `/api/meta` and the agent's `/agent/mcp`. `postgres` left our dependencies and the catalog; it
+  stays in the lockfile only as drizzle-orm's optional peer, which pnpm installs by itself and
+  nothing imports. `tsx` moved to the devDependencies of the api, the worker and the agent.
+- [x] **4. The phone version, the installed web app and Web Push go** (2026-12-08). The routes under `/m`,
+  `components/phone`, the phone's lib files and every branch on `usePhone()` in shared
+  components. `vite-plugin-pwa` and Workbox, the service worker, the manifest and `public/m`
+  (the favicon and the desktop's icon stay), the update prompt, the badge, the install button,
+  launch requests and the Window Controls Overlay rules for a browser (the Mac shell's title bar
+  stays). Web Push's delivery: `web-push`, the VAPID variables, `/api/push/devices`, the worker's
+  sending, and the `push_subscriptions` table, dropped by a migration since data folders have
+  it. Kept for step 8: which events notify and their words (`packages/core/src/notifications.ts`)
+  and where the worker finds them. `PUSH_TIME_ZONE`, which also sets the jobs' schedules, becomes
+  the machine's own time zone. `navigator.onLine` goes too: in the window it's the machine's
+  network, not the backend on 127.0.0.1, and it held back what needs no network (drafts,
+  settings, the agent on a local model, dragging). What stays is "the backend is gone", when a
+  request gets no answer. Playwright loses its phone and iPhone projects and the specs only they
+  ran; what they covered of the full site (Settings' About, one conversation in two windows)
+  moves to the full site's specs.
+  Done as written. Also: the notify job's run says what it found and that nothing shows it;
+  core's `pushPayload` is `notificationOf`, without the badge, the test kind or the device; the
+  reads notifications use moved to `packages/db/src/notifications.ts`; the `wco:` variant is
+  `title-bar:` and answers only the Mac shell; `/?item=` and `/?open=drafts` stay for step 8's
+  clicks; "Tap again" is "Click again"; the jobs' words in Settings no longer name devices.
+- [x] **5. Code nothing uses** (2026-12-08). From the dead-code check: `stillAddingImage`, `SCHEDULED_JOBS`,
+  eleven types in `packages/core`, `ToolName`, `WriterEnv`, re-exports nobody imports and fifteen
+  names of the connectors' index. Production code only tests call: `buildBoard` and its helpers,
+  `resetPartsOf`, core's `expandOneLevel` and `collapseOneLevel` beside the web app's own of the
+  same names; `fixedModel` moves to the agent's tests. `export` comes off the 253 names only their
+  own file uses. Dependencies: evals' `@tanstack/ai-openai`, `hono` and PGlite, the connectors'
+  `tsx`, the web app's `@tanstack/ai-client`, the catalog's
+  `@opentelemetry/exporter-trace-otlp-http`; `@opentelemetry/sdk-trace` moves to the telemetry
+  package's devDependencies. Scripts: `db:wait`, the api's and the worker's `start`, the web
+  app's `preview`. Then the check runs again, since steps 1 to 4 leave more behind, and what it
+  finds goes too. Mine to say: whether knip (ISC) joins `pnpm lint`, so it stays this way.
+  Decided with me: it does (knip 6.53.0, `knip.json`, section 18). Done as written, with two
+  exceptions: `buildBoard` and core's `buildTree` stay, since `packages/db`'s tests check the
+  board's and the graph's SQL against them ("the same lanes, cells and order as buildBoard"),
+  and only core's `expandOneLevel` and `collapseOneLevel` went. `export` came off 191
+  declarations and 18 re-exports (15 of them the connectors' index); 16 of those names were then
+  used nowhere and went too: `stillAddingImage`, `SCHEDULED_JOBS`, the web app's `OPEN` in
+  `lib/me.ts`, and 13 types, `WriterEnv` and `ToolName` among them. Two zod schemas only ever gave a
+  type and are TypeScript types now (`BoardConfig`, a notification's target). Kept for step 8
+  with `@public`: `NOTIFICATION_KIND_LABELS` and `notificationKindSchema`. Also gone: the
+  worker's `tsx`, evals' `@electric-sql/pglite` with the vector extension, and the catalog's
+  `@tanstack/ai-client`; `@hono/node-server` is the api's devDependency (only its e2e server
+  listens). `db:wait` and the api's and worker's `start` had gone in step 3.
+- [x] **6. The docs lose the cluster** (2026-12-08). The README, from setup to troubleshooting, is the
+  desktop app's (steps 11 and 15 to 17 go). The runbook has the data folder, the log, lost keys
+  and Reset in place of kubectl and Vault. In this plan: section 3's architecture and 9's
+  sign-in are the desktop's, sections 16 (Kubernetes) and 17 (local development) are rewritten
+  or go, the phone's, the installed app's and the notifications' sections say what is left, and
+  section 19's boxes only the cluster had (M8's backups, M16's keys, M24's checks in production)
+  close as dropped. `docs/notes`: `deploying.md`, `network-policies.md`, `phone.md` and `pwa.md`
+  go; `pgvector.md`, `observability.md` and `llama-settings.md` lose their cluster parts. The code
+  map, and `CLAUDE.md`'s layout and commands. The progress log stays as it is: it's history.
+  Done as written: the README has 15 steps (11 is the write tokens, 14 `pnpm desktop`, 15 the
+  Mac's app), "This is me" moved from the phone's step to step 5e, and its status table says
+  what M27 took. Section 16 is the desktop app, with a paragraph on what the cluster was; section
+  17 had been rewritten in step 3. Also: section 4 loses jose, postgres, `@tanstack/ai-client`,
+  CloudNativePG, cloudflared and Helm; section 5 lists the variables there are now; the phone's
+  remains in the rest of section 15 went; the runbook has a backup by copying the folder with
+  sluis stopped, and says the agent is kept from the keys by its code, not the network;
+  `agent-evals.md` and `refactor-backlog.md` lost their cluster parts too; and 29 comments in 17
+  source files that described the cluster or the phone as now, with the Reset section's message
+  for an api without Reset, which named the cluster's database.
+- [ ] **7. Linux and Windows.** `pnpm desktop:app` builds for the system it runs on, with that
+  system's Node in the bundle; the Mac's title bar and `sign.sh` stay the Mac's. Linux: the
+  license check takes "Apache-2.0 WITH LLVM-exception", Linux joins `rust-licenses.mjs`'s
+  targets, and the build gives an AppImage and a `.deb` on WebKitGTK; the data folder is XDG's,
+  as `folder.ts` already has it. Windows: its Rust packages through the license check first,
+  WebView2 (on Windows 11 already), an installer, the data folder under `%APPDATA%`, and a stop
+  that still finishes the jobs and closes the database, since Windows has no SIGTERM to send the
+  backend. Then a look at each window by me. Mine to say: where they're built. Linux can be the
+  ARC runners; Windows needs a Windows machine or GitHub's Windows runners, which cost money
+  while the repository is private.
+  Decided with me on 2026-12-08: Windows first, built on the cluster's runners by cross-compiling, as
+  Tauri describes for Linux (an NSIS installer; an `.msi` needs Windows), for a version's tag and
+  by hand; Microsoft's license terms for the C runtime and Windows SDK that cargo-xwin fetches
+  accepted. Built so far: the shell's Windows parts (the key from `getrandom`, no console windows,
+  Node's own `.exe`, links through `ShellExecuteW`, the Mac's title bar kept to the Mac), the
+  agent stopped through its standard input, Windows' 30 Rust packages through the license check,
+  `pnpm desktop:app windows` and the workflow (`docs/notes/desktop.md`, "Windows, built on
+  Linux"). The runners built the first installer on 2026-12-08 (`sluis_0.56.0_x64-setup.exe`,
+  34 MB, in 12 minutes).
+  Linux, 2026-12-09, built natively on the runners: a `.deb`, an `.rpm` and an AppImage (rule 5's
+  exception above). Linux's 68 Rust packages through the license check, which now takes the LLVM
+  pair; links through `xdg-open`, with the AppImage's own folders taken out of the browser's
+  environment; Node renamed `sluis-node` everywhere, since the `.deb` and `.rpm` put it in
+  `/usr/bin`, where `node` is the distribution's; `pnpm desktop:app linux` and `linux.yml`, which
+  lists the AppImage's libraries with their licenses (`docs/notes/desktop.md`, "Linux, built on
+  the runners"). The first run built all three on 2026-12-09, in 8½ minutes: 64 MB each for the
+  `.deb` and `.rpm`, 132 MB for the AppImage, which carries 174 libraries from 118 packages, now
+  each recorded with its license, and the build fails on one that isn't.
+  The Mac's app stays built by hand on my Mac: Apple's Xcode and SDK agreement allows them only
+  on Apple's computers running macOS, so not on the runners (asked 2026-12-09; `desktop.md`,
+  "The Mac's app isn't built on the runners"). My look on Windows is done (said 2026-12-09).
+  Open: my look on Linux.
+- [ ] **8. The system's notifications.** The events of before (`notifications.ts`), shown by the
+  shell through Tauri's notification plugin (its Rust packages through the license check first),
+  on all three systems, while the app runs. Settings, Notifications, has the kinds and a
+  comment's first words, saved once for the app instead of per device. A click opens the item in
+  the window. To try on each system: the Mac asks for permission, Windows shows them for an
+  installed app, Linux through its desktop's notification service.
+- [ ] **9. Updates, the way VS Code does them.** Asked for on 2026-12-09: "Can you create a plan to
+  process/function to upgrade the sluis application when a new version is available? take vscode
+  as an example", then "make it step 9 of M27". Planned that day; nothing is built. What VS Code
+  and Tauri's updater do, from their docs, is in `docs/notes/updates.md`. Today a new version is a
+  tag that builds Windows' and Linux's files, kept with the run for 30 days, and installing it is
+  mine, by hand. Each of 9a to 9f below is a commit of its own and stops for my review.
+
+  **What I see** (VS Code's way, for sluis):
+
+  - **Settings, Updates** has the mode, as VS Code's `update.mode`: *automatically* (the default:
+    a look at start and every 6 hours, the download in the background), *at start only*, and
+    *only when I ask* (no request at all until I press Check for updates). VS Code's fourth,
+    `none`, is for companies that update for their people. The shell keeps the mode in a file of
+    its own beside the data folder (`updates.json`): it decides before the backend is up whether
+    to ask the network at all.
+  - **"Restart to update"** in the top bar once a new version is downloaded and its signature
+    checked, where VS Code marks its Manage gear. Nothing restarts by itself: a restart is my
+    click.
+  - **Settings, About** gets Check for updates and what's going on: up to date, downloading 0.57.0
+    and how far, 0.57.0 ready, or why the last look failed (no network is said once, not every 6
+    hours). The command menu has Check for updates and Restart to update.
+  - **What's new**, once, on a new version's first start, from `CHANGELOG.md` in the web build: an
+    entry per version, in plain words, written when it's tagged. VS Code opens its release notes
+    the same way. A version installed by hand shows it too.
+  - **No channels** (VS Code's Insiders, side by side, nightly), and no going back from the app:
+    as in VS Code, an older version is installed by hand.
+
+  **What happens on each system** (Tauri's updater plugin):
+
+  | | Mac | Windows | Linux, AppImage | Linux, `.deb` and `.rpm` |
+  |---|---|---|---|---|
+  | Downloaded | `sluis.app.tar.gz` | the `-setup.exe` | the AppImage | by the system's own updater, not by the app (below) |
+  | Put in place | the `.app` swapped in place, then started again | the installer, passive, for me alone without an administrator, as now; Windows has to end sluis first | the file replaced | apt or dnf, from sluis's own repository, as VS Code's are; the app only says a new version is out |
+  | Needs | the cask's shape, signed ad hoc for now (below) | nothing new; unsigned, so SmartScreen may ask, to see | that I can write where the file is | an apt and a dnf repository with a signing key (9e) |
+
+  **The data folder across versions**, which VS Code doesn't have to think about: a new version
+  migrates the database on its first start, and there's no way back.
+
+  - **A copy before migrating.** When the bundle has migrations the database hasn't run, the
+    backend copies the data folder first (`data-before-0.57.0`, the last one kept), before it
+    migrates. Nothing has the database open then, so the copy is whole: the backup "After M27"
+    asks for, at the moment that matters most. The keys go with it, readable by me only.
+  - **An older sluis refuses a newer database.** Drizzle's migrator runs what's missing and says
+    nothing about migrations it doesn't know, so an older version (put back by hand, or a second
+    AppImage) would start on a database a newer one changed. It refuses instead, before opening
+    it, and says which version to install or which copy to put back. What counts is the
+    migrations, not the version: an older version that knows every migration the database ran
+    opens it, so going back across a release without migrations needs nothing.
+  - **The version that last opened the folder** is kept in it (`version.json`), for What's new
+    and for the message above.
+
+  **Stopping for the update**: the same stop as quitting: Node's standard input closed, its jobs
+  finished, the database closed, the agent stopped. On Windows the updater ends the app with
+  `std::process::exit`, which skips the shell's `RunEvent::Exit`, so the stop goes in the plugin's
+  `on_before_exit` too; Windows won't replace `sluis-node.exe` while it runs. The restart waits
+  for an apply under way. Checked in 9c: today's stop did cut it off, since `closeServer` closed
+  every connection at once and the shell killed Node after 10 seconds, while the jobs alone may
+  take 30. So a stop now lets the changes under way finish first (below).
+
+  **The release** (all of it on `main` and by me, as now):
+
+  1. The version in `package.json`, its entry in `CHANGELOG.md`, and the tag `vX.Y.Z`, pushed
+     when I say.
+  2. `windows.yml` and `linux.yml` build with `bundle.createUpdaterArtifacts`, sign with the
+     update key from Actions' secrets, and put their files in a draft release.
+  3. On my Mac, `pnpm desktop:app cask` with the same key: `sluis.app.tar.gz` and its `.sig`,
+     added to the draft.
+  4. `scripts/release-manifest.mjs` writes `latest.json` from the `.sig` files and the
+     changelog's entry, under `darwin-aarch64-app`, `windows-x86_64-nsis` and
+     `linux-x86_64-appimage` (never a bare `linux-x86_64`, which a `.deb` would take too), refuses
+     to write it without all three systems, and adds it to the draft.
+  5. Publishing the draft is mine, by hand: that's the moment every copy of the app sees it.
+
+  **The update key**: made once with `cargo tauri signer generate`. Its public half goes in
+  `tauri.conf.json`. The private half and its password go in Actions' secrets and on my Mac, never
+  in the repository (rule 7), with a copy kept apart: an installed app trusts this key and no
+  other, and Tauri's check can't be turned off, so a lost key means installing every copy again
+  by hand.
+
+  **The hard rules stay as they are.** The updater is the shell's, which holds no token and calls
+  no tool. The page may ask the shell for four things and no more: the state, the mode, a look,
+  and the restart. These are commands of the shell's own, named in `capabilities/default.json`
+  for the app's own address only, not the plugin's `updater:default`, which would let the page
+  download and install. The agent can't reach the shell at all. Rule 5: the plugin is "Apache-2.0
+  OR MIT", and its Rust packages (reqwest 0.13 with rustls and ring, minisign-verify, zip, tar,
+  flate2, osakit on the Mac) go through `pnpm license:rust` for the four targets before it's
+  added. The store's shape is built without any of it, behind a Cargo feature, since the Mac App
+  Store allows no updater of the app's own.
+
+  - [x] **9a. The data folder across versions** (2026-12-09). The copy before migrating, the refusal of a newer
+    database, and the version kept in the folder, in the backend (`database.ts`, `folder.ts`),
+    with tests on PGlite. Needs nothing below, and helps a version installed by hand today.
+    Done as written: `openFolderDatabase` in `database.ts` is the one way to the database, for
+    the backend and for the command-line tools (`cli/data-folder.ts`, `seed-scale.ts`). What
+    decides is the database's own record of its migrations (drizzle's `__drizzle_migrations`,
+    whose `created_at` is a migration's `when` in the journal), read with the database open and
+    nothing else started; when there's something to run on a database that has anything in it,
+    the database is closed, the folder copied, and opened again to migrate. A new database is
+    never copied. `version.json` in the folder (the version, and the newest migration's tag and
+    `when`) refuses before PGlite opens and names the version; the database's record refuses
+    too, when the file is missing or behind it, and then names no version. The version is the `package.json` beside the built backend,
+    or the repository's (`resources.ts`). The copy is beside the folder, named after it: the
+    apps' `data` gets `data-before-0.57.0`, `pnpm desktop`'s `sluis-before-0.57.0`, and putting
+    one back is a rename. Everything but the lock goes in, made under `data-copying-…` and named
+    only when whole, then older copies go; the copy is 0700 and its keys stay 0600; files are
+    cloned where the system can (APFS, btrfs). If the copy can't be made, nothing is migrated,
+    and the message says so. Only a folder with the name and a database inside counts as a copy,
+    so one of mine with a name like it stays. Also: a factory reset and New keys take the copy
+    away, since it holds the keys and the tokens they sealed; the Settings page says so. Tried
+    with the built backend: an older build (the last migration cut, version 0.55.0), then this
+    one, which copied in 97 ms and migrated; the older one refused, and opened the copy once it
+    was put back. The 20,000 generated items (353 MB) copy in about 180 ms on this machine's
+    ext4, far inside the shell's 60 seconds.
+  - [ ] **9b. The plugin and the key.** The license check first. Then the plugin behind a Cargo
+    feature the store's shape leaves off, `createUpdaterArtifacts`, and the public key; every
+    build gives its `.sig`. The key itself is made by me.
+    Built on 2026-12-09, all but the key. The license check first, on a scratch copy: the
+    plugin without its `zip` part (`rustls-tls` and `system-proxy`) brings 47 Rust packages on the
+    four targets, all on rule 5's first list, 384 in all; `pnpm license:rust` now lists with every
+    feature on, so an optional package can't skip the check. The `updater` feature
+    (`Cargo.toml`) registers the plugin in `main.rs`; the store's shape builds without it, and
+    without its packages. `build.mjs` turns it on for `cask`, `windows` and `linux`, makes Tauri
+    sign each update (`createUpdaterArtifacts`, given on its command line so the store's shape
+    never asks for it), and fails a build whose update has no `.sig`. Windows gets the
+    installer's, Linux the `.deb`'s, `.rpm`'s and AppImage's, and the Mac's cask a
+    `sluis.app.tar.gz` made after `sign.sh` and signed with `cargo tauri signer sign`, since
+    Tauri's own is made before the app is signed for its shape. Before anything is built, those
+    three shapes refuse without the public key in `tauri.conf.json` or the private key in
+    `TAURI_SIGNING_PRIVATE_KEY`, and say what to do (README step 16); only Tauri is handed the
+    key, not the web build, the backend's or the shell's tests. The workflows take it from
+    Actions' secrets in the build step alone and keep each `.sig` with the run.
+    Tried here (`docs/notes/updates.md`, "What 9b found"): the shell's tests with and without the
+    feature; a `.deb` and `.rpm` built with it and a throwaway key, each `.sig` taken by the
+    plugin's own verifier and carrying the version, and a changed file refused; `build.mjs`'s own
+    code for the Mac's archive on a stand-in app, with the key as a file and as text, and a `._`
+    file refused; both refusals. Not tried: Windows' and the Mac's builds, and an app's start with
+    the plugin in it, which needs the key. Open: the key (mine, README step 16), then a run of
+    each workflow and a cask build on my Mac that each give their `.sig`.
+  - [ ] **9c. The shell looks, downloads and restarts.** The mode and its file, the state, the
+    four commands, the stop before a restart on each system, the AppImage against the `.deb` and
+    `.rpm` (an AppImage's start sets `APPIMAGE`).
+    Built on 2026-12-09, all but a start with the key. **The stop first**, since every restart
+    is one: a stop of the backend (quitting, an update, a reset) now refuses new changes with a
+    503 in plain words, waits up to 30 seconds for those under way on both ports (`writes.ts`:
+    every request but GET, HEAD and OPTIONS, apart from the chat's stream), then stops the agent,
+    closes the ports, lets the jobs finish (30 seconds) and closes the database. The shell waits
+    75 seconds for all of that (`STOP_TIMEOUT`, was 10), in `stop_node`, which quitting and the
+    restart share. **The shell** (`updates.rs`): the mode in `updates.json` beside the data
+    folder (automatic if the file is missing or not sluis's); a look 30 seconds after the start,
+    and every 6 hours by the wall clock in the automatic mode, so a laptop that slept looks when
+    it wakes; one look at a time, and none while a version is downloading, ready or being put in
+    place; a look that finds one downloads it in any mode, kept in `update/` beside the data
+    folder (one kept already and whole isn't downloaded again; the others go). The state the page
+    gets: off (and why), not looked yet, looking, up to date, downloading (how far), ready,
+    out (for apt or dnf), restarting, failed (in plain words, and whether it was the network); it
+    asks with `update_state` and is told of each change with a `sluis:update` event on its
+    window, a failure the same as the last one not again. **The restart** checks the download's
+    signature once more, then stops Node, then has the plugin put the version in place, then
+    starts sluis again (`request_restart`, through the same exit). Node stops first everywhere,
+    since the Mac's app is swapped while the old one still runs from it; on Windows the plugin
+    then runs the installer and ends the app, and `on_before_exit` stops Node too, in case. A
+    version that couldn't be put in place starts the old one again and says why, once
+    (`failedInstall` in `updates.json`). **Who installs** (`how_it_installs`): the mark Tauri's
+    bundler leaves in each package's program, and for the AppImage `APPIMAGE` too; a `.deb` or
+    `.rpm` only says a version is out, reading the AppImage's entry in `latest.json` for its
+    version; a development build, a program not in a package, and an AppImage unpacked are off.
+    `tauri.conf.json` looks at `https://github.com/Woestebanaan/sluis/releases/latest/download/latest.json`,
+    takes only a signature made for the version announced (`requireSignedVersion`), and runs
+    Windows' installer passive. The four commands are the shell's own, made permissions by
+    `build.rs`, and `capabilities/default.json` grants them to the app's own address only; the
+    plugin's are granted to nobody. Tested: the shell's 17 tests with and without the updater,
+    clippy on both; `writes.test.ts`, and the agent's port mounted behind it, which caught that
+    Hono's copy of a request fails on @hono/node-server's. Not tried: a start with the updater,
+    which needs the key (9b), and the restart itself, which needs a display this machine hasn't
+    got. Open: one start of a build with the key, which 9f does on each system anyway.
+  - [x] **9d. The page.** The top bar's button, Settings' Updates and About, the command menu,
+    What's new; only in the app's window, since a browser has no shell. Playwright, with a
+    stand-in for the shell.
+    Built on 2026-12-09. The page asks the shell through the `invoke` Tauri puts in the window
+    (what @tauri-apps/api's `invoke` calls, so no package for it), checks each answer and each
+    `sluis:update` event with zod, and keeps one state for the whole page (`lib/updates.ts`); in
+    a browser there's no `invoke`, and nothing about updates shows. **The top bar**: Restart to
+    update once a version is ready (Restarting… after the click), and for a `.deb` or `.rpm` "sluis
+    0.57.0 is out", which opens About; nothing otherwise. **Settings, Updates**, listed in the
+    app's window only: the three modes, with what each does, and for a `.deb` or `.rpm` that apt
+    or dnf installs; a copy that doesn't update itself says why instead. **About**: what's going on
+    in a sentence (looking, downloading and how far, ready, out, or why the last look failed;
+    no network not in red), Check for updates, or Restart to update once a version is ready.
+    **The command menu**: an Updates group with Check for updates (it opens About, which says how
+    it goes), Restart to update once a version is ready, and What's new, which is also in a
+    browser. **What's new**: `CHANGELOG.md` at the root, an entry per version under `## 0.57.0`
+    with anything after the version shown beside it, and `## Unreleased` for what's waiting for
+    the next tag, not shown; it has 0.56.0's entry and an Unreleased one with M27 in plain words,
+    for me to look over when I tag. The desktop backend answers `GET /api/version` with the version
+    that runs and the one `version.json` named before this start (9a's `lastOpenedBy`), kept
+    across a reset's runs, since by then the folder names this version. The dialog shows the
+    entries between the two, once: the window remembers which version's it showed. Not on a first
+    start, nor for an older version put back. The command menu's What's new shows the entry of the
+    version that runs. The changelog is loaded only when there's something to show. Tests: 12 unit
+    tests (`updates.test.ts`, `changelog.test.ts`), the desktop's `/api/version` across a start
+    and a reset, and 10 in `e2e/updates.spec.ts` with a stand-in shell, which answers the four
+    commands, refuses others, and can be told to change state; the whole e2e suite (245) passes.
+    Not tried: the page against the real shell, which 9f does on each system.
+  - [x] **9e. The release.** The place (the new repository's releases, below), the workflows'
+    draft release, the Mac's upload, the manifest's script, the apt and dnf repositories, and
+    before anything is public: the new repository without history (below), the files' scan,
+    sluis's license, and every license notice in each bundle. Built 2026-12-09
+    (`docs/notes/updates.md`, "What 9e found"; README steps 17 and 18):
+    - **sluis is Apache-2.0**: `LICENSE`, and `license` in every `package.json` and the shell's
+      `Cargo.toml`.
+    - **Every notice in each bundle**: `scripts/notices.mjs` writes `THIRD-PARTY-NOTICES.txt` into
+      the backend's folder before Tauri packs it: sluis's license, Node's (from nodejs.org's
+      archive), the npm packages of the apps the bundles are made from (445), the shell's Rust
+      packages for that system (322 on Linux), each package's own license files, or its license's
+      standard text (`scripts/license-texts`) for the 14 that ship none. On Linux also the
+      AppImage's: its runtime, with what that links in, and the 118 Ubuntu packages' copyright
+      files, where Ubuntu publishes each one's source, and the offer of it for three years
+      through sluis's issues. 1.0 MB; with the AppImage's part, about 1.7 MB.
+    - **The release** (`.github/workflows/release.yml`, `scripts/release.mjs`): a version's tag
+      builds Windows' and Linux's files and puts them in a draft release, with the version's
+      `CHANGELOG.md` entry as its notes; it stops when the tag isn't `package.json`'s version or
+      the entry is missing. Only that last job can write releases, not the builds that hold the
+      update key. On the Mac, `pnpm release mac vX.Y.Z` adds the Mac's update (checked to be that
+      version) and writes `latest.json` with the three systems' entries, and refuses to leave
+      the Mac out unless told to. Publishing the draft is mine.
+    - **The apt and dnf repositories** (`.github/workflows/repositories.yml`,
+      `scripts/repositories.mjs`): on GitHub Pages, made again whole for each published release
+      from the last three, signed with a repository key of their own (README step 17): apt's
+      InRelease and Release.gpg, each `.rpm`, and dnf's `repomd.xml`. The `.deb` asks, as VS
+      Code's does, whether to add the repository (debconf, `apps/desktop/shell/linux`), and adds
+      it when nothing can ask; a purge takes it away. The `.rpm`'s is added by hand (README step
+      15). Tried here: the question in a root of its own, a real `.deb` and `.rpm` built with
+      Tauri, apt reading the repository (and refusing it with another key), rpm's check of the
+      signed `.rpm`; dnf itself, and installing for real, are 9f's.
+    - **The Mac's data out of the container**: the cask's first start moves the store's data
+      folder, and its copies, from the container to `~/Library/Application Support`, once
+      (`container.rs`); if macOS refuses, the window says what to move, and Node doesn't start
+      on an empty folder. Its tests run on Linux; the Mac's own start is 9f's.
+    - **GitHub's own runners** for every workflow, instead of the cluster's (answered below).
+    Open, mine: the repository key and Pages (README step 17), the update key (step 16), making
+    the new repository public, and deleting the old one.
+  - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
+    trying, the update taken, the data whole, What's new shown. Mine to look at.
+
+  **Mine to say**, answered on 2026-12-09 in a questionnaire (each answer under its question):
+
+  - **Where the releases are.** The updater can't sign in anywhere. A private repository's release
+    files need a token, and one inside the app would be in every copy (rule 7), so they have to
+    be somewhere public. The choices: (a) a public repository for releases only, with the code
+    staying private (CI then needs a token for that repository, in Actions' secrets); (b) this
+    repository public, which "After M27" plans anyway, with a license for sluis; (c) a place of my
+    own under my domain. The updater tries its addresses in order, so moving later costs
+    one release. Public means handed out. So first, every notice in the bundles (today only
+    esbuild's, `docs/notes/desktop.md`, "A real build"), and for the AppImage an offer of its LGPL
+    and GPL libraries' source.
+    **Decided: (b), the code public**, its GitHub releases the place the updater looks
+    (`…/releases/latest/download/latest.json`), and **sluis under Apache-2.0** (a `LICENSE`, and
+    `license` in each `package.json` and in the shell's `Cargo.toml`).
+    **No history goes public** (asked the same day: "can you remove all history before you make
+    the repo public?"). Rewriting `Woestebanaan/sluis` in place can't do it: GitHub keeps a pull
+    request's commits (`refs/pull/1/head` is read-only) and old commits by their hash, and its
+    Support removes only sensitive data (GitHub's "Removing sensitive data from a repository");
+    there are also 84 tags and the cluster's releases. So, decided: **a new repository**, which
+    starts from one commit of the tree as it is then. In this order, each step when I say so:
+    the full history into a git bundle that I keep; the files scanned (the Azure DevOps
+    project's name is in two of them, the progress log has some of its items' numbers) and what
+    to remove shown to me, nothing changed until I've decided; the old repository renamed, a new
+    `sluis` made, the one commit pushed; this checkout's `origin` and `main` moved to it; the
+    cluster's runners registered to it (dropped, below); Actions' secrets set again. Then I
+    delete the old repository myself. Commits keep my own address, as now;
+    the Mac's git needs it set, since commits made there carried its local host name. Making
+    the new one public is mine, by hand.
+  - **My Mac.** The store's shape can't update itself. The cask's shape can, outside the sandbox,
+    with the data moved once from the container to `~/Library/Application Support`. Signed ad hoc
+    it runs on my Mac only, as now. Whether an update signed ad hoc opens there is to try. For
+    anyone else it needs a Developer ID and notarizing (the Apple Developer Program, $99 a year).
+    The other way: the Mac stays built by hand, and only Windows and Linux update themselves.
+    Asked first what VS Code does: it isn't in the Mac App Store, it's a signed disk image from
+    its own site that updates itself, and Homebrew's cask leaves updating to the app
+    (`docs/notes/updates.md`). **Decided: the cask's shape updates itself, signed ad hoc for
+    now**, so on my Mac only; 9f tries whether an update signed ad hoc opens there. A Developer
+    ID and notarizing come when others use it.
+  - **Linux's `.deb` and `.rpm`.** Three ways: tell me and link to it (the table above); or
+    Tauri's own install, which asks for an administrator's password (the plugin's 2.10, to check
+    first); or an apt and a dnf repository with a signing key, VS Code's way, together with the
+    stores later. **Decided: an apt and a dnf repository**, so the system's own updater brings
+    a new version and the app only says one is out. VS Code's `.deb` offers to add its
+    repository when installed, and its `.rpm` needs the repository added by hand; whether
+    Tauri's packages can carry such a script, where the repositories are served, and where their
+    signing key is kept are looked up in 9e and brought to me then.
+    **Brought to me and answered on 2026-12-09**, in a second questionnaire: served by **GitHub
+    Pages** from the repository (free, no new account; over Cloudsmith, a hosted service, and a
+    bucket under my own domain), signed with a key of their own kept in Actions' secrets; and
+    **like VS Code**: the `.deb` asks whether to add the repository, the `.rpm`'s is added by hand
+    (over the packages adding it without asking, and over adding both by hand).
+  - **The files' scan**, shown to me on 2026-12-09: nothing secret (no token, key or real
+    address; the fixtures scrubbed; the production organization's name nowhere). **Decided: all
+    four replaced** before the one commit: the Azure DevOps project's name and four of its items'
+    numbers; my first name; my test organization's name; and my home infrastructure's names (the
+    cluster's repository and its commits, the secret store's paths, the sign-in, the old address,
+    the runners). The bundle identifier `cloud.smeding.sluis` stays: the data folders are named
+    after it. On the way two tests' data turned out to be copied from the project (an item's
+    title and number), and were replaced too.
+  - **Which runners, once it's public.** GitHub: "self-hosted runners should almost never be used
+    for public repositories on GitHub, because any user can open pull requests against the
+    repository and compromise the environment", and standard hosted runners are free for a
+    public repository (`docs/notes/updates.md`, "What 9e found"). **Decided: GitHub's own** for
+    every workflow; the cluster's runners aren't registered to the new repository. Until it's
+    public, its runs fail on billing, as the old one's did.
+  - **When the new repository is made**: **in the same session as 9e**, once its code is
+    committed and every check passes (decided 2026-12-09).
+  - **The defaults**: automatically, every 6 hours, downloading in the background, as VS Code
+    does; or asking before each download. **Decided: automatically**, as VS Code does.
+
+**After M27**, the rest of the pivot: the two keys in each system's keychain (the Mac's Keychain,
+Windows' Credential Manager, Linux's Secret Service), which comes first (said 2026-12-09); a
+backup of the data folder, since PGlite's `fsync` is off and drafts can't be read again from a
+tool; a duplicate scan on PGlite with an embeddings server; whether the night's sync catches up
+when the app wasn't open; and release builds: signed and notarized for the Mac, signed for
+Windows, in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store). sluis's
+license (Apache-2.0) and the repository going public moved into step 9e. In the cluster's repository, and mine: sluis's application, its database, its Vault
+paths, its sign-in application and its old address, switched off once
+I've moved to the app.
+
+## 20. Questions to ask me along the way
+
+Answered so far: the inputs of section 5, the cluster's CNI (k3s with flannel, so no rules by
+hostname), and which notifications (all four, all on, a comment's first words per device and off
+by default). Dropped with the cluster in M27: where backups should go (M8), how long the Access
+session should last for the installed apps (M15). For M20, decided: the critical path counts calendar or
+working days by a setting on the Settings page, kept per browser; an Azure DevOps end date is the
+Target Date, else the Due Date, else the Finish Date; changing dates came right after the page; the
+full site opened on a phone shows the page as it is; and the critical path was built without
+waiting for the count of blocking links.
+
+For M21 to M23, decided on 2026-11-23: exceptions are a clause of their own on the query (`also`),
+not a query language; the typed query line came after them, in the shape JQL and WIQL share; no
+free SQL; the agent counts with a tool of its own, and writes conditions as text in its tools,
+which its evals bore out. Built this way without my saying, and mine to change: an item the
+filters hide becomes an exception as soon as I open it, with Undo, and isn't asked first; the
+list and the board show exceptions too; the screen calls them "Also showing"; the Planning view
+has a row for what isn't planned under every open row.
+
+For M24, decided on 2026-11-27: a token saved on the settings page is kept encrypted in the
+database, with the write tokens under a key only the api holds; and the settings page is the only
+source of the connections and the models, with nothing left in the environment. Built this way
+without my saying, and mine to change: another Azure DevOps organization is refused while the
+first one's items are stored; saving a connection starts its first read; the field mapping,
+`SYNC_DONE_DAYS` and the push settings stayed where they were. Who I am followed later that day
+("This is me", below M24's boxes): found from the read token, with a list to pick from.
+
+For the mapping, decided on 2026-12-04: it's on the settings page, kept in the database, and no
+file is read while the app runs. Built this way without my saying, and mine to change: the
+worker fills a tool's part in by itself before its first read, taking the first field of each
+kind it finds; no board is switched on until I pick it, so a new installation's board view
+starts empty and says where to switch one on; only the worker looks in the tools (the api reads
+none), so "Look again" on the page is the full sync; saving the mapping starts a full sync; a
+tool's part and what was found in it are removed with its connection; an earlier `mapping.yaml`
+is saved to the page once and never read again, and only by the worker and the desktop app; the
+chart's `mapping` value is empty by default and mounts nothing then, and the api no longer has
+the file. Field ids are checked for their shape when saved, not against the tool: the next look
+says when one doesn't exist.
+
+For M25 (the desktop app), still open, asked on 2026-11-27: whether it replaces the cluster or
+sits beside it (the spike assumes beside; answered 2026-12-04: it replaces it); which shell rule
+5 allows; how rules 1 and 2 should read for an app with no sign-in (needed before
+anything after the spike; answered 2026-12-04, below); who it's for
+(me on another machine, colleagues, anyone), which decides how much setup and mapping it must do
+by itself; and where the macOS and Windows builds run and who signs them (the runners are Linux). Answered 2026-12-01: the Mac work happens on a Mac of my own; the first try ran there.
+On the shell, the facts are verified (2026-11-29, `docs/notes/desktop.md`, "The shell and rule
+5") and the choice is mine: Electron ships Chromium's ffmpeg, which is LGPL, so it needs rule 5
+widened; Tauri ships nothing of the kind, using each system's own web view, at the cost of a
+Rust build and three browser engines; and with no shell at all, the app is the browser's own
+installed window on 127.0.0.1, which ships nothing. Also mine: Node itself, which any package of
+the backend ships, carries ICU under `Unicode-3.0`, not on rule 5's list (the cluster's images
+have the same Node). Answered 2026-12-04: `Unicode-3.0` is on the list.
+
+Decided on 2026-11-29: the desktop app is to be published, on Homebrew and in Apple's App Store.
+So it's for anyone, and it needs a real app around it: the browser's own window can't go in the
+store. What both ask for is in `docs/notes/desktop.md`, "Publishing": the Apple Developer
+Program and a Mac to build on, the App Sandbox for everything in the bundle, no updater or
+downloaded code of our own, two builds (the store's, and a notarized one for a Homebrew cask), a
+public place to download from and a license for sluis itself, and a tap of my own until
+Homebrew's repositories take it. Tauri fits both and rule 5 as it reads, with Node beside it as
+a sidecar; whether that runs in the sandbox has to be tried on a Mac, and Electron's store
+build is the fallback, with rule 5 widened. Still mine to answer: whether Tauri it is, the
+license and making the repository public, and rules 1 and 2 for an app that should apply
+changes too.
+
+Added the same day: Scoop and the Windows Store as well, later. **macOS comes first.** Both
+shells' docs name the Microsoft Store as a target, so this doesn't change the choice; what
+Scoop and that store ask for is still to look up, when Windows has its turn.
+
+Decided on 2026-12-01: **Tauri is tried first** ("yes, test first on tauri"). Asked the same
+day, and answered from Apple's license: a Mac can't be virtualised in a container here. macOS
+may only run on Apple's own hardware, virtual or not, and the dev machine has nothing to run a
+virtual machine with anyway. Still mine to answer, and the try on a Mac waits for both:
+
+- **Where the Mac work happens**: a Mac of my own, a rented Mac mini (about €3 to €5 a day,
+  24 hours at least), or GitHub's macOS runners ($0.062 a minute while the repository is
+  private, free once it's public). `docs/notes/desktop.md`, "Where the Mac work happens".
+- **Rule 5's list for Tauri's own packages**: of the 240 Rust packages a Tauri app for the Mac
+  uses, 19 are under `Unicode-3.0` and 2 under `Zlib`. The OSI approves both and rule 5's list
+  names neither, so no `Cargo.toml` goes in the repository until I've said they may join it.
+  `Unicode-3.0` is also the license of the ICU inside Node, the question above.
+  `docs/notes/desktop.md`, "Tauri's own packages". **Answered 2026-12-04: both join the list**
+  ("yes, add both licenses to rule 5"), in `CLAUDE.md` and in `scripts/license-check.mjs`.
+
+Decided on 2026-12-04: **the desktop app replaces the cluster** ("I want to pivot completely to a
+desktop implementation of sluis and ditch the web / kubernetes implementation"), and **rules 1
+and 2 are reworded** for an app with no sign-in ("use your rewording for rules 1 and
+2, start with apply"): the apply routes answer only the app's own window, which in the desktop
+app is what carries the key made at each start. M26 says what was built. Built this way without
+my saying, and mine to change: the write tokens keep a key of their own (`write.key`), which the
+jobs aren't handed, as in the cluster; both keys are files in the data folder until the keychain
+has them; `jobs-no-writers` was added to the dependency rules; the cluster's code and its rules
+stay until the app has changed a tool and holds the data, and are removed last. Still mine to
+answer: whether production's own data comes along or the app starts fresh, and which chat model
+the app should use, since the one tried on the Mac was too slow and got a draft wrong
+(`docs/notes/desktop.md`, "A chat with a local model").
+
+For Reset (M26), decided on 2026-12-08: rule 4's exception, the desktop app only, picked parts
+with a factory reset, and this window's choices and new keys among them. Built this way without
+my saying, and mine to change: every reset starts sluis again inside its process, also for parts
+that wouldn't need it, so no job is ever halfway through while data goes; a reset is confirmed by
+typing "reset"; the devices that get notifications go only with a factory reset, since the
+desktop app sends none; the keys stay when only Connections or AI are reset, since nothing
+is left that they sealed; and the section is last in the list.
+
+The app's identifier is `cloud.smeding.sluis`, settled by me on 2026-12-04: my own domain is
+what it's written from, and an identifier is such a domain written backwards with the app's name
+after it. It decides where the app's container is and which keychain entries are its own, and
+it's the name the store would know the app by, so it had to be settled before the keys go into
+the keychain and before anything is published. It was `dev.sluis.desktop` for a few hours,
+picked without my saying; the data made under that name was copied to the new one
+(`docs/notes/desktop.md`, "The identifier").
+
+For the shell, built this way on 2026-12-04 without my saying, and mine to change: the app is
+called `sluis`; the license check covers the packages the
+Mac's build uses, 239 of the 434 in `Cargo.lock`, and not the ones only Windows, Linux, Android
+or iOS would use, one of which, `target-lexicon`, is under "Apache-2.0 WITH LLVM-exception",
+which rule 5's list doesn't have: that's to ask when Linux has its turn; Tauri's command line
+is installed with cargo at a version the build checks, not as an npm package; the app's version
+is the repository's; its icon was the mark on Apple's grid, and since 2026-12-05 it's the drawing I gave for it (`icons/icon.svg`: a wave over a line, cream on red), cut to that grid; the Node inside is 26.14.0,
+downloaded by the build and checked against nodejs.org's SHA-256; and the shell's ports are
+still fixed at 8780 and up.
+
+For M27's updates (step 9), answered on 2026-12-09 in a questionnaire; the step has each answer
+under its question: the code goes public under Apache-2.0, in a new repository that starts from
+one commit with no history, the old one deleted by me and its history kept in a bundle, and
+the releases are the new repository's; the Mac's cask updates itself, signed
+ad hoc for now; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
+updates are automatic by default. The same day: the keychain comes first after M27, and I'll
+connect a Jira site for M19 and M20.

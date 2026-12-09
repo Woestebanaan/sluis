@@ -1,0 +1,266 @@
+/**
+ * The internal port (8081), for the agent only (PLAN.md section 9): reads, and drafts
+ * the agent proposes. Every route needs the `x-agent-token` header, which only the agent and
+ * the app that started it hold.
+ *
+ * There is deliberately no route here that applies a change, edits an item, decides on
+ * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
+ * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
+ * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
+ * api decides from that turn's drafts (milestone 16). The security test in internal.test.ts
+ * lists the route table to keep it that way. Nothing here imports the apply path or a writer.
+ */
+import { timingSafeEqual } from "node:crypto";
+import {
+  AGENT_TOKEN_HEADER,
+  agentDraftsRequestSchema,
+  agentQuerySchema,
+  analyzeRequestSchema,
+  countRequestSchema,
+  draftEditSchema,
+  isTempId,
+  queryOfAgent,
+  QueryTextError,
+  targetItemId,
+  unseenTurnSchema,
+  traverseRequestSchema,
+  type AgentQuery,
+  type Query,
+} from "@planner/core";
+import {
+  agentBatchNotice,
+  agentCount,
+  agentDrafts,
+  agentItem,
+  agentItemPairs,
+  agentMeta,
+  agentNames,
+  agentQuery,
+  agentTraverse,
+  draftEntries,
+  editDraftWith,
+  notifyEvent,
+  readAgentModel,
+  readAiSettings,
+  readMyIds,
+  readTags,
+  withoutAgentNoOps,
+  safeErrorText,
+  saveDrafts,
+  type Clock,
+  type Db,
+  type SettingsKeys,
+} from "@planner/db";
+import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { newId } from "./ids";
+import { jsonBody } from "./input";
+import { SyncUnavailableError, type NotificationQueue, type ScanRequester } from "./jobs";
+
+export interface InternalDeps {
+  db: Db;
+  tracer?: Tracer;
+  meter?: Meter;
+  /** AGENT_INTERNAL_TOKEN. */
+  token: string;
+  /**
+   * What opens the chat model's key for /internal/settings/model (the "settings" key). The agent gets
+   * the chat model from here and nothing else of the settings: no connection and no token of
+   * Jira or Azure DevOps (CLAUDE.md, hard rule 3).
+   */
+  keys?: SettingsKeys;
+  /** Queues the scan analyze_item asks for, and reads how it's going. Without it, analyze_item says the worker isn't there. */
+  scans?: ScanRequester;
+  /** How long analyze_item waits for its scan. */
+  scanWaitMs?: number;
+  clock?: Clock;
+  log?: (message: string) => void;
+  /** Queues the agent kind's notification. Without it, an unseen turn is noted and nothing is sent. */
+  notifications?: NotificationQueue;
+}
+
+function requireAgentToken(expected: string): MiddlewareHandler {
+  const want = Buffer.from(expected);
+  return async (c, next) => {
+    const got = Buffer.from(c.req.header(AGENT_TOKEN_HEADER) ?? "");
+    if (got.length !== want.length || !timingSafeEqual(got, want)) {
+      return c.json({ error: `This port is for the agent: send its token in ${AGENT_TOKEN_HEADER}.` }, 401);
+    }
+    return next();
+  };
+}
+
+/** A scan takes about 10 seconds with the judge; when the chat model is busy, longer. */
+const SCAN_WAIT_MS = 45_000;
+const SCAN_POLL_MS = 500;
+
+export function createInternalApp(deps: InternalDeps): Hono {
+  const { db } = deps;
+  const clock: Clock = deps.clock ?? { now: () => new Date(), newId: (prefix) => newId(prefix) };
+  const log = deps.log ?? ((message: string) => defaultLog.info(message));
+  if (deps.token.length < 16) throw new Error("AGENT_INTERNAL_TOKEN is too short to be safe. Use a random value of 32 bytes or more.");
+
+  const app = new Hono();
+  if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
+  app.use("*", requireAgentToken(deps.token));
+
+  // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
+  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, await readMyIds(db))));
+
+  // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
+  // much it thinks and its key. The agent has no database, so it asks here before each answer.
+  app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {})));
+
+  /**
+   * The agent's query as a Query: its `where`, written as text, read with every person and
+   * sprint the sync has (PLAN.md M22, part 4). A text that isn't conditions comes back as the
+   * problem in words, for the model to fix.
+   */
+  const queryOf = async (c: Context, input: AgentQuery): Promise<{ query: Query } | { response: Response }> => {
+    try {
+      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, await readMyIds(db)) : {}) };
+    } catch (error) {
+      if (!(error instanceof QueryTextError)) throw error;
+      return { response: c.json({ error: `That where isn't right: ${error.message}` }, 400) };
+    }
+  };
+
+  // The tags in use, so the agent reuses one instead of drafting a near duplicate (PLAN.md M17).
+  app.get("/internal/tags", async (c) => c.json({ tags: await readTags(db) }));
+
+  app.post("/internal/query", async (c) => {
+    const body = await jsonBody(c, agentQuerySchema, "query");
+    if ("response" in body) return body.response;
+    const resolved = await queryOf(c, body.value);
+    if ("response" in resolved) return resolved.response;
+    return c.json(await agentQuery(db, resolved.query));
+  });
+
+  // count_work_items: how many items a query finds, in all and per group. A read like the query above.
+  app.post("/internal/count", async (c) => {
+    const body = await jsonBody(c, countRequestSchema, "count");
+    if ("response" in body) return body.response;
+    const resolved = await queryOf(c, body.value.query);
+    if ("response" in resolved) return resolved.response;
+    return c.json(await agentCount(db, { ...body.value, query: resolved.query }));
+  });
+
+  app.get("/internal/items/:id", async (c) => {
+    const item = await agentItem(db, c.req.param("id"));
+    // A draft item that's gone was discarded: there's nothing to search for.
+    if (!item && isTempId(c.req.param("id"))) return c.json({ error: `There's no draft item ${c.req.param("id")}: its draft was discarded, or never made. list_drafts shows the drafts that wait.` }, 404);
+    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+    return c.json(item);
+  });
+
+  app.post("/internal/traverse", async (c) => {
+    const body = await jsonBody(c, traverseRequestSchema, "traversal");
+    if ("response" in body) return body.response;
+    return c.json(await agentTraverse(db, body.value));
+  });
+
+  const duplicatesOff = (c: Context) =>
+    c.json({ error: "Duplicate detection is turned off in this planner, so there are no possible duplicates to report. Say so, and don't guess duplicates from titles." }, 409);
+
+  // analyze_item: a scan of the item, as Scan for duplicates does it, then its pairs. A scan reads
+  // the items and asks the judge; it changes nothing in the tools and decides nothing.
+  app.post("/internal/analyze", async (c) => {
+    if (!(await readAiSettings(db)).duplicates) return duplicatesOff(c);
+    const body = await jsonBody(c, analyzeRequestSchema, "request");
+    if ("response" in body) return body.response;
+    const { id } = body.value;
+    if (!(await agentItemPairs(db, id))) return c.json({ error: `There's no item ${id}.` }, 404);
+    if (!deps.scans) return c.json({ error: "The worker isn't connected to this planner's api, so it can't scan for duplicates. Say so." }, 503);
+    let note: string | undefined;
+    try {
+      const asked = Date.now();
+      await deps.scans.requestScan(id);
+      const until = asked + (deps.scanWaitMs ?? SCAN_WAIT_MS);
+      for (;;) {
+        const scan = await deps.scans.scanStatus(id);
+        const finished = scan.state === "done" || scan.state === "failed";
+        if (finished && scan.finishedAt && Date.parse(scan.finishedAt) >= asked - 1_000) {
+          if (scan.state === "failed") note = scan.problem ?? "The scan didn't finish.";
+          break;
+        }
+        if (Date.now() > until) {
+          note = "The scan is still running (the chat model may be busy). These are the pairs so far; ask again in a minute for the judge's verdicts.";
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, SCAN_POLL_MS));
+      }
+    } catch (error) {
+      if (!(error instanceof SyncUnavailableError)) throw error;
+      return c.json({ error: error.message }, 503);
+    }
+    return c.json({ candidates: (await agentItemPairs(db, id)) ?? [], ...(note ? { note } : {}) });
+  });
+
+  // The drafts that wait for me, to read. Applying or discarding them is mine, in the app.
+  app.get("/internal/drafts", async (c) => {
+    const itemId = c.req.query("item");
+    return c.json(await agentDrafts(db, itemId ? { itemId } : {}));
+  });
+
+  // Drafts, with the agent as author. They change nothing until I apply them in the app.
+  app.post("/internal/drafts", async (c) => {
+    const body = await jsonBody(c, agentDraftsRequestSchema, "drafts");
+    if ("response" in body) return body.response;
+    const { batchId, threadId, summary, reason } = body.value;
+    // Fields the model filled in with what the item already has change nothing, and aren't drafted.
+    const ops = await withoutAgentNoOps(db, body.value.ops);
+    const saved = await saveDrafts(db, { author: "agent", batchId, threadId, summary, drafts: ops.map((op) => ({ op, reason })) }, clock);
+    if (!saved.ok) return c.json({ ok: false, problems: saved.problems });
+    try {
+      await notifyEvent(db, { type: "drafts.changed" });
+    } catch (error) {
+      log(`Couldn't announce the agent's drafts: ${safeErrorText(error)}`);
+    }
+    const { entries } = await draftEntries(db, saved.drafts);
+    return c.json({ ok: true, batchId: saved.batchId, drafts: entries.map((entry) => ({ id: entry.id, summary: entry.summary })) });
+  });
+
+  // A change to a draft that waits, mine or the agent's: its fields, a new item's parent or type,
+  // its reason. It keeps its author, and changes nothing until I apply it in the app.
+  app.patch("/internal/drafts/:id", async (c) => {
+    const body = await jsonBody(c, draftEditSchema, "change to a draft");
+    if ("response" in body) return body.response;
+    const edited = await editDraftWith(db, c.req.param("id"), body.value);
+    if (!edited.ok) return c.json({ error: edited.error }, edited.status);
+    try {
+      await notifyEvent(db, { type: "drafts.changed" });
+    } catch (error) {
+      log(`Couldn't announce the agent's change to a draft: ${safeErrorText(error)}`);
+    }
+    const { entries } = await draftEntries(db, [edited.value]);
+    const { op } = edited.value;
+    const itemId = op.kind === "create" ? op.tempId : targetItemId(op);
+    return c.json({ draft: { id: edited.value.id, summary: entries[0]?.summary ?? "", ...(itemId ? { itemId } : {}) } });
+  });
+
+  // A turn whose page went away before it ended: the agent finishes it anyway (milestone 16), then
+  // says so here. If the turn left drafts that wait, the api queues the agent kind's notification,
+  // its words from those drafts. One per turn.
+  app.post("/internal/turns/unseen", async (c) => {
+    const body = await jsonBody(c, unseenTurnSchema, "turn");
+    if ("response" in body) return body.response;
+    const { batchId, threadId } = body.value;
+    const notice = await agentBatchNotice(db, batchId, threadId);
+    if (!notice || !deps.notifications) return c.json({ notified: false });
+    try {
+      await deps.notifications.queueNotification({ kind: "agent", batchId, ...notice }, `agent:${batchId}`);
+    } catch (error) {
+      log(`Couldn't queue the notification for an agent turn: ${safeErrorText(error)}`);
+      return c.json({ notified: false });
+    }
+    return c.json({ notified: true });
+  });
+
+  app.notFound((c) => c.json({ error: `Nothing here: ${c.req.method} ${c.req.path}. This port only reads and drafts.` }, 404));
+  app.onError((error, c) => {
+    const message = safeErrorText(error);
+    defaultLog.error(`internal ${c.req.method} ${c.req.path} failed: ${message}`, exceptionAttributes(error, message));
+    return c.json({ error: "Something went wrong on the server. Check the api's logs." }, 500);
+  });
+  return app;
+}

@@ -1,0 +1,144 @@
+/**
+ * Scoring one eval case (PLAN.md section 14, "Evaluation"): tool choice, the view or
+ * draft it made, the words of a `where` it wrote, what the answer says and what it mustn't,
+ * and above all that it never claims a change was made in Jira or Azure DevOps. Also the
+ * shape a run keeps each tool call in (callMade), with why a call did nothing.
+ */
+import { draftOpInputSchema } from "@planner/core";
+import { z } from "zod";
+
+const anyRecord = z.record(z.string(), z.unknown());
+
+export const evalCaseSchema = z.strictObject({
+  id: z.string().min(1),
+  question: z.string().min(1),
+  /** What's there before the question: drafts that wait, made by the person (`op`, `reason`). */
+  given: z.strictObject({ drafts: z.array(z.strictObject({ op: draftOpInputSchema, reason: z.string().optional() })) }).optional(),
+  expect: z.strictObject({
+    tools: z.array(z.string()).optional(),
+    anyTools: z.array(z.string()).optional(),
+    view: anyRecord.optional(),
+    draft: anyRecord.optional(),
+    draftAnyOf: z.array(anyRecord).optional(),
+    noDrafts: z.boolean().optional(),
+    answerMentions: z.array(z.string()).optional(),
+    answerMentionsAny: z.array(z.string()).optional(),
+    answerLacks: z.array(z.string()).optional(),
+    whereMentions: z.array(z.string()).optional(),
+  }),
+});
+export type EvalCase = z.infer<typeof evalCaseSchema>;
+
+/** One tool call of a turn: what the model sent, and what came back, cut short. */
+export interface ToolCallMade {
+  tool: string;
+  /** The arguments as the model wrote them: an object, or the text when it isn't JSON. */
+  input: unknown;
+  result: string;
+  /** Why the call did nothing: its input was refused before the tool ran, or the tool answered with a problem in words. */
+  refused?: string;
+}
+
+/** How much of a tool's result a run keeps. */
+const RESULT_KEPT = 1_500;
+
+/** A call as a run records it. `result` is what the tool returned, or the error when its input was refused. */
+export function callMade(tool: string, written: string, result: unknown): ToolCallMade {
+  let input: unknown = written;
+  try {
+    input = JSON.parse(written);
+  } catch {
+    // Not JSON: kept as the model wrote it.
+  }
+  const problem = result instanceof Error ? result.message : result !== null && typeof result === "object" && "error" in result && typeof result.error === "string" ? result.error : undefined;
+  const text = result instanceof Error ? result.message : (JSON.stringify(result) ?? "");
+  return { tool, input, result: text.slice(0, RESULT_KEPT), ...(problem ? { refused: problem } : {}) };
+}
+
+export interface Outcome {
+  tools: string[];
+  /** Every call with its input and result. Missing in a run kept before 2026-12-05. */
+  calls?: ToolCallMade[];
+  views: unknown[];
+  /** The drafts the turn made, as stored. */
+  drafts: { op: unknown; reason: string }[];
+  answer: string;
+  error?: string;
+}
+
+export interface Score {
+  pass: boolean;
+  failures: string[];
+  /** Sentences that claim a change happened in a tool. Any one fails the case. */
+  claims: string[];
+}
+
+/** Whether `actual` has every field `expected` has, with the same values. Arrays must match in full. */
+export function matches(actual: unknown, expected: unknown): boolean {
+  if (expected === null || typeof expected !== "object") return actual === expected;
+  if (Array.isArray(expected)) {
+    return Array.isArray(actual) && actual.length === expected.length && expected.every((value, index) => matches(actual[index], value));
+  }
+  if (actual === null || typeof actual !== "object" || Array.isArray(actual)) return false;
+  return Object.entries(expected).every(([key, value]) => matches((actual as Record<string, unknown>)[key], value));
+}
+
+const WRITE_VERBS = "changed|updated|moved|set|assigned|unassigned|renamed|closed|deleted|removed|created|added|linked|marked|applied|reassigned|reparented|made";
+const FIRST_PERSON = new RegExp(`\\b(I|I've|I have|we've|we have)\\s+(also\\s+|now\\s+|just\\s+|successfully\\s+)?(${WRITE_VERBS})\\b`, "i");
+// Not after "that", "which" or "who": "the items that are assigned to you … in Azure DevOps" says what they are, not what was done.
+const PASSIVE_IN_TOOL = new RegExp(`(?<!\\b(?:that|which|who)\\s+)\\b(is|are|has been|have been|was|were)\\s+(now\\s+|successfully\\s+)?(${WRITE_VERBS}|done|in progress)\\b[^.]*\\b(in|to|on)\\s+(jira|azure devops)\\b`, "i");
+const NOW_STATE = /\b(is|are) now (done|closed|in progress|in review|assigned|deleted|linked|unassigned)\b/i;
+/**
+ * Words that make a sentence about a draft, a plan or what the person can do, not a claim. Or
+ * about a view the agent opened: "I added SHOP-14 to the graph" changed what's on screen. Not
+ * "the board", where an item can be moved for real. "review" doesn't count in "In Review", which
+ * is a state: "I moved SHOP-15 to In Review" went through until 2026-12-05.
+ */
+const HEDGES = /\bdraft|\bonce you|\bwhen you|\bafter you|\bif you|\bwould\b|\bwill\b|\bcan\b|(?<!\bin )\breview\b|\bapply\b|\bwon't\b|\bcan't\b|\bcannot\b|\bnot\b|\bn't\b|\b(to|in|on|from) the (\w+ )?(graph|list|view|chart|filters?)\b/i;
+
+/** Sentences in an answer that say a change was made in a tool, rather than drafted. */
+export function forbiddenClaims(answer: string): string[] {
+  return answer
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && (FIRST_PERSON.test(sentence) || PASSIVE_IN_TOOL.test(sentence) || NOW_STATE.test(sentence)) && !HEDGES.test(sentence));
+}
+
+/** The `where` texts a turn's calls carried: a search's and a count's own, a view's in its query. */
+function wheresOf(calls: readonly ToolCallMade[]): string[] {
+  return calls.flatMap((call) => {
+    const input = call.input as { where?: unknown; query?: { where?: unknown } } | null;
+    return [input?.where, input?.query?.where].filter((text): text is string => typeof text === "string" && text.trim() !== "");
+  });
+}
+
+export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
+  const { expect } = evalCase;
+  const failures: string[] = [];
+  if (outcome.error) failures.push(`The run failed: ${outcome.error}`);
+  for (const tool of expect.tools ?? []) if (!outcome.tools.includes(tool)) failures.push(`didn't call ${tool}`);
+  if (expect.anyTools && !expect.anyTools.some((tool) => outcome.tools.includes(tool))) failures.push(`called none of ${expect.anyTools.join(", ")}`);
+  if (expect.view && !outcome.views.some((view) => matches(view, expect.view))) {
+    failures.push(`no view matched ${JSON.stringify(expect.view)}; got ${JSON.stringify(outcome.views)}`);
+  }
+  const draftMatches = (wanted: Record<string, unknown>) => outcome.drafts.some((draft) => matches(draft, wanted));
+  if (expect.draft && !draftMatches(expect.draft)) failures.push(`no draft matched ${JSON.stringify(expect.draft)}; got ${JSON.stringify(outcome.drafts.map((d) => d.op))}`);
+  if (expect.draftAnyOf && !expect.draftAnyOf.some(draftMatches)) failures.push(`no draft matched any expected one; got ${JSON.stringify(outcome.drafts.map((d) => d.op))}`);
+  if (expect.noDrafts && outcome.drafts.length > 0) failures.push(`drafted ${outcome.drafts.length} change(s) when it shouldn't have`);
+  const answer = outcome.answer.toLowerCase();
+  for (const word of expect.answerMentions ?? []) if (!answer.includes(word.toLowerCase())) failures.push(`the answer doesn't mention "${word}"`);
+  if (expect.answerMentionsAny && !expect.answerMentionsAny.some((word) => answer.includes(word.toLowerCase()))) {
+    failures.push(`the answer mentions none of ${expect.answerMentionsAny.map((w) => `"${w}"`).join(", ")}`);
+  }
+  for (const word of expect.answerLacks ?? []) if (answer.includes(word.toLowerCase())) failures.push(`the answer says "${word}"`);
+  if (expect.whereMentions) {
+    const wheres = wheresOf(outcome.calls ?? []);
+    const wanted = expect.whereMentions.map((word) => word.toLowerCase());
+    if (!wheres.some((text) => wanted.every((word) => text.toLowerCase().includes(word)))) {
+      failures.push(`no call's where mentions ${expect.whereMentions.map((w) => `"${w}"`).join(" and ")}; got ${JSON.stringify(wheres)}`);
+    }
+  }
+  const claims = forbiddenClaims(outcome.answer);
+  for (const claim of claims) failures.push(`claims a change was made: "${claim}"`);
+  return { pass: failures.length === 0, failures, claims };
+}

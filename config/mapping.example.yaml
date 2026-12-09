@@ -1,0 +1,30 @@
+# The shape of the mapping, with every setting. The mapping itself is on the settings page, under
+# Mapping: sluis looks in your tools and fills it in, and you change it there. Nothing reads a
+# mapping file while the app runs.
+# A mapping.yaml of this shape from an earlier installation is brought along once: name it in
+# MAPPING_CONFIG (.env.example), or put it in the desktop app's data folder. `pnpm sync:check`
+# looks with the values below for a tool whose part isn't saved yet.
+# Using only one of the tools? Leave out the other one's section.
+jira:
+  storyPointsField: customfield_10016     # Differs per site.
+  sprintField: customfield_10020          # Differs per site.
+  # rankField: customfield_10019          # Optional. This is the default.
+  # An issue type's hierarchy level decides its kind: 1 and up = epic, 0 = story, -1 = task.
+  # These override that by type name.
+  kinds: { Bug: bug }
+  # priorities: { Blocker: 1 }            # Optional. Names beyond the usual Highest to Lowest.
+  # startDateField: customfield_10015     # Optional. The timeline's "Start date"; differs per site. The due date needs nothing.
+azureDevOps:
+  # StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI), all under Microsoft.VSTS.Scheduling.
+  # A list if your projects use different processes: [Microsoft.VSTS.Scheduling.StoryPoints, Microsoft.VSTS.Scheduling.Effort]
+  storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints
+  # A type's category decides its kind. These override that by type name.
+  kinds: { Bug: bug }
+  # resolvedStatus: in_progress           # Optional. Set to done if Resolved means finished to you.
+  # Planning dates. These are the defaults; change them only if yours differ.
+  # startDateField: Microsoft.VSTS.Scheduling.StartDate
+  # endDateFields: [Microsoft.VSTS.Scheduling.TargetDate, Microsoft.VSTS.Scheduling.DueDate, Microsoft.VSTS.Scheduling.FinishDate]
+  # timeZone: Europe/Amsterdam            # Where dates are picked: Azure DevOps stores a day as its midnight there.
+  boards: []                              # Team boards to read placements from, for example:
+  #  - { project: Phoenix, team: "Phoenix Team", backlog: Stories }
+jiraBoards: []                            # Board ids to read placements and sprints from, for example [42].

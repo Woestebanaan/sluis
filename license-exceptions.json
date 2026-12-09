@@ -1,0 +1,9 @@
+{
+  "exceptions": [
+    {
+      "package": "caniuse-lite",
+      "license": "CC-BY-4.0",
+      "reason": "Browser support data, not code. Only TanStack Router's build-time route generator reaches it, through Babel and browserslist, and it isn't in the app's bundle. Approved by me on 2026-11-06 for milestone 3."
+    }
+  ]
+}

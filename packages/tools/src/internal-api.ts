@@ -1,0 +1,139 @@
+/**
+ * The agent's way to the api: its internal port, with the agent's token (PLAN.md
+ * section 9). Only the routes that read and draft exist there, so this client can't do
+ * anything else either. It never holds a Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
+ */
+import {
+  agentModelSchema,
+  type AgentModel,
+  AGENT_TOKEN_HEADER,
+  agentDraftEditResponseSchema,
+  agentDraftListSchema,
+  agentDraftsResponseSchema,
+  agentMetaSchema,
+  agentQueryResponseSchema,
+  compactItemSchema,
+  countResponseSchema,
+  duplicatesResponseSchema,
+  tagsInUseSchema,
+  traverseResponseSchema,
+  unseenTurnResponseSchema,
+  type AgentDraftEditResponse,
+  type AgentDraftList,
+  type AgentDraftsRequest,
+  type AgentDraftsResponse,
+  type AgentMeta,
+  type AgentQuery,
+  type AgentQueryResponse,
+  type CompactItem,
+  type CountRequest,
+  type CountResponse,
+  type DraftEdit,
+  type DuplicatesResponse,
+  type TagsInUse,
+  type TraverseRequest,
+  type TraverseResponse,
+  type UnseenTurn,
+} from "@planner/core";
+import { z } from "zod";
+
+/** What went wrong, in words the model can act on. The tools hand it back instead of throwing. */
+export interface ApiProblem {
+  error: string;
+}
+
+export interface InternalApi {
+  meta(): Promise<AgentMeta>;
+  /**
+   * The chat model the settings page names (PLAN.md milestone 24), or none. Not a tool: the agent
+   * asks before each answer which model to call. Throws when the api doesn't answer.
+   */
+  model(): Promise<AgentModel>;
+  /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
+  query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
+  /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
+  count(request: CountRequest): Promise<CountResponse | ApiProblem>;
+  item(id: string): Promise<CompactItem | ApiProblem>;
+  traverse(request: TraverseRequest): Promise<TraverseResponse | ApiProblem>;
+  /** Scans one item for duplicates and waits for the judge: up to about 45 seconds when the chat model is busy. */
+  analyze(id: string): Promise<DuplicatesResponse | ApiProblem>;
+  /** The tags in use, most used first (PLAN.md M17). */
+  tags(): Promise<TagsInUse | ApiProblem>;
+  /** The drafts that wait, or only those about one item. */
+  drafts(itemId?: string): Promise<AgentDraftList | ApiProblem>;
+  proposeDrafts(request: AgentDraftsRequest): Promise<AgentDraftsResponse | ApiProblem>;
+  /** Changes a draft that waits; it still waits for the person to apply it. */
+  editDraft(id: string, edit: DraftEdit): Promise<AgentDraftEditResponse | ApiProblem>;
+  /**
+   * Says that a turn whose page went away has ended. The api decides from the turn's drafts
+   * whether I get a notification. Not a tool: the agent's app calls it, never the model.
+   */
+  turnUnseen(turn: UnseenTurn): Promise<{ notified: boolean } | ApiProblem>;
+}
+
+export interface InternalApiOptions {
+  /** API_INTERNAL_URL, for example http://127.0.0.1:8781. */
+  baseUrl: string;
+  /** AGENT_INTERNAL_TOKEN. */
+  token: string;
+  fetch?: typeof fetch;
+  /** How long one call may take. */
+  timeoutMs?: number;
+}
+
+const errorSchema = z.object({ error: z.string() });
+
+/** A scan with the judge takes about 10 s, more while the chat model is busy; the api gives up waiting at 45 s. */
+const ANALYZE_WAIT_MS = 50_000;
+
+export function createInternalApi(options: InternalApiOptions): InternalApi {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const send = options.fetch ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+
+  async function call<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<T | ApiProblem> {
+    let response: Response;
+    try {
+      response = await send(`${base}${path}`, {
+        method,
+        // OpenTelemetry's fetch instrumentation adds `traceparent`, so the api's span joins the agent's trace.
+        headers: { [AGENT_TOKEN_HEADER]: options.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(waitMs),
+      });
+    } catch {
+      return { error: "The planner's api didn't answer. Say so, and don't guess what it would have said." };
+    }
+    const json: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const problem = errorSchema.safeParse(json);
+      return { error: problem.success ? problem.data.error : `The planner's api answered ${response.status}.` };
+    }
+    const parsed = schema.safeParse(json);
+    return parsed.success ? parsed.data : { error: "The planner's api answered in a shape this agent doesn't know. It may be newer than the agent." };
+  }
+
+  return {
+    async meta() {
+      const result = await call("GET", "/internal/meta", agentMetaSchema);
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    },
+    async model() {
+      const result = await call("GET", "/internal/settings/model", agentModelSchema);
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    },
+    query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
+    count: (request) => call("POST", "/internal/count", countResponseSchema, request),
+    item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),
+    traverse: (request) => call("POST", "/internal/traverse", traverseResponseSchema, request),
+    // The api waits up to 45 s for the scan; this waits a little longer for its answer.
+    analyze: (id) => call("POST", "/internal/analyze", duplicatesResponseSchema, { id }, Math.max(timeoutMs, ANALYZE_WAIT_MS)),
+    tags: () => call("GET", "/internal/tags", tagsInUseSchema),
+    drafts: (itemId) => call("GET", `/internal/drafts${itemId ? `?item=${encodeURIComponent(itemId)}` : ""}`, agentDraftListSchema),
+    proposeDrafts: (request) => call("POST", "/internal/drafts", agentDraftsResponseSchema, request),
+    editDraft: (id, change) => call("PATCH", `/internal/drafts/${encodeURIComponent(id)}`, agentDraftEditResponseSchema, change),
+    turnUnseen: (turn) => call("POST", "/internal/turns/unseen", unseenTurnResponseSchema, turn),
+  };
+}

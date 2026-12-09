@@ -1,0 +1,3 @@
+-- PLAN.md section 15, the board's stacks: items on no board come onto the board in the first
+-- column of their status, a page at a time in card order. Only an index; no data changes.
+CREATE INDEX "work_items_loose_card_idx" ON "work_items" USING btree ("status",("source" = 'azure-devops'),("rank_key" COLLATE "C"),coalesce("priority", 5),("title" COLLATE "C"),("id" COLLATE "C")) WHERE "work_items"."status" <> 'removed' AND "work_items"."board_id" IS NULL;

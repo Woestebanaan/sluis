@@ -1,0 +1,68 @@
+# Refactor backlog
+
+Found in the audit of 2026-11-14 and still open after the pass of 2026-11-15, each with why it
+was left. Each says where to start and what would prove it. Take one at a time, and delete its
+entry when it's done.
+
+## Performance
+
+- **Each view as its own download.** Tried: `React.lazy` for the graph, board and list in
+  `apps/web/src/routes/_site/views.$type.tsx` turns one 481 kB chunk into 57 kB (list), 154 kB
+  (board) and 262 kB (graph). Reverted, because the details sidebar then shows before the graph
+  does, and "Change" on a parent pressed in that moment finds no options
+  (`e2e/editing.spec.ts`, "drafts changing and removing a parent from the details"). The details'
+  graph part has to wait for the graph first. The service worker that precached every chunk went
+  in M27; the desktop app serves them from this machine.
+- **A change from the app refetches every view twice.** Measured on 2026-11-15: one comment from
+  the details gave two each of `POST /api/list`, `GET /api/items/:id` and `GET /api/drafts`
+  (and of `/api/list/count`, since removed with the menu's Mine). One round is `refresh` in `apps/web/src/lib/changes.tsx`, the other the
+  `drafts.changed` event in `lib/live-updates.ts`; whichever comes second cancels the first and
+  asks again. Not fixed: letting the second join a request already under way
+  (`cancelRefetch: false`) can show old data when that request started before the change was
+  stored, and skipping the event for a moment loses another tab's change. A clean fix needs the
+  event to say which change it is about, so the tab that made it can ignore it.
+- **Both tools sync one after the other.** `syncPoll` and `syncFull` in `apps/worker/src/jobs.ts`
+  could run the readers together. No gain while only Azure DevOps is on, and two tools storing
+  at once both match people by email in `people`, which would need a look first.
+- **An apply reads the item's discussion twice** (`applier.ts`, the conflict check and then the
+  writer's own read), and all boards up to three times. Left: it's one request and two small
+  queries a click, in the apply path and the writers, where a change needs the most care.
+- **Placements are rebuilt for every item after any poll** (`rebuildPlacements`), though
+  `placementsForItem` exists for one item. Left: the placements queue holds one waiting job, so
+  the changed ids can't ride on it, and doing it inside the poll changes the order of what
+  follows a sync (reconcile, embeddings, the announcement). Measure a rebuild on the real data
+  first (the job logs its counts, not its time). On the desktop spike (M25) the cost is everyone's, not only the worker's: one connection, so at a million items every page waits its turn for the 25 s this takes, and each rebuild grows the folder (`docs/notes/desktop.md`).
+- **A reveal under a broad filter groups the top level's matches twice.** Measured on 2026-11-23
+  at a million items (`docs/notes/graph-scale.md`, "Exceptions and conditions"): opening the graph
+  at an item takes 842 ms with "all bugs" on and 1.7 s with a word, against 74 and 80 ms without
+  filters, because `levelsDownTo` in `packages/db/src/graph.ts` asks `positionOf` for the card's
+  place (one pass over the matches) and then `filteredLevel` for its page (another). One query
+  could count the cards before the key beside the page it already reads (a third part of the
+  `UNION ALL` in `filteredLevel`). Left: it was there before exceptions, which add about 5%, and
+  on a real project the top level is a few hundred cards. It would show first as a slow "Showing
+  it anyway" on a big database.
+- **What's left of the Activity query** is the `NOT EXISTS` over two JSON paths of every applied
+  change (`docs/notes/activity-scale.md`). A column for the revision a change produced would
+  replace it, if it ever shows.
+
+- **`blocked`, `blocking`, `start` and `end` in a query aren't measured on a big database**
+  (added 2026-12-05, `blockedFilter`, `blockingFilter` and `spanDay` in `packages/db/src/query.ts`).
+  The first two are an `IN` over the "blocks" links of `relations` and `local_links` joined to the
+  item at the other end; the dates are a `CASE` over the item's own two columns with a look at its
+  sprint when it has neither, which no index helps. Right on the sample data, and fast there.
+  Where to start: `pnpm --filter @planner/desktop seed:scale` (sluis stopped), then `EXPLAIN ANALYZE` of a list view
+  with `blocked = yes` and one with `end < 2026-12-05`, against the budgets the views have on a
+  million items (PLAN.md section 19: a first look under a second). If the dates are slow, an
+  expression index on the item's own end date covers the usual case.
+
+## Simpler
+
+- **`usePageQueue` (`apps/web/src/lib/page-queue.ts`) keeps an old oddity**: pages asked for
+  before the first look has loaded stay marked as under way and are never asked for again.
+  True of the board and the list before they shared it.
+- **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
+  code in a third file, against hard rule 2.
+
+- The tree routes (`/api/tree/*`, `packages/db/src/graph.ts`, `treeLevelsRequestSchema`) still take `hideDone`, and `work_items.done_above` is still kept by triggers, though nothing sends it since the graph's "Hide done" went (2026-11-16). Remove both together, with a migration for the column.
+
+- The index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) only served the board's lanes by parent, taken out on 2026-11-26; the stacks read `tree_parent` through other indexes. Drop it with a migration, after checking with EXPLAIN that the stacks' queries (`ancestorsOf`) don't use it.

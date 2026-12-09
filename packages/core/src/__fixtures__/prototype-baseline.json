@@ -1,0 +1,1658 @@
+{
+  "itemCount": 24,
+  "duplicates": {
+    "balanced": [
+      {
+        "id": "ado:1189~jira:SHOP-9",
+        "a": "jira:SHOP-9",
+        "b": "ado:1189",
+        "score": 1,
+        "reasons": [
+          "Confirmed as the same work",
+          "Built once, tracked by both teams."
+        ],
+        "status": "confirmed"
+      },
+      {
+        "id": "ado:1211~jira:SHOP-27",
+        "a": "jira:SHOP-27",
+        "b": "ado:1211",
+        "score": 0.9681818181818181,
+        "reasons": [
+          "Titles match 82%: partial, refunds, api",
+          "Parents match too: SHOP-26 and #101",
+          "Same assignee: Daan Bakker"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:1230~jira:SHOP-21",
+        "a": "jira:SHOP-21",
+        "b": "ado:1230",
+        "score": 0.9545283018867925,
+        "reasons": [
+          "Titles match 89%: add, ideal, payment, method",
+          "Jira task and Azure DevOps story often describe the same work",
+          "Parents match too: SHOP-1 and #140",
+          "Same assignee: Lucas Jansen"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:140~jira:SHOP-1",
+        "a": "jira:SHOP-1",
+        "b": "ado:140",
+        "score": 0.95,
+        "reasons": [
+          "Titles match 100%: checkout, redesign",
+          "Jira epic and Azure DevOps feature often describe the same work"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:1231~jira:SHOP-14",
+        "a": "jira:SHOP-14",
+        "b": "ado:1231",
+        "score": 0.8875862068965517,
+        "reasons": [
+          "Titles match 79%: show, delivery, date, cart",
+          "Parents match too: SHOP-1 and #140"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:1216~jira:SHOP-18",
+        "a": "jira:SHOP-18",
+        "b": "ado:1216",
+        "score": 0.8272413793103448,
+        "reasons": [
+          "Titles match 78%: coupon, accepts, expired, codes",
+          "Same assignee: Priya Nair"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:101~jira:SHOP-26",
+        "a": "jira:SHOP-26",
+        "b": "ado:101",
+        "score": 0.7941463414634146,
+        "reasons": [
+          "Titles match 79%: payment, platform"
+        ],
+        "status": "suggested"
+      },
+      {
+        "id": "ado:1216~jira:SHOP-25",
+        "a": "jira:SHOP-25",
+        "b": "ado:1216",
+        "score": 0.64,
+        "reasons": [
+          "Titles match 59%: expired, coupons, still",
+          "Same assignee: Priya Nair"
+        ],
+        "status": "suggested"
+      }
+    ]
+  },
+  "graph": {
+    "balanced": {
+      "plain": {
+        "nodes": [
+          {
+            "id": "jira:SHOP-1",
+            "members": [
+              "jira:SHOP-1"
+            ],
+            "degree": 6,
+            "blocked": false
+          },
+          {
+            "id": "ado:101",
+            "members": [
+              "ado:101"
+            ],
+            "degree": 7,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-14",
+            "members": [
+              "jira:SHOP-14"
+            ],
+            "degree": 4,
+            "blocked": true
+          },
+          {
+            "id": "jira:SHOP-23",
+            "members": [
+              "jira:SHOP-23"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-15",
+            "members": [
+              "jira:SHOP-15"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-18",
+            "members": [
+              "jira:SHOP-18"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-25",
+            "members": [
+              "jira:SHOP-25"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-21",
+            "members": [
+              "jira:SHOP-21"
+            ],
+            "degree": 3,
+            "blocked": true
+          },
+          {
+            "id": "jira:SHOP-9",
+            "members": [
+              "jira:SHOP-9"
+            ],
+            "degree": 3,
+            "blocked": false
+          },
+          {
+            "id": "ado:1207",
+            "members": [
+              "ado:1207"
+            ],
+            "degree": 2,
+            "blocked": true
+          },
+          {
+            "id": "ado:1215",
+            "members": [
+              "ado:1215"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:1211",
+            "members": [
+              "ado:1211"
+            ],
+            "degree": 4,
+            "blocked": true
+          },
+          {
+            "id": "ado:1220",
+            "members": [
+              "ado:1220"
+            ],
+            "degree": 5,
+            "blocked": false
+          },
+          {
+            "id": "ado:1224",
+            "members": [
+              "ado:1224"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "ado:1198",
+            "members": [
+              "ado:1198"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-26",
+            "members": [
+              "jira:SHOP-26"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-27",
+            "members": [
+              "jira:SHOP-27"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:100",
+            "members": [
+              "ado:100"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "ado:140",
+            "members": [
+              "ado:140"
+            ],
+            "degree": 6,
+            "blocked": false
+          },
+          {
+            "id": "ado:1189",
+            "members": [
+              "ado:1189"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:1230",
+            "members": [
+              "ado:1230"
+            ],
+            "degree": 3,
+            "blocked": true
+          },
+          {
+            "id": "ado:1231",
+            "members": [
+              "ado:1231"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:1216",
+            "members": [
+              "ado:1216"
+            ],
+            "degree": 3,
+            "blocked": false
+          },
+          {
+            "id": "ado:1232",
+            "members": [
+              "ado:1232"
+            ],
+            "degree": 1,
+            "blocked": false
+          }
+        ],
+        "edges": [
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-14",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-14",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-23",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-23",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-15",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-15",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-21",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-21",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-9",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-9",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1207",
+            "from": "ado:101",
+            "to": "ado:1207",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1215",
+            "from": "ado:101",
+            "to": "ado:1215",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1211",
+            "from": "ado:101",
+            "to": "ado:1211",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1220",
+            "from": "ado:101",
+            "to": "ado:1220",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1198",
+            "from": "ado:101",
+            "to": "ado:1198",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-26->jira:SHOP-27",
+            "from": "jira:SHOP-26",
+            "to": "jira:SHOP-27",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:100->ado:140",
+            "from": "ado:100",
+            "to": "ado:140",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:140->ado:1189",
+            "from": "ado:140",
+            "to": "ado:1189",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:140->ado:1230",
+            "from": "ado:140",
+            "to": "ado:1230",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:140->ado:1231",
+            "from": "ado:140",
+            "to": "ado:1231",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:140->ado:1216",
+            "from": "ado:140",
+            "to": "ado:1216",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1232",
+            "from": "ado:101",
+            "to": "ado:1232",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "duplicates:jira:SHOP-25->jira:SHOP-18",
+            "from": "jira:SHOP-25",
+            "to": "jira:SHOP-18",
+            "type": "duplicates",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:jira:SHOP-15->jira:SHOP-14",
+            "from": "jira:SHOP-15",
+            "to": "jira:SHOP-14",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "relates:jira:SHOP-14->jira:SHOP-23",
+            "from": "jira:SHOP-14",
+            "to": "jira:SHOP-23",
+            "type": "relates",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1215->ado:1207",
+            "from": "ado:1215",
+            "to": "ado:1207",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1220->ado:1211",
+            "from": "ado:1220",
+            "to": "ado:1211",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "relates:ado:1220->ado:1224",
+            "from": "ado:1220",
+            "to": "ado:1224",
+            "type": "relates",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1220->ado:1230",
+            "from": "ado:1220",
+            "to": "ado:1230",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1220->jira:SHOP-21",
+            "from": "ado:1220",
+            "to": "jira:SHOP-21",
+            "type": "blocks",
+            "crossTool": true
+          },
+          {
+            "id": "relates:ado:1211->jira:SHOP-9",
+            "from": "ado:1211",
+            "to": "jira:SHOP-9",
+            "type": "relates",
+            "crossTool": true
+          },
+          {
+            "id": "duplicates:ado:1189->jira:SHOP-9",
+            "from": "ado:1189",
+            "to": "jira:SHOP-9",
+            "type": "duplicates",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:1211->jira:SHOP-27",
+            "from": "ado:1211",
+            "to": "jira:SHOP-27",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:1230->jira:SHOP-21",
+            "from": "ado:1230",
+            "to": "jira:SHOP-21",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:140->jira:SHOP-1",
+            "from": "ado:140",
+            "to": "jira:SHOP-1",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:1231->jira:SHOP-14",
+            "from": "ado:1231",
+            "to": "jira:SHOP-14",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:1216->jira:SHOP-18",
+            "from": "ado:1216",
+            "to": "jira:SHOP-18",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:101->jira:SHOP-26",
+            "from": "ado:101",
+            "to": "jira:SHOP-26",
+            "type": "possible-duplicate",
+            "crossTool": true
+          },
+          {
+            "id": "possible-duplicate:ado:1216->jira:SHOP-25",
+            "from": "ado:1216",
+            "to": "jira:SHOP-25",
+            "type": "possible-duplicate",
+            "crossTool": true
+          }
+        ],
+        "repOf": []
+      },
+      "merged": {
+        "nodes": [
+          {
+            "id": "jira:SHOP-1",
+            "members": [
+              "jira:SHOP-1",
+              "ado:140"
+            ],
+            "degree": 7,
+            "blocked": false
+          },
+          {
+            "id": "ado:101",
+            "members": [
+              "ado:101",
+              "jira:SHOP-26"
+            ],
+            "degree": 6,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-14",
+            "members": [
+              "jira:SHOP-14",
+              "ado:1231"
+            ],
+            "degree": 3,
+            "blocked": true
+          },
+          {
+            "id": "jira:SHOP-23",
+            "members": [
+              "jira:SHOP-23"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-15",
+            "members": [
+              "jira:SHOP-15"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-18",
+            "members": [
+              "jira:SHOP-18",
+              "jira:SHOP-25",
+              "ado:1216"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "jira:SHOP-21",
+            "members": [
+              "jira:SHOP-21",
+              "ado:1230"
+            ],
+            "degree": 2,
+            "blocked": true
+          },
+          {
+            "id": "jira:SHOP-9",
+            "members": [
+              "jira:SHOP-9",
+              "ado:1189"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:1207",
+            "members": [
+              "ado:1207"
+            ],
+            "degree": 2,
+            "blocked": true
+          },
+          {
+            "id": "ado:1215",
+            "members": [
+              "ado:1215"
+            ],
+            "degree": 2,
+            "blocked": false
+          },
+          {
+            "id": "ado:1211",
+            "members": [
+              "ado:1211",
+              "jira:SHOP-27"
+            ],
+            "degree": 3,
+            "blocked": true
+          },
+          {
+            "id": "ado:1220",
+            "members": [
+              "ado:1220"
+            ],
+            "degree": 4,
+            "blocked": false
+          },
+          {
+            "id": "ado:1224",
+            "members": [
+              "ado:1224"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "ado:1198",
+            "members": [
+              "ado:1198"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "ado:100",
+            "members": [
+              "ado:100"
+            ],
+            "degree": 1,
+            "blocked": false
+          },
+          {
+            "id": "ado:1232",
+            "members": [
+              "ado:1232"
+            ],
+            "degree": 1,
+            "blocked": false
+          }
+        ],
+        "edges": [
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-14",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-14",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-23",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-23",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-15",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-15",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-21",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-21",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-9",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-9",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1207",
+            "from": "ado:101",
+            "to": "ado:1207",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1215",
+            "from": "ado:101",
+            "to": "ado:1215",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1211",
+            "from": "ado:101",
+            "to": "ado:1211",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1220",
+            "from": "ado:101",
+            "to": "ado:1220",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1198",
+            "from": "ado:101",
+            "to": "ado:1198",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:100->jira:SHOP-1",
+            "from": "ado:100",
+            "to": "jira:SHOP-1",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:jira:SHOP-1->jira:SHOP-18",
+            "from": "jira:SHOP-1",
+            "to": "jira:SHOP-18",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "parent:ado:101->ado:1232",
+            "from": "ado:101",
+            "to": "ado:1232",
+            "type": "parent",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:jira:SHOP-15->jira:SHOP-14",
+            "from": "jira:SHOP-15",
+            "to": "jira:SHOP-14",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "relates:jira:SHOP-14->jira:SHOP-23",
+            "from": "jira:SHOP-14",
+            "to": "jira:SHOP-23",
+            "type": "relates",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1215->ado:1207",
+            "from": "ado:1215",
+            "to": "ado:1207",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1220->ado:1211",
+            "from": "ado:1220",
+            "to": "ado:1211",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "relates:ado:1220->ado:1224",
+            "from": "ado:1220",
+            "to": "ado:1224",
+            "type": "relates",
+            "crossTool": false
+          },
+          {
+            "id": "blocks:ado:1220->jira:SHOP-21",
+            "from": "ado:1220",
+            "to": "jira:SHOP-21",
+            "type": "blocks",
+            "crossTool": false
+          },
+          {
+            "id": "relates:ado:1211->jira:SHOP-9",
+            "from": "ado:1211",
+            "to": "jira:SHOP-9",
+            "type": "relates",
+            "crossTool": true
+          }
+        ],
+        "repOf": [
+          [
+            "jira:SHOP-25",
+            "jira:SHOP-18"
+          ],
+          [
+            "jira:SHOP-18",
+            "jira:SHOP-18"
+          ],
+          [
+            "ado:1216",
+            "jira:SHOP-18"
+          ],
+          [
+            "ado:1189",
+            "jira:SHOP-9"
+          ],
+          [
+            "jira:SHOP-9",
+            "jira:SHOP-9"
+          ],
+          [
+            "jira:SHOP-27",
+            "ado:1211"
+          ],
+          [
+            "ado:1211",
+            "ado:1211"
+          ],
+          [
+            "jira:SHOP-21",
+            "jira:SHOP-21"
+          ],
+          [
+            "ado:1230",
+            "jira:SHOP-21"
+          ],
+          [
+            "jira:SHOP-1",
+            "jira:SHOP-1"
+          ],
+          [
+            "ado:140",
+            "jira:SHOP-1"
+          ],
+          [
+            "jira:SHOP-14",
+            "jira:SHOP-14"
+          ],
+          [
+            "ado:1231",
+            "jira:SHOP-14"
+          ],
+          [
+            "jira:SHOP-26",
+            "ado:101"
+          ],
+          [
+            "ado:101",
+            "ado:101"
+          ]
+        ]
+      }
+    }
+  },
+  "board": {
+    "none": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "All cards",
+          "count": 19,
+          "cells": {
+            "todo": [
+              "ado:1216",
+              "jira:SHOP-25",
+              "jira:SHOP-14",
+              "jira:SHOP-27",
+              "ado:1220",
+              "ado:1231",
+              "jira:SHOP-23",
+              "ado:1224",
+              "ado:1232"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "ado:1215",
+              "ado:1207",
+              "jira:SHOP-15",
+              "ado:1230"
+            ],
+            "review": [
+              "jira:SHOP-21",
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1189",
+              "jira:SHOP-9",
+              "ado:1198"
+            ]
+          }
+        }
+      ]
+    },
+    "lane": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "Expedite",
+          "count": 3,
+          "cells": {
+            "todo": [
+              "ado:1216"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "ado:1215"
+            ],
+            "review": [],
+            "done": []
+          }
+        },
+        {
+          "label": "Standard",
+          "count": 14,
+          "cells": {
+            "todo": [
+              "jira:SHOP-25",
+              "jira:SHOP-14",
+              "jira:SHOP-27",
+              "ado:1231",
+              "jira:SHOP-23",
+              "ado:1232"
+            ],
+            "in-progress": [
+              "ado:1207",
+              "jira:SHOP-15",
+              "ado:1230"
+            ],
+            "review": [
+              "jira:SHOP-21",
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1189",
+              "jira:SHOP-9",
+              "ado:1198"
+            ]
+          }
+        },
+        {
+          "label": "Tech debt",
+          "count": 2,
+          "cells": {
+            "todo": [
+              "ado:1220",
+              "ado:1224"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": []
+          }
+        }
+      ]
+    },
+    "source": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "Jira",
+          "count": 8,
+          "cells": {
+            "todo": [
+              "jira:SHOP-25",
+              "jira:SHOP-14",
+              "jira:SHOP-27",
+              "jira:SHOP-23"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "jira:SHOP-15"
+            ],
+            "review": [
+              "jira:SHOP-21"
+            ],
+            "done": [
+              "jira:SHOP-9"
+            ]
+          }
+        },
+        {
+          "label": "Azure DevOps",
+          "count": 11,
+          "cells": {
+            "todo": [
+              "ado:1216",
+              "ado:1220",
+              "ado:1231",
+              "ado:1224",
+              "ado:1232"
+            ],
+            "in-progress": [
+              "ado:1215",
+              "ado:1207",
+              "ado:1230"
+            ],
+            "review": [
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1189",
+              "ado:1198"
+            ]
+          }
+        }
+      ]
+    },
+    "project": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "Phoenix (Azure DevOps)",
+          "count": 11,
+          "cells": {
+            "todo": [
+              "ado:1216",
+              "ado:1220",
+              "ado:1231",
+              "ado:1224",
+              "ado:1232"
+            ],
+            "in-progress": [
+              "ado:1215",
+              "ado:1207",
+              "ado:1230"
+            ],
+            "review": [
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1189",
+              "ado:1198"
+            ]
+          }
+        },
+        {
+          "label": "SHOP (Jira)",
+          "count": 8,
+          "cells": {
+            "todo": [
+              "jira:SHOP-25",
+              "jira:SHOP-14",
+              "jira:SHOP-27",
+              "jira:SHOP-23"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "jira:SHOP-15"
+            ],
+            "review": [
+              "jira:SHOP-21"
+            ],
+            "done": [
+              "jira:SHOP-9"
+            ]
+          }
+        }
+      ]
+    },
+    "assignee": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "Daan Bakker",
+          "count": 3,
+          "cells": {
+            "todo": [
+              "jira:SHOP-27"
+            ],
+            "in-progress": [
+              "jira:SHOP-15"
+            ],
+            "review": [
+              "ado:1211"
+            ],
+            "done": []
+          }
+        },
+        {
+          "label": "Lucas Jansen",
+          "count": 3,
+          "cells": {
+            "todo": [],
+            "in-progress": [
+              "ado:1215",
+              "ado:1230"
+            ],
+            "review": [
+              "jira:SHOP-21"
+            ],
+            "done": []
+          }
+        },
+        {
+          "label": "Priya Nair",
+          "count": 5,
+          "cells": {
+            "todo": [
+              "ado:1216",
+              "jira:SHOP-25"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "ado:1207"
+            ],
+            "review": [],
+            "done": [
+              "ado:1198"
+            ]
+          }
+        },
+        {
+          "label": "Sanne de Vries",
+          "count": 4,
+          "cells": {
+            "todo": [
+              "jira:SHOP-14",
+              "ado:1220"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": [
+              "ado:1189",
+              "jira:SHOP-9"
+            ]
+          }
+        },
+        {
+          "label": "Unassigned",
+          "count": 4,
+          "cells": {
+            "todo": [
+              "ado:1231",
+              "jira:SHOP-23",
+              "ado:1224",
+              "ado:1232"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": []
+          }
+        }
+      ]
+    },
+    "parent": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "#101 Payments platform",
+          "count": 6,
+          "cells": {
+            "todo": [
+              "ado:1220",
+              "ado:1232"
+            ],
+            "in-progress": [
+              "ado:1215",
+              "ado:1207"
+            ],
+            "review": [
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1198"
+            ]
+          }
+        },
+        {
+          "label": "#140 Checkout revamp",
+          "count": 4,
+          "cells": {
+            "todo": [
+              "ado:1216",
+              "ado:1231"
+            ],
+            "in-progress": [
+              "ado:1230"
+            ],
+            "review": [],
+            "done": [
+              "ado:1189"
+            ]
+          }
+        },
+        {
+          "label": "SHOP-1 Checkout redesign",
+          "count": 5,
+          "cells": {
+            "todo": [
+              "jira:SHOP-14",
+              "jira:SHOP-23"
+            ],
+            "in-progress": [
+              "jira:SHOP-15"
+            ],
+            "review": [
+              "jira:SHOP-21"
+            ],
+            "done": [
+              "jira:SHOP-9"
+            ]
+          }
+        },
+        {
+          "label": "SHOP-26 Payment platform improvements",
+          "count": 1,
+          "cells": {
+            "todo": [
+              "jira:SHOP-27"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": []
+          }
+        },
+        {
+          "label": "No parent",
+          "count": 3,
+          "cells": {
+            "todo": [
+              "jira:SHOP-25",
+              "ado:1224"
+            ],
+            "in-progress": [
+              "jira:SHOP-18"
+            ],
+            "review": [],
+            "done": []
+          }
+        }
+      ]
+    },
+    "priority": {
+      "totals": {
+        "todo": 9,
+        "in-progress": 5,
+        "review": 2,
+        "done": 3
+      },
+      "unmapped": [],
+      "lanes": [
+        {
+          "label": "Critical",
+          "count": 3,
+          "cells": {
+            "todo": [
+              "ado:1216"
+            ],
+            "in-progress": [
+              "jira:SHOP-18",
+              "ado:1215"
+            ],
+            "review": [],
+            "done": []
+          }
+        },
+        {
+          "label": "High",
+          "count": 8,
+          "cells": {
+            "todo": [
+              "jira:SHOP-25"
+            ],
+            "in-progress": [
+              "ado:1207",
+              "jira:SHOP-15",
+              "ado:1230"
+            ],
+            "review": [
+              "jira:SHOP-21",
+              "ado:1211"
+            ],
+            "done": [
+              "ado:1189",
+              "jira:SHOP-9"
+            ]
+          }
+        },
+        {
+          "label": "Medium",
+          "count": 5,
+          "cells": {
+            "todo": [
+              "jira:SHOP-14",
+              "jira:SHOP-27",
+              "ado:1220",
+              "ado:1231"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": [
+              "ado:1198"
+            ]
+          }
+        },
+        {
+          "label": "Low",
+          "count": 3,
+          "cells": {
+            "todo": [
+              "jira:SHOP-23",
+              "ado:1224",
+              "ado:1232"
+            ],
+            "in-progress": [],
+            "review": [],
+            "done": []
+          }
+        }
+      ]
+    }
+  },
+  "duplicateGroups": [
+    [
+      "jira:SHOP-25",
+      "jira:SHOP-18"
+    ],
+    [
+      "jira:SHOP-18",
+      "jira:SHOP-18"
+    ],
+    [
+      "ado:1216",
+      "jira:SHOP-18"
+    ],
+    [
+      "ado:1189",
+      "jira:SHOP-9"
+    ],
+    [
+      "jira:SHOP-9",
+      "jira:SHOP-9"
+    ],
+    [
+      "jira:SHOP-27",
+      "ado:1211"
+    ],
+    [
+      "ado:1211",
+      "ado:1211"
+    ],
+    [
+      "jira:SHOP-21",
+      "jira:SHOP-21"
+    ],
+    [
+      "ado:1230",
+      "jira:SHOP-21"
+    ],
+    [
+      "jira:SHOP-1",
+      "jira:SHOP-1"
+    ],
+    [
+      "ado:140",
+      "jira:SHOP-1"
+    ],
+    [
+      "jira:SHOP-14",
+      "jira:SHOP-14"
+    ],
+    [
+      "ado:1231",
+      "jira:SHOP-14"
+    ],
+    [
+      "jira:SHOP-26",
+      "ado:101"
+    ],
+    [
+      "ado:101",
+      "ado:101"
+    ]
+  ],
+  "presentEdgeTypes": [
+    "parent",
+    "blocks",
+    "relates",
+    "duplicates",
+    "possible-duplicate"
+  ],
+  "openBlockers": {
+    "jira:SHOP-14": [
+      "jira:SHOP-15"
+    ],
+    "jira:SHOP-21": [
+      "ado:1220"
+    ],
+    "ado:1207": [
+      "ado:1215"
+    ],
+    "ado:1211": [
+      "ado:1220"
+    ],
+    "ado:1230": [
+      "ado:1220"
+    ]
+  },
+  "focus": {
+    "nodes": [
+      {
+        "id": "jira:SHOP-1",
+        "members": [
+          "jira:SHOP-1"
+        ],
+        "degree": 6,
+        "blocked": false
+      },
+      {
+        "id": "jira:SHOP-14",
+        "members": [
+          "jira:SHOP-14"
+        ],
+        "degree": 4,
+        "blocked": true
+      },
+      {
+        "id": "jira:SHOP-23",
+        "members": [
+          "jira:SHOP-23"
+        ],
+        "degree": 2,
+        "blocked": false
+      },
+      {
+        "id": "jira:SHOP-15",
+        "members": [
+          "jira:SHOP-15"
+        ],
+        "degree": 2,
+        "blocked": false
+      },
+      {
+        "id": "jira:SHOP-21",
+        "members": [
+          "jira:SHOP-21"
+        ],
+        "degree": 1,
+        "blocked": true
+      },
+      {
+        "id": "jira:SHOP-9",
+        "members": [
+          "jira:SHOP-9"
+        ],
+        "degree": 1,
+        "blocked": false
+      },
+      {
+        "id": "ado:140",
+        "members": [
+          "ado:140"
+        ],
+        "degree": 2,
+        "blocked": false
+      },
+      {
+        "id": "ado:1231",
+        "members": [
+          "ado:1231"
+        ],
+        "degree": 2,
+        "blocked": false
+      }
+    ],
+    "edges": [
+      {
+        "id": "parent:jira:SHOP-1->jira:SHOP-14",
+        "from": "jira:SHOP-1",
+        "to": "jira:SHOP-14",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "parent:jira:SHOP-1->jira:SHOP-23",
+        "from": "jira:SHOP-1",
+        "to": "jira:SHOP-23",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "parent:jira:SHOP-1->jira:SHOP-15",
+        "from": "jira:SHOP-1",
+        "to": "jira:SHOP-15",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "parent:jira:SHOP-1->jira:SHOP-21",
+        "from": "jira:SHOP-1",
+        "to": "jira:SHOP-21",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "parent:jira:SHOP-1->jira:SHOP-9",
+        "from": "jira:SHOP-1",
+        "to": "jira:SHOP-9",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "parent:ado:140->ado:1231",
+        "from": "ado:140",
+        "to": "ado:1231",
+        "type": "parent",
+        "crossTool": false
+      },
+      {
+        "id": "blocks:jira:SHOP-15->jira:SHOP-14",
+        "from": "jira:SHOP-15",
+        "to": "jira:SHOP-14",
+        "type": "blocks",
+        "crossTool": false
+      },
+      {
+        "id": "relates:jira:SHOP-14->jira:SHOP-23",
+        "from": "jira:SHOP-14",
+        "to": "jira:SHOP-23",
+        "type": "relates",
+        "crossTool": false
+      },
+      {
+        "id": "possible-duplicate:ado:140->jira:SHOP-1",
+        "from": "ado:140",
+        "to": "jira:SHOP-1",
+        "type": "possible-duplicate",
+        "crossTool": true
+      },
+      {
+        "id": "possible-duplicate:ado:1231->jira:SHOP-14",
+        "from": "ado:1231",
+        "to": "jira:SHOP-14",
+        "type": "possible-duplicate",
+        "crossTool": true
+      }
+    ],
+    "repOf": []
+  },
+  "connections": [
+    {
+      "label": "Parent",
+      "items": [
+        "ado:101"
+      ]
+    },
+    {
+      "label": "Blocks",
+      "items": [
+        "ado:1211",
+        "ado:1230",
+        "jira:SHOP-21"
+      ]
+    },
+    {
+      "label": "Relates to",
+      "items": [
+        "ado:1224"
+      ]
+    }
+  ],
+  "planMove": {
+    "ok": {
+      "kind": "ok",
+      "plan": {
+        "itemId": "jira:SHOP-14",
+        "system": "jira",
+        "boardId": "jira:42",
+        "fromColumn": "To Do",
+        "toColumn": "In Review",
+        "columnId": "review"
+      }
+    },
+    "noop": {
+      "kind": "noop"
+    },
+    "blocked": {
+      "kind": "blocked",
+      "reason": "There is no column with id \"nope\"."
+    }
+  },
+  "nativeColumnsFor": [
+    "New",
+    "Approved"
+  ],
+  "nativeLanesFor": [
+    [
+      "jira:42",
+      "Expedite"
+    ],
+    [
+      "ado:phoenix-stories",
+      "Urgent"
+    ]
+  ]
+}

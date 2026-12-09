@@ -1,0 +1,1564 @@
+{
+  "note": "Recorded from a real site with `pnpm fixtures:record` and scrubbed: names, emails, titles, descriptions and tags are placeholders.",
+  "config": {
+    "projects": [
+      "SHOP"
+    ],
+    "boards": [
+      1
+    ],
+    "mapping": {
+      "jira": {
+        "storyPointsField": "customfield_10016",
+        "sprintField": "customfield_10020",
+        "rankField": "customfield_10019",
+        "kinds": {
+          "Bug": "bug"
+        },
+        "priorities": {}
+      },
+      "azureDevOps": {
+        "storyPointsField": [
+          "Microsoft.VSTS.Scheduling.Effort",
+          "Microsoft.VSTS.Scheduling.StoryPoints"
+        ],
+        "kinds": {
+          "Bug": "bug"
+        },
+        "resolvedStatus": "in_progress",
+        "boards": []
+      },
+      "jiraBoards": [
+        1
+      ]
+    }
+  },
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/SHOP/statuses"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10001",
+            "id": "10001",
+            "name": "Epic",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10002",
+            "id": "10002",
+            "name": "Subtask",
+            "subtask": true,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+            "id": "10003",
+            "name": "Task",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10004",
+            "id": "10004",
+            "name": "Story",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/SHOP"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+          "id": "10000",
+          "key": "SHOP",
+          "description": "",
+          "components": [],
+          "issueTypes": [
+            {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10001",
+              "id": "10001",
+              "description": "Scrubbed text.",
+              "name": "Epic",
+              "subtask": false,
+              "avatarId": 10307,
+              "hierarchyLevel": 1
+            },
+            {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10002",
+              "id": "10002",
+              "description": "Scrubbed text.",
+              "name": "Subtask",
+              "subtask": true,
+              "avatarId": 10316,
+              "hierarchyLevel": -1
+            },
+            {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+              "id": "10003",
+              "description": "Scrubbed text.",
+              "name": "Task",
+              "subtask": false,
+              "avatarId": 10318,
+              "hierarchyLevel": 0
+            },
+            {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10004",
+              "id": "10004",
+              "description": "Scrubbed text.",
+              "name": "Story",
+              "subtask": false,
+              "avatarId": 10315,
+              "hierarchyLevel": 0
+            }
+          ],
+          "assigneeType": "UNASSIGNED",
+          "versions": [],
+          "name": "Project",
+          "roles": {
+            "atlassian-addons-project-access": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000/role/10009",
+            "Administrator": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000/role/10005",
+            "jira-guest-member": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000/role/10008",
+            "Viewer": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000/role/10007",
+            "Member": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000/role/10006"
+          },
+          "projectTypeKey": "software",
+          "simplified": true,
+          "style": "next-gen",
+          "isPrivate": false,
+          "entityId": "500ec349-db86-483b-86e1-94931011a50f",
+          "uuid": "500ec349-db86-483b-86e1-94931011a50f"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/SHOP/statuses"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10001",
+            "id": "10001",
+            "name": "Epic",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10002",
+            "id": "10002",
+            "name": "Subtask",
+            "subtask": true,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+            "id": "10003",
+            "name": "Task",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10004",
+            "id": "10004",
+            "name": "Story",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                "description": "",
+                "name": "To Do",
+                "untranslatedName": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                "description": "Scrubbed text.",
+                "name": "In Progress",
+                "untranslatedName": "In Progress",
+                "id": "3",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10001",
+                "description": "",
+                "name": "In Review",
+                "untranslatedName": "In Review",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              },
+              {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10002",
+                "description": "",
+                "name": "Done",
+                "untranslatedName": "Done",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                },
+                "scope": {
+                  "type": "PROJECT",
+                  "project": {
+                    "id": "10000"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/agile/1.0/board/1"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/agile/1.0/board/1",
+          "name": "Board 1",
+          "type": "simple",
+          "location": {
+            "projectId": 10000,
+            "displayName": "Project",
+            "projectName": "Project",
+            "projectKey": "SHOP",
+            "projectTypeKey": "software",
+            "avatarURI": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/project/avatar/10414?size=small",
+            "name": "Project"
+          },
+          "isPrivate": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/agile/1.0/board/1/configuration"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "name": "Board 1",
+          "type": "simple",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/agile/1.0/board/1/configuration",
+          "location": {
+            "type": "project",
+            "key": "SHOP",
+            "id": "10000",
+            "self": "https://example.atlassian.net/rest/api/2/project/10000",
+            "name": "Project"
+          },
+          "filter": {
+            "id": "10000",
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/filter/10000"
+          },
+          "columnConfig": {
+            "columns": [
+              {
+                "name": "To Do",
+                "statuses": [
+                  {
+                    "id": "10000",
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/status/10000"
+                  }
+                ]
+              },
+              {
+                "name": "In Progress",
+                "statuses": [
+                  {
+                    "id": "3",
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/status/3"
+                  }
+                ]
+              },
+              {
+                "name": "In Review",
+                "statuses": [
+                  {
+                    "id": "10001",
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/status/10001"
+                  }
+                ]
+              },
+              {
+                "name": "Done",
+                "statuses": [
+                  {
+                    "id": "10002",
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/status/10002"
+                  }
+                ]
+              }
+            ],
+            "constraintType": "none"
+          },
+          "estimation": {
+            "type": "field",
+            "field": {
+              "fieldId": "customfield_10016",
+              "displayName": "Story point estimate"
+            }
+          },
+          "ranking": {
+            "rankCustomFieldId": 10019
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/agile/1.0/board/1/sprint?startAt=0&maxResults=50"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "maxResults": 50,
+          "startAt": 0,
+          "total": 2,
+          "isLast": true,
+          "values": [
+            {
+              "id": 2,
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/agile/1.0/sprint/2",
+              "state": "active",
+              "name": "Sprint 2",
+              "startDate": "2026-11-06T11:33:29.515Z",
+              "endDate": "2026-11-20T11:33:29.515Z",
+              "originBoardId": 1
+            },
+            {
+              "id": 1,
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/agile/1.0/sprint/1",
+              "state": "future",
+              "name": "Sprint 1",
+              "createdDate": "2026-11-06T11:33:25.629Z",
+              "originBoardId": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/serverInfo"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "baseUrl": "https://example.atlassian.net",
+          "displayUrl": "https://example.atlassian.net",
+          "displayUrlCSMHelpSeeker": "https://example.atlassian.net",
+          "version": "1001.0.0-SNAPSHOT",
+          "versionNumbers": [
+            1001,
+            0,
+            0
+          ],
+          "deploymentType": "Cloud",
+          "buildNumber": 100295,
+          "buildDate": "2026-11-05T12:38:56.000+0100",
+          "serverTime": "2026-11-06T12:50:22.187+0100",
+          "scmInfo": "30f301faa123fbef7f33006c52a9db372ad7afa7",
+          "defaultLocale": {
+            "locale": "en_US"
+          },
+          "serverTimeZone": "Etc/UTC"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/rest/api/3/search/jql",
+        "body": {
+          "jql": "project = \"SHOP\" ORDER BY updated ASC",
+          "fields": [
+            "summary",
+            "description",
+            "status",
+            "issuetype",
+            "project",
+            "parent",
+            "assignee",
+            "priority",
+            "labels",
+            "created",
+            "updated",
+            "issuelinks",
+            "timeestimate",
+            "customfield_10016",
+            "customfield_10020",
+            "customfield_10019"
+          ],
+          "maxResults": 40
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10002",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10002",
+              "key": "SHOP-3",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+                  "id": "10003",
+                  "description": "Scrubbed text.",
+                  "name": "Task",
+                  "subtask": false,
+                  "avatarId": 10318,
+                  "entityId": "e4820f6b-3dc9-437c-a2e1-3914b2db61a0",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:27.953+0100",
+                "customfield_10020": null,
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i0000c:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:28.330+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                  "description": "Scrubbed text.",
+                  "name": "In Progress",
+                  "id": "3",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10003",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10003",
+              "key": "SHOP-4",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10002",
+                  "id": "10002",
+                  "description": "Scrubbed text.",
+                  "name": "Subtask",
+                  "subtask": true,
+                  "avatarId": 10316,
+                  "entityId": "c485dc27-d518-4258-b701-6df3b1be9025",
+                  "hierarchyLevel": -1
+                },
+                "created": "2026-11-06T12:33:28.713+0100",
+                "customfield_10020": null,
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i0000e:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.160+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                  "description": "",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10000",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
+              "key": "SHOP-1",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+                  "id": "10003",
+                  "description": "Scrubbed text.",
+                  "name": "Task",
+                  "subtask": false,
+                  "avatarId": 10318,
+                  "entityId": "e4820f6b-3dc9-437c-a2e1-3914b2db61a0",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:25.802+0100",
+                "customfield_10020": [
+                  {
+                    "id": 2,
+                    "name": "Sprint 2",
+                    "state": "active",
+                    "boardId": 1,
+                    "startDate": "2026-11-06T11:33:29.515Z",
+                    "endDate": "2026-11-20T11:33:29.515Z"
+                  }
+                ],
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|hzzzzz:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.714+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                  "description": "",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10001",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10001",
+              "key": "SHOP-2",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10004",
+                  "id": "10004",
+                  "description": "Scrubbed text.",
+                  "name": "Story",
+                  "subtask": false,
+                  "avatarId": 10315,
+                  "entityId": "1b3f53b9-1a40-4227-8771-06ba81114d85",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:27.206+0100",
+                "customfield_10020": [
+                  {
+                    "id": 2,
+                    "name": "Sprint 2",
+                    "state": "active",
+                    "boardId": 1,
+                    "startDate": "2026-11-06T11:33:29.515Z",
+                    "endDate": "2026-11-20T11:33:29.515Z"
+                  }
+                ],
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i00002:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.991+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                  "description": "Scrubbed text.",
+                  "name": "In Progress",
+                  "id": "3",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                }
+              }
+            }
+          ],
+          "isLast": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/rest/api/3/search/jql",
+        "body": {
+          "jql": "project = \"SHOP\" AND updated >= \"-43200m\" ORDER BY updated ASC",
+          "fields": [
+            "summary",
+            "description",
+            "status",
+            "issuetype",
+            "project",
+            "parent",
+            "assignee",
+            "priority",
+            "labels",
+            "created",
+            "updated",
+            "issuelinks",
+            "timeestimate",
+            "customfield_10016",
+            "customfield_10020",
+            "customfield_10019"
+          ],
+          "maxResults": 40
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10002",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10002",
+              "key": "SHOP-3",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+                  "id": "10003",
+                  "description": "Scrubbed text.",
+                  "name": "Task",
+                  "subtask": false,
+                  "avatarId": 10318,
+                  "entityId": "e4820f6b-3dc9-437c-a2e1-3914b2db61a0",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:27.953+0100",
+                "customfield_10020": null,
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i0000c:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:28.330+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                  "description": "Scrubbed text.",
+                  "name": "In Progress",
+                  "id": "3",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10003",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10003",
+              "key": "SHOP-4",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10002",
+                  "id": "10002",
+                  "description": "Scrubbed text.",
+                  "name": "Subtask",
+                  "subtask": true,
+                  "avatarId": 10316,
+                  "entityId": "c485dc27-d518-4258-b701-6df3b1be9025",
+                  "hierarchyLevel": -1
+                },
+                "created": "2026-11-06T12:33:28.713+0100",
+                "customfield_10020": null,
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i0000e:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.160+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                  "description": "",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10000",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
+              "key": "SHOP-1",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+                  "id": "10003",
+                  "description": "Scrubbed text.",
+                  "name": "Task",
+                  "subtask": false,
+                  "avatarId": 10318,
+                  "entityId": "e4820f6b-3dc9-437c-a2e1-3914b2db61a0",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:25.802+0100",
+                "customfield_10020": [
+                  {
+                    "id": 2,
+                    "name": "Sprint 2",
+                    "state": "active",
+                    "boardId": 1,
+                    "startDate": "2026-11-06T11:33:29.515Z",
+                    "endDate": "2026-11-20T11:33:29.515Z"
+                  }
+                ],
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|hzzzzz:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.714+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/10000",
+                  "description": "",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10001",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10001",
+              "key": "SHOP-2",
+              "fields": {
+                "summary": "Scrubbed text.",
+                "issuetype": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10004",
+                  "id": "10004",
+                  "description": "Scrubbed text.",
+                  "name": "Story",
+                  "subtask": false,
+                  "avatarId": 10315,
+                  "entityId": "1b3f53b9-1a40-4227-8771-06ba81114d85",
+                  "hierarchyLevel": 0
+                },
+                "created": "2026-11-06T12:33:27.206+0100",
+                "customfield_10020": [
+                  {
+                    "id": 2,
+                    "name": "Sprint 2",
+                    "state": "active",
+                    "boardId": 1,
+                    "startDate": "2026-11-06T11:33:29.515Z",
+                    "endDate": "2026-11-20T11:33:29.515Z"
+                  }
+                ],
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": []
+                },
+                "project": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "SHOP",
+                  "name": "Project",
+                  "projectTypeKey": "software",
+                  "simplified": true
+                },
+                "priority": null,
+                "labels": [],
+                "customfield_10016": null,
+                "customfield_10019": "0|i00002:",
+                "timeestimate": null,
+                "issuelinks": [],
+                "assignee": null,
+                "updated": "2026-11-06T12:33:29.991+0100",
+                "status": {
+                  "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+                  "description": "Scrubbed text.",
+                  "name": "In Progress",
+                  "id": "3",
+                  "statusCategory": {
+                    "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                }
+              }
+            }
+          ],
+          "isLast": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/SHOP-3?fields=summary%2Cdescription%2Cstatus%2Cissuetype%2Cproject%2Cparent%2Cassignee%2Cpriority%2Clabels%2Ccreated%2Cupdated%2Cissuelinks%2Ctimeestimate%2Ccustomfield_10016%2Ccustomfield_10020%2Ccustomfield_10019"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+          "id": "10002",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10002",
+          "key": "SHOP-3",
+          "fields": {
+            "summary": "Scrubbed text.",
+            "issuetype": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10003",
+              "id": "10003",
+              "description": "Scrubbed text.",
+              "name": "Task",
+              "subtask": false,
+              "avatarId": 10318,
+              "entityId": "e4820f6b-3dc9-437c-a2e1-3914b2db61a0",
+              "hierarchyLevel": 0
+            },
+            "created": "2026-11-06T12:33:27.953+0100",
+            "customfield_10020": null,
+            "description": {
+              "type": "doc",
+              "version": 1,
+              "content": []
+            },
+            "project": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/project/10000",
+              "id": "10000",
+              "key": "SHOP",
+              "name": "Project",
+              "projectTypeKey": "software",
+              "simplified": true
+            },
+            "priority": null,
+            "labels": [],
+            "customfield_10016": null,
+            "customfield_10019": "0|i0000c:",
+            "timeestimate": null,
+            "issuelinks": [],
+            "assignee": null,
+            "updated": "2026-11-06T12:33:28.330+0100",
+            "status": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+              "description": "Scrubbed text.",
+              "name": "In Progress",
+              "id": "3",
+              "statusCategory": {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

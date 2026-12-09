@@ -1,0 +1,228 @@
+/**
+ * Settings (/settings), from the gear at the bottom of the menu or the command menu (PLAN.md
+ * section 15). Its sections are listed down the left side, one showing at a time, and the section
+ * is in the address (?section=ai), so a message that says where to set something can link
+ * straight there. On a narrow window the list lies across the top instead.
+ *
+ * - Connections: Jira and Azure DevOps with their projects and tokens (connection-settings.tsx).
+ * - Mapping: which of each tool's fields mean what, and which boards are read
+ *   (mapping-settings.tsx). The worker fills it in; this is where it's changed.
+ * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
+ *   embeddings models, and whether duplicate detection runs (ai-settings.tsx). The models come
+ *   from this page and nowhere else (PLAN.md milestone 24). Its icon is the agent's own.
+ * - Planning: how the critical path counts days (lib/plan-settings.ts).
+ * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
+ *   (job-settings.tsx).
+ * - Updates: when sluis looks for a new version (update-settings.tsx; M27, step 9d). Listed only
+ *   in the app's own window, whose shell does the updating (lib/updates.ts).
+ * - About: which version of sluis this page is: the release, its commit and when it was built
+ *   (vite.config.ts); in the app's window also how updates are going, Check for updates and
+ *   Restart to update.
+ * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
+ *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
+ */
+import { Link, useSearch } from "@tanstack/react-router";
+import { cn } from "cn";
+import { Bot, ChartGantt, CircleFadingArrowUp, Info, Plug, RotateCcw, Shuffle, Timer, type LucideIcon } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { AiSettings } from "@/components/ai-settings";
+import { ConnectionSettings } from "@/components/connection-settings";
+import { JobSettings } from "@/components/job-settings";
+import { MappingSettings } from "@/components/mapping-settings";
+import { ResetSettings } from "@/components/reset-settings";
+import { UpdateSettings, UpdateStatus } from "@/components/update-settings";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DAY_COUNT_LABELS, usePlanDays } from "@/lib/plan-settings";
+import { dateTime } from "@/lib/format";
+import { useResetStatus } from "@/lib/queries";
+import { useUpdates } from "@/lib/updates";
+
+/** The sections, in the order of the list. The first shows when the address names none. */
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "jobs", "updates", "about", "reset"] as const;
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+const SECTIONS: Record<SettingsSection, { label: string; icon: LucideIcon; title: string; description?: string; content: () => ReactNode }> = {
+  connections: {
+    label: "Connections",
+    icon: Plug,
+    title: "Connections",
+    description: "Where sluis reads your work, and the tokens it does that with. A token is kept encrypted and never shown again. Saving here changes nothing in Jira or Azure DevOps.",
+    content: () => <ConnectionSettings />,
+  },
+  mapping: {
+    label: "Mapping",
+    icon: Shuffle,
+    title: "Mapping",
+    description: "Which of your tools' fields hold what, and which boards are read. sluis looks in a tool and fills this in before its first read; change it here when it guessed wrong. Saving changes nothing in Jira or Azure DevOps, and reads everything again.",
+    content: () => <MappingSettings />,
+  },
+  ai: {
+    label: "AI",
+    icon: Bot,
+    title: "AI",
+    description: "Whether sluis uses AI, and the models it asks: one for the agent, its writing and the duplicate judge, and one that compares meanings for duplicate detection. Off until you turn it on.",
+    content: () => <AiSettings />,
+  },
+  planning: {
+    label: "Planning",
+    icon: ChartGantt,
+    title: "Planning",
+    description: "How the Planning view's critical path counts the room between two items. Kept in this browser.",
+    content: () => <PlanningSettings />,
+  },
+  jobs: {
+    label: "Background jobs",
+    icon: Timer,
+    title: "Background jobs",
+    description: "What the worker does on its own, and when. Every job only reads from Jira and Azure DevOps: none of them changes anything there.",
+    content: () => <JobSettings />,
+  },
+  updates: {
+    label: "Updates",
+    icon: CircleFadingArrowUp,
+    title: "Updates",
+    description: "When sluis looks for a new version. It downloads one in the background and checks that it's sluis's own; restarting to update is always your click.",
+    content: () => <UpdateSettings />,
+  },
+  about: { label: "About", icon: Info, title: "About sluis", content: () => <About /> },
+  reset: {
+    label: "Reset",
+    icon: RotateCcw,
+    title: "Reset",
+    description: "Start over: clear what sluis keeps on this computer, a part at a time or all of it. Nothing in Jira or Azure DevOps changes.",
+    content: () => <ResetSettings />,
+  },
+};
+
+export function SettingsPage() {
+  const search = useSearch({ from: "/_site/settings" });
+  const current = search.section ?? SETTINGS_SECTIONS[0];
+  const section = SECTIONS[current];
+  // Only the desktop app answers the reset route; elsewhere the section isn't listed, though its address still says why.
+  const resetOffered = useResetStatus().isSuccess;
+  // Only the app's own window has a shell that updates it.
+  const updatesOffered = useUpdates() !== undefined;
+  const listed = SETTINGS_SECTIONS.filter((key) => (key !== "reset" || resetOffered || current === "reset") && (key !== "updates" || updatesOffered || current === "updates"));
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
+        <header className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">Settings</h1>
+          <p className="text-sm text-muted-foreground">What sluis reads and asks, how it tells you, and what it does on its own.</p>
+        </header>
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
+          {/* Beside the section on a wide window, where it stays in sight while the section scrolls; across the top on a narrow one. */}
+          <nav aria-label="Settings" className="-mx-1 shrink-0 overflow-x-auto px-1 md:sticky md:top-4 md:mx-0 md:w-48 md:overflow-visible md:px-0">
+            <ul className="flex gap-1 md:flex-col">
+              {listed.map((key) => {
+                const { label, icon: Icon } = SECTIONS[key];
+                const active = key === current;
+                return (
+                  <li key={key} className="shrink-0">
+                    <Link
+                      to="/settings"
+                      // An item opened while here (from the command menu or the agent) stays open from section to section, which isn't a step to go back through.
+                      search={(previous) => ({ ...previous, section: key === SETTINGS_SECTIONS[0] ? undefined : key })}
+                      replace
+                      // The router marks a link current when the address is its own. Exactly: every section shares the path.
+                      activeOptions={{ exact: true, includeSearch: true }}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden />
+                      {label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          <div className="min-w-0 flex-1">
+            <SettingsCard key={current} title={section.title} {...(section.description ? { description: section.description } : {})}>
+              {section.content()}
+            </SettingsCard>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A card with a heading, as a region named after it. */
+function SettingsCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id}>
+      <Card className="gap-4 py-4">
+        <CardHeader className="px-4">
+          <CardTitle>
+            <h2 id={id} className="text-base">
+              {title}
+            </h2>
+          </CardTitle>
+          {description && <CardDescription>{description}</CardDescription>}
+        </CardHeader>
+        <CardContent className="px-4">{children}</CardContent>
+      </Card>
+    </section>
+  );
+}
+
+/** Calendar days or working days, for the critical path (lib/plan-settings.ts). */
+function PlanningSettings() {
+  const [days, setDays] = usePlanDays();
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span id={id} className="text-sm">
+          Count the critical path in
+        </span>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          value={days}
+          aria-labelledby={id}
+          onValueChange={(value) => {
+            if (value === "calendar" || value === "working") setDays(value);
+          }}
+        >
+          {(["calendar", "working"] as const).map((option) => (
+            <ToggleGroupItem key={option} value={option} className="px-3">
+              {DAY_COUNT_LABELS[option]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {days === "working"
+          ? "Monday to Friday. An end on a weekend counts as the Friday before, a start as the Monday after. Holidays aren't known here, so they count as working days."
+          : "Every day counts, weekends too: an item that ends on a Friday leaves two days of room before one that starts on the Monday."}
+      </p>
+    </div>
+  );
+}
+
+function About() {
+  const { version, commit, builtAt } = __SLUIS_ABOUT__;
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        <dt className="text-muted-foreground">Version</dt>
+        <dd>{version ? `v${version}` : "Unknown"}</dd>
+        <dt className="text-muted-foreground">Commit</dt>
+        <dd className="tabular-nums" title={commit || undefined}>
+          {commit ? commit.slice(0, 7) : "Unknown"}
+        </dd>
+        <dt className="text-muted-foreground">Built</dt>
+        <dd>{dateTime(builtAt)}</dd>
+      </dl>
+      <UpdateStatus />
+    </div>
+  );
+}

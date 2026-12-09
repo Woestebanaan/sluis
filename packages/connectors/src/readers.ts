@@ -1,0 +1,98 @@
+/** Builds the readers the worker uses, from the connections Settings holds (PLAN.md milestone 24). */
+import { readFileSync } from "node:fs";
+import { createAdoReader } from "./azure-devops/reader";
+import type { ToolAccess } from "@planner/core";
+import { liveConfig, mappingSection, parseMapping, readerEnvSchema, type Mapping } from "./config";
+import { createReplayFetch, fixturePath, loadFixtureFile } from "./fixtures";
+import type { FetchLike } from "./http";
+import { createJiraReader } from "./jira/reader";
+import type { ToolReader } from "./reader";
+
+export const FIXTURE_JIRA_BASE_URL = "https://example.atlassian.net";
+export const FIXTURE_ADO_ORG = "example";
+const ADO_BASE = "https://dev.azure.com/";
+
+export interface Readers {
+  readers: ToolReader[];
+  mapping: Mapping;
+  mode: "live" | "fixtures";
+  /** Why a connected tool has no reader, or that nothing is connected. Empty on fixtures. */
+  problems: string[];
+}
+
+export function loadFixtureMapping(): Mapping {
+  const path = fixturePath("mapping.yaml");
+  return parseMapping(readFileSync(path, "utf8"), path);
+}
+
+/**
+ * Readers that answer from the fixtures in this package, with no token and no
+ * network. The fixtures name their own projects, so the projects of the connections
+ * don't apply.
+ */
+export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: number) => Promise<void> } = {}): Readers {
+  const mapping = loadFixtureMapping();
+  const jira = loadFixtureFile("jira.json");
+  const ado = loadFixtureFile("azure-devops.json");
+  return {
+    mode: "fixtures",
+    mapping,
+    problems: [],
+    readers: [
+      createJiraReader({
+        baseUrl: FIXTURE_JIRA_BASE_URL,
+        email: "fixtures@example.com",
+        token: "not-a-token",
+        projects: jira.config?.projects ?? [],
+        mapping: mappingSection(mapping, "jira"),
+        boards: mapping.jiraBoards,
+        fetch: createReplayFetch(jira.exchanges, FIXTURE_JIRA_BASE_URL),
+        ...deps,
+      }),
+      createAdoReader({
+        org: FIXTURE_ADO_ORG,
+        pat: "not-a-token",
+        projects: ado.config?.projects ?? [],
+        mapping: mappingSection(mapping, "azureDevOps"),
+        fetch: createReplayFetch(ado.exchanges, `${ADO_BASE}${FIXTURE_ADO_ORG}`),
+        ...(deps.sleep ? { sleep: deps.sleep } : {}),
+      }),
+    ],
+  };
+}
+
+/**
+ * Real readers for the tools connected in Settings (`access`, with their read tokens), or the
+ * fixture readers when CONNECTORS_MODE says so. No connection is no reader, not an error. Throws
+ * a plain message when a connected tool's part of the mapping isn't filled in.
+ */
+export function createReaders(access: ToolAccess, env: Record<string, string | undefined>, deps: { fetch?: FetchLike } = {}): Readers {
+  const parsed = readerEnvSchema.safeParse(env);
+  if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join(" "));
+  if (parsed.data.CONNECTORS_MODE === "fixtures") return createFixtureReaders();
+
+  const config = liveConfig(access, parsed.data);
+  const readers: ToolReader[] = [];
+  if (config.jira) {
+    readers.push(
+      createJiraReader({
+        ...config.jira,
+        mapping: mappingSection(config.mapping, "jira"),
+        boards: config.mapping.jiraBoards,
+        ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+      }),
+    );
+  }
+  if (config.azureDevOps) {
+    readers.push(
+      createAdoReader({
+        ...config.azureDevOps,
+        mapping: mappingSection(config.mapping, "azureDevOps"),
+        ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+      }),
+    );
+  }
+  return { readers, mapping: config.mapping, mode: "live", problems: config.problems };
+}

@@ -1,0 +1,422 @@
+{
+  "note": "Written by hand from the examples in Atlassian's OpenAPI specs (see docs/notes/jira-read-api.md), not recorded from a real site. Real recordings go in fixtures/recorded/ via `pnpm fixtures:record`.",
+  "config": { "projects": ["SHOP"], "boards": [42] },
+  "exchanges": [
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/project/search?maxResults=100" },
+      "response": { "status": 200, "body": { "isLast": true, "values": [{ "id": "10010", "key": "SHOP", "name": "Webshop" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/serverInfo" },
+      "response": {
+        "status": 200,
+        "body": { "baseUrl": "https://example.atlassian.net", "displayUrl": "https://example.atlassian.net", "deploymentType": "Cloud", "serverTimeZone": "Etc/UTC", "version": "1001.0.0" }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/rest/api/3/search/jql", "body": { "jql": "project = \"SHOP\" ORDER BY updated ASC" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": false,
+          "nextPageToken": "page-2",
+          "issues": [
+            {
+              "id": "10001",
+              "key": "SHOP-1",
+              "fields": {
+                "summary": "Checkout redesign",
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": [
+                    { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Goal" }] },
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        { "type": "text", "text": "Make checkout " },
+                        { "type": "text", "text": "faster", "marks": [{ "type": "strong" }] },
+                        { "type": "text", "text": ", see " },
+                        { "type": "text", "text": "the brief", "marks": [{ "type": "link", "attrs": { "href": "https://example.com/brief" } }] },
+                        { "type": "text", "text": "." }
+                      ]
+                    },
+                    {
+                      "type": "bulletList",
+                      "content": [
+                        { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "One page" }] }] },
+                        { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Stored cards" }] }] }
+                      ]
+                    }
+                  ]
+                },
+                "status": { "id": "3", "name": "In Progress", "statusCategory": { "id": 4, "key": "indeterminate", "name": "In Progress" } },
+                "issuetype": { "id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "assignee": { "accountId": "5b10a2844c20165700ede21g", "displayName": "Sanne de Vries", "emailAddress": "Sanne@Example.com", "active": true },
+                "priority": { "id": "2", "name": "High" },
+                "labels": ["checkout", "q4"],
+                "created": "2026-09-01T09:00:00.000+0200",
+                "updated": "2026-11-01T10:00:00.000+0100",
+                "issuelinks": [],
+                "timeestimate": null,
+                "customfield_10016": null,
+                "customfield_10020": null,
+                "customfield_10019": "0|i00001:"
+              }
+            },
+            {
+              "id": "10014",
+              "key": "SHOP-14",
+              "fields": {
+                "summary": "Show expected delivery date in the cart",
+                "description": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Customers want to know when it arrives." }] }]
+                },
+                "status": { "id": "1", "name": "To Do", "statusCategory": { "id": 2, "key": "new", "name": "To Do" } },
+                "issuetype": { "id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "parent": { "id": "10001", "key": "SHOP-1", "fields": { "summary": "Checkout redesign" } },
+                "assignee": { "accountId": "70121:hidden-email", "displayName": "Daan Bakker", "active": true },
+                "priority": { "id": "3", "name": "Medium" },
+                "labels": [],
+                "created": "2026-09-02T09:00:00.000+0200",
+                "updated": "2026-11-02T10:00:00.000+0100",
+                "issuelinks": [
+                  {
+                    "id": "20001",
+                    "type": { "id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" },
+                    "outwardIssue": { "id": "10015", "key": "SHOP-15" }
+                  },
+                  {
+                    "id": "20002",
+                    "type": { "id": "10003", "name": "Relates", "inward": "relates to", "outward": "relates to" },
+                    "inwardIssue": { "id": "10023", "key": "SHOP-23" }
+                  },
+                  {
+                    "id": "20003",
+                    "type": { "id": "10001", "name": "Cloners", "inward": "is cloned by", "outward": "clones" },
+                    "outwardIssue": { "id": "10099", "key": "OTHER-5" }
+                  },
+                  {
+                    "id": "20004",
+                    "type": { "id": "10050", "name": "Dependent", "inward": "depends on", "outward": "is depended by" },
+                    "inwardIssue": { "id": "10023", "key": "SHOP-23" }
+                  }
+                ],
+                "timeestimate": 7200,
+                "duedate": "2026-11-20",
+                "customfield_10015": "2026-11-09",
+                "customfield_10016": 5,
+                "customfield_10020": [
+                  { "id": 36, "name": "Sprint 36", "state": "closed", "boardId": 42, "startDate": "2026-10-01T08:00:00.000Z", "endDate": "2026-10-14T16:00:00.000Z" },
+                  { "id": 37, "name": "Sprint 37", "state": "active", "boardId": 42, "startDate": "2026-10-15T08:00:00.000Z", "endDate": "2026-11-28T16:00:00.000Z" },
+                  { "id": 38, "name": "Sprint 38", "state": "future", "boardId": 42 }
+                ],
+                "customfield_10019": "0|i00008:"
+              }
+            },
+            {
+              "id": "10015",
+              "key": "SHOP-15",
+              "fields": {
+                "summary": "Cart total is wrong with a discount code",
+                "description": null,
+                "status": { "id": "5", "name": "Done", "statusCategory": { "id": 3, "key": "done", "name": "Done" } },
+                "issuetype": { "id": "10004", "name": "Bug", "subtask": false, "hierarchyLevel": 0 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "parent": null,
+                "assignee": null,
+                "priority": { "id": "1", "name": "Highest" },
+                "labels": ["payments"],
+                "created": "2026-09-03T09:00:00.000+0200",
+                "updated": "2026-11-03T10:00:00.000+0100",
+                "issuelinks": [
+                  {
+                    "id": "20001",
+                    "type": { "id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" },
+                    "inwardIssue": { "id": "10014", "key": "SHOP-14" }
+                  }
+                ],
+                "timeestimate": null,
+                "customfield_10016": null,
+                "customfield_10020": [
+                  { "id": 35, "name": "Sprint 35", "state": "closed", "boardId": 42 },
+                  { "id": 36, "name": "Sprint 36", "state": "closed", "boardId": 42 }
+                ],
+                "customfield_10019": "0|i00004:"
+              }
+            },
+            {
+              "id": "10016",
+              "key": "SHOP-16",
+              "fields": {
+                "summary": "Add delivery date to the cart API",
+                "status": { "id": "4", "name": "In Review", "statusCategory": { "id": 4, "key": "indeterminate", "name": "In Progress" } },
+                "issuetype": { "id": "10003", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "parent": { "id": "10014", "key": "SHOP-14" },
+                "created": "2026-09-04T09:00:00.000+0200",
+                "updated": "2026-11-04T10:00:00.000+0100"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/rest/api/3/search/jql", "body": { "jql": "project = \"SHOP\" ORDER BY updated ASC", "nextPageToken": "page-2" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            {
+              "id": "10023",
+              "key": "SHOP-23",
+              "fields": {
+                "summary": "Show stored cards at checkout",
+                "description": { "type": "doc", "version": 1, "content": [] },
+                "status": { "id": "99", "name": "Waiting", "statusCategory": { "id": 2, "key": "new", "name": "To Do" } },
+                "issuetype": { "id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "parent": { "id": "10001", "key": "SHOP-1" },
+                "priority": { "id": "9", "name": "Whenever" },
+                "labels": [],
+                "created": "2026-09-05T09:00:00.000+0200",
+                "updated": "2026-11-05T10:00:00.000+0100",
+                "issuelinks": [
+                  {
+                    "id": "20002",
+                    "type": { "id": "10003", "name": "Relates", "inward": "relates to", "outward": "relates to" },
+                    "outwardIssue": { "id": "10014", "key": "SHOP-14" }
+                  },
+                  {
+                    "id": "20004",
+                    "type": { "id": "10050", "name": "Dependent", "inward": "depends on", "outward": "is depended by" },
+                    "outwardIssue": { "id": "10014", "key": "SHOP-14" }
+                  }
+                ],
+                "customfield_10019": "0|i0000k:"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/rest/api/3/search/jql", "body": { "jql": "project = \"SHOP\" AND updated >= \"-Nm\" ORDER BY updated ASC" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            {
+              "id": "10016",
+              "key": "SHOP-16",
+              "fields": {
+                "summary": "Add delivery date to the cart API (renamed)",
+                "status": { "id": "5", "name": "Done", "statusCategory": { "id": 3, "key": "done", "name": "Done" } },
+                "issuetype": { "id": "10003", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1 },
+                "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+                "parent": { "id": "10014", "key": "SHOP-14" },
+                "created": "2026-09-04T09:00:00.000+0200",
+                "updated": "2026-11-06T09:00:00.000+0100"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/rest/api/3/search/jql", "body": { "jql": "project = \"SHOP\"" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            { "id": "10001", "key": "SHOP-1", "fields": { "issuetype": { "name": "Epic" } } },
+            { "id": "10014", "key": "SHOP-14", "fields": { "issuetype": { "name": "Story" } } },
+            { "id": "10015", "key": "SHOP-15", "fields": { "issuetype": { "name": "Bug" } } },
+            { "id": "10016", "key": "SHOP-16", "fields": { "issuetype": { "name": "Sub-task" } } },
+            { "id": "10023", "key": "SHOP-23", "fields": { "issuetype": { "name": "Story" } } }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/SHOP-16" },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "10016",
+          "key": "SHOP-16",
+          "fields": {
+            "summary": "Add delivery date to the cart API",
+            "status": { "id": "4", "name": "In Review", "statusCategory": { "id": 4, "key": "indeterminate", "name": "In Progress" } },
+            "issuetype": { "id": "10003", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1 },
+            "project": { "id": "10010", "key": "SHOP", "name": "Webshop" },
+            "parent": { "id": "10014", "key": "SHOP-14" },
+            "created": "2026-09-04T09:00:00.000+0200",
+            "updated": "2026-11-04T10:00:00.000+0100"
+          }
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/SHOP-77" },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "10077",
+          "key": "ELSEWHERE-1",
+          "fields": {
+            "summary": "Moved to a project we don't read",
+            "status": { "id": "1", "name": "To Do", "statusCategory": { "id": 2, "key": "new", "name": "To Do" } },
+            "issuetype": { "id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0 },
+            "project": { "id": "10099", "key": "ELSEWHERE", "name": "Elsewhere" },
+            "created": "2026-09-04T09:00:00.000+0200",
+            "updated": "2026-11-04T10:00:00.000+0100"
+          }
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/project/SHOP" },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "10010",
+          "key": "SHOP",
+          "name": "Webshop",
+          "issueTypes": [
+            { "id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1 },
+            { "id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0 },
+            { "id": "10004", "name": "Bug", "subtask": false, "hierarchyLevel": 0 },
+            { "id": "10003", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1 }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/project/SHOP/statuses" },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": "10000",
+            "name": "Epic",
+            "subtask": false,
+            "statuses": [
+              { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+              { "id": "3", "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
+              { "id": "5", "name": "Done", "statusCategory": { "key": "done" } }
+            ]
+          },
+          {
+            "id": "10001",
+            "name": "Story",
+            "subtask": false,
+            "statuses": [
+              { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+              { "id": "99", "name": "Waiting", "statusCategory": { "key": "new" } },
+              { "id": "3", "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
+              { "id": "4", "name": "In Review", "statusCategory": { "key": "indeterminate" } },
+              { "id": "5", "name": "Done", "statusCategory": { "key": "done" } }
+            ]
+          },
+          {
+            "id": "10004",
+            "name": "Bug",
+            "subtask": false,
+            "statuses": [
+              { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+              { "id": "5", "name": "Done", "statusCategory": { "key": "done" } }
+            ]
+          },
+          {
+            "id": "10003",
+            "name": "Sub-task",
+            "subtask": true,
+            "statuses": [
+              { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+              { "id": "4", "name": "In Review", "statusCategory": { "key": "indeterminate" } },
+              { "id": "5", "name": "Done", "statusCategory": { "key": "done" } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/agile/1.0/board/42" },
+      "response": {
+        "status": 200,
+        "body": { "id": 42, "name": "SHOP board", "type": "scrum", "location": { "projectId": 10010, "projectKey": "SHOP", "projectName": "Webshop", "name": "Webshop (SHOP)" } }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/agile/1.0/board/42/configuration" },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "name": "SHOP board",
+          "filter": { "id": "1001" },
+          "location": { "id": "10010", "key": "SHOP", "type": "project" },
+          "columnConfig": {
+            "constraintType": "issueCount",
+            "columns": [
+              { "name": "To Do", "statuses": [{ "id": "1" }] },
+              { "name": "In Progress", "statuses": [{ "id": "3" }] },
+              { "name": "In Review", "statuses": [{ "id": "4" }], "max": 3 },
+              { "name": "Done", "statuses": [{ "id": "5" }] },
+              { "name": "Parked", "statuses": [] }
+            ]
+          },
+          "estimation": { "type": "field", "field": { "fieldId": "customfield_10016", "displayName": "Story point estimate" } },
+          "ranking": { "rankCustomFieldId": 10019 }
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/agile/1.0/board/42/sprint?startAt=0&maxResults=50" },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "maxResults": 50,
+          "startAt": 0,
+          "values": [
+            { "id": 36, "name": "Sprint 36", "state": "closed", "originBoardId": 42, "startDate": "2026-10-01T08:00:00.000Z", "endDate": "2026-10-14T16:00:00.000Z", "completeDate": "2026-10-14T15:00:00.000Z" },
+            { "id": 37, "name": "Sprint 37", "state": "active", "originBoardId": 42, "startDate": "2026-10-15T08:00:00.000Z", "endDate": "2026-11-28T16:00:00.000Z" },
+            { "id": 38, "name": "Sprint 38", "state": "future", "originBoardId": 42 }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/field" },
+      "response": {
+        "status": 200,
+        "body": [
+          { "id": "summary", "name": "Summary", "custom": false },
+          { "id": "customfield_10016", "name": "Story point estimate", "custom": true, "schema": { "type": "number", "custom": "com.pyxis.greenhopper.jira:jsw-story-points" } },
+          { "id": "customfield_10028", "name": "Story Points", "custom": true, "schema": { "type": "number", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float" } },
+          { "id": "customfield_10020", "name": "Sprint", "custom": true, "schema": { "type": "array", "custom": "com.pyxis.greenhopper.jira:gh-sprint" } },
+          { "id": "customfield_10019", "name": "Rank", "custom": true, "schema": { "type": "any", "custom": "com.pyxis.greenhopper.jira:gh-lexo-rank" } },
+          { "id": "customfield_10015", "name": "Start date", "custom": true, "schema": { "type": "date", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker" } },
+          { "id": "customfield_10022", "name": "Target start", "custom": true, "schema": { "type": "date", "custom": "com.atlassian.jpo:jpo-custom-field-baseline-start" } }
+        ]
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/agile/1.0/board?projectKeyOrId=SHOP&maxResults=50" },
+      "response": {
+        "status": 200,
+        "body": { "isLast": true, "values": [{ "id": 42, "name": "SHOP board", "type": "scrum" }, { "id": 43, "name": "SHOP support", "type": "kanban" }] }
+      }
+    }
+  ]
+}

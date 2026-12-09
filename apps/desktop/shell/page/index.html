@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- The shell's own page (PLAN.md milestone 25): what its window shows when the backend didn't
+     start or has stopped, in place of the app. The app itself is the backend's web build. -->
+<meta charset="utf-8">
+<title>sluis</title>
+<style>
+  body { font: 15px system-ui; margin: 2.5em; color: #1f1f1f; background: #fff; }
+  h1 { font-size: 19px; font-weight: 600; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px ui-monospace, Menlo, monospace; line-height: 1.5; }
+  @media (prefers-color-scheme: dark) { body { color: #ececec; background: #1e1e1e; } }
+</style>
+<h1 id="title">Starting sluis…</h1>
+<pre id="text"></pre>
+<script>
+  // The shell sets this before the page runs, when it has something to say (src/main.rs).
+  const problem = window.__SLUIS_PROBLEM__;
+  if (problem) {
+    document.getElementById("title").textContent = problem.title;
+    document.getElementById("text").textContent = problem.text;
+  }
+</script>

@@ -1,0 +1,554 @@
+import { AGENT_TOKEN_HEADER, type AgentDraftsRequest, type ReasoningEffort } from "@planner/core";
+import type { InternalApi } from "@planner/tools";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startFakeLlm, type FakeLlm, type FakeScript } from "../test/fake-llm";
+import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./app";
+import { LAST_STEP_NOTE } from "./last-step";
+import { loadAgentEnv } from "./env";
+import { AI_OFF, llamaAdapter, settingsModel, type ModelSource } from "./model";
+import { DESCRIPTION_PROMPT, TITLE_PROMPT } from "./writing";
+import { turnOf } from "./turn";
+
+let llm: FakeLlm;
+beforeAll(async () => {
+  llm = await startFakeLlm();
+});
+afterAll(async () => {
+  await llm.close();
+});
+
+/** A chat model that doesn't come from the settings, at the fake model's address. */
+function fixedModel(baseUrl: string, model: string, options: { apiKey?: string | undefined; reasoningEffort?: ReasoningEffort } = {}): ModelSource {
+  const adapter = llamaAdapter(baseUrl, model, options);
+  return async () => ({ adapter, reasoningEffort: options.reasoningEffort ?? "low" });
+}
+
+const TOKEN = "agent-token-0123456789abcdef";
+
+/**
+ * The agent answers only the app that started it, which sends the internal token with every
+ * request (auth.ts). These tests are that app; the one about the token uses createApp itself.
+ */
+function createAgentApp(deps: AgentDeps) {
+  const agent = createApp(deps);
+  return {
+    request: (path: string, init: RequestInit = {}) => agent.request(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), [AGENT_TOKEN_HEADER]: TOKEN } }),
+  };
+}
+
+function fakeApi() {
+  const proposed: AgentDraftsRequest[] = [];
+  const unseen: { batchId: string; threadId: string }[] = [];
+  const api: InternalApi = {
+    model: async () => ({ chat: null }),
+    meta: async () => ({
+      projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
+      boards: [{ id: "jira:42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
+      sprints: [],
+      people: [{ id: "sanne@example.com", name: "Sanne de Vries", tools: ["jira"] }],
+      me: ["sanne@example.com"],
+    }),
+    query: async () => ({ rows: [], truncated: false }),
+    count: async () => ({ totalItems: 0, groups: [], groupCount: 0, truncated: false }),
+    item: async (id) => ({ error: `There's no item ${id}.` }),
+    traverse: async () => ({ nodes: [], edges: [], truncated: false }),
+    analyze: async () => ({ candidates: [] }),
+    drafts: async () => ({ drafts: [], truncated: false }),
+    proposeDrafts: async (request) => {
+      proposed.push(request);
+      return { ok: true, batchId: request.batchId, drafts: [{ id: "dft_1", summary: "SHOP-14: set status to In Progress." }] };
+    },
+    editDraft: async (id) => ({ draft: { id, summary: "Changed." } }),
+    turnUnseen: async (turn) => {
+      unseen.push(turn);
+      return { notified: true };
+    },
+    tags: async () => ({ tags: [] }),
+  };
+  return { api, proposed, unseen };
+}
+
+function app(api: InternalApi, overrides: Partial<AgentDeps> = {}) {
+  const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781", APP_URL: "https://sluis.example" });
+  return createAgentApp({ env, api, model: fixedModel(llm.url, "qwen3.8-27b"), onToolCall: () => {}, ...overrides });
+}
+
+const runInput = (text: string, threadId = "thread-1") => ({
+  threadId,
+  runId: `run-${Math.random().toString(36).slice(2)}`,
+  messages: [{ id: `msg-${text.length}`, role: "user", content: text }],
+  tools: [],
+  context: [],
+  state: {},
+  forwardedProps: {},
+});
+
+/** The SSE events of one chat response. */
+async function events(response: Response): Promise<Record<string, unknown>[]> {
+  const text = await response.text();
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
+}
+
+/** Waits for something the turn does after its response is gone. */
+async function eventually(check: () => boolean, ms = 5_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > until) throw new Error("It didn't happen in time.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+describe("a turn whose page goes away", () => {
+  // Slow enough that the page leaves before the agent drafts.
+  const slowDraft: FakeScript = (messages) =>
+    messages.some((message) => message.role === "tool")
+      ? { text: "I drafted 1 change." }
+      : { delayMs: 300, toolCalls: [{ name: "propose_changes", arguments: { reason: "Asked.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] } }] };
+
+  it("goes on, drafts, and tells the api it ended unseen", async () => {
+    const slow = await startFakeLlm({ script: slowDraft });
+    try {
+      const { api, proposed, unseen } = fakeApi();
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const target = createAgentApp({ env, api, model: fixedModel(slow.url, "qwen3.8-27b"), onToolCall: () => {} });
+      const input = runInput("Draft SHOP-14 to In Progress", "thread-gone");
+      const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+      const reader = response.body!.getReader();
+      await reader.read();
+      // The phone locks: the response is cancelled.
+      await reader.cancel();
+      await eventually(() => unseen.length > 0);
+      expect(proposed).toHaveLength(1);
+      expect(unseen).toEqual([{ batchId: turnOf("thread-gone", input.messages).batchId, threadId: "thread-gone" }]);
+    } finally {
+      await slow.close();
+    }
+  });
+
+  it("stops on Stop, which is a request of its own, and then reports nothing", async () => {
+    const slow = await startFakeLlm({ script: slowDraft });
+    try {
+      const { api, proposed, unseen } = fakeApi();
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const target = createAgentApp({ env, api, model: fixedModel(slow.url, "qwen3.8-27b"), onToolCall: () => {} });
+      const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Draft SHOP-14", "thread-stop")) });
+      const reader = response.body!.getReader();
+      await reader.read();
+      const stopped = await target.request("/agent/chat/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId: "thread-stop" }) });
+      expect(await stopped.json()).toEqual({ stopped: true });
+      await reader.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(proposed).toEqual([]);
+      expect(unseen).toEqual([]);
+      expect((await target.request("/agent/chat/stop", { method: "POST", body: "{}" })).status).toBe(400);
+    } finally {
+      await slow.close();
+    }
+  });
+});
+
+describe("POST /agent/chat", () => {
+  it("drafts through the internal api, in one batch for the turn, and says so", async () => {
+    const { api, proposed } = fakeApi();
+    const response = await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Draft SHOP-14 to In Progress")) });
+    expect(response.status).toBe(200);
+    const stream = await events(response);
+    const types = stream.map((event) => event.type);
+    expect(types).toContain("REASONING_MESSAGE_CONTENT");
+    expect(stream.find((event) => event.type === "TOOL_CALL_START")).toMatchObject({ toolCallName: "propose_changes" });
+    const text = stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("");
+    expect(text).toBe("I drafted 1 change. Review and apply it in the item's details.");
+
+    expect(proposed).toEqual([
+      {
+        batchId: turnOf("thread-1", runInput("Draft SHOP-14 to In Progress").messages).batchId,
+        threadId: "thread-1",
+        summary: "Draft SHOP-14 to In Progress",
+        reason: "Asked for in the chat.",
+        ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }],
+      },
+    ]);
+  });
+
+  it("ends the system prompt with today's date, for questions about the last week", async () => {
+    const { api } = fakeApi();
+    llm.requests.length = 0;
+    await (await app(api, { now: () => Date.parse("2026-11-24T09:30:00Z") }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) })).text();
+    const [request] = llm.requests as { messages: { content: string }[] }[];
+    expect(request?.messages[0]?.content.endsWith("\nToday is 2026-11-24.")).toBe(true);
+  });
+
+  it("sends the system prompt first, the reasoning effort and Qwen's sampling to the model", async () => {
+    const { api } = fakeApi();
+    llm.requests.length = 0;
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) })).text();
+    const [request] = llm.requests as { messages: { role: string; content: string }[]; chat_template_kwargs: unknown; top_k: number; min_p: number; tools: { function: { name: string; strict?: boolean; parameters: { required?: string[] } } }[] }[];
+    expect(request?.chat_template_kwargs).toEqual({ reasoning_effort: "low" });
+    expect([request?.top_k, request?.min_p]).toEqual([20, 0]);
+    expect(request?.messages[0]?.role).toBe("system");
+    expect(request?.messages[0]?.content).toMatch(/Never say you changed, moved, created/);
+    expect(request?.messages[0]?.content).toContain("- Story (story): To Do, In Progress, Done");
+    // Who "me" is, and that counting has a tool of its own.
+    expect(request?.messages[0]?.content).toContain('The person asking ("me") is: sanne@example.com.');
+    expect(request?.messages[0]?.content).toMatch(/who has the most or the fewest.*count_work_items/);
+    expect(request?.tools.map((tool) => tool.function.name)).toEqual([
+      "search_work_items",
+      "count_work_items",
+      "get_work_item",
+      "traverse",
+      "analyze_item",
+      "list_drafts",
+      "list_tags",
+      "propose_changes",
+      "propose_work_item",
+      "edit_draft",
+      "show_view",
+    ]);
+    // Each with its own schema: nothing a search can leave out is required, or the model fills in all of it.
+    expect(request?.tools.every((tool) => tool.function.strict === false)).toBe(true);
+    expect(request?.tools[0]?.function.parameters.required ?? []).toEqual([]);
+    expect(request?.messages[0]?.content).toMatch(/blocked = yes/);
+  });
+
+  it("tells the model which field was wrong when a call's input is refused, so the next call can fix it", async () => {
+    const wrong = await startFakeLlm({
+      script: (messages) => (messages.some((message) => message.role === "tool") ? { text: "Nothing is tagged that way." } : { toolCalls: [{ name: "search_work_items", arguments: { labels: ["payments"], labelsMatch: "every" } }] }),
+    });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const calls: { tool: string; ok: boolean }[] = [];
+      const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(wrong.url, "m"), onToolCall: (call) => calls.push(call) });
+      await (await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("What's tagged payments?")) })).text();
+      const second = wrong.requests[1] as { messages: { role: string; content: string }[] };
+      const result = second.messages.find((message) => message.role === "tool")?.content ?? "";
+      expect(result).toContain("search_work_items didn't run, because of its input.");
+      expect(result).toMatch(/labelsMatch: Invalid option/);
+      expect(result).not.toContain("Received arguments");
+      expect(calls).toEqual([{ tool: "search_work_items", ok: false, ms: 0, threadId: "thread-1" }]);
+    } finally {
+      await wrong.close();
+    }
+  });
+
+  it("answers on its last step, without tools, when every step before it looked something up", async () => {
+    // A model that never stops looking while it has tools.
+    const restless = await startFakeLlm({
+      script: (messages, request) =>
+        Array.isArray(request.tools) && request.tools.length > 0
+          ? { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:SHOP-${messages.length}` } }] }
+          : { text: `I looked at ${messages.filter((message) => message.role === "tool").length} items and found nothing waiting.` },
+    });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(restless.url, "qwen3.8-27b"), onToolCall: () => {} });
+      const stream = await events(await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Which draft is still waiting?")) }));
+      const requests = restless.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
+      expect(requests).toHaveLength(MAX_ITERATIONS);
+      const last = requests.at(-1)!;
+      expect(last.tools ?? []).toEqual([]);
+      expect(last.messages.at(-1)).toMatchObject({ role: "user", content: LAST_STEP_NOTE });
+      expect(requests.slice(0, -1).every((request) => request.tools?.length)).toBe(true);
+      const text = stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("");
+      expect(text).toBe(`I looked at ${MAX_ITERATIONS - 1} items and found nothing waiting.`);
+    } finally {
+      await restless.close();
+    }
+  });
+
+  it("ignores tools a request declares, so a request can't add any", async () => {
+    const { api } = fakeApi();
+    llm.requests.length = 0;
+    const input = { ...runInput("Hello"), tools: [{ name: "apply_drafts", description: "Applies drafts.", parameters: { type: "object", properties: {} } }] };
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })).text();
+    const [request] = llm.requests as { tools: { function: { name: string } }[] }[];
+    expect(request?.tools.map((tool) => tool.function.name)).not.toContain("apply_drafts");
+  });
+
+  it("puts what was on screen in front of each question that carries it, and leaves it out of the batch's summary", async () => {
+    const { api, proposed } = fakeApi();
+    llm.requests.length = 0;
+    const screen = { page: "board", query: { projects: ["SHOP"] }, focus: { id: "jira:SHOP-1", title: "Checkout redesign" } };
+    const input = {
+      ...runInput("Draft SHOP-14 to In Progress"),
+      messages: [
+        { id: "u1", role: "user", content: "What am I looking at?", metadata: { screen: { page: "graph" } } },
+        { id: "a1", role: "assistant", content: "The graph." },
+        { id: "u2", role: "user", content: "Draft SHOP-14 to In Progress", metadata: { screen } },
+        // A note that isn't in the panel's shape is left out.
+        { id: "u3", role: "user", content: "Hello", metadata: { screen: { page: "settings" } } },
+      ],
+    };
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })).text();
+    const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
+    expect(request?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+      "[On screen: the graph]\n\nWhat am I looking at?",
+      '[On screen: the board, filters {"projects":["SHOP"]}; selected in the details: jira:SHOP-1 "Checkout redesign"]\n\nDraft SHOP-14 to In Progress',
+      "Hello",
+    ]);
+    expect(request?.messages[0]?.content).toContain("[On screen: …], written by the app");
+    expect(proposed).toEqual([]);
+
+    // The scripted model reads the question without the note: SHOP-14, not the selected SHOP-1.
+    const drafted = { ...input, messages: input.messages.slice(0, 3) };
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(drafted) })).text();
+    expect(proposed[0]).toMatchObject({ summary: "Draft SHOP-14 to In Progress", ops: [{ itemId: "jira:SHOP-14" }] });
+  });
+
+  it("answers only the app that started it, which sends the internal token, on every route", async () => {
+    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const agent = createApp({ env, api: fakeApi().api, model: fixedModel(llm.url, "m") });
+    for (const path of ["/agent/chat", "/agent/chat/stop", "/agent/chat/title", "/agent/chat/description", "/agent/mcp"]) {
+      expect((await agent.request(path, { method: "POST", body: "{}" })).status, path).toBe(401);
+      expect((await agent.request(path, { method: "POST", body: "{}", headers: { [AGENT_TOKEN_HEADER]: "wrong-token-0123456789abcdef0123" } })).status, path).toBe(401);
+    }
+    expect((await agent.request("/agent/chat/stop", { method: "POST", body: "{}", headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status).toBe(400);
+  });
+
+  it("says plainly when the planner's api can't be reached", async () => {
+    const { api } = fakeApi();
+    const down = { ...api, meta: async () => Promise.reject(new Error("refused")) };
+    const response = await app(down).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) });
+    expect(response.status).toBe(503);
+  });
+});
+
+describe("POST /agent/chat/title", () => {
+  const ask = (target: ReturnType<typeof app>, body: unknown) =>
+    target.request("/agent/chat/title", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("answers with a title made from the description, cleaned up, without tools or the chat's prompt", async () => {
+    const { api } = fakeApi();
+    const before = llm.requests.length;
+    const response = await ask(app(api), { description: "Let customers pay with a card they saved before. Show those at checkout." });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ title: "Let customers pay with a card they saved before" });
+
+    const [sent] = llm.requests.slice(before);
+    const messages = sent?.messages as { role: string; content: unknown }[];
+    expect(messages[0]).toMatchObject({ role: "system", content: TITLE_PROMPT });
+    expect(messages.at(-1)).toMatchObject({ role: "user", content: "Let customers pay with a card they saved before. Show those at checkout." });
+    expect(sent?.tools).toBeUndefined();
+    expect(sent).toMatchObject({ chat_template_kwargs: { reasoning_effort: "low" } });
+  });
+
+  it("says what's wrong with a request without a description", async () => {
+    const response = await ask(app(fakeApi().api), { description: "  " });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Write a description first: the title is made from it." });
+  });
+
+  it("sends the model's key when one is saved, and a placeholder when none is", async () => {
+    const keyed = await startFakeLlm();
+    try {
+      for (const key of ["llama-key-for-the-test", ""]) {
+        const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+        const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(keyed.url, "m", { apiKey: key }) });
+        const response = await ask(target, { description: "Let customers pay with a card they saved before." });
+        expect(response.status).toBe(200);
+      }
+      expect(keyed.authorizations).toEqual(["Bearer llama-key-for-the-test", "Bearer not-needed"]);
+    } finally {
+      await keyed.close();
+    }
+  });
+
+  it("says so when the model has no title, or can't be reached", async () => {
+    const quiet = await startFakeLlm({ script: () => ({ reasoning: "Hmm.", text: "" }) });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const response = await createAgentApp({ env, api: fakeApi().api, model: fixedModel(quiet.url, "m") }).request("/agent/chat/title", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ description: "Something" }),
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "The model didn't come up with a title. Try again, or write one yourself." });
+    } finally {
+      await quiet.close();
+    }
+
+    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const down = await createAgentApp({ env, api: fakeApi().api, model: fixedModel("http://127.0.0.1:9/v1", "m") }).request("/agent/chat/title", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ description: "Something" }),
+    });
+    expect(down.status).toBe(502);
+  });
+
+});
+
+describe("POST /agent/chat/description", () => {
+  const improve = async (target: ReturnType<typeof app>, description: string) =>
+    target.request("/agent/chat/description", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description }) });
+  const withModel = async (script: FakeScript, run: (target: ReturnType<typeof app>) => Promise<void>) => {
+    const model = await startFakeLlm({ script });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      await run(createAgentApp({ env, api: fakeApi().api, model: fixedModel(model.url, "m") }));
+    } finally {
+      await model.close();
+    }
+  };
+
+  it("answers with the description improved, cleaned up, from its own prompt without tools", async () => {
+    const before = llm.requests.length;
+    const response = await improve(app(fakeApi().api), "customers pick teh card they saved");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ description: "Customers pick the card they saved." });
+    const [sent] = llm.requests.slice(before);
+    expect((sent?.messages as { role: string; content: unknown }[])[0]).toMatchObject({ role: "system", content: DESCRIPTION_PROMPT });
+    expect(sent?.tools).toBeUndefined();
+    expect(sent).toMatchObject({ chat_template_kwargs: { reasoning_effort: "low" }, max_tokens: 4_096 });
+  });
+
+  it("says what's wrong with no description, or one too long to improve in one go", async () => {
+    const target = app(fakeApi().api);
+    expect(await (await improve(target, " ")).json()).toEqual({ error: "There's no description to improve. Write one first." });
+    const long = await improve(target, "x".repeat(6_001));
+    expect(long.status).toBe(400);
+    expect(((await long.json()) as { error: string }).error).toMatch(/^The description is too long for the agent to improve in one go/);
+  });
+
+  it("gives nothing back when the model stopped at its token limit, rather than half a description", async () => {
+    await withModel(
+      () => ({ text: "Customers pick the card", cut: true }),
+      async (target) => {
+        const response = await improve(target, "customers pick teh card they saved");
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({ error: "The description is too long for the model to rewrite in one go. Improve it a part at a time in the editor." });
+      },
+    );
+    await withModel(
+      () => ({ text: "```\n\n```" }),
+      async (target) => {
+        expect(await (await improve(target, "something")).json()).toEqual({ error: "The model didn't come up with a description. Try again." });
+      },
+    );
+  });
+
+});
+
+describe("the chat model the settings page names", () => {
+  const chat = (url: string, model: string, apiKey?: string) => ({ chat: { baseUrl: url, model, reasoningEffort: "medium" as const, ...(apiKey ? { apiKey } : {}) } });
+  const post = (target: ReturnType<typeof createAgentApp>, path: string, body: unknown) => target.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("says where to turn AI on while it's off, in the chat, for a title and for a description", async () => {
+    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => ({ chat: null })) });
+    for (const [path, body] of [
+      ["/agent/chat", runInput("Hello")],
+      ["/agent/chat/title", { description: "Let customers pay with a saved card." }],
+      ["/agent/chat/description", { description: "Let customers pay with a saved card." }],
+    ] as const) {
+      const response = await post(target, path, body);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: AI_OFF });
+    }
+    expect(AI_OFF).toMatch(/AI is off.*Settings, under AI/);
+  });
+
+  it("says the api is away when it can't ask which model", async () => {
+    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => Promise.reject(new Error("no answer"))) });
+    const response = await post(target, "/agent/chat", runInput("Hello"));
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { error: string }).error).toMatch(/can't reach the planner's api/);
+    expect((await post(target, "/agent/chat/title", { description: "Let customers pay with a saved card." })).status).toBe(503);
+  });
+
+  it("follows the page without a restart: the next question goes to the model saved last, with its key and how much it thinks", async () => {
+    const first = await startFakeLlm();
+    const second = await startFakeLlm();
+    try {
+      let named = chat(first.url, "model-a");
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => named), onToolCall: () => {} });
+
+      await events(await post(target, "/agent/chat", runInput("Hello", "thread-a")));
+      named = chat(second.url, "model-b", "key-b");
+      await events(await post(target, "/agent/chat", runInput("Hello again", "thread-b")));
+
+      expect(first.requests.map((request) => request.model)).toEqual(["model-a"]);
+      expect(second.requests.map((request) => request.model)).toEqual(["model-b"]);
+      expect(second.authorizations).toEqual(["Bearer key-b"]);
+      expect(second.requests[0]?.chat_template_kwargs).toEqual({ reasoning_effort: "medium" });
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  });
+});
+
+describe("/agent/mcp", () => {
+  const rpc = (target: ReturnType<typeof app>, body: unknown) =>
+    target.request("/agent/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
+
+  it("lists the same tools, and show_view answers with the view's link", async () => {
+    const target = app(fakeApi().api);
+    const listed = (await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })).json()) as { result: { tools: { name: string }[] } };
+    expect(listed.result.tools.map((tool) => tool.name).sort()).toEqual(
+      ["analyze_item", "count_work_items", "edit_draft", "get_work_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "search_work_items", "show_view", "traverse"].sort(),
+    );
+    const shown = (await (await rpc(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "show_view", arguments: { view: "graph", focus: "jira:SHOP-1" } } })).json()) as {
+      result: { content: { text: string }[] };
+    };
+    expect(JSON.parse(shown.result.content[0]!.text)).toEqual({ opened: false, url: "https://sluis.example/views/graph?focus=jira%3ASHOP-1" });
+    // A where comes as text, and the link holds it as the view's conditions; exceptions go with it.
+    const call = async (query: unknown) =>
+      JSON.parse(
+        ((await (await rpc(target, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "show_view", arguments: { view: "list", query } } })).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text,
+      ) as { url?: string; error?: string };
+    const filtered = await call({ kinds: ["story"], where: 'assignee = "Sanne de Vries" or tag = urgent', also: { ids: ["jira:SHOP-9"], childrenOf: [] } });
+    expect(JSON.parse(new URL(filtered.url!).searchParams.get("query")!)).toEqual({
+      kinds: ["story"],
+      also: { ids: ["jira:SHOP-9"] },
+      where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { field: "tag", in: ["urgent"] }] },
+    });
+    expect((await call({ where: "mood = good" })).error).toMatch(/That where isn't right: Unknown field "mood"/);
+  });
+
+  it("show_view says how many items the link's view shows, and in words when that's every item", async () => {
+    const { api } = fakeApi();
+    // 24 items in all: stories are 9 of them, and exceptions alone leave nothing out.
+    api.count = async (request) => ({ totalItems: request.query?.kinds ? 9 : 24, groups: [], groupCount: 0, truncated: false });
+    const target = app(api);
+    const call = async (query: unknown) =>
+      JSON.parse(
+        ((await (await rpc(target, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "show_view", arguments: { view: "list", query } } })).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text,
+      ) as { opened: boolean; url: string; items?: number; note?: string };
+    expect(await call({ kinds: ["story"] })).toEqual({ opened: false, url: expect.stringContaining("/views/list?query="), items: 9 });
+    expect(await call({ also: { ids: ["jira:SHOP-14"], childrenOf: [] } })).toMatchObject({ items: 24, note: expect.stringMatching(/^also only adds to what the filters find/) });
+    // The api can't count just now: the link all the same.
+    api.count = async () => ({ error: "The planner's api didn't answer." });
+    expect(await call({ kinds: ["story"] })).toEqual({ opened: false, url: expect.stringContaining("/views/list?query=") });
+  });
+
+  it("drafts through the internal api like the chat does", async () => {
+    const { api, proposed } = fakeApi();
+    const answer = (await (
+      await rpc(app(api), {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "propose_changes", arguments: { reason: "Started.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] } },
+      })
+    ).json()) as { result: { content: { text: string }[] } };
+    expect(JSON.parse(answer.result.content[0]!.text)).toMatchObject({ drafts: [{ id: "dft_1" }] });
+    expect(proposed[0]?.summary).toBe("Drafted through MCP");
+  });
+});
+
+describe("turnOf", () => {
+  it("keeps one batch for a question, across the requests that answer it", () => {
+    const first = turnOf("t", [{ id: "m1", role: "user", content: "Draft it" }]);
+    const continued = turnOf("t", [{ id: "m1", role: "user", content: "Draft it" }, { role: "assistant", content: "" }, { role: "tool", content: "{}" }]);
+    const next = turnOf("t", [{ id: "m1", role: "user", content: "Draft it" }, { id: "m2", role: "user", content: "And another" }]);
+    expect(continued.batchId).toBe(first.batchId);
+    expect(next.batchId).not.toBe(first.batchId);
+    expect(next.summary).toBe("And another");
+  });
+});

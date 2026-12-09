@@ -1,0 +1,31 @@
+# PLAN.md section 18. Checks every push and pull request. Nothing is published here: a version's
+# tag starts release.yml (PLAN.md M27, step 9e).
+#
+# On GitHub's own runners, which are free for a public repository and keep a fork's pull request
+# away from any machine of mine (PLAN.md M27, step 9e).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm license:check
+      - run: pnpm --filter @planner/web exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

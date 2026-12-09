@@ -1,0 +1,100 @@
+# PLAN.md M27, step 7: Linux's packages, built on GitHub's own runners (Ubuntu 24.04, x86_64)
+# with Tauri's own Linux build (docs/notes/desktop.md, "Linux, built on the runners"): a .deb, an
+# .rpm and an AppImage. release.yml calls it for a version's tag (PLAN.md M27, step 9e), and it
+# runs by hand from the Actions tab ("Run workflow"), which is how it's tried without a release.
+# The packages are kept with the run, for 30 days; a release takes them from there, and
+# repositories.yml signs the .rpm for dnf's repository.
+#
+# The .deb and .rpm ask the system for GTK and WebKitGTK. The AppImage carries them, and what they
+# load, as they are on this runner: system libraries under rule 5's second list, which is for
+# them alone (CLAUDE.md; decided 2026-12-09). The build fails when the AppImage carries an Ubuntu
+# package that apps/desktop/shell/appimage-libraries.json doesn't record with its license.
+name: Linux packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The versions the Mac's build uses (README step 15).
+      RUST_VERSION: "1.100.1"
+      TAURI_CLI_VERSION: "2.12.6"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      # Tauri's list for Debian and Ubuntu (https://v2.tauri.app/start/prerequisites/), without
+      # the tray's library, which sluis doesn't use, and OpenSSL's, which nothing here links.
+      - name: GTK, WebKitGTK and the tools for Linux's packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config file libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # Restored here and saved at the end even when the build fails: building Tauri's command line
+      # takes minutes. ~/.cache/tauri holds the AppImage's tools, which Tauri downloads.
+      - name: What's slow to fetch or build, from earlier runs
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/tauri
+          key: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('apps/desktop/shell/src-tauri/Cargo.lock') }}
+          restore-keys: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-
+
+      # Built the first time, then from the cache: cargo install skips a version it already has.
+      - name: Tauri's command line
+        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+
+      # The update key (README step 16; PLAN.md M27, step 9b): Tauri signs each update with it,
+      # and build.mjs refuses to build without it. Only this step gets it, and build.mjs hands it
+      # to Tauri alone. A tag (through release.yml) or a run by hand starts this workflow, never a
+      # pull request.
+      - run: pnpm desktop:app linux
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Keep what's slow to fetch or build for later runs
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/tauri
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sluis-linux-packages
+          path: |
+            apps/desktop/shell/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/shell/src-tauri/target/release/bundle/rpm/*.rpm
+            apps/desktop/shell/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/desktop/shell/src-tauri/target/release/bundle/appimage/*.AppImage.sig
+          if-no-files-found: error
+          retention-days: 30

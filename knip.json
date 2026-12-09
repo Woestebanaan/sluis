@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "includeEntryExports": true,
+  "ignoreBinaries": ["dpkg-query"],
+  "ignoreIssues": {
+    "apps/web/src/components/ui/**": ["exports", "types"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "ignore": ["reference/**"]
+    },
+    "apps/web": {
+      "entry": ["scripts/render-icons.mjs"]
+    },
+    "apps/desktop": {
+      "entry": ["build.mjs", "shell/build.mjs", "src/cli/*.ts"]
+    }
+  }
+}

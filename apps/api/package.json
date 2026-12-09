@@ -1,0 +1,28 @@
+{
+  "name": "@planner/api",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "e2e:server": "tsx src/e2e-server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@planner/connectors": "workspace:*",
+    "@planner/core": "workspace:*",
+    "@planner/db": "workspace:*",
+    "@planner/telemetry": "workspace:*",
+    "hono": "catalog:",
+    "pg-boss": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@hono/node-server": "catalog:",
+    "@types/node": "catalog:",
+    "drizzle-orm": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

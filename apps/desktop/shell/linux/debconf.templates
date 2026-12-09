@@ -1,0 +1,11 @@
+Template: sluis/add-repository
+Type: boolean
+Default: true
+Description: Add sluis's repository, so your updates bring new versions of sluis?
+ sluis's own apt repository has each new version, signed with sluis's key. With
+ it added, the system's updates bring new versions as they come out, as they
+ do for the rest of your software. Without it, sluis says when a new version is
+ out, and you install that by hand.
+ .
+ It's added as /etc/apt/sources.list.d/sluis.sources, with its key in
+ /usr/share/keyrings/sluis.asc. Removing those two files takes it away again.

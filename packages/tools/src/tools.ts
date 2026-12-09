@@ -1,0 +1,395 @@
+/**
+ * The agent's tools (PLAN.md section 14). They read, count and draft; I apply. There is
+ * no apply tool, and none may be added (CLAUDE.md, hard rule 3).
+ *
+ * The schemas come from packages/core, so a view the agent opens and a draft it makes
+ * are checked by the same definitions as the web app's. The model fills small typed
+ * objects; the code here turns them into full drafts (a link's source and raw type, a
+ * new item's temporary id).
+ */
+import {
+  agentDraftListSchema,
+  AGENT_COUNT_DEFAULT,
+  AGENT_COUNT_LIMIT,
+  COUNT_GROUPS,
+  COUNT_MEASURES,
+  countGroupSchema,
+  countResponseSchema,
+  compactCandidateSchema,
+  compactItemSchema,
+  compactRowSchema,
+  draftTargetSchema,
+  edgeTypeSchema,
+  editableFieldsSchema,
+  newItemFieldsSchema,
+  FIELD_NAMES,
+  meansNothing,
+  modelQuery,
+  modelQuerySchema,
+  relationTypeSchema,
+  said,
+  showViewInputSchema,
+  showViewOutputSchema,
+  unlabeledFalseNote,
+  sourceSchema,
+  systemOfItemId,
+  tagFinds,
+  type AgentDraftsRequest,
+  type Relation,
+  type TagsInUse,
+} from "@planner/core";
+import { convertSchemaToJsonSchema, toolDefinition } from "@tanstack/ai";
+import { z } from "zod";
+import type { ApiProblem, InternalApi } from "./internal-api";
+
+const problemSchema = z.object({ error: z.string() });
+
+/** A change the agent can propose: any but a comment, which is mine to post. */
+type AgentOp = AgentDraftsRequest["ops"][number];
+
+/** Tool results can be a problem in words, which the model reads and acts on. */
+const orProblem = <T extends z.ZodType>(schema: T) => z.union([schema, problemSchema]);
+
+// ---------------------------------------------------------------------------
+// The changes the model can propose, in a shape it can fill
+// ---------------------------------------------------------------------------
+
+const itemId = z.string().min(1).describe("An item id: jira:SHOP-14 or ado:1207. A new item drafted with propose_work_item has none until the person applies its draft.");
+
+const linkFields = {
+  from: itemId,
+  to: z.string().min(1).describe("An item id, or for type link a web address."),
+  type: relationTypeSchema.describe("blocks: from blocks to. duplicates: from duplicates to. tests: from tests to. relates and clones as they say. link: a web link."),
+  comment: z.string().max(500).optional(),
+};
+
+/** The fields of a change, the way the model has to fill them: only what changes. */
+const changedFields = editableFieldsSchema.describe(
+  "Only the fields to change. Leave every other field out: don't repeat what the item already has, and never send back the description get_work_item gave you, which is cut short.",
+);
+
+/** A change to an existing item, the way the model writes it. Making an item is propose_work_item. */
+const proposedOpSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("update"), itemId, fields: changedFields }),
+  z.strictObject({
+    kind: z.literal("move"),
+    itemId,
+    boardId: z.string().min(1).describe("A board id from the boards list."),
+    column: z.string().min(1).describe("A column name on that board."),
+  }),
+  z.strictObject({ kind: z.literal("rank"), itemId, beforeId: itemId.optional(), afterId: itemId.optional() }),
+  z.strictObject({ kind: z.literal("delete"), itemId }),
+  z.strictObject({ kind: z.literal("add-link"), ...linkFields }),
+  z.strictObject({ kind: z.literal("remove-link"), ...linkFields }),
+  z.strictObject({
+    kind: z.literal("duplicate-decision"),
+    pairId: z.string().min(1).describe("The pairId from analyze_item."),
+    decision: z.enum(["same", "different"]),
+  }),
+]);
+export type ProposedOp = z.infer<typeof proposedOpSchema>;
+
+/** A link as stored. Between the two tools, or to an item drafted in this turn across tools, it lives in this app. */
+function relationOf(op: { from: string; to: string; type: Relation["type"]; comment?: string | undefined }): { relation: Relation; local: boolean } {
+  const fromTool = systemOfItemId(op.from);
+  const toTool = op.type === "link" ? fromTool : systemOfItemId(op.to);
+  const local = op.type !== "link" && fromTool !== undefined && toTool !== undefined && fromTool !== toTool;
+  const system = local ? "app" : (fromTool ?? toTool ?? "app");
+  return {
+    relation: {
+      from: op.from,
+      to: op.to,
+      type: op.type,
+      ...(op.comment ? { comment: op.comment } : {}),
+      source: { system, rawType: op.type === "link" ? (system === "jira" ? "Remote link" : "Hyperlink") : op.type },
+    },
+    local,
+  };
+}
+
+/** The model's change as a draft op. */
+export function toDraftOp(op: ProposedOp): AgentOp {
+  switch (op.kind) {
+    case "add-link": {
+      const { relation, local } = relationOf(op);
+      return local ? { kind: "local-link", relation } : { kind: "add-link", relation };
+    }
+    case "remove-link":
+      return { kind: "remove-link", relation: relationOf(op).relation };
+    case "rank":
+      return { kind: "rank", itemId: op.itemId, ...(op.beforeId ? { beforeId: op.beforeId } : {}), ...(op.afterId ? { afterId: op.afterId } : {}) };
+    default:
+      return op;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A query, the way the model fills it
+// ---------------------------------------------------------------------------
+
+/**
+ * The query is packages/core's modelQuerySchema, which search_work_items, count_work_items and
+ * show_view share: a field the model filled in with something that means nothing ("", None, the
+ * quote marks themselves) counts as left out, and modelQuery drops it before the api sees it. The
+ * tests read the schema from here.
+ */
+export { modelQuerySchema };
+
+// ---------------------------------------------------------------------------
+// Definitions
+// ---------------------------------------------------------------------------
+
+const searchWorkItemsDef = toolDefinition({
+  name: "search_work_items",
+  description:
+    "Finds work items in Jira and Azure DevOps. Filter by tool, project, kind, status, assignee, sprint, tags, parent or text; `text` also finds an item by its own id; `where` takes conditions with or and not, and which items are blocked (blocked = yes) or block others (blocking = yes). Fill in only the fields that filter and leave the rest out. Returns up to 50 compact rows, never a count: for how many, or who or what has the most, use count_work_items. With more than 5 to show the person, open a view instead of listing them.",
+  inputSchema: modelQuerySchema,
+  outputSchema: orProblem(z.object({ rows: z.array(compactRowSchema), truncated: z.boolean() })),
+});
+
+/**
+ * count_work_items: the questions a list of 50 rows can't answer. Every filter of
+ * search_work_items, and how to group and add up what they find. The fields sit beside the
+ * filters, flat, as the model's tool-call format needs.
+ */
+export const countWorkItemsInputSchema = modelQuerySchema.extend({
+  groupBy: z
+    .array(countGroupSchema)
+    .max(2)
+    .optional()
+    .describe(`What to count per: none (just the total), one, or two of ${COUNT_GROUPS.join(", ")}. ["assignee"] for who has the most; ["project", "status"] for each project's items by status.`),
+  measure: said(z.enum(COUNT_MEASURES).describe("What to add up: items (the default), story points, or remaining hours.")),
+  order: said(z.enum(["most", "fewest"]).describe("The biggest groups first (the default), or the smallest.")),
+  top: z.number().int().min(0).max(AGENT_COUNT_LIMIT).optional().describe(`How many groups to return: ${AGENT_COUNT_DEFAULT} unless given, at most ${AGENT_COUNT_LIMIT}.`),
+});
+
+const countWorkItemsDef = toolDefinition({
+  name: "count_work_items",
+  description:
+    "Counts work items: how many match, and how many per assignee, status, state, kind, type, project, tool, sprint, tag, parent or priority. For every question about how many, who has the most or fewest, or a number per something: it counts every matching item exactly, however many there are, where search_work_items returns only 50 rows. Takes the filters of search_work_items, `where` with blocked = yes included; leave out the fields that don't filter. Answers with totalItems, and one row per group, biggest first, with the names to tell the person and the ids for another call.",
+  inputSchema: countWorkItemsInputSchema,
+  outputSchema: orProblem(countResponseSchema),
+});
+
+const getWorkItemDef = toolDefinition({
+  name: "get_work_item",
+  description:
+    "One work item with its fields, parent, children, links, open drafts, a trimmed description, and the latest comments of its discussion (commentCount says how many there are). Its blocks links aren't among links: blockedBy lists the items that block it and blocks the items it blocks, each with its state. Also reads a new item that's still a draft (id new:…), as its draft would make it.",
+  inputSchema: z.strictObject({ id: itemId }),
+  outputSchema: orProblem(compactItemSchema),
+});
+
+const traverseDef = toolDefinition({
+  name: "traverse",
+  description: "The items around one item, following parent and link edges up to 3 steps, as nodes and edges.",
+  inputSchema: z.strictObject({
+    id: itemId,
+    depth: z.literal([1, 2, 3]),
+    links: z.array(edgeTypeSchema).optional().describe("Which edges to follow. Default: all."),
+  }),
+  outputSchema: orProblem(z.object({ nodes: z.array(compactRowSchema), edges: z.array(z.object({ from: z.string(), to: z.string(), type: z.string() })), truncated: z.boolean() })),
+});
+
+const analyzeItemDef = toolDefinition({
+  name: "analyze_item",
+  description:
+    "Checks one item for possible duplicates now, as Scan for duplicates does: compares it with every open item by meaning and by words, in both tools, and the judge gives the closest ones a verdict. Takes about 10 seconds. Duplicates are only found this way, one item at a time; there's no list of them for a whole project.",
+  inputSchema: z.strictObject({ id: itemId }),
+  outputSchema: orProblem(z.object({ candidates: z.array(compactCandidateSchema), note: z.string().optional() })),
+});
+
+const listDraftsDef = toolDefinition({
+  name: "list_drafts",
+  description:
+    "The drafts that wait for the person to apply or discard them, oldest first: each change in words, the item it's about (a new item's id starts with new:), who drafted it and when, and why the tool refused one that failed. Only reads: applying and discarding are the person's, in the app.",
+  inputSchema: z.strictObject({
+    itemId: said(z.string().describe("Only the drafts about this item. Left out: every draft that waits.")),
+  }),
+  outputSchema: orProblem(agentDraftListSchema),
+});
+
+/** The most tags list_tags returns at once; `text` narrows a longer list. */
+const TAGS_SHOWN = 100;
+
+const listTagsDef = toolDefinition({
+  name: "list_tags",
+  description:
+    'The tags (Azure DevOps) and labels (Jira) in use, per tool and project, most used first, with how many items have each and how many of those are open. Before drafting tags, reuse one from here, written exactly as here, instead of a new one that means the same: "tech-debt" when "tech debt" is in use is a near duplicate. Tags are case sensitive: "UX" and "ux" are two tags.',
+  inputSchema: z.strictObject({
+    text: said(z.string().describe('Only tags that contain this text, ignoring case, spaces, dashes and underscores: "tech-debt" finds "Tech Debt". Left out: all of them.')),
+  }),
+  outputSchema: orProblem(
+    z.object({
+      tags: z.array(z.object({ name: z.string(), tool: sourceSchema, project: z.string(), items: z.number(), openItems: z.number() })),
+      truncated: z.boolean(),
+    }),
+  ),
+});
+
+/** The tags list_tags shows: those with the text in them, the first TAGS_SHOWN. */
+function shownTags(list: TagsInUse, text: string | undefined) {
+  const wanted = text?.trim();
+  const matching = wanted ? list.tags.filter((tag) => tagFinds(tag.name, wanted)) : list.tags;
+  return {
+    tags: matching.slice(0, TAGS_SHOWN).map((tag) => ({ name: tag.name, tool: tag.source, project: tag.project, items: tag.items, openItems: tag.openItems })),
+    truncated: matching.length > TAGS_SHOWN,
+  };
+}
+
+const draftedSchema = z.object({
+  batchId: z.string(),
+  drafts: z.array(z.object({ id: z.string(), summary: z.string() })),
+  note: z.string(),
+});
+
+const proposeChangesDef = toolDefinition({
+  name: "propose_changes",
+  description:
+    "Drafts changes to existing items: fields, type, state, board column, order, links, deleting, and duplicate decisions. Drafts wait for the person to review and apply them in the app; nothing changes in Jira or Azure DevOps. Use real state names and ids. Problems come back as text to fix and try again.",
+  inputSchema: z.strictObject({
+    reason: z.string().min(1).max(2_000).describe("Why, in one or two sentences the person can check."),
+    ops: z.array(proposedOpSchema).min(1).max(30),
+  }),
+  outputSchema: orProblem(draftedSchema).or(z.object({ problems: z.array(z.object({ change: z.number(), message: z.string() })) })),
+});
+
+export const editDraftDef = toolDefinition({
+  name: "edit_draft",
+  description:
+    "Changes a draft that waits, the person's or yours, instead of drafting another change beside it: fields to set or take out, the type, and the reason. The only way to change a new item (id new:…): its fields, its parent and its type live in the draft that makes it, whose id is the new item's id without new:. The draft still waits for the person to apply it.",
+  inputSchema: z.strictObject({
+    draftId: z.string().min(1).describe("The draft's id from list_drafts, such as dft_0mwez… For a new item new:dft_0mwez…, it's dft_0mwez…"),
+    fields: editableFieldsSchema
+      .optional()
+      .describe(
+        "Only the fields to change in the draft. Leave every other field out: don't repeat what the item or the draft already has, and never send back the description get_work_item gave you, which is cut short. null clears one: no assignee, no sprint, no parent.",
+      ),
+    remove: z.array(z.enum(FIELD_NAMES)).optional().describe("Fields to take out of the draft, so the item keeps what it has. Leave it out unless a field should go."),
+    type: said(z.string().describe("Another type name from the item's project. For an item in a tool, give a state of that type in fields too, unless its state is one. Leave it out to keep the type.")),
+    reason: said(z.string().max(2_000).describe("A new reason for the draft. Leave it out to keep the reason.")),
+  }),
+  outputSchema: orProblem(z.object({ draft: z.object({ id: z.string(), summary: z.string(), itemId: z.string().optional() }), note: z.string() })),
+});
+
+const proposeWorkItemDef = toolDefinition({
+  name: "propose_work_item",
+  description:
+    "Drafts a new work item in a project. It waits for the person to review and create it in the app. Until then no other draft can name it: it can't be a parent or a link end. Give its parent in `fields`, or change it later with edit_draft; offer to draft links or children once it's created.",
+  inputSchema: z.strictObject({
+    reason: z.string().min(1).max(2_000),
+    target: draftTargetSchema.describe("The tool, the project key and a type name from that project."),
+    fields: newItemFieldsSchema,
+  }),
+  outputSchema: orProblem(draftedSchema).or(z.object({ problems: z.array(z.object({ change: z.number(), message: z.string() })) })),
+});
+
+/**
+ * A client tool: the web app opens the view. The MCP endpoint answers with its URL instead.
+ * Its input is flat (showViewInputSchema); viewSpecFromInput makes it a view.
+ */
+export const showViewDef = toolDefinition({
+  name: "show_view",
+  description:
+    "Opens a view for the person. Graph with `focus` for where an item sits or what's under an epic; board for the status of a sprint or a team; list for finding or comparing many items; plan for when work is planned, what's late and what an end date depends on. Answers with `items`, how many items the view's filters find: when that can't be what was asked for, change the filters and open it again before you answer.",
+  inputSchema: showViewInputSchema,
+  // A where that isn't conditions comes back as the problem in words.
+  outputSchema: orProblem(showViewOutputSchema),
+});
+
+// ---------------------------------------------------------------------------
+// Server tools, bound to one agent turn
+// ---------------------------------------------------------------------------
+
+export interface AgentTurn {
+  /** One batch per turn: every draft this turn makes goes in it. */
+  batchId: string;
+  threadId?: string | undefined;
+  /** What the person asked, for the batch's title in the history. */
+  summary?: string | undefined;
+}
+
+const isProblem = (value: object): value is ApiProblem => "error" in value;
+
+/** A result with something the model should know about its query, after any note the result has. A problem goes back as it is. */
+function withNote<T extends { note?: string | undefined }>(result: T | ApiProblem, note: string | undefined): T | ApiProblem {
+  if (!note || isProblem(result)) return result;
+  return { ...result, note: result.note ? `${result.note} ${note}` : note };
+}
+
+const DRAFT_NOTE = "Drafted. They change nothing until the person applies them in the app, from each item's details.";
+const EDITED_NOTE = "The draft is changed. It changes nothing until the person applies it in the app, from the item's details.";
+
+/** The tools that run in the agent, bound to the internal api and this turn's batch. */
+export function serverTools(api: InternalApi, turn: AgentTurn) {
+  const propose = async (reason: string, ops: AgentOp[]) => {
+    const result = await api.proposeDrafts({ batchId: turn.batchId, reason, ops, ...(turn.threadId ? { threadId: turn.threadId } : {}), ...(turn.summary ? { summary: turn.summary } : {}) });
+    if (isProblem(result)) return result;
+    if (!result.ok) return { problems: result.problems.map((problem) => ({ change: problem.index + 1, message: problem.message })) };
+    return { batchId: result.batchId, drafts: result.drafts, note: DRAFT_NOTE };
+  };
+
+  return [
+    // A model can fill in a field it means nothing by, with "" or []: modelQuery leaves those out.
+    searchWorkItemsDef.server(async (query) => withNote(await api.query(modelQuery(query)), unlabeledFalseNote(query))),
+    countWorkItemsDef.server(async ({ groupBy, measure, order, top, ...query }) =>
+      withNote(
+        await api.count({ query: modelQuery(query), ...(groupBy?.length ? { groupBy } : {}), ...(measure ? { measure } : {}), ...(order ? { order } : {}), ...(top ? { limit: top } : {}) }),
+        unlabeledFalseNote(query),
+      ),
+    ),
+    getWorkItemDef.server(async ({ id }) => api.item(id)),
+    traverseDef.server(async (request) => api.traverse(request)),
+    analyzeItemDef.server(async ({ id }) => api.analyze(id)),
+    listDraftsDef.server(async ({ itemId }) => api.drafts(itemId && !meansNothing(itemId) ? itemId : undefined)),
+    listTagsDef.server(async ({ text }) => {
+      const list = await api.tags();
+      return isProblem(list) ? list : shownTags(list, meansNothing(text) ? undefined : text);
+    }),
+    proposeChangesDef.server(async ({ reason, ops }) => propose(reason, ops.map(toDraftOp))),
+    // The api gives the new item its id.
+    proposeWorkItemDef.server(async ({ reason, target, fields }) => propose(reason, [{ kind: "create", target, fields }])),
+    // An empty type, reason or list means none, and so does what a model writes for nothing.
+    editDraftDef.server(async ({ draftId, fields, remove, type, reason }) => {
+      const result = await api.editDraft(draftId.trim(), {
+        ...(fields && Object.keys(fields).length > 0 ? { fields } : {}),
+        ...(remove?.length ? { remove } : {}),
+        ...(type && !meansNothing(type) ? { type: type.trim() } : {}),
+        ...(reason && !meansNothing(reason) ? { reason: reason.trim() } : {}),
+      });
+      return isProblem(result) ? result : { draft: result.draft, note: EDITED_NOTE };
+    }),
+  ] as const;
+}
+
+/** Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. */
+export function agentTools(api: InternalApi, turn: AgentTurn) {
+  return [...serverTools(api, turn), showViewDef] as const;
+}
+
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef] as const;
+
+/**
+ * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left
+ * out isn't required. The agent sends these to the chat model in place of the ones the OpenAI
+ * adapter writes, which list every field as required (apps/agent/src/model.ts).
+ */
+export function toolParameters(): Record<string, Record<string, unknown>> {
+  return Object.fromEntries(DEFINITIONS.flatMap((definition) => {
+    const schema = convertSchemaToJsonSchema(definition.inputSchema, { io: "input" });
+    return schema ? [[definition.name, schema as Record<string, unknown>]] : [];
+  }));
+}
+
+export const TOOL_NAMES = [
+  "search_work_items",
+  "count_work_items",
+  "get_work_item",
+  "traverse",
+  "analyze_item",
+  "list_drafts",
+  "list_tags",
+  "propose_changes",
+  "propose_work_item",
+  "edit_draft",
+  "show_view",
+] as const;

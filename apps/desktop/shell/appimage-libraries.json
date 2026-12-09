@@ -1,0 +1,523 @@
+{
+  "about": "Every Ubuntu package whose libraries Linux's AppImage carries, with the license of those libraries as their upstream states it, reviewed by hand (CLAUDE.md, rule 5; PLAN.md M27; docs/notes/desktop.md, \"Linux, built on the runners\"). Debian's copyright files name every license anywhere in a package's source; this names the libraries' own. `pnpm desktop:app linux` fails when the AppImage carries a package that isn't here, or this names one it no longer carries; `pnpm license:check` holds each license to rule 5's lists.",
+  "builtOn": "Ubuntu 24.04 on x86_64, the ARC runners; reviewed 2026-12-09",
+  "packages": [
+    {
+      "package": "dconf-gsettings-backend",
+      "license": "LGPL-2.1-or-later",
+      "note": "dconf's GSettings module"
+    },
+    {
+      "package": "glib-networking",
+      "license": "LGPL-2.1-or-later",
+      "note": "GIO's TLS and proxy modules"
+    },
+    {
+      "package": "libatk-bridge2.0-0t64",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libatk1.0-0t64",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libatomic1",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "note": "GCC's runtime library"
+    },
+    {
+      "package": "libatspi2.0-0t64",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libavahi-client3",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libavahi-common3",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libblkid1",
+      "license": "LGPL-2.1-or-later",
+      "note": "util-linux"
+    },
+    {
+      "package": "libbrotli1",
+      "license": "MIT"
+    },
+    {
+      "package": "libbsd0",
+      "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND MIT AND Beerware",
+      "note": "functions from the BSDs, each under its own"
+    },
+    {
+      "package": "libbz2-1.0",
+      "license": "bzip2-1.0.6"
+    },
+    {
+      "package": "libcairo-gobject2",
+      "license": "LGPL-2.1-only OR MPL-1.1"
+    },
+    {
+      "package": "libcairo2",
+      "license": "LGPL-2.1-only OR MPL-1.1"
+    },
+    {
+      "package": "libcap2",
+      "license": "BSD-3-Clause OR GPL-2.0-only"
+    },
+    {
+      "package": "libcolord2",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libcups2t64",
+      "license": "Apache-2.0",
+      "note": "with CUPS's exception for GPL-2.0 and LGPL-2.0 software, which only adds permissions"
+    },
+    {
+      "package": "libcurl3t64-gnutls",
+      "license": "curl"
+    },
+    {
+      "package": "libdatrie1",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libdbus-1-3",
+      "license": "AFL-2.1 OR GPL-2.0-or-later"
+    },
+    {
+      "package": "libdeflate0",
+      "license": "MIT"
+    },
+    {
+      "package": "libduktape207",
+      "license": "MIT"
+    },
+    {
+      "package": "libdw1t64",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "note": "elfutils"
+    },
+    {
+      "package": "libelf1t64",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "note": "elfutils"
+    },
+    {
+      "package": "libenchant-2-2",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libepoxy0",
+      "license": "MIT"
+    },
+    {
+      "package": "libevdev2",
+      "license": "MIT"
+    },
+    {
+      "package": "libffi8",
+      "license": "MIT"
+    },
+    {
+      "package": "libgcrypt20",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libgdk-pixbuf-2.0-0",
+      "license": "LGPL-2.1-or-later",
+      "note": "with its image loaders"
+    },
+    {
+      "package": "libgdk-pixbuf-2.0-dev",
+      "license": "LGPL-2.1-or-later",
+      "note": "owns the library's unversioned name, libgdk_pixbuf-2.0.so"
+    },
+    {
+      "package": "libglib2.0-0t64",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libglib2.0-dev",
+      "license": "LGPL-2.1-or-later",
+      "note": "owns the libraries' unversioned names, libgio-2.0.so and libgobject-2.0.so"
+    },
+    {
+      "package": "libgnutls30t64",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libgraphite2-3",
+      "license": "LGPL-2.1-or-later OR MPL-1.1 OR GPL-2.0-or-later"
+    },
+    {
+      "package": "libgssapi-krb5-2",
+      "license": "LicenseRef-MIT-Kerberos",
+      "note": "MIT's Kerberos: its own permissive license"
+    },
+    {
+      "package": "libgstreamer-gl1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libgstreamer-plugins-base1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libgstreamer1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libgtk-3-0t64",
+      "license": "LGPL-2.0-or-later",
+      "note": "with its input method modules"
+    },
+    {
+      "package": "libgudev-1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libharfbuzz-icu0",
+      "license": "MIT"
+    },
+    {
+      "package": "libhogweed6t64",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "note": "Nettle"
+    },
+    {
+      "package": "libhyphen0",
+      "license": "GPL-2.0-or-later OR LGPL-2.1-or-later OR MPL-1.1"
+    },
+    {
+      "package": "libicu74",
+      "license": "Unicode-3.0"
+    },
+    {
+      "package": "libidn2-0",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later"
+    },
+    {
+      "package": "libjavascriptcoregtk-4.1-0",
+      "license": "LGPL-2.0-or-later AND BSD-2-Clause",
+      "note": "WebKit's; it carries third-party code under further permissive licenses"
+    },
+    {
+      "package": "libjbig0",
+      "license": "GPL-2.0-or-later",
+      "note": "JBIG-KIT; libtiff depends on it"
+    },
+    {
+      "package": "libjpeg-turbo8",
+      "license": "IJG AND BSD-3-Clause AND Zlib"
+    },
+    {
+      "package": "libk5crypto3",
+      "license": "LicenseRef-MIT-Kerberos",
+      "note": "MIT's Kerberos: its own permissive license"
+    },
+    {
+      "package": "libkeyutils1",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libkrb5-3",
+      "license": "LicenseRef-MIT-Kerberos",
+      "note": "MIT's Kerberos: its own permissive license"
+    },
+    {
+      "package": "libkrb5support0",
+      "license": "LicenseRef-MIT-Kerberos",
+      "note": "MIT's Kerberos: its own permissive license"
+    },
+    {
+      "package": "liblcms2-2",
+      "license": "MIT"
+    },
+    {
+      "package": "libldap2",
+      "license": "OLDAP-2.8"
+    },
+    {
+      "package": "liblerc4",
+      "license": "Apache-2.0"
+    },
+    {
+      "package": "liblz4-1",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "package": "liblzma5",
+      "license": "LicenseRef-public-domain",
+      "note": "xz 5.4"
+    },
+    {
+      "package": "libmanette-0.2-0",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libmd0",
+      "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND LicenseRef-public-domain",
+      "note": "message digests from the BSDs"
+    },
+    {
+      "package": "libmount1",
+      "license": "LGPL-2.1-or-later",
+      "note": "util-linux"
+    },
+    {
+      "package": "libnettle8t64",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "note": "Nettle"
+    },
+    {
+      "package": "libnghttp2-14",
+      "license": "MIT"
+    },
+    {
+      "package": "liborc-0.4-0t64",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "package": "libp11-kit0",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "libpango-1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libpango1.0-dev",
+      "license": "LGPL-2.0-or-later",
+      "note": "owns the libraries' unversioned names"
+    },
+    {
+      "package": "libpangocairo-1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libpangoft2-1.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libpcre2-8-0",
+      "license": "BSD-3-Clause WITH PCRE2-exception"
+    },
+    {
+      "package": "libpixman-1-0",
+      "license": "MIT"
+    },
+    {
+      "package": "libpng16-16t64",
+      "license": "libpng-2.0"
+    },
+    {
+      "package": "libproxy1v5",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libpsl5t64",
+      "license": "MIT"
+    },
+    {
+      "package": "librsvg2-2",
+      "license": "LGPL-2.1-or-later",
+      "note": "built from Rust, with its crates' permissive licenses inside"
+    },
+    {
+      "package": "librsvg2-common",
+      "license": "LGPL-2.1-or-later",
+      "note": "librsvg's loader for gdk-pixbuf"
+    },
+    {
+      "package": "librsvg2-dev",
+      "license": "LGPL-2.1-or-later",
+      "note": "owns the library's unversioned name, librsvg-2.so"
+    },
+    {
+      "package": "librtmp1",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libsasl2-2",
+      "license": "BSD-Attribution-HPND-disclaimer",
+      "note": "Cyrus SASL"
+    },
+    {
+      "package": "libseccomp2",
+      "license": "LGPL-2.1-only"
+    },
+    {
+      "package": "libsecret-1-0",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libselinux1",
+      "license": "LicenseRef-public-domain"
+    },
+    {
+      "package": "libsharpyuv0",
+      "license": "BSD-3-Clause",
+      "note": "WebP's"
+    },
+    {
+      "package": "libsoup-3.0-0",
+      "license": "LGPL-2.0-or-later"
+    },
+    {
+      "package": "libsqlite3-0",
+      "license": "blessing",
+      "note": "SQLite: public domain, with its blessing"
+    },
+    {
+      "package": "libssh-4",
+      "license": "LGPL-2.1-only"
+    },
+    {
+      "package": "libssl3t64",
+      "license": "Apache-2.0",
+      "note": "OpenSSL 3's libcrypto"
+    },
+    {
+      "package": "libsystemd0",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libtasn1-6",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libthai0",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libtiff6",
+      "license": "libtiff"
+    },
+    {
+      "package": "libudev1",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "package": "libunistring5",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later"
+    },
+    {
+      "package": "libunwind8",
+      "license": "MIT"
+    },
+    {
+      "package": "libwayland-cursor0",
+      "license": "MIT"
+    },
+    {
+      "package": "libwayland-egl1",
+      "license": "MIT"
+    },
+    {
+      "package": "libwayland-server0",
+      "license": "MIT"
+    },
+    {
+      "package": "libwebkit2gtk-4.1-0",
+      "license": "LGPL-2.0-or-later AND BSD-2-Clause",
+      "note": "WebKitGTK; it carries third-party code under further permissive licenses"
+    },
+    {
+      "package": "libwebp7",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "libwebpdemux2",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "libwebpmux3",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "libxau6",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxcb-render0",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxcb-shm0",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxcomposite1",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxcursor1",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxdamage1",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxdmcp6",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxext6",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxfixes3",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxi6",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxinerama1",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxkbcommon0",
+      "license": "MIT"
+    },
+    {
+      "package": "libxml2",
+      "license": "MIT"
+    },
+    {
+      "package": "libxrandr2",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxrender1",
+      "license": "MIT",
+      "note": "X.Org's; its MIT-style license"
+    },
+    {
+      "package": "libxslt1.1",
+      "license": "MIT"
+    },
+    {
+      "package": "libzstd1",
+      "license": "BSD-3-Clause OR GPL-2.0-only"
+    }
+  ]
+}

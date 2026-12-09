@@ -1,0 +1,376 @@
+{
+  "note": "Written by hand from the samples in Microsoft's REST reference (see docs/notes/ado-read-api.md), not recorded from a real organization. Real recordings go in fixtures/recorded/ via `pnpm fixtures:record`.",
+  "config": { "projects": ["Phoenix"] },
+  "exchanges": [
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypecategories?api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 7,
+          "value": [
+            { "name": "Epic Category", "referenceName": "Microsoft.EpicCategory", "workItemTypes": [{ "name": "Epic" }] },
+            { "name": "Feature Category", "referenceName": "Microsoft.FeatureCategory", "workItemTypes": [{ "name": "Feature" }] },
+            { "name": "Requirement Category", "referenceName": "Microsoft.RequirementCategory", "workItemTypes": [{ "name": "User Story" }] },
+            { "name": "Task Category", "referenceName": "Microsoft.TaskCategory", "workItemTypes": [{ "name": "Task" }] },
+            { "name": "Bug Category", "referenceName": "Microsoft.BugCategory", "workItemTypes": [{ "name": "Bug" }] },
+            { "name": "Test Case Category", "referenceName": "Microsoft.TestCaseCategory", "workItemTypes": [{ "name": "Test Case" }] },
+            { "name": "Hidden Types Category", "referenceName": "Microsoft.HiddenCategory", "workItemTypes": [{ "name": "Test Plan" }, { "name": "Shared Steps" }] }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Epic/states?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 3, "value": [{ "name": "New", "color": "b2b2b2", "category": "Proposed" }, { "name": "Active", "color": "007acc", "category": "InProgress" }, { "name": "Closed", "color": "339933", "category": "Completed" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Feature/states?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 3, "value": [{ "name": "New", "color": "b2b2b2", "category": "Proposed" }, { "name": "Active", "color": "007acc", "category": "InProgress" }, { "name": "Closed", "color": "339933", "category": "Completed" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/User%20Story/states?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 5, "value": [{ "name": "New", "color": "b2b2b2", "category": "Proposed" }, { "name": "Active", "color": "007acc", "category": "InProgress" }, { "name": "Resolved", "color": "ff9d00", "category": "Resolved" }, { "name": "Closed", "color": "339933", "category": "Completed" }, { "name": "Removed", "color": "ffffff", "category": "Removed" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Task/states?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 3, "value": [{ "name": "New", "color": "b2b2b2", "category": "Proposed" }, { "name": "Active", "color": "007acc", "category": "InProgress" }, { "name": "Closed", "color": "339933", "category": "Completed" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Bug/states?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 4, "value": [{ "name": "New", "color": "b2b2b2", "category": "Proposed" }, { "name": "Active", "color": "007acc", "category": "InProgress" }, { "name": "Resolved", "color": "ff9d00", "category": "Resolved" }, { "name": "Closed", "color": "339933", "category": "Completed" }] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 ORDER BY [System.Id]" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "queryType": "flat",
+          "asOf": "2026-11-06T08:00:00.000Z",
+          "columns": [{ "referenceName": "System.Id", "name": "ID" }],
+          "workItems": [{ "id": 101 }, { "id": 1207 }, { "id": 1208 }, { "id": 1300 }, { "id": 1301 }, { "id": 1400 }, { "id": 1402 }, { "id": 1403 }]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/workitemsbatch?api-version=7.1", "body": { "ids": [101, 1207, 1208, 1300, 1301, 1400, 1402, 1403] } },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 8,
+          "value": [
+            {
+              "id": 101,
+              "rev": 3,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Feature",
+                "System.Title": "Checkout redesign",
+                "System.State": "Active",
+                "System.CreatedDate": "2026-09-01T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-01T09:00:00.000Z",
+                "System.IterationPath": "Phoenix",
+                "Microsoft.VSTS.Common.Priority": 2
+              },
+              "relations": [{ "rel": "System.LinkTypes.Hierarchy-Forward", "url": "https://dev.azure.com/example/_apis/wit/workItems/1207", "attributes": { "isLocked": false, "name": "Child" } }],
+              "url": "https://dev.azure.com/example/_apis/wit/workItems/101"
+            },
+            {
+              "id": 1207,
+              "rev": 7,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "User Story",
+                "System.Title": "Show expected delivery date in the cart",
+                "System.State": "Active",
+                "System.CreatedDate": "2026-09-02T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-02T09:00:00.000Z",
+                "System.Description": "<div><h2>Goal</h2><p>Customers want to <b>know</b> when it arrives, says <a href=\"#\" data-vss-mention=\"version:2.0,abc\">@Priya Shah</a>.</p><ul><li>In the cart</li><li>At checkout</li></ul><table><tr><td>Carrier</td><td>Days</td></tr><tr><td>PostNL</td><td>2</td></tr></table></div>",
+                "System.AssignedTo": { "displayName": "Sanne de Vries", "url": "https://spsprodweu1.vssps.visualstudio.com/x", "id": "11111111-2222-3333-4444-555555555555", "uniqueName": "SANNE@example.com", "imageUrl": "https://dev.azure.com/example/_apis/GraphProfile/x", "descriptor": "aad.abc" },
+                "System.ChangedBy": { "displayName": "Priya Shah", "id": "66666666-7777-8888-9999-000000000000", "uniqueName": "Priya@Example.com", "descriptor": "aad.def" },
+                "System.Tags": "checkout; q4",
+                "System.IterationPath": "Phoenix\\Sprint 12",
+                "System.Parent": 101,
+                "Microsoft.VSTS.Common.Priority": 1,
+                "Microsoft.VSTS.Common.StackRank": 1999700.5,
+                "Microsoft.VSTS.Scheduling.StoryPoints": 5,
+                "Microsoft.VSTS.Scheduling.RemainingWork": 3.5,
+                "Microsoft.VSTS.Scheduling.StartDate": "2026-10-31T23:00:00Z",
+                "Microsoft.VSTS.Scheduling.DueDate": "2026-12-01T10:00:00Z",
+                "Microsoft.VSTS.Scheduling.TargetDate": "2026-07-14T22:00:00Z",
+                "WEF_ABC_Kanban.Column": "Dev",
+                "WEF_ABC_Kanban.Column.Done": false,
+                "WEF_ABC_Kanban.Lane": "Urgent"
+              },
+              "relations": [
+                { "rel": "System.LinkTypes.Hierarchy-Reverse", "url": "https://dev.azure.com/example/_apis/wit/workItems/101", "attributes": { "isLocked": false, "name": "Parent" } },
+                { "rel": "System.LinkTypes.Dependency-Forward", "url": "https://dev.azure.com/example/_apis/wit/workItems/1208", "attributes": { "isLocked": false, "name": "Successor" } },
+                { "rel": "System.LinkTypes.Related", "url": "https://dev.azure.com/example/_apis/wit/workItems/1300", "attributes": { "isLocked": false, "name": "Related", "comment": "same area" } },
+                { "rel": "System.LinkTypes.Duplicate-Reverse", "url": "https://dev.azure.com/example/_apis/wit/workItems/1301", "attributes": { "isLocked": false, "name": "Duplicate Of" } },
+                { "rel": "Hyperlink", "url": "https://example.atlassian.net/browse/SHOP-14", "attributes": { "comment": "Same work in Jira" } },
+                { "rel": "ArtifactLink", "url": "vstfs:///Git/Commit/abc", "attributes": { "name": "Fixed in Commit" } },
+                { "rel": "AttachedFile", "url": "https://dev.azure.com/example/_apis/wit/attachments/abc", "attributes": { "name": "screenshot.png" } },
+                { "rel": "System.LinkTypes.Remote.Related", "url": "https://dev.azure.com/other/_apis/wit/workItems/5", "attributes": { "name": "Remote Related" } },
+                { "rel": "Microsoft.VSTS.Common.Affects-Forward", "url": "https://dev.azure.com/example/_apis/wit/workItems/1402", "attributes": { "name": "Affects" } }
+              ]
+            },
+            {
+              "id": 1208,
+              "rev": 2,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Bug",
+                "System.Title": "Delivery date wrong on Sundays",
+                "System.State": "Resolved",
+                "System.CreatedDate": "2026-09-03T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-03T09:00:00.000Z",
+                "Microsoft.VSTS.TCM.ReproSteps": "<p>Order on a <i>Sunday</i>.</p>",
+                "System.AssignedTo": { "displayName": "Guest User", "uniqueName": "EXAMPLE\\guest" },
+                "System.IterationPath": "Phoenix\\Sprint 12",
+                "Microsoft.VSTS.Common.Priority": 1,
+                "Microsoft.VSTS.Common.BacklogPriority": 12,
+                "WEF_ABC_Kanban.Column": "Done",
+                "WEF_ABC_Kanban.Column.Done": true,
+                "WEF_ABC_Kanban.Lane": ""
+              },
+              "relations": [
+                { "rel": "System.LinkTypes.Dependency-Reverse", "url": "https://dev.azure.com/example/_apis/wit/workItems/1207", "attributes": { "isLocked": false, "name": "Predecessor" } },
+                { "rel": "Microsoft.VSTS.Common.TestedBy-Forward", "url": "https://dev.azure.com/example/_apis/wit/workItems/1400", "attributes": { "isLocked": false, "name": "Tested By" } }
+              ]
+            },
+            {
+              "id": 1300,
+              "rev": 1,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Task",
+                "System.Title": "Call the carrier API",
+                "System.State": "Closed",
+                "System.CreatedDate": "2026-09-04T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-04T09:00:00.000Z",
+                "System.Description": "",
+                "Microsoft.VSTS.Scheduling.RemainingWork": 0
+              },
+              "relations": [
+                { "rel": "System.LinkTypes.Related", "url": "https://dev.azure.com/example/_apis/wit/workItems/1207", "attributes": { "isLocked": false, "name": "Related", "comment": "same area" } }
+              ]
+            },
+            {
+              "id": 1301,
+              "rev": 4,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "User Story",
+                "System.Title": "Old delivery date idea",
+                "System.State": "Removed",
+                "System.CreatedDate": "2026-09-05T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-05T09:00:00.000Z"
+              },
+              "relations": [{ "rel": "System.LinkTypes.Duplicate-Forward", "url": "https://dev.azure.com/example/_apis/wit/workItems/1207", "attributes": { "isLocked": false, "name": "Duplicate" } }]
+            },
+            {
+              "id": 1400,
+              "rev": 1,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Test Case",
+                "System.Title": "Delivery date test",
+                "System.State": "Design",
+                "System.CreatedDate": "2026-09-06T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-05T10:00:00.000Z"
+              },
+              "relations": [{ "rel": "Microsoft.VSTS.Common.TestedBy-Reverse", "url": "https://dev.azure.com/example/_apis/wit/workItems/1208", "attributes": { "isLocked": false, "name": "Tests" } }]
+            },
+            {
+              "id": 1402,
+              "rev": 2,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "User Story",
+                "System.Title": "Written in Markdown",
+                "System.State": "New",
+                "System.CreatedDate": "2026-09-07T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-05T11:00:00.000Z",
+                "System.Description": "## Already **Markdown**\n\n<not a tag>",
+                "WEF_ABC_Kanban.Column": "New"
+              },
+              "multilineFieldsFormat": { "System.Description": "markdown" }
+            },
+            null
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.ChangedDate] > '<since>' ORDER BY [System.Id]" } },
+      "response": {
+        "status": 200,
+        "body": { "queryType": "flat", "asOf": "2026-11-06T08:30:00.000Z", "workItems": [{ "id": 1300 }] }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/workitemsbatch?api-version=7.1", "body": { "ids": [1300] } },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "value": [
+            {
+              "id": 1300,
+              "rev": 2,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Task",
+                "System.Title": "Call the carrier API (renamed)",
+                "System.State": "Active",
+                "System.CreatedDate": "2026-09-04T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-06T08:15:00.000Z",
+                "Microsoft.VSTS.Scheduling.RemainingWork": 2
+              },
+              "relations": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/_apis/wit/workitemsbatch?api-version=7.1", "body": { "ids": [1300] } },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "value": [
+            {
+              "id": 1300,
+              "rev": 1,
+              "fields": {
+                "System.TeamProject": "Phoenix",
+                "System.WorkItemType": "Task",
+                "System.Title": "Call the carrier API",
+                "System.State": "Closed",
+                "System.CreatedDate": "2026-09-04T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-04T09:00:00.000Z"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/_apis/wit/workitemsbatch?api-version=7.1", "body": { "ids": [9999] } },
+      "response": { "status": 200, "body": { "count": 0, "value": [] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/_apis/wit/workitemsbatch?api-version=7.1", "body": { "ids": [7777] } },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "value": [
+            {
+              "id": 7777,
+              "rev": 1,
+              "fields": {
+                "System.TeamProject": "Elsewhere",
+                "System.WorkItemType": "Task",
+                "System.Title": "Moved to a project we don't read",
+                "System.State": "New",
+                "System.CreatedDate": "2026-09-04T07:00:00.000Z",
+                "System.ChangedDate": "2026-11-04T09:00:00.000Z"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/Phoenix%20Team/_apis/work/boards/Stories/cardrulesettings?api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "rules": {
+            "fill": [
+              { "name": "Blocked", "isEnabled": "true", "filter": "[System.Tags] contains 'blocked'", "settings": { "background-color": "#f8d7da", "title-color": "#000000" } }
+            ],
+            "tagStyle": [
+              { "name": "checkout", "isEnabled": "True", "settings": { "background-color": "#FBFD52", "color": "#000000" } },
+              { "name": "old", "isEnabled": "False", "settings": { "background-color": "#cccccc", "color": "#000000" } }
+            ]
+          },
+          "url": "https://dev.azure.com/example/Phoenix/Phoenix%20Team/_apis/work/boards/Stories/cardrulesettings"
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/Phoenix%20Team/_apis/work/boards/Stories?api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "name": "Stories",
+          "isValid": true,
+          "columns": [
+            { "id": "c1", "name": "New", "itemLimit": 0, "stateMappings": { "User Story": "New", "Bug": "New" }, "columnType": "incoming" },
+            { "id": "c2", "name": "Dev", "itemLimit": 5, "stateMappings": { "User Story": "Active", "Bug": "Active" }, "isSplit": true, "columnType": "inProgress" },
+            { "id": "c3", "name": "Done", "itemLimit": 0, "stateMappings": { "User Story": "Closed", "Bug": "Closed" }, "columnType": "outgoing" }
+          ],
+          "rows": [{ "id": "00000000-0000-0000-0000-000000000000", "name": null }, { "id": "r2", "name": "Urgent" }],
+          "fields": {
+            "columnField": { "referenceName": "WEF_ABC_Kanban.Column", "url": "https://dev.azure.com/example/_apis/wit/fields/WEF_ABC_Kanban.Column" },
+            "rowField": { "referenceName": "WEF_ABC_Kanban.Lane" },
+            "doneField": { "referenceName": "WEF_ABC_Kanban.Column.Done" }
+          }
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/Phoenix%20Team/_apis/work/teamsettings/iterations?api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "value": [
+            { "id": "a589a806-bf11-4d4f-a031-c19813331553", "name": "Sprint 12", "path": "Phoenix\\Sprint 12", "attributes": { "startDate": "2026-10-19T00:00:00Z", "finishDate": "2026-11-13T00:00:00Z", "timeFrame": "current" } },
+            { "id": "b589a806-bf11-4d4f-a031-c19813331553", "name": "Sprint 13", "path": "Phoenix\\Sprint 13", "attributes": { "startDate": null, "finishDate": null, "timeFrame": "future" } }
+          ]
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.WorkItemType] = 'User Story' ORDER BY [System.Id]" } },
+      "response": { "status": 200, "body": { "workItems": [{ "id": 1207 }, { "id": 1301 }, { "id": 1402 }] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.WorkItemType] = 'Feature' ORDER BY [System.Id]" } },
+      "response": { "status": 200, "body": { "workItems": [{ "id": 101 }] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.WorkItemType] = 'Bug' ORDER BY [System.Id]" } },
+      "response": { "status": 200, "body": { "workItems": [{ "id": 1208 }] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.WorkItemType] = 'Task' ORDER BY [System.Id]" } },
+      "response": { "status": 200, "body": { "workItems": [{ "id": 1300 }] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Id] > 0 AND [System.WorkItemType] = 'Epic' ORDER BY [System.Id]" } },
+      "response": { "status": 200, "body": { "workItems": [] } }
+    },
+    {
+      "request": { "method": "POST", "path": "/Phoenix/_apis/wit/wiql?timePrecision=true&api-version=7.1", "body": { "query": "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project" } },
+      "response": { "status": 200, "body": { "workItems": [{ "id": 101 }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/User%20Story/fields?api-version=7.1" },
+      "response": { "status": 200, "body": { "value": [{ "referenceName": "System.Title" }, { "referenceName": "Microsoft.VSTS.Scheduling.StoryPoints" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/_apis/projects/Phoenix/teams?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 1, "value": [{ "id": "t1", "name": "Phoenix Team" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/Phoenix%20Team/_apis/work/boards?api-version=7.1" },
+      "response": { "status": 200, "body": { "count": 3, "value": [{ "id": "b1", "name": "Epics" }, { "id": "b2", "name": "Features" }, { "id": "b3", "name": "Stories" }] } }
+    }
+  ]
+}

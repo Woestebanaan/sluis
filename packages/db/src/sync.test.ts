@@ -1,0 +1,460 @@
+import type { Relation, SyncedItem } from "@planner/core";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { linkRowId } from "./mapping";
+import { boards, people, placements, relations, sprints, workItemTypes, workItems, workItemVersions } from "./schema";
+import {
+  countActiveItems,
+  countItemsByType,
+  markMissingRemoved,
+  readRawValues,
+  replacePlacements,
+  saveBoards,
+  saveTypes,
+  upsertSprints,
+  upsertSyncedItems,
+} from "./sync";
+import { readItemAttachments } from "./attachments";
+import { readItemComments } from "./items";
+import { createTestDb } from "./test-support";
+import { safeErrorText, type Db } from "./client";
+
+const NOW = new Date("2026-11-06T10:00:00.000Z");
+
+let db: Db;
+let close: () => Promise<void>;
+
+beforeAll(async () => {
+  ({ db, close } = await createTestDb());
+});
+afterAll(async () => {
+  await close();
+});
+beforeEach(async () => {
+  await db.execute(sql`TRUNCATE work_items, relations, people, sprints, boards, placements, work_item_types CASCADE`);
+});
+
+function synced(id: string, overrides: Partial<SyncedItem["workItem"]> & { revision?: string; relations?: Relation[]; raw?: unknown; people?: SyncedItem["people"]; sprints?: SyncedItem["sprints"] } = {}): SyncedItem {
+  const { revision, relations: links, raw, people: persons, sprints: sprintList, ...item } = overrides;
+  return {
+    workItem: {
+      id,
+      kind: "task",
+      title: `Title of ${id}`,
+      status: "todo",
+      labels: [],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      source: { system: "jira", project: "SHOP", externalId: id.split(":")[1] ?? id, url: `https://x/${id}`, type: "Task", state: "To Do", revision: revision ?? "r1" },
+      ...item,
+    },
+    relations: links ?? [],
+    raw: raw ?? { id },
+    people: persons ?? [],
+    sprints: sprintList ?? [],
+  };
+}
+
+const link = (from: string, to: string, type: Relation["type"] = "blocks"): Relation => ({
+  from,
+  to,
+  type,
+  source: { system: "jira", rawType: "Blocks", linkId: "1" },
+});
+
+const item = async (id: string) => (await db.select().from(workItems).where(eq(workItems.id, id)))[0];
+const versions = (id: string) => db.select().from(workItemVersions).where(eq(workItemVersions.itemId, id));
+const links = () => db.select().from(relations);
+
+describe("what a read stored, for notifications", () => {
+  const comment = (itemId: string, id: string, author = "priya@example.com") => ({
+    id: `${itemId}/${id}`,
+    itemId,
+    author: { id: author, name: "Priya Shah" },
+    body: `Comment ${id}`,
+    createdAt: "2026-11-06T09:00:00.000Z",
+  });
+
+  it("says an item is new, and who it was assigned to before", async () => {
+    const first = await upsertSyncedItems(db, [synced("ado:1", { assignee: { id: "sanne@example.com", name: "Sanne" } })], NOW);
+    expect(first.observations).toEqual([{ itemId: "ado:1", isNew: true, assigneeBefore: null, newComments: [] }]);
+
+    const second = await upsertSyncedItems(db, [synced("ado:1", { revision: "r2", assignee: { id: "me@example.com", name: "Me" } })], NOW);
+    expect(second.observations).toEqual([{ itemId: "ado:1", isNew: false, assigneeBefore: "sanne@example.com", newComments: [] }]);
+  });
+
+  it("names the comments it hadn't stored, and none for a read without comments", async () => {
+    await upsertSyncedItems(db, [{ ...synced("ado:2"), comments: [comment("ado:2", "1")] }], NOW);
+    const again = await upsertSyncedItems(db, [{ ...synced("ado:2", { revision: "r2" }), comments: [comment("ado:2", "1"), comment("ado:2", "2")] }], NOW);
+    expect(again.observations[0]?.newComments.map((entry) => entry.id)).toEqual(["ado:2/2"]);
+
+    const without = await upsertSyncedItems(db, [synced("ado:2", { revision: "r3" })], NOW);
+    expect(without.observations[0]?.newComments).toEqual([]);
+    expect((await readItemComments(db, "ado:2")).map((entry) => entry.id)).toEqual(["ado:2/1", "ado:2/2"]);
+  });
+});
+
+describe("upsertSyncedItems", () => {
+  it("does nothing for an empty page", async () => {
+    await expect(upsertSyncedItems(db, [], NOW)).resolves.toEqual({ changedIds: [], staleIds: [], observations: [] });
+  });
+
+  it("inserts new items with a first version", async () => {
+    const result = await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    expect(result.changedIds).toEqual(["jira:A-1"]);
+    expect(await item("jira:A-1")).toMatchObject({ title: "Title of jira:A-1", syncedAt: NOW, removedAt: null });
+    expect(await versions("jira:A-1")).toMatchObject([{ revision: "r1", validTo: null }]);
+  });
+
+  it("closes the old version and opens a new one for a new revision", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    const result = await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", title: "New" })], NOW);
+    expect(result.changedIds).toEqual(["jira:A-1"]);
+    expect((await item("jira:A-1"))?.title).toBe("New");
+
+    const rows = (await versions("jira:A-1")).sort((a, b) => a.revision.localeCompare(b.revision));
+    expect(rows.map((row) => [row.revision, row.validTo?.toISOString() ?? null])).toEqual([
+      ["r1", "2026-11-02T00:00:00.000Z"],
+      ["r2", null],
+    ]);
+    expect((rows[1]?.data as { title: string }).title).toBe("New");
+  });
+
+  it("adds no version when the revision is the same, as when a poll overlaps", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    const result = await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    expect(result.changedIds).toEqual([]);
+    expect(await versions("jira:A-1")).toHaveLength(1);
+  });
+
+  it("stores planning dates as days, and clears one the tool no longer has", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { startDate: "2026-11-09", endDate: "2026-11-20" })], NOW);
+    expect(await item("jira:A-1")).toMatchObject({ startDate: "2026-11-09", endDate: "2026-11-20" });
+    await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", endDate: "2026-11-27" })], NOW);
+    expect(await item("jira:A-1")).toMatchObject({ startDate: null, endDate: "2026-11-27" });
+  });
+
+  it("gives a revision stored before the app read dates its dates, without a new version", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2")], NOW);
+    const result = await upsertSyncedItems(db, [synced("jira:A-1", { endDate: "2026-11-20" }), synced("jira:A-2")], NOW);
+    expect(result.changedIds).toEqual([]);
+    const stored = await versions("jira:A-1");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data).toMatchObject({ id: "jira:A-1", title: "Title of jira:A-1", endDate: "2026-11-20" });
+    expect((await versions("jira:A-2"))[0]?.data).not.toHaveProperty("endDate");
+  });
+
+  it("still refreshes the row when only our mapping changed", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { kind: "task" })], NOW);
+    const later = new Date("2026-11-07T00:00:00.000Z");
+    await upsertSyncedItems(db, [synced("jira:A-1", { kind: "bug" })], later);
+    expect(await item("jira:A-1")).toMatchObject({ kind: "bug", syncedAt: later });
+    expect(await versions("jira:A-1")).toHaveLength(1);
+  });
+
+  it("won't let a slow read overwrite something newer", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", title: "Newer" })], NOW);
+    const result = await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r1", updatedAt: "2026-11-01T00:00:00.000Z", title: "Older", relations: [link("jira:A-1", "jira:A-2")] })], NOW);
+    expect(result).toEqual({ changedIds: [], staleIds: ["jira:A-1"], observations: [] });
+    expect((await item("jira:A-1"))?.title).toBe("Newer");
+    expect(await links()).toEqual([]);
+  });
+
+  it("keeps the newest when one item appears twice in a page", async () => {
+    await upsertSyncedItems(
+      db,
+      [
+        synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", title: "Newer" }),
+        synced("jira:A-1", { revision: "r1", updatedAt: "2026-11-01T00:00:00.000Z", title: "Older" }),
+      ],
+      NOW,
+    );
+    expect((await item("jira:A-1"))?.title).toBe("Newer");
+  });
+
+  it("clears the removed mark when an item comes back", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    await markMissingRemoved(db, { source: "jira", project: "SHOP", seenIds: new Set(), now: NOW });
+    expect((await item("jira:A-1"))?.removedAt).toEqual(NOW);
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    expect(await item("jira:A-1")).toMatchObject({ removedAt: null, status: "todo" });
+  });
+
+  it("handles more rows than fit in one statement", async () => {
+    const many = Array.from({ length: 1200 }, (_, i) => synced(`jira:A-${i}`));
+    const result = await upsertSyncedItems(db, many, NOW);
+    expect(result.changedIds).toHaveLength(1200);
+    await expect(countActiveItems(db, "jira", "SHOP")).resolves.toBe(1200);
+  });
+});
+
+describe("attachments", () => {
+  const file = (itemId: string, id: string, name: string, createdAt?: string) => ({
+    id: `${itemId}/${id}`,
+    itemId,
+    name,
+    size: 1_024,
+    url: `https://example.atlassian.net/rest/api/3/attachment/content/${id}`,
+    ...(createdAt ? { createdAt } : {}),
+  });
+
+  it("replace an item's files when the read has them, and stay when it doesn't", async () => {
+    const first = { ...synced("jira:SHOP-1"), attachments: [file("jira:SHOP-1", "2", "b.png", "2026-11-02T10:00:00.000Z"), file("jira:SHOP-1", "1", "a.pdf", "2026-11-01T10:00:00.000Z")] };
+    await upsertSyncedItems(db, [first], NOW);
+    expect((await readItemAttachments(db, "jira:SHOP-1")).map((one) => one.name)).toEqual(["a.pdf", "b.png"]);
+
+    await upsertSyncedItems(db, [synced("jira:SHOP-1", { revision: "r2", updatedAt: "2026-11-03T00:00:00.000Z" })], NOW);
+    expect(await readItemAttachments(db, "jira:SHOP-1")).toHaveLength(2);
+
+    // One deleted in the tool goes; one without a date comes first.
+    const later = { ...synced("jira:SHOP-1", { revision: "r3", updatedAt: "2026-11-04T00:00:00.000Z" }), attachments: [file("jira:SHOP-1", "2", "b.png", "2026-11-02T10:00:00.000Z"), file("jira:SHOP-1", "3", "c.txt")] };
+    await upsertSyncedItems(db, [later], NOW);
+    expect(await readItemAttachments(db, "jira:SHOP-1")).toEqual([
+      { id: "jira:SHOP-1/3", itemId: "jira:SHOP-1", name: "c.txt", size: 1_024, url: "https://example.atlassian.net/rest/api/3/attachment/content/3" },
+      { id: "jira:SHOP-1/2", itemId: "jira:SHOP-1", name: "b.png", size: 1_024, url: "https://example.atlassian.net/rest/api/3/attachment/content/2", createdAt: "2026-11-02T10:00:00.000Z" },
+    ]);
+  });
+
+  it("go with their item when it's forgotten", async () => {
+    await upsertSyncedItems(db, [{ ...synced("jira:SHOP-2"), attachments: [file("jira:SHOP-2", "1", "a.pdf")] }], NOW);
+    await db.delete(workItems).where(eq(workItems.id, "jira:SHOP-2"));
+    expect(await readItemAttachments(db, "jira:SHOP-2")).toEqual([]);
+  });
+});
+
+describe("comments", () => {
+  const comment = (itemId: string, id: string, body: string, createdAt: string) => ({ id: `${itemId}/${id}`, itemId, author: { id: "sanne@example.com", name: "Sanne de Vries" }, body, createdAt });
+
+  it("replaces an item's discussion when the read has it, and keeps it when it doesn't", async () => {
+    const first = { ...synced("jira:SHOP-1"), comments: [comment("jira:SHOP-1", "1", "One", "2026-11-01T10:00:00.000Z"), comment("jira:SHOP-1", "2", "Two", "2026-11-02T10:00:00.000Z")] };
+    await upsertSyncedItems(db, [first], NOW);
+    expect((await readItemComments(db, "jira:SHOP-1")).map((one) => one.body)).toEqual(["One", "Two"]);
+    expect((await readItemComments(db, "jira:SHOP-1", 1)).map((one) => one.body)).toEqual(["Two"]);
+
+    // Read without its comments: what's stored stays.
+    await upsertSyncedItems(db, [synced("jira:SHOP-1", { revision: "r2", updatedAt: "2026-11-03T00:00:00.000Z" })], NOW);
+    expect(await readItemComments(db, "jira:SHOP-1")).toHaveLength(2);
+
+    // Read with them: one deleted in the tool goes, a new one comes.
+    const later = { ...synced("jira:SHOP-1", { revision: "r3", updatedAt: "2026-11-04T00:00:00.000Z" }), comments: [comment("jira:SHOP-1", "2", "Two", "2026-11-02T10:00:00.000Z"), comment("jira:SHOP-1", "3", "Three", "2026-11-04T10:00:00.000Z")] };
+    await upsertSyncedItems(db, [later], NOW);
+    expect(await readItemComments(db, "jira:SHOP-1")).toEqual([
+      { id: "jira:SHOP-1/2", itemId: "jira:SHOP-1", author: { id: "sanne@example.com", name: "Sanne de Vries" }, body: "Two", createdAt: "2026-11-02T10:00:00.000Z" },
+      { id: "jira:SHOP-1/3", itemId: "jira:SHOP-1", author: { id: "sanne@example.com", name: "Sanne de Vries" }, body: "Three", createdAt: "2026-11-04T10:00:00.000Z" },
+    ]);
+  });
+
+  it("go with their item when it's forgotten", async () => {
+    await upsertSyncedItems(db, [{ ...synced("jira:SHOP-2"), comments: [comment("jira:SHOP-2", "1", "One", "2026-11-01T10:00:00.000Z")] }], NOW);
+    await db.delete(workItems).where(eq(workItems.id, "jira:SHOP-2"));
+    expect(await readItemComments(db, "jira:SHOP-2")).toEqual([]);
+  });
+});
+
+describe("links", () => {
+  it("stores a link reported by both ends once", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [link("jira:A-1", "jira:A-2")] }), synced("jira:A-2", { relations: [link("jira:A-1", "jira:A-2")] })], NOW);
+    expect(await links()).toHaveLength(1);
+  });
+
+  it("removes a link the item no longer reports", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [link("jira:A-1", "jira:A-2"), link("jira:A-1", "jira:A-3")] })], NOW);
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [link("jira:A-1", "jira:A-3")] })], NOW);
+    expect((await links()).map((row) => row.toId)).toEqual(["jira:A-3"]);
+  });
+
+  it("removes it when either end stops reporting it, whichever end that is", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [link("jira:A-1", "jira:A-2")] })], NOW);
+    await upsertSyncedItems(db, [synced("jira:A-2", { relations: [] })], NOW);
+    expect(await links()).toEqual([]);
+  });
+
+  it("adds a link when only the edited end is read, as Azure DevOps leaves the other end's revision alone", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2")], NOW);
+    await upsertSyncedItems(db, [synced("jira:A-2", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", relations: [link("jira:A-1", "jira:A-2")] })], NOW);
+    expect((await links()).map((row) => `${row.fromId}>${row.toId}`)).toEqual(["jira:A-1>jira:A-2"]);
+    expect((await item("jira:A-1"))?.revision).toBe("r1");
+  });
+
+  it("leaves the other tool's links alone", async () => {
+    const other: Relation = { from: "jira:A-1", to: "ado:9", type: "relates", source: { system: "azure-devops", rawType: "Related" } };
+    await db.insert(relations).values({ id: linkRowId(other), fromId: other.from, toId: other.to, type: other.type, sourceSystem: "azure-devops", rawType: "Related" });
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [] })], NOW);
+    expect(await links()).toHaveLength(1);
+  });
+
+  it("stores links to items we don't hold, such as in a project we don't read", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [link("jira:A-1", "jira:OTHER-5")] })], NOW);
+    expect((await links())[0]?.toId).toBe("jira:OTHER-5");
+  });
+
+  it("keeps the comment and link id", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { relations: [{ ...link("jira:A-1", "jira:A-2"), comment: "because" }] })], NOW);
+    expect((await links())[0]).toMatchObject({ comment: "because", linkId: "1", rawType: "Blocks" });
+  });
+});
+
+describe("people", () => {
+  it("merges the same email seen in both tools", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] })], NOW);
+    await upsertSyncedItems(db, [synced("jira:A-2", { people: [{ id: "s@example.com", name: "Sanne V", adoUniqueName: "s@example.com" }] })], NOW);
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne V", jiraAccountId: "acc", adoUniqueName: "s@example.com" }]);
+  });
+
+  it("merges sightings of one person within a page", async () => {
+    await upsertSyncedItems(
+      db,
+      [synced("jira:A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] }), synced("jira:A-2", { people: [{ id: "s@example.com", name: "Sanne", adoUniqueName: "x" }] })],
+      NOW,
+    );
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc", adoUniqueName: "x" }]);
+  });
+});
+
+describe("sprints", () => {
+  it("doesn't blank a sprint's dates when an item only knows its name", async () => {
+    await upsertSprints(db, [{ id: "ado:P\\S1", source: "azure-devops", name: "S1", start: "2026-10-01T00:00:00.000Z", end: "2026-10-14T00:00:00.000Z", state: "active" }]);
+    await upsertSyncedItems(db, [synced("jira:A-1", { sprints: [{ id: "ado:P\\S1", source: "azure-devops", name: "S1" }] })], NOW);
+    expect((await db.select().from(sprints))[0]).toMatchObject({ start: new Date("2026-10-01T00:00:00.000Z"), state: "active" });
+  });
+});
+
+describe("markMissingRemoved", () => {
+  it("marks only what wasn't seen, in this project and tool", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2")], NOW);
+    await upsertSyncedItems(db, [synced("jira:B-1", { source: { system: "jira", project: "OTHER", externalId: "B-1", url: "https://x", type: "Task", state: "To Do", revision: "r1" } })], NOW);
+    const removed = await markMissingRemoved(db, { source: "jira", project: "SHOP", seenIds: new Set(["jira:A-1"]), now: NOW });
+    expect(removed).toEqual(["jira:A-2"]);
+    expect(await item("jira:A-2")).toMatchObject({ status: "removed", removedAt: NOW });
+    expect((await item("jira:B-1"))?.removedAt).toBeNull();
+  });
+
+  it("doesn't mark something twice, which would lose when it was removed", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    await markMissingRemoved(db, { source: "jira", project: "SHOP", seenIds: new Set(), now: NOW });
+    const later = new Date("2026-11-07T00:00:00.000Z");
+    await expect(markMissingRemoved(db, { source: "jira", project: "SHOP", seenIds: new Set(), now: later })).resolves.toEqual([]);
+    expect((await item("jira:A-1"))?.removedAt).toEqual(NOW);
+  });
+});
+
+describe("counting", () => {
+  it("counts per type, leaving out what's gone from the tool but keeping Azure DevOps' Removed state", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2"), synced("jira:A-3", { status: "removed" })], NOW);
+    await markMissingRemoved(db, { source: "jira", project: "SHOP", seenIds: new Set(["jira:A-1", "jira:A-3"]), now: NOW });
+    await expect(countItemsByType(db, "jira", "SHOP")).resolves.toEqual({ Task: 2 });
+    await expect(countActiveItems(db, "jira", "SHOP")).resolves.toBe(2);
+  });
+});
+
+describe("types", () => {
+  const type = (name: string, project = "SHOP") => ({ source: "jira" as const, project, name, kind: "story" as const, states: [] });
+
+  it("replaces a project's types, and leaves projects not in the list alone", async () => {
+    await saveTypes(db, [type("Old"), type("Keep", "OTHER")]);
+    await saveTypes(db, [type("New")]);
+    expect((await db.select().from(workItemTypes)).map((row) => row.name).sort()).toEqual(["Keep", "New"]);
+  });
+
+  it("does nothing for an empty list", async () => {
+    await saveTypes(db, [type("Old")]);
+    await saveTypes(db, []);
+    expect(await db.select().from(workItemTypes)).toHaveLength(1);
+  });
+});
+
+describe("boards and placements", () => {
+  const board = (id: string) => ({
+    id,
+    source: "jira" as const,
+    name: id,
+    config: { tool: "jira" as const, type: "scrum", projects: ["SHOP"], columns: [] },
+  });
+
+  it("deletes boards not in a complete list, and their placements", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    await saveBoards(db, "jira", [board("jira:1"), board("jira:2")], { complete: true });
+    await replacePlacements(db, "jira:2", [{ itemId: "jira:A-1", boardId: "jira:2", column: "To Do" }]);
+    await saveBoards(db, "jira", [board("jira:1")], { complete: true });
+    expect((await db.select().from(boards)).map((row) => row.id)).toEqual(["jira:1"]);
+    expect(await db.select().from(placements)).toEqual([]);
+  });
+
+  it("deletes every board when a complete list is empty", async () => {
+    await saveBoards(db, "jira", [board("jira:1")], { complete: true });
+    await saveBoards(db, "jira", [], { complete: true });
+    expect(await db.select().from(boards)).toEqual([]);
+  });
+
+  it("deletes nothing from an incomplete list", async () => {
+    await saveBoards(db, "jira", [board("jira:1"), board("jira:2")], { complete: true });
+    await saveBoards(db, "jira", [board("jira:1")], { complete: false });
+    expect(await db.select().from(boards)).toHaveLength(2);
+  });
+
+  it("leaves the other tool's boards alone", async () => {
+    await saveBoards(db, "azure-devops", [{ ...board("ado:x"), source: "azure-devops" }], { complete: true });
+    await saveBoards(db, "jira", [], { complete: true });
+    expect(await db.select().from(boards)).toHaveLength(1);
+  });
+
+  it("replaces a board's placements as a whole, storing the done half", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2")], NOW);
+    await saveBoards(db, "jira", [board("jira:1")], { complete: true });
+    await replacePlacements(db, "jira:1", [{ itemId: "jira:A-1", boardId: "jira:1", column: "To Do" }]);
+    await replacePlacements(db, "jira:1", [{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev", doneHalf: true }]);
+    expect(await db.select().from(placements)).toEqual([{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev", doneHalf: true }]);
+  });
+});
+
+describe("safeErrorText", () => {
+  it("keeps what Postgres said and drops the query's parameters, which hold item content", async () => {
+    const failure = await upsertSyncedItems(db, [synced("jira:A-1", { title: "private customer text", kind: "task", createdAt: "not a date" })], NOW).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // Whichever step refuses it, the text must not carry the content.
+    expect(safeErrorText(failure)).not.toContain("private customer text");
+
+    const query = await db.execute(sql`SELECT ${"private customer text"}::text FROM no_such_table`).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(query).toBeInstanceOf(Error);
+    expect((query as Error).message).toContain("private customer text");
+    const text = safeErrorText(query);
+    expect(text).not.toContain("private customer text");
+    expect(text).toContain("no_such_table");
+    expect(text).toContain("sluis runs its migrations when it starts");
+  });
+
+  it("leaves other errors as they are", () => {
+    expect(safeErrorText(new Error("Jira rejected JIRA_READ_TOKEN"))).toBe("Jira rejected JIRA_READ_TOKEN");
+    expect(safeErrorText("just text")).toBe("just text");
+  });
+});
+
+describe("readRawValues", () => {
+  it("reads nested values, including keys with dots in them", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { raw: { fields: { status: { id: "3" }, "WEF_A_Kanban.Column": "Dev", "WEF_A_Kanban.Column.Done": true } } })], NOW);
+    const rows = await readRawValues(db, {
+      source: "jira",
+      paths: { status: ["fields", "status", "id"], column: ["fields", "WEF_A_Kanban.Column"], done: ["fields", "WEF_A_Kanban.Column.Done"], absent: ["fields", "nope"] },
+    });
+    expect(rows).toEqual([{ id: "jira:A-1", values: { status: "3", column: "Dev", done: "true", absent: null } }]);
+  });
+
+  it("limits to projects, and leaves out removed items", async () => {
+    await upsertSyncedItems(
+      db,
+      [
+        synced("jira:A-1"),
+        synced("jira:A-2", { status: "removed" }),
+        synced("jira:B-1", { source: { system: "jira", project: "OTHER", externalId: "B-1", url: "https://x", type: "Task", state: "To Do", revision: "r1" } }),
+      ],
+      NOW,
+    );
+    const rows = await readRawValues(db, { source: "jira", projects: ["SHOP"], paths: { id: ["id"] } });
+    expect(rows.map((row) => row.id)).toEqual(["jira:A-1"]);
+  });
+});

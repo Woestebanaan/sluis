@@ -1,0 +1,104 @@
+# PLAN.md M27, step 7: the Windows installer, built on GitHub's own runners (Ubuntu 24.04, x86_64)
+# by cross-compiling, the way Tauri describes for Linux (docs/notes/desktop.md, "Windows, built on
+# Linux"). release.yml calls it for a version's tag (PLAN.md M27, step 9e), and it runs by hand from
+# the Actions tab ("Run workflow"), which is how it's tried without a release. The installer and
+# its update signature are kept with the run, for 30 days; a release takes them from there.
+#
+# cargo-xwin fetches Microsoft's C runtime and Windows SDK, and using it accepts Microsoft's
+# license terms for them (https://go.microsoft.com/fwlink/?LinkId=2086102). Accepted for building
+# sluis on 2026-12-08. They're build tools, as Apple's are for the Mac's build: what sluis is
+# built from is held to hard rule 5 by the license check.
+name: Windows installer
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The versions the Mac's build uses (README step 15), and cargo-xwin's as build.mjs names it.
+      RUST_VERSION: "1.100.1"
+      TAURI_CLI_VERSION: "2.12.6"
+      CARGO_XWIN_VERSION: "0.24.2"
+      XWIN_CACHE_DIR: ${{ github.workspace }}/.xwin-cache
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - name: Tools for building a Windows program on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis clang lld llvm unzip
+          # lld-link and llvm-rc go by these names only in LLVM's own folder. cargo-xwin makes
+          # clang-cl itself, from clang.
+          ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1 >> "$GITHUB_PATH"
+
+      - name: Rust, with Windows as a target
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION" --target x86_64-pc-windows-msvc
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # Restored here and saved at the end even when the build fails: building Tauri's command line
+      # and cargo-xwin takes about a quarter of an hour.
+      - name: What's slow to fetch or build, from earlier runs
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-xwin
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ${{ env.XWIN_CACHE_DIR }}
+          key: windows-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-${{ env.CARGO_XWIN_VERSION }}-${{ hashFiles('apps/desktop/shell/src-tauri/Cargo.lock') }}
+          restore-keys: windows-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-${{ env.CARGO_XWIN_VERSION }}-
+
+      # Built the first time, then from the cache: cargo install skips a version it already has.
+      - name: Tauri's command line and cargo-xwin
+        run: |
+          cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+          cargo install cargo-xwin --version "$CARGO_XWIN_VERSION" --locked
+
+      # The update key (README step 16; PLAN.md M27, step 9b): Tauri signs each update with it,
+      # and build.mjs refuses to build without it. Only this step gets it, and build.mjs hands it
+      # to Tauri alone. A tag (through release.yml) or a run by hand starts this workflow, never a
+      # pull request.
+      - run: pnpm desktop:app windows
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Keep what's slow to fetch or build for later runs
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-xwin
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ${{ env.XWIN_CACHE_DIR }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sluis-windows-installer
+          path: |
+            apps/desktop/shell/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+            apps/desktop/shell/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+          retention-days: 30

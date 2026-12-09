@@ -1,0 +1,381 @@
+/**
+ * The whole backend in one process (PLAN.md milestone 25, the desktop app): the api's public
+ * routes, the agent's internal port, the worker's jobs and the web build, on a database in a
+ * folder, with no server of any kind around it. Everything listens on 127.0.0.1, and
+ * the app answers only what carries the key made at this start (key.ts).
+ *
+ * The parts are put together here: createPublicApp and createInternalApp
+ * (apps/api), startWorker (apps/worker), pg-boss on the same PGlite as everything else. The
+ * agent is a second process (agent-process.ts).
+ *
+ * It applies changes (milestone 26; CLAUDE.md, hard rules 1 and 2): the writers come from the
+ * api's apply path and follow the settings page, and only the public port, behind this run's
+ * key, has the applier. The write tokens' key goes to that port alone: the jobs and the
+ * agent's port get the other one, so nothing in the background can open a write token. This is
+ * the only file of apps/desktop that may import the apply path (.dependency-cruiser.cjs,
+ * "desktop-apply-only-where-the-app-is-built"). On sample data (CONNECTORS_MODE=fixtures)
+ * changes go to pretend tools in memory, as in local development.
+ *
+ * Settings' Reset (milestone 26, "Reset") starts it again: the run that answers stops, its jobs
+ * finished, and the next one clears what was picked before anything opens, then starts on the
+ * same address with the same key, so the window carries on. Nothing in a reset reaches a tool.
+ *
+ * GET /api/version is the desktop app's own: the version that runs and the one that opened the
+ * folder before this start, for the page's What's new (M27, step 9d).
+ *
+ * A run stops in this order: no new change is taken and the changes under way finish (an apply
+ * among them, writes.ts; M27, step 9c), the agent stops, the ports close, the jobs finish, and
+ * the database closes. The same for quitting, a restart for an update, and a reset.
+ */
+import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { serve, type ServerType } from "@hono/node-server";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, type AppVersion, type ResetRequest } from "@planner/core";
+import { resetData, safeErrorText, type Db } from "@planner/db";
+import { log, type Meter, type Tracer } from "@planner/telemetry";
+import { Hono } from "hono";
+import { fromPglite, PgBoss } from "pg-boss";
+import { createPublicApp } from "../../api/src/app";
+import { createApplier } from "../../api/src/apply/applier";
+import { writersFromSettings } from "../../api/src/apply/writers";
+import type { ApiEnv } from "../../api/src/env";
+import { createEventHub } from "../../api/src/events";
+import { createInternalApp } from "../../api/src/internal";
+import { jobsOn } from "../../api/src/jobs";
+import { requireSameOrigin } from "../../api/src/origin";
+import { bringMappingFile } from "../../worker/src/mapping-file";
+import { startWorker } from "../../worker/src/worker";
+import { startAgent, type AgentProcess } from "./agent-process";
+import { openFolderDatabase } from "./database";
+import type { DesktopEnv } from "./env";
+import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
+import { addressWithKey, makeKey, requireKey } from "./key";
+import { PACKAGED, resources } from "./resources";
+import { agentRoutes, requireOwnHost, webRoutes } from "./web";
+import { trackWrites } from "./writes";
+
+const HOST = "127.0.0.1";
+/** Long enough for the jobs a sync starts (cards, drafts, tags) to have written what they write. */
+const TIDY_AFTER_SYNC_MS = 5_000;
+const TIDY_AFTER_START_MS = 15_000;
+/** Long enough for the answer to a reset to reach the page: stopping closes every connection. */
+const RESET_AFTER_MS = 250;
+/**
+ * How long a stop waits for the changes under way: an apply of many drafts talks to a tool for
+ * each. The shell waits for all of a stop, this and the jobs' 30 s (apps/worker's stop) included
+ * (STOP_TIMEOUT in apps/desktop/shell/src-tauri/src/main.rs).
+ */
+const CHANGES_DEADLINE_MS = 30_000;
+
+export interface DesktopOptions extends DesktopEnv {
+  // DesktopEnv's `key` is the one whoever starts sluis made (SLUIS_KEY). Without it, one is made here.
+  /** How the readers run: CONNECTORS_MODE and SYNC_DONE_DAYS. Nothing else of the environment is used. */
+  env: Record<string, string | undefined>;
+  telemetry: { tracer: Tracer; meter: Meter };
+  /** A reset that couldn't start sluis again: nothing answers any more. Without it, that's only logged. */
+  onFailure?: (error: unknown) => void;
+}
+
+export interface RunningDesktop {
+  /** Where the app is. It answers only what carries `key`. A reset keeps it. */
+  readonly url: string;
+  /** This process's key: the one that was given, or the one made at the start. A reset keeps it. */
+  readonly key: string;
+  /** The address that opens the app: `url` with the key, which the first answer trades for a cookie. */
+  readonly openUrl: string;
+  /** The agent's way in, the run's own: on another port after a reset when INTERNAL_PORT is 0. */
+  readonly internalUrl: string;
+  /** The database of the run that answers now. A reset closes it and opens it again. */
+  readonly db: Db;
+  /** Which run answers (GET /api/reset): a reset ends one and starts the next. */
+  readonly run: string;
+  /** Stops the agent, lets running jobs finish, closes the database and gives the folder back. Waits for a reset under way. */
+  stop(): Promise<void>;
+}
+
+/** One run: from taking the folder to giving it back. */
+interface Run {
+  id: string;
+  url: string;
+  port: number;
+  internalUrl: string;
+  db: Db;
+  /** The version that opened the folder before this process started it, for What's new. */
+  lastOpenedBy: string | undefined;
+  stop(): Promise<void>;
+}
+
+/** How a run starts: on this address with this key, after a reset the run before was asked for. */
+interface RunStart {
+  key: string;
+  port: number;
+  reset?: ResetRequest;
+  /**
+   * After a reset, the version the first run found had opened the folder before: by now the
+   * folder says this one did, and What's new still goes by what came before this process.
+   */
+  lastOpenedBy?: string | undefined;
+  /** What the page's Reset calls: ends this run and starts the next. False while one is under way. */
+  onReset(request: ResetRequest): boolean;
+}
+
+/** Listens on 127.0.0.1, or says plainly that the port is taken. Port 0 takes any free one. */
+function listen(app: Hono, port: number, variable: string): Promise<{ server: ServerType; port: number }> {
+  return new Promise((resolve, reject) => {
+    const server = serve({ fetch: app.fetch, port, hostname: HOST }, () => resolve({ server, port: (server.address() as AddressInfo).port }));
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      reject(error.code === "EADDRINUSE" ? new Error(`Port ${port} is already in use. Stop whatever is using it, or set ${variable} to another port.`, { cause: error }) : error);
+    });
+  });
+}
+
+const closeServer = (server: ServerType) =>
+  new Promise<void>((resolve) => {
+    // Event streams never end by themselves.
+    if ("closeAllConnections" in server) server.closeAllConnections();
+    server.close(() => resolve());
+  });
+
+export async function startDesktop(options: DesktopOptions): Promise<RunningDesktop> {
+  const key = options.key ?? makeKey();
+  let stopped = false;
+  let resetting: Promise<void> | undefined;
+  // Set before anything can ask for a reset: the first run's routes answer only once it's started.
+  let run: Run | undefined;
+
+  const reset = (request: ResetRequest): boolean => {
+    const before = run;
+    if (!before || resetting || stopped) return false;
+    resetting = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, RESET_AFTER_MS));
+      log.info("Stopping for the reset: finishing running jobs, then closing the database.");
+      await before.stop();
+      if (stopped) return;
+      run = await startRun(options, { key, port: before.port, reset: request, lastOpenedBy: before.lastOpenedBy, onReset: reset });
+      log.info(`sluis started again after the reset, at ${run.url}.`);
+    })()
+      .catch((error: unknown) => {
+        log.error(`The reset stopped sluis, and it couldn't start again: ${safeErrorText(error)} Start sluis again, then look whether what was picked is gone, and reset again if it isn't.`);
+        options.onFailure?.(error);
+      })
+      .finally(() => {
+        resetting = undefined;
+      });
+    return true;
+  };
+
+  const first = await startRun(options, { key, port: options.port, onReset: reset });
+  run = first;
+  const current = () => run ?? first;
+  return {
+    get url() {
+      return current().url;
+    },
+    key,
+    get openUrl() {
+      return addressWithKey(current().url, key);
+    },
+    get internalUrl() {
+      return current().internalUrl;
+    },
+    get db() {
+      return current().db;
+    },
+    get run() {
+      return current().id;
+    },
+    stop: async () => {
+      stopped = true;
+      await resetting;
+      await current().stop();
+    },
+  };
+}
+
+/** Everything of one run, on the folder's database. A reset the run before was asked for is done first, while nothing else has the folder. */
+async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> {
+  const { tracer, meter } = options.telemetry;
+  // What was opened, to close again in reverse: at the end, or when starting fails halfway.
+  const opened: (() => Promise<void> | void)[] = [];
+  const closeAll = async () => {
+    for (const close of opened.reverse()) {
+      await Promise.resolve()
+        .then(close)
+        .catch((error: unknown) => log.warn(`While stopping: ${safeErrorText(error)}`));
+    }
+    opened.length = 0;
+  };
+
+  try {
+    opened.push(lockFolder(options.folder));
+    if (start.reset?.kind === "factory") {
+      emptyFolder(options.folder);
+      log.info(`Factory reset: ${options.folder} is as on the first start.`);
+    }
+    // A copy beside the folder first when this version is about to change the database, and no
+    // database a newer sluis changed (M27, step 9a).
+    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources);
+    opened.push(() => database.close());
+    const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
+    if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
+    const { db, client } = database;
+    if (start.reset?.kind === "parts") {
+      await resetData(db, start.reset.parts, new Date());
+      // Once the secrets they sealed are gone: the new keys couldn't open them.
+      if (start.reset.parts.includes("keys")) forgetKeys(options.folder);
+      log.info(`Reset: ${start.reset.parts.join(", ")}.`);
+    }
+    // Two keys. The public port's settings and apply routes get both. The jobs and the agent's
+    // port get the first alone, so no job and no agent can open a write token.
+    const keys = folderKeys(options.folder);
+    const readKeys = { settings: keys.settings };
+
+    const sampleData = options.env.CONNECTORS_MODE === "fixtures";
+    if (sampleData && PACKAGED) throw new Error("CONNECTORS_MODE=fixtures only works from the repository: a built sluis doesn't carry the sample data. Leave it out.");
+    const workerEnv = {
+      CONNECTORS_MODE: options.env.CONNECTORS_MODE,
+      SYNC_DONE_DAYS: options.env.SYNC_DONE_DAYS,
+    };
+    // The mapping is the settings page's. A mapping.yaml from before that is brought along once.
+    await bringMappingFile(db, options.mappingFile);
+
+    // The job queue on the same database: pg-boss neither opens nor closes it.
+    const boss = new PgBoss({ db: fromPglite(client), backend: "pglite", schema: "pgboss" });
+    const worker = await startWorker({ db, boss, keys: readKeys, env: workerEnv, timeZone: options.timeZone, telemetry: options.telemetry });
+    opened.push(() => worker.stop());
+    // The api's side of the queue is the worker's queue, which runs already and isn't this side's to stop.
+    const jobs = jobsOn(boss, { start: async () => {}, stop: async () => {} });
+
+    const events = createEventHub();
+    await database.listen(PLANNER_EVENTS_CHANNEL, (payload) => {
+      let json: unknown;
+      try {
+        json = JSON.parse(payload);
+      } catch {
+        json = undefined;
+      }
+      const event = plannerEventSchema.safeParse(json);
+      if (event.success) events.publish(event.data);
+    });
+
+    // Autovacuum's work, which PGlite leaves undone: a little after each sync that changed
+    // something, and once now for whatever an earlier run left. Never two at a time.
+    let tidying: ReturnType<typeof setTimeout> | undefined;
+    const tidySoon = (delayMs: number) => {
+      clearTimeout(tidying);
+      tidying = setTimeout(() => {
+        database.tidy().then(
+          (ms) => log.info(`Tidied the database in ${ms} ms.`, { "sluis.tidy.ms": ms }),
+          (error: unknown) => log.warn(`Couldn't tidy the database: ${safeErrorText(error)}`),
+        );
+      }, delayMs);
+      tidying.unref();
+    };
+    opened.push(() => clearTimeout(tidying));
+    events.subscribe((event) => {
+      if (event.type === "sync.finished" && event.changed) tidySoon(TIDY_AFTER_SYNC_MS);
+    });
+    tidySoon(TIDY_AFTER_START_MS);
+
+    // The applier keeps these writers, and the tools in them change with the settings: when I
+    // save a connection or the mapping, and when a job fills the mapping in after its first look.
+    const following = writersFromSettings({ db, keys, env: { CONNECTORS_MODE: options.env.CONNECTORS_MODE } });
+    await following.follow();
+    const applier = createApplier({ db, writers: following.writers, tracer });
+    events.subscribe((event) => {
+      if (event.type === "settings.changed") void following.follow().catch((error: unknown) => log.warn(`Couldn't follow the new settings: ${safeErrorText(error)}`));
+    });
+
+    const apiEnv: ApiEnv = { timeZone: options.timeZone };
+    const agentToken = randomBytes(32).toString("hex");
+    const { key } = start;
+    const runId = randomBytes(8).toString("hex");
+    let port = start.port;
+    let agent: AgentProcess | undefined;
+
+    // The changes under way on both ports, so a stop lets them finish (writes.ts).
+    const writes = trackWrites();
+    const app = new Hono();
+    app.use("*", requireOwnHost(() => port, options.hosts));
+    // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
+    app.use("*", requireKey(key));
+    // The cookie that carries the key goes along from this app's own page only, and so does this check.
+    app.use("*", requireSameOrigin());
+    app.use("*", writes.middleware);
+    agentRoutes(app, options.agent ? { url: () => agent?.url, headers: { [AGENT_TOKEN_HEADER]: agentToken } } : undefined);
+    app.route(
+      "/",
+      createPublicApp({
+        db,
+        env: apiEnv,
+        events,
+        sync: jobs,
+        scans: jobs,
+        jobs,
+        applier,
+        settings: {
+          keys,
+          sampleData,
+          // The writers first, so a change I make right after saving goes where the settings
+          // say. Then a new connection's first read starts at once, and a
+          // changed mapping has everything read again with it.
+          changed: async (what) => {
+            await following.follow();
+            if (what === "connections") await jobs.runJob("poll").catch(() => undefined);
+            if (what === "mapping") await jobs.runJob("full").catch(() => undefined);
+          },
+        },
+        reset: { run: runId, request: start.onReset },
+        tracer,
+        meter,
+      }),
+    );
+    // The desktop app's alone: for What's new (M27, step 9d).
+    app.get("/api/version", (c) => c.json({ version: resources.version, ...(lastOpenedBy ? { lastOpenedBy } : {}) } satisfies AppVersion));
+    app.all("/api/*", (c) => c.json({ error: "There's no such route in the api." }, 404));
+    webRoutes(app, options.webRoot);
+
+    // Mounted whole, so its own answers for a wrong path and an error stay as they are. The
+    // request goes on as it came: Hono's copy of it fails on @hono/node-server's (TypeError:
+    // Illegal invocation), and at "/" there's nothing to take off its path.
+    const internalApp = new Hono();
+    internalApp.use("*", writes.middleware);
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, notifications: jobs, scans: jobs, tracer, meter }).fetch, { replaceRequest: false });
+    const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
+    opened.push(() => closeServer(internal.server));
+    const internalUrl = `http://${HOST}:${internal.port}`;
+
+    const site = await listen(app, start.port, "PORT");
+    opened.push(() => closeServer(site.server));
+    port = site.port;
+    const url = `http://${HOST}:${port}`;
+
+    if (options.agent) {
+      agent = startAgent({
+        ...options.agent,
+        internalUrl,
+        token: agentToken,
+        appUrl: url,
+        env: options.env,
+        onExit: (code) => log.error(`The agent's process ended${code === null ? "" : ` with code ${code}`}, so the chat doesn't answer. Its last lines above say why; start sluis again to bring it back.`),
+      });
+      const running = agent;
+      opened.push(() => running.stop());
+    }
+    // Last in, so first when stopping: no new change is taken, and those under way finish.
+    opened.push(async () => {
+      const cut = await writes.finish(CHANGES_DEADLINE_MS);
+      if (cut > 0) {
+        log.warn(
+          `${cut === 1 ? "A change was" : `${cut} changes were`} still under way after ${CHANGES_DEADLINE_MS / 1000} s, and sluis stopped anyway. ` +
+            "Its draft may still say it's waiting while the tool has it: look in the tool before you apply it again.",
+        );
+      }
+    });
+
+    return { id: runId, url, port, internalUrl, db, lastOpenedBy, stop: closeAll };
+  } catch (error) {
+    await closeAll();
+    throw error;
+  }
+}

@@ -1,0 +1,289 @@
+/**
+ * Notifications (PLAN.md milestone 16): what sluis tells me, and what each says. Web Push carried
+ * them until 2026-12-08; the system's own notifications will (M27, step 8). Until then the worker
+ * finds them and nothing shows them.
+ *
+ * A notification only reads and points into the app. It has no buttons that change anything (an
+ * Apply there wouldn't be a click in the app, CLAUDE.md hard rule 1), and it never carries a
+ * token. It shows the item's id, title and who did it, never a description; a comment's first
+ * words only when I turned that on.
+ *
+ * Pure like the rest of core: the sync, the api and the worker hand everything in, the time too.
+ */
+import { z } from "zod";
+import { SOURCE_LABELS } from "./board";
+import type { ItemStatus, Source } from "./schemas";
+import { sourceSchema } from "./schemas";
+import { expiringTokens } from "./sync";
+
+// ---------------------------------------------------------------------------
+// Kinds
+// ---------------------------------------------------------------------------
+
+/** The kinds, each on or off. Decided 2026-11-13: all four, all on to start with. */
+const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync"] as const;
+/**
+ * A kind, as Settings, Notifications will save which are on (PLAN.md M27, step 8).
+ * @public
+ */
+export const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
+type NotificationKind = z.infer<typeof notificationKindSchema>;
+
+/**
+ * Each kind's words for Settings, Notifications, which comes back with the system's notifications
+ * (PLAN.md M27, step 8). Nothing shows them until then.
+ * @public
+ */
+export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, { label: string; description: string }> = {
+  assigned: { label: "Assigned to me", description: "Someone else assigns an item to you." },
+  comment: { label: "Comments on mine", description: "Someone else comments on an item assigned to you." },
+  agent: { label: "The agent finished", description: "The agent drafted changes while sluis wasn't open." },
+  sync: { label: "Sync trouble", description: "Syncing failed three times in a row, or a token runs out within a week. At most once a day." },
+};
+
+/** Polls in a row that fail before the sync kind says so. */
+export const SYNC_FAILURES_TO_NOTIFY = 3;
+/** How close a token's expiry has to be for the sync kind to say so. */
+const TOKEN_WARNING_DAYS = 7;
+/** What a sync finds older than this is news no more: a first read of an item, or a poll that was down a long time. */
+export const NOTIFY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
+// What happened, as the worker's notify job carries it
+// ---------------------------------------------------------------------------
+
+const itemFacts = {
+  itemId: z.string().min(1),
+  /** The item's title as the sync stored it. */
+  title: z.string(),
+  /** Who did it, by name. Undefined when the tool doesn't say. */
+  by: z.string().optional(),
+};
+
+export const notifyJobSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("assigned"), ...itemFacts }),
+  z.object({
+    kind: z.literal("comment"),
+    ...itemFacts,
+    commentId: z.string().min(1),
+    /** The comment's first words, plain text. They show only when I turned that on. */
+    words: z.string(),
+    /** New comments on the item in this sync, this one included. */
+    count: z.number().int().positive(),
+  }),
+  z.object({
+    kind: z.literal("agent"),
+    batchId: z.string().min(1),
+    count: z.number().int().positive(),
+    /** My question, which the batch is named after. */
+    summary: z.string().optional(),
+    /** The item, when every draft of the batch is about one. */
+    itemId: z.string().optional(),
+  }),
+  // Both sync reasons in a union of their own: one union can't hold two options with the same kind.
+  z.discriminatedUnion("reason", [
+    z.object({ kind: z.literal("sync"), reason: z.literal("failing"), tool: sourceSchema, project: z.string(), polls: z.number().int().positive() }),
+    z.object({
+      kind: z.literal("sync"),
+      reason: z.literal("token"),
+      tool: sourceSchema,
+      token: z.enum(["read", "write"]),
+      date: z.string(),
+      daysLeft: z.number().int(),
+    }),
+  ]),
+]);
+export type NotifyJob = z.infer<typeof notifyJobSchema>;
+
+/**
+ * What the agent tells the api's internal port when a turn whose page went away has ended: which
+ * turn, nothing else. The api reads that turn's drafts itself and decides whether I hear about
+ * it, and what the notification says; the agent can't choose a text or anything else.
+ */
+export const unseenTurnSchema = z.strictObject({
+  batchId: z.string().regex(/^bat_agent_[0-9a-f]{24}$/, { error: "That isn't an agent turn's batch id." }),
+  threadId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/, { error: "That isn't a conversation's id." }),
+});
+export type UnseenTurn = z.infer<typeof unseenTurnSchema>;
+export const unseenTurnResponseSchema = z.object({ notified: z.boolean() });
+
+// ---------------------------------------------------------------------------
+// What a notification shows
+// ---------------------------------------------------------------------------
+
+/** Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx). */
+type NotificationTarget = { to: "item"; id: string } | { to: "drafts" } | { to: "app" };
+
+const TITLE_LIMIT = 100;
+const BODY_LIMIT = 300;
+
+export interface NotificationText {
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  /** One per item, so a second notification about it replaces the first. */
+  tag: string;
+  open: NotificationTarget;
+}
+
+/** An item's id as I read it: #1207 in Azure DevOps, SHOP-14 in Jira. */
+export function itemRef(itemId: string): string {
+  if (itemId.startsWith("ado:")) return `#${itemId.slice(4)}`;
+  return itemId.replace(/^jira:/, "");
+}
+
+function clip(text: string, limit: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= limit) return flat;
+  const cut = flat.slice(0, limit - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${space > limit * 0.6 ? cut.slice(0, space) : cut}…`;
+}
+
+/** How many days, in words. */
+function inDays(daysLeft: number): string {
+  if (daysLeft <= 0) return "has run out";
+  if (daysLeft === 1) return "runs out tomorrow";
+  return `runs out in ${daysLeft} days`;
+}
+
+/** What a notification shows for a job: its title, body, tag and where a click goes. `commentPreview`: a comment's first words show. */
+export function notificationOf(job: NotifyJob, { commentPreview }: { commentPreview: boolean }): NotificationText {
+  const make = (title: string, body: string, tag: string, open: NotificationTarget): NotificationText => ({
+    kind: job.kind,
+    title: clip(title, TITLE_LIMIT),
+    body: body.split("\n").map((line) => clip(line, BODY_LIMIT)).filter(Boolean).join("\n"),
+    tag,
+    open,
+  });
+
+  switch (job.kind) {
+    case "assigned":
+      return make(job.by ? `${job.by} assigned you ${itemRef(job.itemId)}` : `${itemRef(job.itemId)} is assigned to you`, job.title, `item:${job.itemId}`, { to: "item", id: job.itemId });
+    case "comment": {
+      const who = job.by ?? "Someone";
+      const title = job.count > 1 ? `${who} and others commented on ${itemRef(job.itemId)}` : `${who} commented on ${itemRef(job.itemId)}`;
+      const words = commentPreview && job.words ? `\n“${clip(job.words, 120)}”` : "";
+      return make(title, `${job.title}${words}`, `item:${job.itemId}`, { to: "item", id: job.itemId });
+    }
+    case "agent": {
+      const changes = job.count === 1 ? "1 change" : `${job.count} changes`;
+      return make(`The agent drafted ${changes}`, job.summary ? `For: ${job.summary}` : "They wait for you in sluis.", `agent:${job.batchId}`, job.itemId ? { to: "item", id: job.itemId } : { to: "drafts" });
+    }
+    case "sync":
+      if (job.reason === "failing") {
+        return make("Syncing keeps failing", `${SOURCE_LABELS[job.tool]} ${job.project}: the last ${job.polls} reads failed. Open sluis to see why.`, `sync:${job.tool}/${job.project}`, { to: "app" });
+      }
+      return make(
+        `The ${SOURCE_LABELS[job.tool]} ${job.token} token ${inDays(job.daysLeft)}`,
+        job.daysLeft <= 0 ? `It ran out on ${job.date}. Make a new one and save it in Settings.` : `It's good through ${job.date}. Make a new one before then and save it in Settings.`,
+        `token:${job.tool}/${job.token}`,
+        { to: "app" },
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A comment's first words
+// ---------------------------------------------------------------------------
+
+/** A comment's Markdown as plain words: no images, link targets, code fences, HTML or emphasis marks. */
+export function firstWords(markdown: string, limit = 120): string {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/(\*\*|__|\*|_|~~|`)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clip(text, limit);
+}
+
+// ---------------------------------------------------------------------------
+// Spotting them in a sync
+// ---------------------------------------------------------------------------
+
+/** One item a sync stored, with what it held before. */
+export interface SyncObservation {
+  item: { id: string; title: string; status: ItemStatus; assigneeId?: string; updatedAt: string };
+  /** The item wasn't stored before this read. */
+  isNew: boolean;
+  /** Who it was assigned to before this read: a person id, or null. */
+  assigneeBefore: string | null;
+  /** Who made the item's last change, when the tool says (Azure DevOps' System.ChangedBy). */
+  changedBy?: { id: string; name: string };
+  /** Comments this read found that weren't stored, oldest first. */
+  newComments: readonly { id: string; author?: { id?: string; name: string }; body: string; createdAt: string }[];
+}
+
+export interface SpotOptions {
+  /** My person ids in the tools: whom the settings page names as me (packages/core/src/settings.ts). */
+  me: readonly string[];
+  now: Date;
+  /**
+   * Items this app changed lately (applied_changes). When the tool doesn't say who made a change,
+   * a change to one of these is taken as mine.
+   */
+  changedHere: ReadonlySet<string>;
+}
+
+/**
+ * The notifications a sync's stored items call for: an item assigned to me by someone else, and
+ * comments by someone else on an item assigned to me. Never for my own changes, which include
+ * every change made from sluis (it writes with my token), and never for anything a day old.
+ */
+export function spotNotifications(observations: readonly SyncObservation[], options: SpotOptions): NotifyJob[] {
+  const me = new Set(options.me.map((id) => id.trim().toLowerCase()));
+  if (me.size === 0) return [];
+  const isMe = (id: string | null | undefined) => id !== null && id !== undefined && me.has(id.toLowerCase());
+  const recent = (at: string) => options.now.getTime() - Date.parse(at) <= NOTIFY_MAX_AGE_MS;
+  const jobs: NotifyJob[] = [];
+
+  for (const { item, assigneeBefore, changedBy, newComments } of observations) {
+    if (item.status === "removed" || !isMe(item.assigneeId)) continue;
+
+    const byOther = changedBy ? !isMe(changedBy.id) : !options.changedHere.has(item.id);
+    if (!isMe(assigneeBefore) && byOther && recent(item.updatedAt)) {
+      jobs.push({ kind: "assigned", itemId: item.id, title: item.title, ...(changedBy ? { by: changedBy.name } : {}) });
+    }
+
+    const theirs = newComments.filter(
+      (comment) => recent(comment.createdAt) && (comment.author?.id ? !isMe(comment.author.id) : !options.changedHere.has(item.id)),
+    );
+    const latest = theirs.at(-1);
+    if (latest) {
+      jobs.push({
+        kind: "comment",
+        itemId: item.id,
+        title: item.title,
+        ...(latest.author?.name ? { by: latest.author.name } : {}),
+        commentId: latest.id,
+        words: firstWords(latest.body),
+        count: theirs.length,
+      });
+    }
+  }
+  return jobs;
+}
+
+/** A token's expiry, as the worker has it from the settings page: which tool, read or write, and the date. */
+export interface TokenExpiry {
+  tool: Source;
+  token: "read" | "write";
+  date: string;
+}
+
+/** The sync kind's token warnings: each token within a week of running out, or already out. */
+export function tokenWarnings(tokens: readonly TokenExpiry[], now: Date): NotifyJob[] {
+  const jobs: NotifyJob[] = [];
+  for (const token of tokens) {
+    const dates = { jira: token.tool === "jira" ? token.date : null, azureDevOps: token.tool === "azure-devops" ? token.date : null };
+    for (const found of expiringTokens(dates, now, TOKEN_WARNING_DAYS)) {
+      jobs.push({ kind: "sync", reason: "token", tool: token.tool, token: token.token, date: found.date, daysLeft: found.daysLeft });
+    }
+  }
+  return jobs;
+}

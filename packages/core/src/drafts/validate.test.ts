@@ -1,0 +1,251 @@
+import { describe, expect, it } from "vitest";
+import { JIRA_BOARD, ADO_BOARD, sampleItems, samplePlacements, sampleRelations } from "../sample";
+import type { BoardSnapshot } from "../sync";
+import { baseRevisionFor, checkDrafts, draftProblemText, type DraftFacts } from "./validate";
+
+const boards: BoardSnapshot[] = [
+  {
+    id: JIRA_BOARD,
+    source: "jira",
+    name: "SHOP board",
+    config: {
+      tool: "jira",
+      type: "scrum",
+      projects: ["SHOP"],
+      columns: [
+        { name: "To Do", category: "todo", statusIds: ["1"] },
+        { name: "In Progress", category: "in_progress", statusIds: ["3"] },
+        { name: "Done", category: "done", statusIds: ["10"] },
+      ],
+    },
+  },
+  {
+    id: ADO_BOARD,
+    source: "azure-devops",
+    name: "Phoenix stories",
+    config: {
+      tool: "azure-devops",
+      project: "Phoenix",
+      team: "Phoenix Team",
+      backlog: "Stories",
+      columns: [
+        { name: "New", category: "todo", stateMappings: { "User Story": "New" }, isSplit: false },
+        { name: "Dev", category: "in_progress", stateMappings: { "User Story": "Active" }, isSplit: false },
+        { name: "Closed", category: "done", stateMappings: { "User Story": "Closed" }, isSplit: false },
+      ],
+      fields: { column: "WEF_1_Kanban.Column" },
+    },
+  },
+];
+
+const facts: DraftFacts = {
+  items: new Map(sampleItems.map((item) => [item.id, item])),
+  relations: sampleRelations,
+  projects: [
+    {
+      source: "jira",
+      key: "SHOP",
+      types: [
+        { name: "Story", states: ["To Do", "In Progress", "In Review", "Done"].map((name) => ({ name, category: name === "Done" ? "done" : name === "To Do" ? "todo" : "in_progress" })) },
+        { name: "Bug", states: [] },
+      ],
+    },
+    { source: "azure-devops", key: "Phoenix", types: [{ name: "User Story", states: [{ name: "New", category: "todo" }, { name: "Active", category: "in_progress" }, { name: "Closed", category: "done" }] }] },
+  ],
+  boards,
+  placements: samplePlacements,
+  people: new Map([
+    ["sanne@example.com", { name: "Sanne de Vries", tools: ["jira", "azure-devops"] as const }],
+    ["lucas@example.com", { name: "Lucas Jansen", tools: ["azure-devops"] as const }],
+  ]),
+  sprints: new Map([
+    ["jira:37", { source: "jira" as const, name: "Sprint 37" }],
+    ["ado:Phoenix\\Sprint 12", { source: "azure-devops" as const, name: "Sprint 12" }],
+  ]),
+};
+
+const messages = (problems: { message: string }[]) => problems.map((p) => p.message);
+
+describe("checkDrafts", () => {
+  it("accepts drafts that fit the workflow and the data", () => {
+    expect(
+      checkDrafts(
+        [
+          { kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress", assigneeId: "sanne@example.com", sprintId: "jira:37", parentId: "jira:SHOP-26" } },
+          { kind: "update", itemId: "ado:1207", fields: { state: "Closed", sprintId: "ado:Phoenix\\Sprint 12" } },
+          { kind: "move", itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "Done" },
+          { kind: "add-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-27", type: "blocks", source: { system: "jira", rawType: "Blocks" } } },
+          { kind: "delete", itemId: "ado:1224" },
+        ],
+        facts,
+      ),
+    ).toEqual([]);
+  });
+
+  it("names the workflow's states when one isn't in it", () => {
+    const [problem] = checkDrafts([{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Doen" } }], facts);
+    expect(problem?.message).toBe('"Doen" isn\'t a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.');
+  });
+
+  it("skips the state check when the type's states aren't known", () => {
+    expect(checkDrafts([{ kind: "update", itemId: "jira:SHOP-18", fields: { state: "Anything" } }], facts)).toEqual([]);
+  });
+
+  it("finds ids that don't exist, items that are gone, and changes to nothing", () => {
+    const gone = new Map(facts.items);
+    gone.set("jira:SHOP-23", { ...gone.get("jira:SHOP-23")!, status: "removed" });
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "update", itemId: "jira:SHOP-999", fields: { title: "x" } },
+            { kind: "delete", itemId: "jira:SHOP-23" },
+            { kind: "update", itemId: "jira:SHOP-14", fields: {} },
+          ],
+          { ...facts, items: gone },
+        ),
+      ),
+    ).toEqual([
+      "There's no item jira:SHOP-999. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.",
+      "jira:SHOP-23 is gone from Jira, so it can't be changed.",
+      "This draft changes nothing. Give at least one field to change.",
+    ]);
+  });
+
+  it("refuses a start after the end, counting the date the item keeps", () => {
+    // SHOP-14 runs from 2 to 13 February in the sample.
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "update", itemId: "jira:SHOP-14", fields: { startDate: "2026-02-16" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { endDate: "2026-01-30" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { startDate: "2026-03-09", endDate: "2026-03-02" } },
+          ],
+          facts,
+        ),
+      ),
+    ).toEqual([
+      "The start date (16 Feb 2026) would be after the due date (13 Feb 2026). Change both in one draft, or move the other one first.",
+      "The start date (2 Feb 2026) would be after the due date (30 Jan 2026). Change both in one draft, or move the other one first.",
+      "The start date (9 Mar 2026) would be after the due date (2 Mar 2026). Change both in one draft, or move the other one first.",
+    ]);
+    // In order, moved together, cleared, or on an item without the other date: fine.
+    expect(
+      checkDrafts(
+        [
+          { kind: "update", itemId: "jira:SHOP-14", fields: { startDate: "2026-02-16", endDate: "2026-02-27" } },
+          { kind: "update", itemId: "jira:SHOP-14", fields: { startDate: "2026-02-13" } },
+          { kind: "update", itemId: "jira:SHOP-14", fields: { endDate: null, startDate: "2026-06-01" } },
+          { kind: "update", itemId: "jira:SHOP-23", fields: { startDate: "2026-06-01" } },
+        ],
+        facts,
+      ),
+    ).toEqual([]);
+  });
+
+  it("checks people, sprints and parents against the tool", () => {
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "update", itemId: "jira:SHOP-14", fields: { assigneeId: "lucas@example.com" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { sprintId: "ado:Phoenix\\Sprint 12" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { parentId: "ado:101" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { parentId: "jira:SHOP-14" } },
+            { kind: "update", itemId: "jira:SHOP-14", fields: { assigneeId: "nobody@example.com" } },
+          ],
+          facts,
+        ),
+      ),
+    ).toEqual([
+      "Lucas Jansen hasn't been seen in Jira, so Jira can't assign them.",
+      "The sprint Sprint 12 is in Azure DevOps, not Jira.",
+      "A parent has to be in the same tool. Link the items instead: Jira can't hold a parent from the other tool.",
+      "An item can't be its own parent.",
+      "There's no person nobody@example.com. People are named by their id, usually an email address.",
+    ]);
+  });
+
+  it("checks boards and columns for a move", () => {
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "move", itemId: "jira:SHOP-14", boardId: "jira:99", column: "Done" },
+            { kind: "move", itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "Shipped" },
+            { kind: "move", itemId: "jira:SHOP-14", boardId: ADO_BOARD, column: "Dev" },
+          ],
+          facts,
+        ),
+      ),
+    ).toEqual([
+      "There's no board jira:99. Boards: jira:42 (SHOP board).",
+      'The board SHOP board has no column "Shipped". Its columns are: To Do, In Progress, Done.',
+      "The board Phoenix stories is in Azure DevOps, but jira:SHOP-14 is in Jira.",
+    ]);
+  });
+
+  it("lets no draft name a draft item, not even one made in the same batch", () => {
+    const create = { kind: "create" as const, tempId: "new:1", target: { system: "jira" as const, project: "SHOP", type: "Story" }, fields: { title: "Stored cards", parentId: "jira:SHOP-26" } };
+    expect(checkDrafts([create], facts)).toEqual([]);
+    const link = { kind: "add-link" as const, relation: { from: "new:1", to: "jira:SHOP-14", type: "relates" as const, source: { system: "jira" as const, rawType: "Relates" } } };
+    expect(checkDrafts([create, link], facts)).toEqual([{ index: 1, message: expect.stringMatching(/^new:1 is a draft item, and a draft item can't be linked or changed/) }]);
+    // Each problem once, though both checks see it.
+    expect(messages(checkDrafts([{ kind: "update", itemId: "new:1", fields: { title: "x" } }], facts))).toEqual([expect.stringMatching(/^new:1 is a draft item/)]);
+    const child = { ...create, tempId: "new:2", fields: { title: "Card token", parentId: "new:1" } };
+    expect(messages(checkDrafts([create, child], facts))).toEqual([expect.stringMatching(/^new:1 is a draft item, and a draft item can't be a parent/)]);
+  });
+
+  it("checks a new item's project and type", () => {
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "create", tempId: "new:1", target: { system: "jira", project: "PAY", type: "Story" }, fields: { title: "x" } },
+            { kind: "create", tempId: "new:2", target: { system: "jira", project: "SHOP", type: "Feature" }, fields: { title: "x" } },
+          ],
+          facts,
+        ),
+      ),
+    ).toEqual([
+      'This app doesn\'t read a Jira project "PAY". Projects: SHOP.',
+      '"Feature" isn\'t a type in SHOP. Use one of: Story, Bug.',
+    ]);
+  });
+
+  it("refuses links that exist, links the tool doesn't have, and removing links that don't exist", () => {
+    const existing = sampleRelations.find((r) => r.source.system !== "app" && r.type !== "link")!;
+    expect(
+      messages(
+        checkDrafts(
+          [
+            { kind: "add-link", relation: existing },
+            { kind: "add-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-15", type: "tests", source: { system: "jira", rawType: "Tests" } } },
+            { kind: "remove-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-15", type: "blocks", source: { system: "jira", rawType: "Blocks" } } },
+            { kind: "add-link", relation: { from: "jira:SHOP-14", to: "ftp://x", type: "link", source: { system: "jira", rawType: "Remote link" } } },
+          ],
+          facts,
+        ),
+      ),
+    ).toEqual([
+      `That link already exists: ${existing.from} ${existing.type} ${existing.to}.`,
+      'Jira has no "tests" link. Use one of: blocks, duplicates, relates, clones, link.',
+      'There\'s no "blocks" link between jira:SHOP-14 and jira:SHOP-15 to remove.',
+      'A web link needs an address that starts with https://, not "ftp://x".',
+    ]);
+  });
+});
+
+describe("baseRevisionFor and draftProblemText", () => {
+  it("bases a draft on its item's current revision", () => {
+    const item = facts.items.get("jira:SHOP-14")!;
+    expect(baseRevisionFor({ kind: "update", itemId: item.id, fields: { title: "x" } }, facts)).toBe(item.source.revision);
+    expect(baseRevisionFor({ kind: "create", tempId: "new:1", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "x" } }, facts)).toBeUndefined();
+  });
+
+  it("numbers problems only when there are several drafts", () => {
+    expect(draftProblemText([{ index: 1, message: "Wrong." }], 3)).toBe("Draft 2: Wrong.");
+    expect(draftProblemText([{ index: 0, message: "Wrong." }], 1)).toBe("Wrong.");
+  });
+});

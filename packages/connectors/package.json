@@ -1,0 +1,29 @@
+{
+  "name": "@planner/connectors",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jira/writer": "./src/jira/writer.ts",
+    "./azure-devops/writer": "./src/azure-devops/writer.ts",
+    "./fixtures": "./src/fixtures.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@planner/core": "workspace:*",
+    "marked": "catalog:",
+    "turndown": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/turndown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

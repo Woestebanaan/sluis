@@ -1,0 +1,853 @@
+# Work Planner
+
+A personal tool that shows Jira and Azure DevOps work items together as a graph, a list, a
+board and a planning chart, finds duplicates between the two tools and within one, and lets an AI agent draft changes that
+you review and apply. `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
+
+## Where it stands
+
+sluis is a desktop app since 2026-12-08 (PLAN.md M27): it runs on your machine, in a window of its own, on a
+database in a folder. Until then it ran in a Kubernetes cluster behind a sign-in, with a phone version and
+notifications through Web Push; those are gone from this repository.
+
+| Milestone | State |
+|---|---|
+| M0 to M2: workspace, core, database, read connectors and sync | Done |
+| M3: the read-only web app | Done |
+| M4: editing and the apply path | Done. The app edits, moves, reorders, creates, links and deletes items in both tools |
+| M5: drafts | Done. Drafts by hand, drafts in every view, and reconcile after each sync. (The drafts page with rewind, redo and copy was removed in v0.12.0.) |
+| M6: the agent | Done: step 12 |
+| M7: duplicates | Rebuilt on 2026-11-14 as a scan of one item, about 8 s, in v0.36.0; off until you give it an embeddings model: step 13 |
+| M8: hardening | Tracing and the runbook done. The cluster's network rules and backups went with it; a backup of the data folder comes after M27 |
+| M9: a graph for a million items | Done. The graph loads a level at a time; measured on a million generated items |
+| M13, M15, M16: the phone version, the installed web app, notifications | Removed in M27 (2026-12-08). sluis still finds what it would tell you about; the system's own notifications will show it (M27, step 8) |
+| M20: planning | Done, in v0.48.0: a Gantt chart at Planning in the menu, with sprints, blocking links, the critical path, and dates you change in an item's details or by dragging a bar, draft first |
+| M21: exceptions to the filters | Done, in v0.49.0. Open an item the filters hide and it shows anyway, under "Also showing" in the filter bar; on the graph a card says how many children it has ("0/40"), and opening the ones that don't match shows them too |
+| M22: the query line | Done, in v0.49.0. "Query" in the filter bar shows the filters as one line of text to read and type, with `or`, `not` and brackets: `status = todo and (assignee = me or tag = urgent)`. The "?" beside it says how |
+| M23: counting, for the agent | Done, in v0.49.0. Ask "who has the most items assigned?" or "how many open bugs per project?": the agent counts every item instead of reading the first 50 |
+| M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
+| M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). Open: a duplicate scan with an embeddings server (`docs/notes/desktop.md`) |
+| M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, and a release with apt and dnf repositories (steps 16 to 18). Still to do: the system's notifications, and trying the updates on each system |
+
+`docs/progress-log.md` has the details of each milestone and what's still open.
+
+## Getting Started
+
+sluis is a desktop app (PLAN.md M27): one process on a database in a folder, in a window of its own. You can
+run it from the repository without any tokens first, on recorded data. Then connect your real tools, open the
+app, and give it the tokens it needs to make changes (step 11). Step 15 builds the app itself.
+
+**Your tools' addresses, projects, tokens and the AI models are entered on the app's Settings page**, not in
+`.env`. The app stores them in its database and seals each token with a key it makes in its data folder (step 5).
+That means the app has to run before it can be connected. You create the tokens in
+Jira and Azure DevOps (steps 3 and 4), then paste them into Settings (step 5). **Tokens never go in chat, a
+commit or a log.** `.env` is ignored by git.
+
+Each tool gets two tokens. The **read** token is used by the background sync, which only reads. The
+**write** token is sealed with a second key, which the background jobs aren't given, and is used only when you
+save an edit, drag a card, create or delete an item, or click Apply in the app's window. Nothing writes in the background or on the agent's behalf (`CLAUDE.md`, hard
+rules 1 to 3). You can run everything except editing with only the read tokens.
+
+### 1. What you need
+
+- Node 22.13 or newer, and pnpm through `corepack enable`. Nothing else: the database is
+  [PGlite](https://pglite.dev), PostgreSQL built for WebAssembly, which runs inside sluis on a folder.
+
+### 2. Run it without tokens
+
+```bash
+pnpm install
+cp .env.example .env            # starts with CONNECTORS_MODE=fixtures
+pnpm dev
+```
+
+and open <http://localhost:5173>. `pnpm dev` runs the desktop app's backend under watch (the api, the background
+jobs and the agent, on a database in `.sluis-dev` in the repository) with Vite in front of it: a change to the
+page reloads it, and a change to the backend restarts the backend. The backend answers only Vite, which passes on
+the key of its run. It runs its migrations when it starts, and its first full sync reads the recorded fixtures.
+
+Then stop it (Ctrl+C) and compare the counts:
+
+```bash
+pnpm sync:verify                # counts per project and type, in the tools and in .sluis-dev
+```
+
+If it ends with "All 8 rows match", your setup works. (With `CONNECTORS_MODE=fixtures`, sluis reads the recorded
+fixtures and needs no connection. Settings says so, and connections saved there are kept but not used.) The tools
+beside `pnpm dev` (`sync:check`, `sync:verify`, `fixtures:record`) open the same folder, so stop `pnpm dev` before
+running one; it says so if you didn't.
+
+Fixture items stay in the folder until you clear it. Before connecting real tools, start with an empty one so they
+don't sit next to your real items: stop `pnpm dev` and remove `.sluis-dev`, or use **Settings**, **Reset**.
+
+### 3. Set up Jira
+
+You create the token here, in Jira. You enter everything in step 5, on the app's Settings page. Have these four
+values ready:
+
+| Field on the Settings page | What it is |
+|---|---|
+| Address | What the sync calls. Not your site's own address: see below |
+| Account email | The email of your Atlassian account |
+| Read token | The token you create below |
+| Projects | Project keys, separated by commas, such as `SHOP,PAY`. Use the key, not the project's name: it's the prefix of an issue, `SHOP` in `SHOP-14`. A project named "Webshop" can have any key |
+
+**Find the Address:**
+
+1. Open Jira in your browser. The address starts with your site: `https://<your-site>.atlassian.net`.
+2. Open this, with your own site name. It works without signing in:
+
+   ```
+   https://<your-site>.atlassian.net/_edge/tenant_info
+   ```
+
+   It shows your cloud id: `{"cloudId":"a436116f-02ce-4520-8fbb-7301462a1674"}`.
+3. Put the cloud id at the end of Atlassian's gateway address:
+
+   ```
+   https://api.atlassian.com/ex/jira/a436116f-02ce-4520-8fbb-7301462a1674
+   ```
+
+The right value depends on the kind of token. This guide uses a scoped token, because that's the only
+kind that can be read-only:
+
+| Token | Address | Can it write? |
+|---|---|---|
+| Scoped ("Create API token with scopes") | `https://api.atlassian.com/ex/jira/<cloudId>` | No, only what its scopes allow |
+| Classic ("Create API token") | `https://<your-site>.atlassian.net` | Yes, anything your account can do |
+
+A scoped token doesn't work with your site's own address
+([Atlassian](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)).
+Links to issues in the app still point at your site: the sync asks Jira for its address.
+
+**Create the token:**
+
+1. Go to <https://id.atlassian.com/manage-profile/security/api-tokens>.
+2. Select **Create API token with scopes**. Not the plain "Create API token": that one can do
+   everything your account can, including writing.
+3. Name it `work-planner-read`.
+4. Pick an expiry date, up to 365 days out. Write it down: you enter it as the "Runs out on" day in step 5.
+5. Select the **Jira** app.
+6. Select these scopes:
+
+   | Scope | Needed for |
+   |---|---|
+   | `read:jira-work` | Searching issues, projects, statuses, the field list |
+   | `read:jira-user` | People's names and emails on issues |
+   | `read:board-scope:jira-software` | Reading a board |
+   | `read:board-scope.admin:jira-software` | Reading a board's columns |
+   | `read:sprint:jira-software` | Reading sprints |
+   | `read:project:jira` | Reading a board's project |
+   | `read:issue-details:jira` | Reading a board |
+
+7. Select **Create**, then **Copy to clipboard**, and keep it until step 5, where you paste it into the
+   **Read token** field. You can't see it again later.
+
+If the token dialog doesn't let you combine these, or `pnpm sync:check` (step 6) reports a missing
+scope, see [Troubleshooting](#troubleshooting). The full table per call is in
+`docs/notes/jira-read-api.md`.
+
+### 4. Create an Azure DevOps token
+
+You create the token here, in Azure DevOps. You enter everything in step 5, on the app's Settings page. Have
+these three values ready:
+
+| Field on the Settings page | What it is |
+|---|---|
+| Organization | Your organization: `example` in `https://dev.azure.com/example` |
+| Projects | Project names, separated by commas, exactly as shown, such as `Phoenix` |
+| Read token | The token you create below |
+
+**Create the token**
+([Microsoft](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate)):
+
+1. Sign in at `https://dev.azure.com/<your-organization>`.
+2. Open **User settings** (the icon next to your picture, top right), then **Personal access tokens**.
+3. Select **+ New Token**.
+4. Name it `work-planner-read`.
+5. Under **Organization**, pick your one organization. Don't pick "All accessible organizations":
+   Microsoft is retiring those global tokens.
+6. Set an expiry date. Write it down: you enter it as the "Runs out on" day in step 5.
+7. Under **Scopes**, choose **Custom defined**, select **Show all scopes** if you don't see them all,
+   and tick only:
+   - **Work Items: Read**
+   - **Project and Team: Read**
+8. Select **Create** and copy the token. You paste it into the **Read token** field in step 5. You can't see it again later.
+
+If your organization uses Microsoft Entra ID, a token that hasn't been used for 90 days goes
+inactive. The sync uses it all the time, so this only matters if the app has been off for a while.
+
+### 5. Make the keys and connect your tools
+
+This step has five parts: the keys, starting the app on live data, saving your connections on the Settings page,
+a look at the mapping sluis made for them, and who you are in each tool.
+
+**a. The keys.** The app seals every token it stores (AES-256-GCM), so the database never holds one in the
+clear. It makes the two keys itself, the first time it starts on a data folder: `settings.key` seals the read tokens
+and the models' keys, and `write.key` seals the write tokens (step 11). The background jobs get the first alone,
+so they can never open a write token; the agent gets neither. Both are files in the data folder, readable by you
+only. If one is lost, nothing is lost but the tokens it sealed: the app says a token "was sealed with another
+key", and you save it again.
+
+**b. Start the app on live data.** Set `CONNECTORS_MODE=live` in `.env`, then:
+
+```bash
+pnpm dev
+```
+
+and open <http://localhost:5173>. A new data folder starts with nothing connected: the background jobs wait, and
+the app shows a banner "Nothing is connected yet".
+
+**c. Save your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
+down the left side: **Connections**, **Mapping**, **AI**, **Planning**, **Background jobs**, **About** and
+**Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
+other one's block empty.
+
+- **Azure DevOps:** Organization, Projects, Read token, and the Write token (leave it empty for now: step 11
+  fills it in).
+- **Jira:** Address, Account email, Projects, Read token, and the Write token (the same).
+- Each token has an optional **Runs out on** day: the day you picked when you created it. The app warns two weeks
+  before.
+
+Select **Connect Jira** or **Connect Azure DevOps**, and later **Save**. **Remove connection** asks first and
+removes the tokens too. A saved token is never shown again: its field says "Saved. Type a new one to replace
+it." and has a **Remove** button. The block's badge says Not connected, No read token, Read-only or Connected.
+
+Saving starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing needs a
+restart: the background jobs use the saved connection from their next run.
+
+The Azure DevOps organization can't be changed while work items of another organization are stored, because
+item ids are numbers per organization. Switching needs an empty one: **Settings**, **Reset**, or a new data folder.
+
+**d. Look at the mapping, and pick your boards.** Which field holds the story points, which one the sprint, and
+which boards there are differs per Jira site and per Azure DevOps process. Before a tool's first read, the worker
+looks in it and fills that in, so there's no file to write. Open **Settings**, **Mapping** to see what it found.
+There is one block per connected tool:
+
+- **Jira:** the Story points, Sprint, Rank and Start date fields, each with the name Jira gives it. A site often has
+  two story point fields (one for company-managed projects, one for team-managed); the other one is under
+  **Found**, one click away. Then the issue types that count as another kind (Bug is a bug to start with), priority
+  names of your own, and the boards.
+- **Azure DevOps:** the Story points field (several when your projects use different processes), what Resolved
+  counts as, the date fields with their time zone, the work item types that count as another kind, and the boards.
+- **Boards to read** starts with every board switched off. Switch on the ones you want in the board view. Items are
+  synced from the whole project either way.
+
+**Save** changes nothing in Jira or Azure DevOps. It starts a full sync, because every item is read differently
+with another mapping. **Look again** has the worker look in the tool once more, for a board or field made since.
+If the block says sluis couldn't settle the fields by itself (a site with no field named like story points, or a
+token that can't read the field list), nothing is read from that tool until you fill them in here: step 6 shows
+what the tool has.
+
+Planning dates need nothing for Azure DevOps unless you're not in the Netherlands: it stores a picked day as
+midnight where you are, so set **Time zone of the dates** (for example `Europe/London`) if dates show a day off.
+For Jira, the **Start date field** is the timeline's "Start date"; without it issues have a due date and no start.
+
+Coming from a version that kept the mapping in `config/mapping.yaml`? Keep `MAPPING_CONFIG` in `.env` pointing at
+it for one more start: the worker saves it to this page when no mapping is saved yet, and says so in its log.
+After that the file isn't read, and the line can go.
+
+You enter the AI models on the same page, in steps 12 and 13.
+
+**e. Who you are.** **Mine** in the filters and the agent's "me" go by which person you are in each tool. You don't
+have to say: the sync asks each tool whose read token it is, and takes that person as you. Under each connected
+tool on **Settings**, **Connections**, **This is me** shows who was found, as "Your Name (the read token's owner)".
+It appears once the connection has been read, so give a new connection a couple of minutes, or start the sync from
+**Background jobs**. If the token isn't your own (a shared or service account), or the tool didn't say, pick
+yourself from the list: it holds the people the sync has seen in that tool. Your pick is saved at once and stays
+until you change it; to go back to the token's owner, pick the first entry of the list.
+
+Azure DevOps has no call a read token may make that names its owner, so there the sync looks for the newest work
+item you are assigned, made or changed, and reads who you are from it. With no such item in the projects you
+connected, it can't tell, and you pick yourself (`docs/notes/who-am-i.md`).
+
+### 6. Check access
+
+```bash
+pnpm sync:check
+```
+
+It reads the connections, the read tokens and the mapping you saved in step 5 from `pnpm dev`'s data folder, so
+stop `pnpm dev` first. This tries every read the sync depends on, says what works and what to do about
+what doesn't, and prints the story point, sprint and rank field ids, the boards and the teams it finds, which are
+the same ones **Settings**, **Mapping** offers:
+
+```
+Jira:
+  ok   Reach the site: https://example.atlassian.net
+  ok   Read the field list: 412 fields
+  ...
+
+For the mapping, on Settings, under Mapping. The worker fills these in by itself at a tool's first read; the boards are yours to pick there:
+
+  jira:
+    storyPointsField: customfield_10016   # "Story point estimate"
+    sprintField: customfield_10020
+    rankField: customfield_10019
+    startDateField: customfield_10015   # "Start date"
+  jiraBoards: []   # pick from these:
+    # 42: "SHOP board" (scrum, SHOP)
+  azureDevOps:
+    storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints   # used by User Story in Phoenix
+    boards:   # pick from these:
+      # - { project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }
+```
+
+Fix what a line says on the Settings page and run it again until every line says `ok`. It only reads: the tools,
+and the settings from the data folder.
+
+### 7. Run the first sync
+
+Saving a connection in step 5 already starts its first read. **Settings**, **Background jobs** shows it running
+and how it ended; **Run now** beside the full sync reads everything again. A large project can take a few minutes.
+Then stop `pnpm dev` and compare:
+
+```bash
+pnpm sync:verify      # counts per project and type, in the tool and in the data folder
+```
+
+It should end with "All N rows match". Azure DevOps test cases, test plans and other
+types outside Epic, Feature, Requirement, Task and Bug aren't synced, so they don't count.
+
+### 8. Keep it in sync
+
+The background jobs run inside sluis, so they run whenever `pnpm dev` (or the app) does. They poll every 2
+minutes and do a full sync at 02:00 in this machine's time zone. Settings,
+**Background jobs**, changes both times, shows how each job's last run went, and has Run now. To see that it
+works, change something in each tool, wait up to 3 minutes, and look at the item in the app. To see a deletion
+without waiting for the night: delete a test issue in Jira, select **Run now** beside the full sync, and the item
+is gone from the views.
+
+What was synced, through Vite, which adds the key:
+
+```bash
+curl http://localhost:5173/api/meta
+```
+
+`lastError` per project in that response says what went wrong in the latest sync, if anything. If a port is taken,
+set `PORT`, `INTERNAL_PORT` or `AGENT_PORT` in `.env`: the backend uses 8780, 8781 and 8790 on 127.0.0.1.
+
+### 9. Record real fixtures
+
+The connector tests run on fixtures written by hand from the documentation. Once your tokens work,
+record the real thing, so the tests can check real responses. It uses the connections and read tokens saved
+in step 5, from `pnpm dev`'s data folder (stop it first):
+
+```bash
+pnpm fixtures:record   # writes packages/connectors/fixtures/recorded/
+pnpm test
+```
+
+It reads a small sample, and replaces names, emails, titles, descriptions, tags and your project,
+team and organization names. It refuses to write a file its leak check flags. **Read through the
+files before committing them:** only you know which other words in there are sensitive.
+
+### 10. Open the app
+
+With `pnpm dev` running:
+
+```bash
+pnpm dev
+```
+
+Then open <http://localhost:5173>. Every view is its URL, so you can bookmark or send any of them. No tokens yet?
+`CONNECTORS_MODE=fixtures` syncs the recorded fixtures (step 2).
+
+Editing needs the write tokens from step 11, pasted into Settings. With `CONNECTORS_MODE=fixtures`, edits go to a pretend
+tool inside sluis instead, which starts from what's in the database and forgets everything when the backend
+restarts. That's enough to try the screens without touching Jira or Azure DevOps.
+
+Run the browser tests with `pnpm test:e2e`. They bring their own database, in memory, and need no tokens. The first
+time, install the browser with `pnpm --filter @planner/web exec playwright install --with-deps chromium`.
+
+### 11. Let the app make changes: write tokens
+
+Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write. Only
+the app's window can have it used, and only when you click: Save, a drop on the board, Create, Delete, or Apply. The
+background jobs keep the read-only token, and the agent (milestone 6) never gets either.
+
+**Try it on a test project first**: an Azure DevOps organization and a Jira site of your own, with nothing in them that matters, are
+fine for this. A delete in Jira is permanent.
+
+You paste each token into the **Write token** field of its tool on the Settings page, with the day it runs out
+(the app warns two weeks before). Never in chat or `.env`. The write tokens are sealed with `write.key` (step 5a),
+so the background jobs can't open them.
+
+**a. Create the Jira write token**
+([Atlassian](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)):
+
+1. Go to <https://id.atlassian.com/manage-profile/security/api-tokens>, signed in as the account in the Jira block's Account email.
+2. Select **Create API token with scopes**. It has to be the same kind as your read token, because both use
+   the block's Address, and the `api.atlassian.com` address only works with scoped tokens.
+3. Name it `work-planner-write`.
+4. Pick an expiry date, up to 365 days out. Write it down for the **Runs out on** day.
+5. Select the **Jira** app.
+6. Select these scopes, and nothing else:
+
+   | Scope | Needed for |
+   |---|---|
+   | `read:jira-work` | Reading an issue right before a change, to catch an edit someone else made, and right after, to store the result. Also listing the transitions a status change can use |
+   | `read:jira-user` | People's names and emails on the issue read after a change |
+   | `write:jira-work` | Editing fields, changing status, creating, deleting and linking issues, and adding a link to an Azure DevOps item |
+   | `write:issue:jira-software` | Reordering cards on a board, which Jira calls ranking |
+
+7. Select **Create**, then **Copy to clipboard**. You paste it in part c.
+
+A token can't do more than its account. Your account needs these project permissions in each project you edit:
+*Browse projects*, *Edit issues*, *Transition issues*, *Create issues*, *Assign issues*, *Link issues*, *Schedule
+issues* (for reordering) and *Delete issues*. A project administrator has them all. To see yours, open this in a
+browser where you're signed in to Jira, with your own site and project key:
+
+```
+https://<your-site>.atlassian.net/rest/api/3/mypermissions?projectKey=SCRUM&permissions=BROWSE_PROJECTS,EDIT_ISSUES,TRANSITION_ISSUES,CREATE_ISSUES,ASSIGN_ISSUES,LINK_ISSUES,SCHEDULE_ISSUES,DELETE_ISSUES
+```
+
+Each permission should say `"havePermission": true`. The scopes per call are in `docs/notes/jira-write-api.md`.
+
+**b. Create the Azure DevOps write token**
+([Microsoft](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate)):
+
+1. Sign in at `https://dev.azure.com/<your-organization>`.
+2. Open **User settings** (the icon next to your picture, top right), then **Personal access tokens**.
+3. Select **+ New Token**.
+4. Name it `work-planner-write`.
+5. Under **Organization**, pick your one organization, not "All accessible organizations".
+6. Set an expiry date. Write it down for the **Runs out on** day.
+7. Under **Scopes**, choose **Custom defined** and tick only **Work Items: Read & write**. Every call the api makes
+   is covered by that one, including reordering on a board and deleting. It doesn't need *Project and Team*.
+8. Select **Create** and copy the token. You paste it in part c.
+
+Your account needs **Basic** access, not Stakeholder, and to be in the project's **Contributors** group. That covers
+editing, moving, reordering, and deleting, which sends an item to the Recycle Bin. Stakeholders can't delete
+([Microsoft](https://learn.microsoft.com/en-us/azure/devops/boards/backlogs/remove-delete-work-items)). The app
+never destroys an item for good.
+
+**c. Paste them into Settings.** Open **Settings**, then **Connections**. In each tool's block, paste the token into
+**Write token**, set **Runs out on**, and select **Save**. This works the same in `pnpm dev` and in the app, and
+needs no restart: the writers follow at once. The block's badge changes from Read-only to Connected.
+
+Without a tool's write token, editing an item of that tool says so, and everything else keeps working.
+
+**d. Only the app's window can use them.** `write.key` is handed to the settings and apply routes alone, which
+answer only what carries the key of this run; the background jobs and the agent never get it. A test holds that
+(`apps/desktop/src/desktop.test.ts`, "no job can open that token").
+
+**e. Try each kind of change** on a test item: change the title, change the status, drag the card to another column
+and up or down within one, create an item, link two items, then delete one. Each should show in the tool within a few
+seconds, and in the app in the item's details under **Activity** (click the item to open them), where a field change
+has a **Revert** button.
+
+**To rotate a token:** create a new one the same way, paste it into the same field on the Settings page, set its new
+**Runs out on** day, save, and revoke the old one. Nothing restarts. `docs/runbook.md` has the same steps.
+
+### 12. Turn on the agent
+
+The agent drafts and never writes. It reaches the api only through the api's internal port (8781), with a token
+sluis makes at each start, which reads and drafts and can't apply anything; it holds no Jira or Azure DevOps token.
+Its drafts wait for you in each item's details, where you apply or discard them.
+
+1. Reach a chat model: any server with OpenAI's API that this machine can reach, such as llama.cpp's
+   `llama-server` started with `--jinja`. Without one, `pnpm --filter @planner/agent fake-llm` answers from a
+   script on port 18099.
+2. Open the app, open **Settings** (the gear at the bottom of the menu), open **AI**, and turn the **AI** switch on:
+   it's off until you do, and while it's off the app shows no agent at all. Then fill in the **Chat model**:
+   **Address** (such as `http://127.0.0.1:8080/v1`, or `http://127.0.0.1:18099/v1` for the fake one), **Key** (only
+   for a server that asks for one, such as a `llama-server` started with `--api-key`), and **Model**: once the
+   address answers, with the key when it needs one, the field offers the server's own list. If the server gives no
+   list, the field says why and you type the name. **Agent effort** is one of the levels the server names for that
+   model (llama.cpp's server tells; for another server the page offers the usual ones). It stays on Low unless
+   you've measured better. Select **Save** (AI can't be saved on without a chat model). No restart: the agent asks
+   which chat model before each answer, and its sidebar appears on the right of every page.
+
+`pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
+rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
+`LLM_API_KEY`) from the shell, not from Settings. `docs/notes/agent-evals.md` has the results so far.
+
+**The MCP endpoint** has the same tools for another MCP client, through sluis's own port. Point the client at
+`http://127.0.0.1:8780/agent/mcp` with the header `Cookie: sluis_key=<the run's key>`: the key in the address
+`pnpm desktop` printed (step 14), which changes at every start, or one of your own that stays, given with
+`SLUIS_KEY=<32 or more letters and digits> pnpm desktop`.
+
+### 13. Duplicates and tracing
+
+**Duplicates** are found one item at a time: **Scan for duplicates** in an item's details (or ask the agent
+whether an item is tracked twice) compares it with every open item, by meaning and by words, shows the ten
+closest after about a second, and the AI judge gives them a verdict a few seconds later, about 8 s in all. Nothing
+searches in the background, and nothing changes in the tools until you decide.
+
+They're off by default, because comparing by meaning needs an embeddings model. On the Settings page, in **AI**,
+with AI on, under **Duplicate detection**, turn the switch on and fill in the **Embeddings model** (with AI off,
+duplicate detection compares words only): its **Address**, its **Key** when the server asks for one, and its
+**Model**. A `llama-server` that has several models answers for an embeddings model too, at the chat model's
+address; or run a second one with `--embedding --pooling last`. Type the address and pick the model from the list.
+The model has to make 1,024-wide vectors, as Qwen3-Embedding 0.6B does. Without an embeddings model a scan compares
+words only. Select **Save**; no restart. The background jobs then embed every open item, and after that only what
+each sync changed. Then:
+
+1. Open an item, then **Possible duplicates** › **Scan for duplicates**. **Settings**, **Background jobs** shows
+   how the last scan went.
+2. Decide on what it suggests: **Same work** links the two in this app; **Not the same** keeps them apart.
+
+The judge shares the chat model: while you chat, a scan's verdicts wait their turn, and its closest items show
+anyway. The judge doesn't think by default (**Judge effort**, under Duplicate detection: Off (quickest)), which
+keeps it at about 7 s; Low makes it think, for 20 s and more (`docs/notes/duplicate-scan.md`). Those times were
+measured in the cluster; a scan in the desktop app with an embeddings server is still to try (`docs/notes/desktop.md`).
+
+To measure it on your data, run the eval. It reads your connections from `pnpm dev`'s data folder (stop `pnpm dev`
+first), syncs your projects with the read tokens into an in-memory database and scans the items in
+`docs/notes/duplicate-test-data.md`. Nothing it does reaches the tools. It takes the model settings from the shell
+or `.env`, not from Settings:
+
+```bash
+EMBED_BASE_URL=http://127.0.0.1:8080/v1 LLM_BASE_URL=http://127.0.0.1:8080/v1 LLM_API_KEY=… pnpm eval:duplicates -- --data live
+```
+
+**Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to an OpenTelemetry collector's address, in `.env` for `pnpm dev` or
+in the shell for `pnpm desktop`. sluis then sends its traces and metrics there, and the agent its own
+(`docs/notes/observability.md`). Without it nothing leaves the machine, and the log goes to the console.
+
+`docs/runbook.md` has rotating tokens, re-syncing, lost keys, the log, and Reset.
+
+### 14. Run it as one process on this machine
+
+This is what the desktop app runs (milestones 25 and 26), without its window: one process holds the api, the
+background jobs and the pages, on a database in a folder; the agent runs beside it. It only listens on this machine (127.0.0.1) and answers only the address it
+prints. **It changes Jira or Azure DevOps only once you give it a write token** on its settings page; with a read
+token alone it reads. What was measured, and what's still open, is in `docs/notes/desktop.md`.
+
+1. **On sample data first**, in a folder you can throw away:
+
+   ```bash
+   CONNECTORS_MODE=fixtures SLUIS_DATA_DIR=/tmp/sluis-try pnpm desktop
+   ```
+
+   It builds the web app, starts, and prints the address to open, with this run's key in it:
+   `http://127.0.0.1:8780/?sluis_key=…`. Open that one: sluis answers only the browser that came in with the key,
+   so that no other program on the machine can read your work items. The key changes at every start, so after a
+   restart use the new address. If you work on this machine from another one, forward the port first
+   (`ssh -L 8780:127.0.0.1:8780 …`, or your editor's port forwarding) and open the same address there. Stop it
+   with Ctrl+C: it finishes running jobs and closes the database.
+
+2. **Then your real project, read only.** Its data goes in `~/.local/share/sluis` (or `SLUIS_DATA_DIR`).
+
+   1. Start it: `pnpm desktop`
+   2. Open the address it printed, go to **Settings**, **Connections**, and enter Azure DevOps as in step 5:
+      the organization, the project and the **read token only**. The token is sealed with a key in the data folder
+      (`settings.key`) and stays on this machine.
+   3. The first read starts when you save: sluis looks in the tool for the mapping's fields first, so there is no
+      file to copy. **Settings**, **Mapping** shows what it found and has the boards to switch on, as in step 5d;
+      **Settings**, **Background jobs** shows the full sync running and how it ended. Note how long it took.
+      (A `mapping.yaml` from an earlier try in the data folder is brought along once, when no mapping is saved.)
+   4. To compare the counts with the tool, stop sluis (Ctrl+C) and run `pnpm --filter @planner/desktop verify`.
+      It prints each type's count in the tool and in the folder, as `pnpm sync:verify` does for `pnpm dev`'s.
+   5. Start it again and look around: the graph, the board, the list, Planning and the activity should each
+      show within a second.
+   6. To change items from here, add the **write token** on the same page (step 11 says what it may do). It's
+      sealed with a second key in the data folder (`write.key`), which the background jobs aren't given. Until
+      then an edit says there's no write token, and nothing in the tool changes.
+
+3. **The agent** is there once AI is turned on under **Settings**, **AI**, with a chat model: the address of any server
+   with OpenAI's API that this machine can reach, such as a `llama-server` at `http://127.0.0.1:8080/v1` (its own
+   port), its key if it asks for one, and a model from its list.
+
+4. **A built copy**, which runs without the repository: `pnpm --filter @planner/web build`, then
+   `pnpm --filter @planner/desktop build`. It makes `apps/desktop/dist`; copy that folder anywhere and start it with
+   `node desktop.mjs` (Node 22.13 or newer). It takes the same settings from the shell as `pnpm desktop`.
+
+Its ports are `PORT` (8780), `INTERNAL_PORT` (8781) and `AGENT_PORT` (8790); set one in the shell if it's taken. `SLUIS_AGENT=off` leaves the agent out. Two can't run on one data folder: the second says
+so and stops. `SLUIS_KEY` (32 characters or more) is the run's key when whatever starts sluis wants to make it
+itself; then the address isn't printed. `SLUIS_STOP_WITH_STDIN=true` stops sluis when its standard input closes,
+for an app that starts it and holds the other end. A page that says "sluis only answers its own window" was opened without
+the key, or with an earlier run's: use the address the last start printed.
+
+### 15. Build the desktop app: on a Mac, Windows' installer and Linux's packages
+
+The desktop app is the backend of step 14 inside a window of its own: a small Tauri app (`apps/desktop/shell`)
+that carries Node and the backend, starts them, and opens one window on them (PLAN.md M25 and M26;
+`docs/notes/desktop.md`). The Mac's is built by hand on a Mac with Apple's own chip: Apple's terms allow its SDK on a
+Mac only, so the runners can't. Windows' installer and Linux's packages are built on Linux, by GitHub's own runners (below;
+PLAN.md M27, step 7). Step 18 puts all three in a release.
+
+1. **Tools on the Mac**, in Terminal. It needs macOS 13 or newer.
+   - Apple's command line tools, for git, the compiler and `codesign`: `xcode-select --install`
+   - Node, which brings `npm`: the macOS installer from <https://nodejs.org/en/download>, then a new Terminal
+     window. `node --version` should answer. Take 26: 22.13 is the oldest that works, and 26 is what the desktop's
+     work was run on (`docs/notes/desktop.md`, "Running the try"). This Node builds the app; the one inside the
+     app is downloaded by the build.
+   - pnpm, the version this repository names: `sudo npm install -g pnpm@12.18.0`. It asks for the Mac's password:
+     the installer puts Node in a system folder.
+   - Rust, which Tauri builds with: `curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh`
+   - Tauri's command line, at the version the app is built with: `cargo install tauri-cli --version 2.12.6 --locked`
+   - GitHub's command line, to sign in and clone a private repository: <https://cli.github.com>, then `gh auth login`
+2. **The code**:
+
+   ```bash
+   gh repo clone Woestebanaan/sluis && cd sluis
+   pnpm install
+   pnpm typecheck && pnpm lint && pnpm test
+   ```
+
+3. **Build it**:
+
+   ```bash
+   pnpm desktop:app
+   ```
+
+   It builds the web app and the backend, downloads Node 26.14.0 from nodejs.org once (checked against its
+   SHA-256), runs the shell's own tests, builds the shell, and signs the result for the App Store's sandbox. The first time takes a few
+   minutes, for Rust's packages; after that about a minute. The last lines say where the app is
+   (`apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app`, about 190 MB) and how to open it.
+   `pnpm desktop:app cask` signs it the way a Homebrew cask needs instead: the hardened runtime, not sandboxed.
+   That shape updates itself, so it also makes the update, `sluis.app.tar.gz` beside the app with its `.sig`, and
+   needs the update key (step 16). The App Store's shape doesn't, and needs no key.
+
+   The signature is ad hoc, so the app runs on this Mac only. Set `SIGN_IDENTITY` to a certificate's name to sign
+   it for others; the store and a notarized cask need the Apple Developer Program ($99 a year), and enrolling
+   takes a while.
+
+4. **Open it**: `open apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app`. It starts its own
+   backend and opens one window on it; quitting stops everything it started. If the backend can't start, the
+   window says why, with its last lines.
+   - The store's shape keeps its data in the app's own container, `~/Library/Containers/cloud.smeding.sluis`: the
+     database, the two keys and `backend.log`. It can't read or write anywhere else.
+   - The cask's shape isn't sandboxed and keeps it in `~/Library/Application Support/cloud.smeding.sluis`. Its first
+     start moves the store's data there from the container, once (PLAN.md M27, step 9e); macOS may ask whether sluis
+     may use another app's data first. If the move fails, the window says why and what to move by hand, and sluis
+     starts nothing until it's done.
+   - It uses ports 8780, 8781 and 8790 on 127.0.0.1, so it can't run beside `pnpm dev`, `pnpm desktop` (step 14)
+     or a second copy of itself: the window says the port is taken.
+5. **Connect a tool**: in the app's **Settings**, **Connections**, as in step 5. A read token alone reads; with a
+   write token (step 11) the app changes items too. Enter tokens yourself: nobody else needs to see them. For a
+   first try use a test project of your own, not work's.
+
+**Windows' installer** is built by GitHub Actions on GitHub's own runners, by cross-compiling on Linux
+(`.github/workflows/windows.yml`; `docs/notes/desktop.md`, "Windows, built on Linux"). It builds for a version's tag
+(step 18), and by hand: on GitHub, **Actions**, **Windows installer**, **Run workflow**. Or from a terminal:
+
+```bash
+gh workflow run windows.yml --ref main
+gh run watch                     # pick the run; about 15 minutes, longer the first time
+gh run download --name sluis-windows-installer
+```
+
+That gives `sluis_<version>_x64-setup.exe` and its update signature (`.sig`), kept with the run for 30 days. The
+build needs the update key in the repository's Actions secrets (step 16) and stops at its start without it. The
+installer isn't signed for Windows, so Windows warns before it runs it the first time (**More info**, **Run anyway**). It installs for you alone, without asking for an
+administrator, and keeps its data in `%APPDATA%\cloud.smeding.sluis`: the database, the two keys and `backend.log`.
+WebView2, which draws the window, is part of Windows 11; on Windows 10 the installer fetches it.
+
+Building it means accepting Microsoft's license terms for the C runtime and Windows SDK that cargo-xwin fetches (accepted
+for sluis on 2026-12-08). On a Linux machine of your own, the same build is `pnpm desktop:app windows`, with Rust and the
+Windows target (`rustup target add x86_64-pc-windows-msvc`), `cargo install tauri-cli --version 2.12.6 --locked`,
+`cargo install cargo-xwin --version 0.24.2 --locked`, and `sudo apt-get install nsis clang lld llvm unzip` with LLVM's
+own folder (`/usr/lib/llvm-<version>/bin`) on PATH, and the update key as in step 16. The script says what's missing.
+
+**Linux's packages** are built the same way, on GitHub's own runners (`.github/workflows/linux.yml`; `docs/notes/desktop.md`,
+"Linux, built on the runners"): for a version's tag (step 18), and by hand with **Actions**, **Linux packages**, **Run workflow**:
+
+```bash
+gh workflow run linux.yml --ref main
+gh run watch                     # pick the run
+gh run download --name sluis-linux-packages
+```
+
+That gives three, kept with the run for 30 days, for Linux on Intel's or AMD's chips (x86_64). A release (step 18)
+has the same three, and its `.deb` and `.rpm` are in sluis's apt and dnf repositories too, which keep them up to
+date the way VS Code's do: the app itself only says a new version is out.
+
+- `sluis_<version>_amd64.deb`, for Debian, Ubuntu, Mint and Pop!_OS: `sudo apt install ./sluis_<version>_amd64.deb`
+  (the `./` matters), which brings WebKitGTK and `xdg-utils` from the distribution. It asks whether to add sluis's
+  apt repository, as VS Code's `.deb` does, and adds it when nothing can ask; from then on `sudo apt upgrade`
+  brings new versions. To add it by hand instead:
+
+  ```bash
+  curl -fsSL https://woestebanaan.github.io/sluis/sluis.asc | sudo tee /usr/share/keyrings/sluis.asc > /dev/null
+  printf 'Types: deb\nURIs: https://woestebanaan.github.io/sluis/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/sluis.asc\n' | sudo tee /etc/apt/sources.list.d/sluis.sources
+  sudo apt update && sudo apt install sluis
+  ```
+
+- `sluis-<version>-1.x86_64.rpm`, for Fedora and openSUSE: `sudo dnf install ./sluis-<version>-1.x86_64.rpm`. As with
+  VS Code, the `.rpm` doesn't add sluis's dnf repository; for new versions through `sudo dnf upgrade`, add it once
+  and install from it. dnf asks once whether to trust sluis's key, and shows it:
+
+  ```bash
+  sudo curl -fsSL -o /etc/yum.repos.d/sluis.repo https://woestebanaan.github.io/sluis/rpm/sluis.repo
+  sudo dnf install sluis
+  ```
+
+- `sluis_<version>_amd64.AppImage`, one file that carries GTK and WebKitGTK itself: `chmod +x` it and open it. If it
+  says FUSE is missing, install `fuse3`, or start it with `--appimage-extract-and-run`. It updates itself, as the
+  Mac's and Windows' copies do, when it's somewhere you can write.
+
+The packages put `sluis` in the desktop's app list. Built on Ubuntu 24.04, they need a system as new: glibc 2.39 or
+newer, so Ubuntu 24.04, Debian 13, Fedora 40 and later. Data goes in `~/.local/share/cloud.smeding.sluis`: the database,
+the two keys and `backend.log`. On a Linux machine of your own, x86_64, the same build is `pnpm desktop:app linux`, with
+Rust, `cargo install tauri-cli --version 2.12.6 --locked`, on Ubuntu or Debian
+`sudo apt-get install build-essential pkg-config file libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev`, and the update
+key as in step 16.
+
+**After a change to the shell's Rust packages** (`apps/desktop/shell/src-tauri/Cargo.toml` or `Cargo.lock`): run
+`pnpm license:rust`, which lists every package the Mac's, Windows' and Linux's builds use with its license in `rust-licenses.json`, and
+then `pnpm license:check`, which holds that list against the same licenses as the npm packages. The check fails
+when `Cargo.lock` changed and the list didn't. **When the Linux build says the AppImage doesn't match**
+`apps/desktop/shell/appimage-libraries.json`: Ubuntu brought in or dropped a library. Record a new package with its
+library's own license, as its upstream states it, or take out the one that's gone, then run `pnpm license:check`,
+which holds the record to rule 5's AppImage list (CLAUDE.md).
+
+**After a change to the mark**: `pnpm --filter @planner/web exec node scripts/render-icons.mjs` draws the app's
+`icon.png` too; its header says how the other icon files are made from it.
+
+### 16. The update key
+
+The app will update itself (PLAN.md M27, step 9), and it takes an update only when it's signed with this key: an
+installed app trusts this key and no other, and the check can't be turned off. So it's made once, and kept. **If it's
+lost, every installed copy has to be installed again by hand**, with a new key. Make it on the Mac, which has Tauri's
+command line (step 15):
+
+1. **Make it**:
+
+   ```bash
+   mkdir -p ~/.tauri && cargo tauri signer generate -w ~/.tauri/sluis-updates.key
+   ```
+
+   It asks for a password twice: pick a long one. It writes the private key, sealed with that password, to
+   `~/.tauri/sluis-updates.key`, and the public key to `~/.tauri/sluis-updates.key.pub`.
+2. **Keep a copy apart**: the file `sluis-updates.key` and its password, in your password manager, not in the
+   repository and not in the app's data folder. Never paste the private key into a chat or an issue.
+3. **The public key goes in the repository**: it's public, and it's what every copy of the app checks against. Give
+   Claude the text of `~/.tauri/sluis-updates.key.pub` (`cat ~/.tauri/sluis-updates.key.pub`), or put it yourself in
+   `apps/desktop/shell/src-tauri/tauri.conf.json`, under `plugins`, `updater`, beside `endpoints`, as the text itself,
+   not a path:
+
+   ```json
+   "pubkey": "<the text of sluis-updates.key.pub>",
+   ```
+
+4. **The private key goes in Actions' secrets**, for Windows' and Linux's builds (step 15), from the clone:
+
+   ```bash
+   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/sluis-updates.key
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD      # asks for the password
+   ```
+
+   Only the build step of `windows.yml` and `linux.yml` gets them, and those run for a tag (step 18) or by hand,
+   never for a pull request.
+5. **On the Mac, for the cask's shape**: `export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sluis-updates.key`, then
+   `pnpm desktop:app cask`. It asks for the password while it signs the update; or set
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in that Terminal first. The build hands both to Tauri alone.
+
+Without the public key in `tauri.conf.json`, or without `TAURI_SIGNING_PRIVATE_KEY`, the shapes that update
+themselves (`cask`, `windows`, `linux`) stop before building and say so. `pnpm desktop:app`, the App Store's, needs
+neither.
+
+### 17. The repository key, and Pages
+
+sluis's apt and dnf repositories are signed with a key of their own, which apt and dnf check every update against:
+an installed `.deb` gets its public half, and dnf asks to trust it once (PLAN.md M27, step 9e). They're served by
+GitHub Pages from this repository, at `https://woestebanaan.github.io/sluis/`. **If the key is lost**, a new one
+means every `.deb` installed so far needs the new key by hand, so keep a copy as with the update key.
+
+1. **Make it**, on the Mac (GnuPG: `brew install gnupg`), without a password: it's kept in Actions' secrets, where
+   a password beside it would add nothing:
+
+   ```bash
+   gpg --batch --passphrase '' --quick-gen-key "sluis repository" rsa4096 sign never
+   gpg --armor --export "sluis repository" > sluis-repository.asc                 # the public half
+   gpg --armor --export-secret-keys "sluis repository" > sluis-repository.key     # the private half
+   ```
+
+2. **Keep a copy apart**: `sluis-repository.key` in your password manager, then delete the file. Never paste it into
+   a chat or an issue.
+3. **The public half goes in the repository**, as `apps/desktop/shell/linux/repository.asc`: the `.deb` carries it,
+   and the Linux build stops without it. Give Claude the text of `sluis-repository.asc`, or commit it yourself.
+4. **The private half goes in Actions' secrets**, for `repositories.yml` alone:
+   `gh secret set SLUIS_REPOSITORY_KEY < sluis-repository.key`
+5. **Pages**: on GitHub, the repository's **Settings**, **Pages**, **Source**: **GitHub Actions**. The site appears with
+   the first published release (step 18), or by hand: **Actions**, **apt and dnf repositories**, **Run workflow**. Pages
+   serves a public repository on GitHub's free plan.
+
+### 18. Releasing a version
+
+A version's tag builds Windows' and Linux's files into a draft release; the Mac's update is added from the Mac, and
+publishing the draft is yours. Every copy of sluis reads the newest published release's `latest.json`, so a copy
+finds the new version within six hours, or at once with **Check for updates** (PLAN.md M27, step 9e).
+
+1. **The version and what's new**, in one commit: set `version` in the root `package.json` (the app shows it, and its
+   updates are signed with it), and in `CHANGELOG.md` rename **Unreleased** to `## <version> — <today>`, in plain
+   words, with a new empty Unreleased above it. That entry is the release's notes and the app's What's new.
+2. **The tag**, on that commit, after CI passed on it: `git tag v<version> && git push origin v<version>`. That starts
+   **Release** (`.github/workflows/release.yml`): Windows' installer and Linux's packages, about 20 minutes, then a
+   draft release `v<version>` with them, with each update's signature. It stops when the tag isn't `package.json`'s
+   version or `CHANGELOG.md` has no entry for it.
+3. **The Mac**, once the draft is there: `git pull`, then with the update key (step 16)
+   `pnpm desktop:app cask && pnpm release mac v<version>`. That adds the Mac's update to the draft and writes
+   `latest.json`, the manifest, with all three systems in it. Without a Mac build this time,
+   `pnpm release manifest v<version> --without-mac` writes it anyway, and every Mac copy's look fails until the next
+   release has one.
+4. **Publish it**: look the draft over on GitHub (**Releases**) and publish it, or
+   `gh release edit v<version> --draft=false`. Copies of sluis find it from then on. Publishing starts
+   **apt and dnf repositories**, which puts the `.deb` and `.rpm` in them (step 17); `apt update` sees it a few
+   minutes later.
+
+A published release's files don't change: a fix is a new version. `pnpm release` needs GitHub's command line
+signed in (`gh auth login`) with the right to write the repository's releases.
+
+### Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `Jira has nothing at /rest/api/3/serverInfo` | The cloud id in the Jira Address on the Settings page is wrong. Check it against `_edge/tenant_info` |
+| `needs the project's key` or `Jira calls that project` | The Jira Projects field holds a project's name. The message gives the key to use |
+| `Jira rejected the read token` | The token expired or was copied wrong, the Account email isn't the account that made it, or the Address doesn't fit the token: a scoped token needs the `api.atlassian.com` address from step 3. Fix it on the Settings page |
+| `missing a scope` | The line names the call that failed. Find its scopes in `docs/notes/jira-read-api.md` and create a new token with them |
+| Only the board lines fail in `sync:check` | Items still sync; only the board view is affected. The board scopes are the part least sure to work with scoped tokens. See below |
+| The token dialog won't let you pick all the scopes | Try the granular-only list in `docs/notes/jira-read-api.md`. If that doesn't work either, see below |
+| `Azure DevOps rejected the read token`, or `answered with a sign-in page` | The token expired, was copied wrong, or was made for another organization. Paste a new one on the Settings page |
+| `Azure DevOps has nothing at ...` for a team or board | A renamed project renames its default team too. **Settings**, **Mapping**, **Look again** lists the current names; a board saved under the old name is marked "Not found at the last look". Switch it off and the new one on |
+| `Azure DevOps has nothing at ...` | Check the Organization on the Settings page, then the spelling of the project name |
+| `doesn't hold sprints` | Jira's **Sprint field** on **Settings**, **Mapping** points at the wrong field. The right one is under **Found** there |
+| `Jira's fields aren't known yet`, or `Azure DevOps's fields aren't known yet` | sluis looked in the tool and couldn't fill in its part of the mapping; the message says why. Fill the fields in on **Settings**, **Mapping**, or fix what it couldn't read and select **Look again** |
+| `The read of X found nothing, but we hold items for it` | The token lost access to that project. Nothing was marked removed. Fix the access; the next sync recovers |
+| A person shows up twice | Their email is hidden in one tool, so nothing joins the two. In Jira that's their profile's visibility setting |
+| `relation "..." does not exist` | sluis runs its migrations when it starts: start it again. If it says the same, its log says which migration failed |
+| A page says "sluis only answers its own window" | It was opened without this run's key, or with an earlier run's. Open the address the last start printed, or the app itself |
+| A tool says `sluis is already running on` the folder | `pnpm dev`, `pnpm desktop` or the app has it open. Stop that one first: two can't share a data folder |
+| sluis won't start: the data `was last opened by sluis X, which changed its database` | You started an older sluis on data a newer one changed. Install X or newer again, or put back the copy it kept beside the data folder (`data-before-X`): `docs/runbook.md`, "After an update" |
+| `Couldn't keep a copy of … so nothing in it was changed` | A new version copies the data folder before it changes the database, and there was no room for the copy beside it, or no right to write there. Make room and start again: `docs/runbook.md`, "After an update" |
+| The board says items aren't on a board | No boards switched on yet. **Settings**, **Mapping** lists them under **Boards to read**. Saving reads everything again |
+| Nothing syncs, and the app says "Nothing is connected yet" | No connection is saved. Open Settings and connect a tool: step 5c |
+| A token "was sealed with another key" | `settings.key` or `write.key` in the data folder changed or was lost. Nothing else is lost: paste the token again on the Settings page. To keep the old ones, put the old file back with sluis stopped |
+| There's no agent: no sidebar, no Ask the agent | AI is off, which it is until you turn it on: Settings, AI, with a chat model (step 12) |
+| The agent says "AI is off" | AI was turned off on the Settings page meanwhile. Turn it on there, in AI (step 12) |
+| Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
+| `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
+| `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |
+| `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |
+| `the account behind ... has no permission for this` | The token is fine, but the account lacks a project permission. Step 11a shows how to see which |
+| A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
+| An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
+
+**If scoped Jira tokens don't work out:** a classic token works everywhere. Select plain **Create API
+token** in step 3 and set the Jira Address on the Settings page to `https://<your-site>.atlassian.net`. The catch is that it
+isn't read-only: Jira lets it do anything your account can. The sync's HTTP client still refuses to
+send anything but reads, but the token itself is no longer the safeguard, so treat it as a stopgap.
+
+### Commands
+
+```bash
+pnpm dev               # the desktop app's backend under watch on .sluis-dev, with Vite in front at localhost:5173 (step 2)
+pnpm desktop           # the desktop app's backend: everything in one process on a database in a folder (step 14)
+pnpm desktop:app       # the desktop app itself, built and signed on a Mac; `windows` and `linux` build Windows' installer and Linux's packages on Linux (step 15)
+pnpm release           # `mac vX.Y.Z`: the Mac's update and latest.json into a version's draft release; `manifest vX.Y.Z` latest.json alone (step 18)
+pnpm typecheck         # tsc --noEmit in every package
+pnpm lint              # eslint + dependency-cruiser + knip (unused files, exports and dependencies)
+pnpm test              # vitest in every package, on PGlite in memory
+pnpm test:e2e          # Playwright against the web app, on the sample data
+pnpm license:check     # fails on any dependency outside the allowed licenses
+pnpm db:generate       # drizzle-kit: a migration from schema changes; sluis applies it when it starts
+pnpm sync:check        # try every read, and print what the mapping can take (reads pnpm dev's folder: stop pnpm dev first)
+pnpm sync:verify       # compare counts with the tools (same)
+pnpm fixtures:record   # record scrubbed real responses for the tests (same)
+pnpm eval:agent        # ask the agent evals/agent/cases.yaml against LLM_BASE_URL and LLM_MODEL from the shell; prints a pass rate
+pnpm eval:duplicates   # duplicate detection on sample or live data (EMBED_*, LLM_*, JUDGE_REASONING_EFFORT from the shell or .env), checked against docs/notes/duplicate-test-data.md
+```

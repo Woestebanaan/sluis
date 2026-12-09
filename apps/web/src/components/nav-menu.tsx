@@ -1,0 +1,122 @@
+/**
+ * The menu on the left of every page, under the top bar: the graph, board and list, and the
+ * activity (with how many drafts wait for me), as icons with their names in a tooltip; at its
+ * bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected
+ * item to every page, so the details stay open.
+ */
+import { Link, useLocation } from "@tanstack/react-router";
+import { isWaitingDraft } from "@planner/core";
+import { ChartGantt, History, List, Network, Settings, SquareKanban, type LucideIcon } from "lucide-react";
+import { useMemo, type ReactElement } from "react";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
+import { useFocusId } from "@/lib/details";
+import { useDrafts } from "@/lib/queries";
+import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+
+const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
+
+/** One icon in the menu. `link` is the page's Link, with its icon. */
+function MenuItem({ label, current, link }: { label: string; current: boolean; link: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button asChild variant={current ? "secondary" : "ghost"} size="icon" className={current ? undefined : "text-muted-foreground"}>
+          {link}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A count on a menu icon, past 99 as "99+". Amber asks for attention, as on an item's details:
+ * drafts waiting. Hidden from screen readers: the link's name says it.
+ */
+function MenuCount({ count, testId }: { count: number | undefined; testId: string }) {
+  if (count === undefined || count === 0) return null;
+  return (
+    <span
+      aria-hidden
+      data-testid={testId}
+      className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-medium text-white tabular-nums"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+export function NavMenu() {
+  const current = useCurrentView();
+  const query = useCurrentQuery();
+  const pathname = useLocation().pathname;
+  const focusId = useFocusId();
+  const focus = useMemo<{ focus?: string }>(() => (focusId ? { focus: focusId } : {}), [focusId]);
+
+  return (
+    <nav aria-label="Menu" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2">
+      {VIEW_TYPES.map((type) => {
+        const Icon = VIEW_ICONS[type];
+        return (
+          <MenuItem
+            key={type}
+            label={VIEW_LABELS[type]}
+            current={current === type}
+            link={
+              <Link
+                to="/views/$type"
+                params={{ type }}
+                // Filters and the selected item carry over. Everything else belongs to the view it was set on.
+                search={Object.keys(query).length > 0 ? { query, ...focus } : focus}
+                aria-label={VIEW_LABELS[type]}
+                aria-current={current === type ? "page" : undefined}
+              >
+                <Icon />
+              </Link>
+            }
+          />
+        );
+      })}
+      <Separator className="my-1 w-6!" />
+      <ActivityItem focus={focus} current={pathname === "/activity"} />
+      {/* At the bottom. Install only while the browser offers it. */}
+      <div className="mt-auto flex flex-col items-center gap-1">
+        <MenuItem
+          label="Settings"
+          current={pathname === "/settings"}
+          // Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
+          link={
+            <Link to="/settings" aria-label="Settings" aria-current={pathname === "/settings" ? "page" : undefined}>
+              <Settings />
+            </Link>
+          }
+        />
+      </div>
+    </nav>
+  );
+}
+
+/**
+ * Activity, with how many drafts wait for me: open ones, and failed ones that want a Try again
+ * or a Discard, as under "Waiting for you" there. Live
+ * updates refresh the drafts, so it follows the agent's drafts and every Apply.
+ */
+function ActivityItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const waiting = useDrafts().data?.drafts.filter(isWaitingDraft).length;
+  const label = !waiting ? "Activity" : `Activity: ${waiting} ${waiting === 1 ? "draft" : "drafts"} waiting for you`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/activity" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <History />
+          <MenuCount count={waiting} testId="activity-count" />
+        </Link>
+      }
+    />
+  );
+}

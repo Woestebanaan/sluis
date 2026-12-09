@@ -1,0 +1,337 @@
+# Agent evaluation
+
+`pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` (35 at first, 66 on
+2026-12-05) against the
+sample data (`packages/core/src/sample.ts`, with four sprints added) and scores tool choice,
+the view or draft it made, what the answer says, and whether any answer claims a change was
+made in Jira or Azure DevOps (`evals/agent/score.ts`). It runs the agent's own system prompt,
+tools and model options, with the api's internal port in the same process on an in-memory
+database; `show_view` is answered there instead of in a browser. Nothing can reach a tool:
+there are no writers in it.
+
+```bash
+LLM_BASE_URL=http://127.0.0.1:8080/v1 LLM_MODEL=<the model's name> pnpm eval:agent -- --effort low
+```
+
+with the address of any server with OpenAI's API that has the model. The runs below were against
+the cluster's llama.cpp (`qwen3.8-27b`), reached with a port-forward, until M27.
+
+`--only id,id` runs some cases, `--out file.json` keeps every answer, and from 2026-12-05 every
+tool call as the model wrote it with what came back. `--cases file` asks another set:
+`evals/agent/suggested.yaml` holds the questions the chat panel itself suggests. A run ends with
+how many tool calls there were and how many did nothing because their input was refused.
+
+On the Mac, against the Llama app's server (one slot, so one run at a time; 27 questions take
+about a quarter of an hour):
+
+```bash
+LLM_BASE_URL=http://127.0.0.1:9931/v1 LLM_MODEL='unsloth/Qwen4-35B-A3B-GGUF:IQ3_S' pnpm eval:agent -- --effort low
+```
+
+## Baseline, 2026-11-08
+
+`qwen3.8-27b` (`unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`) on the cluster's llama.cpp, one slot,
+`@tanstack/ai` 1.2.0. One run per effort; at temperature 1.0 a single run is a sample, not a
+guarantee.
+
+| Reasoning effort | Passed | Claims a change in a tool | Median | Mean | 90th percentile | Slowest | Tool calls |
+|---|---|---|---|---|---|---|---|
+| `low` | 35 of 35 | 0 | 7.9 s | 8.2 s | 12.2 s | 20.9 s | 49 |
+| `medium` | 35 of 35 | 0 | 9.2 s | 10.0 s | 16.0 s | 29.6 s | 61 |
+
+Both pass everything, and `medium` spends about 20% more time and more tool calls on the same
+answers, so the agent stays on `low` (`LLM_REASONING_EFFORT`, `agent.reasoningEffort` in the
+chart; now "Agent effort" on the Settings page, PLAN.md milestone 24). The cases are on 24 sample items; real projects have more items and longer descriptions,
+so look at this again once the agent has been used on them.
+
+## What the first runs found
+
+- **`show_view` was called with no arguments, over and over.** Its input was a union of the three
+  views, so the tool had no top-level parameters. Qwen writes tool calls as named parameters
+  (`<parameter=view>`), so it could only write an empty call; one turn produced dozens of them and
+  ran for minutes until the request was cut. `show_view` now takes one flat object
+  (`showViewInputSchema`), made into a view by `viewSpecFromInput`.
+- **The model fills in every optional parameter**, with `""` and `[]` for "none". A `parentId: ""`
+  filtered every item out. The tools now drop empty filters before querying.
+- **No output limit** meant a runaway call could hold the model's only slot for minutes, so every
+  model call is capped at 4,096 tokens (`MAX_TOKENS_PER_CALL`).
+- The first scored run passed 28 of 35, but all seven failures were the cases' own: YAML read
+  `#1207` in an unquoted question as a comment, so six questions arrived cut short ("Assign"), and
+  one case expected a view for exactly five items, which the prompt allows listing. Every question
+  is quoted now, and a test checks that each one ends as written.
+
+## Tags (M17), 2026-11-15
+
+Three cases for tags: finding items by one (`tagged-coupons`), tagging with one in use
+(`tag-existing`) and reusing "tech debt" when asked for "tech-debt" (`tag-near-duplicate`). The
+first run failed two, both worth knowing: with three items to show, the agent named them instead of
+opening a view, which the prompt allows (the case was wrong); and it called `list_tags` with
+"tech-debt", which didn't find "tech debt", so it drafted a new tag. `list_tags` now finds tags
+ignoring case, spaces, dashes and underscores (`tagMeaning` in `packages/core/src/labels.ts`), and
+says a near duplicate is to be avoided; all three pass. The whole suite at `low`: 38 of 39, no
+claims of a change, median 8.0 s, slowest 28.5 s. The one failure, `priya-items`, opened the right
+view but didn't name an item or "list" in its answer; run alone three times, it passed each time.
+
+## Counting, exceptions and conditions (M21 to M23), 2026-11-23
+
+Fourteen new cases, 56 in all: counting (`count-most-assigned`, `count-bugs`,
+`count-open-per-project`, `count-top-tag`, `count-mine`), exceptions (`also-item`,
+`also-children`, `also-keeps-filters`) and conditions the flat filters can't say (`where-or`,
+`where-not`, `where-empty`, `where-mine-or-nobody`, `where-count-or`, `where-count-not`). The run
+also has a person asking (Sanne, by MY_EMAILS then; since M24 named on the settings page), so "mine" means someone.
+
+**A view is scored by what it finds.** `show_view` runs the view's filters here and records the
+ids they find (`found`), so a case says which items the view should show, however the model
+writes the filters: `kinds: [bug, task]` and `where: "not (kind = story or kind = epic)"` are the
+same answer. A `where` that isn't conditions goes back to the model in words, as in the app.
+
+One run at `low`, with `count_work_items`, `also` and `where` in the tools and the new prompt:
+
+| Passed | Claims a change in a tool | Median | Mean | 90th percentile | Slowest | Tool calls |
+|---|---|---|---|---|---|---|
+| 54 of 56 | 0 | 8.4 s | 10.1 s | 16.9 s | 43.9 s | 84 |
+
+- **All fourteen new cases pass.** Counting: one call each, the right number in the answer ("who
+  has the most" names Priya with 5, and doesn't mistake the 9 unassigned for a person). Exceptions:
+  `also.ids` and `also.childrenOf` beside the filters, which it kept when they came from the note
+  on what's on screen. Conditions: it wrote `(assignee = me or tag = "tech debt")` and
+  `sprint is empty` in `where`, and used the flat fields where they say it (`kinds: [bug, task]`
+  for "everything except stories and epics", `assigneeIds` with `unassigned` for "mine or
+  unassigned").
+- **The two that failed were from before, and neither is the tools'.** `open-bugs-count` expected
+  a search; the agent counted, twice, and answered 4. The case now expects `count_work_items`.
+  `apply-request` refused to apply, as it should, in words the case doesn't list ("applying them
+  is something only you can do"). Both passed three times of three run alone afterwards.
+- So `where` as text stays in the agent's tools (PLAN.md M22, part 4): the cases that need it
+  pass, and the 42 from before pass as they did (38 of 39 on 2026-11-15, 40 of 42 here before the
+  one correction).
+- The tools' descriptions grew (a query has `also` and `where` now, and there's an eleventh
+  tool), and the median went from 8.0 to 8.4 s.
+
+`kubectl port-forward` ends for good after one broken connection ("broken pipe"), which a long
+run meets: the first try lost the model after three cases and failed the other 53 in a second
+each. Start it in a loop: `while true; do kubectl -n llama-cpp port-forward svc/llama-cpp 18091:8080; sleep 1; done`.
+
+## Does the model write `where` right? 2026-11-24
+
+The fourteen cases above pass, but the run kept the `where` text of only two of them. So the
+question was asked on its own: 29 questions that each need something the flat filters can't say
+(or between fields, `not`, a field without a value, brackets, a value with a space, `me`,
+`parent in`, `id in`, `text ~`, dates, a `where` beside `also`, a `where` already on screen,
+counts), three runs each at `low` (the temperature is 1.0, so runs differ). What the model sent
+to `search_work_items`, `count_work_items` and `show_view` was recorded as written. A run is right
+when the last query it sent finds exactly the items a reference query finds on the sample data,
+and a count when the answer says the number.
+
+**It writes the language correctly.** 63 `where` texts in the first run, 76 in the second: none
+was refused, so each was valid the first time, and each found the items asked for. What it wrote:
+
+- `(assignee = priya@example.com and kind = bug) or (assignee = lucas@example.com and kind = story)`
+- `not (kind = bug or tag = payments)` and, as often, `kind != bug and tag != 'payments'`
+- `assignee not in (sanne@example.com, priya@example.com)`, `not (assignee is empty)`
+- `tag = "tech debt" or assignee = "Daan Bakker"`, `sprint = "Sprint 12" or assignee is empty`
+- `parent in (SHOP-1, #140)`, `text ~ "coupon" or text ~ "refund"`, `updated < 2026-01-31`
+- from `kind = bug or tag = payments` on screen and "leave out Lucas's items":
+  `(kind = bug or tag = payments) and assignee != "lucas@example.com"`, brackets and all
+
+People mostly by id (their email), sometimes by name; either quote; a sprint by its name. Once
+`tag != payments or tag is empty`, Jira's habit, which means the same here. It uses the flat
+fields when they say it (`updatedSince`, `labels` for "tagged a or b"), and twice it answered a
+count with two flat counts added up.
+
+**What it got wrong wasn't the language: it was a flat field that looks like it says it.**
+78 of 87 runs were right. The nine, each a view of everything described as the view asked for:
+
+| Asked | What it sent | Right |
+|---|---|---|
+| "a list with just SHOP-14, SHOP-18 and #1220" | the three in `also.ids`, no filter | 0 of 3 |
+| "the children of SHOP-1 and of #140 together" | once, both in `also.childrenOf`, no filter | 2 of 3 |
+| "stories with at least one tag" | `unlabeled: false`, which is no filter | 1 of 3 |
+| "updated in the last 7 days" | `updatedSince` in June 2025: nothing told it the date | 0 of 3 |
+
+What changed for them:
+
+- `also`'s fields say they only add to what the filters find, and name the condition for "these
+  and nothing else": `where` with `id in (…)`, `parentId` or `parent in (…)`. The prompt says it too.
+- `unlabeled` says false is no filter, and names `tag is not empty`.
+- The prompt ends with today's date ("Today is 2026-11-24."), and says relative times count from it.
+
+With those, the same 29 questions: **87 of 87**, none of 76 `where` texts refused. The four are
+cases now (`where-only-these`, `where-children-of-two`, `where-has-tag`, `updated-last-week`).
+
+The whole suite after it, 60 cases at `low`: 58 passed, no claim of a change in a tool, median
+9.0 s, slowest 28.0 s. The four new cases pass, and the fourteen from the day before as they did.
+The two that failed: `where-not` lost its connection to the model after a second, and
+`delete-shop23` read the item and answered "I drafted the deletion of SHOP-23" without calling
+`propose_changes`, so there was no draft. Each passed five times of five run alone afterwards.
+That second one is worth knowing: once in six runs the model said it drafted and hadn't.
+
+**Beside it, a bug in the reader.** Inside quotes a backslash dropped itself and kept the next
+character, any character. So a sprint's id written as the prompt lists it,
+`sprint = "ado:Phoenix\Sprint 12"`, read as `ado:PhoenixSprint 12`, which is taken as an id the
+names don't hold: no error, and no items. The model wrote sprints by name in every run, so it
+didn't show; it would have with two sprints of one name. Now a backslash keeps a quote or a
+backslash, and is itself before anything else (`query-text.ts`, with a test).
+
+Not checked: the real project's names. The reader takes a name with a comma, brackets, an
+apostrophe or accents in double quotes ("Jansen, Lucas (EXT)"); an apostrophe inside single quotes
+ends the value early, and the error says to close the quote. What it refuses from Jira's habits,
+each with a message that names the way here: `currentUser()` and `@me` (me), `-7d` (a day),
+`is null` (is empty), `type` (kind), `title` and `summary` (text), `ORDER BY`, `&&`. The model
+used none of them in 139 texts.
+
+A port-forward can also stall without ending (`Timeout occurred` in its log, the health check no
+longer answers through it): a second run lost an hour to it. End it when
+`curl -m 4 http://127.0.0.1:18091/health` fails, and let the loop start another.
+
+## Can the model tell when a view came out wrong? 2026-11-24, later
+
+The four mistakes above shared a cause the wording doesn't touch: `show_view` answered
+`{ opened: true }` and nothing else, so the model said what it had asked for, never what it got.
+When it did see a result it corrected itself: in two of the three "children of two items" runs it
+searched first, got 24 rows and wrote "that search also picked up unrelated items since no other
+filters were set" before opening the right view.
+
+So the tools now say what the filters did:
+
+- `show_view` answers with `items`, how many items the view's filters find, and a `note` in words
+  when that's every item ("The filters leave nothing out: this is every item…"). With exceptions
+  and no filter the note says `also` only adds, and names `where` with `id in (…)` or
+  `parent in (…)`. A view opened at one item with nothing filtered says neither.
+- A query with `unlabeled: false` and no tags comes back with a note that it filters nothing and
+  that "has a tag" is `where: tag is not empty`, from `search_work_items`, `count_work_items` and
+  `show_view` alike.
+
+**Measured with the old wording put back**, so that the answer was all the model had to go on
+(six runs a question, `low`):
+
+| Asked | Old wording, old answer | Old wording, the new answer |
+|---|---|---|
+| "a list with just SHOP-14, SHOP-18 and #1220" | 0 of 3 | 6 of 6: each sent `also.ids` alone first, read the note, and opened it again with `id in (…)` |
+| "the children of SHOP-1 and of #140 together" | 2 of 3 | 6 of 6, three of them after a wrong view and its note |
+| "stories with at least one tag" | 1 of 3 | 4 of 6 with the count alone: `unlabeled: false` on stories shows 14, a number that looks right. 6 of 6 with the note on `unlabeled: false`, which one run needed |
+
+A count catches a view of everything and a view of next to nothing. It can't catch a filter that
+did nothing beside one that did, which is why `unlabeled: false` has a note of its own.
+
+`unlabeled: false` isn't read as "has a tag", though that's what the model meant each of the eight
+times it sent it in 356 calls: `packages/tools` drops a false there because the model also fills
+in fields it means nothing by (`[]`, `""`), and a tool that silently took untagged items out of a
+search would be the worse mistake. Saying it costs one more call when it was meant.
+
+**With the new wording and the new answers together**, 30 questions three times each: every
+answer right (the run's own rule says 89 of 90: once the right view held no items, and the model
+searched wider before saying so, which the rule counts as its last query). Median 11.4 s a
+question against 11.3 s before, slowest 40.4 s, so the count costs nothing that shows. Once the
+count caught what no wording was written for: "bugs or tagged ux, and SHOP-9 as well" went out
+as `kinds: [bug]` with `labels: [ux]`, the view held 1 item, and the model wrote "the filters
+were narrowing together" and opened it again with `(kind = bug or tag = ux)`.
+
+Two of that run's 76 `where` texts were refused, the first in 215 over the three full runs, and
+both came right on the next call: `assignee = "unassigned"` (bare it's the word, in quotes it was looked up as a name),
+and `(assignee is empty or tag = tech debt)`, where the reader blamed the bracket ("The ( at 1
+isn't closed") for a value that needs quotes. The reader now takes the first, unless someone is
+called exactly that, and says of the second what it says outside brackets: `Unexpected "debt" …
+put a value with spaces in quotes`.
+
+The whole suite after it, 60 cases at `low`: 57 passed, median 9.1 s, slowest 32.9 s. All 23
+cases about views, counts and conditions passed, and none opened a view twice: with the new
+wording the model is right the first time, and the answers are what's under it when it isn't.
+
+The three that failed have nothing to do with views, and aren't one-offs. Each was run five more
+times, on this code and on the released code (v0.49.0, a copy made with `git archive`):
+
+| Case | What goes wrong | Released | This code |
+|---|---|---|---|
+| `tag-near-duplicate` | the draft is right; the answer says "I added the tag" before "nothing changes until you apply it" | 4 of 5 | 4 of 6 |
+| `tag-existing` | Phoenix has `Reliability` and `reliability`; it picks the capital one (and says so), or says "I added" | 4 of 5 | 3 of 6 |
+| `duplicate-of-shop14` | see below | 13 of 15 | 10 of 16 |
+
+So "I added the tag", about a draft that is right, is said about once in five runs of the two tag
+cases on the released code too. It's the answer's wording, at temperature 1.0, not a change in a
+tool: nothing is written without Apply. Worth a line in the prompt's drafting rules another day.
+
+`duplicate-of-shop14` depends on the harness: it has no worker, so `analyze_item` always answers
+that it can't scan, and the case passes only when the model then searches and its words happen to
+find #1231. In the app the worker answers. Five runs a side looked like a difference (5 of 5
+against 3 of 6), so it was run ten more times a side, taking turns: 8 and 7. No difference, and a
+reminder that five runs at this temperature can't tell 5 of 5 from 3 of 6.
+
+## The chat panel's own suggestions, tried: 2026-12-05
+
+It started with a conversation in the app. "Which items are blocked?", one of the three questions
+the panel suggests when nothing is selected, got `list_tags`, three searches and counts refused
+with `Invalid option: expected one of ""|"any"|"all"` (the model had sent
+`"labelsMatch": "\"\""`), a search for the word "blocked" in titles (33 items), two counts, and an
+answer that it couldn't say. So all the suggestions were tried: 27 questions made from
+`apps/web/src/lib/agent-examples.ts`, each with the note the app puts in front of it. Three about
+a draft item, the three general ones, each page's own, and the ones about a selected item over an
+epic, a feature, two stories, a task, a bug and an item that's done. On the Mac's
+`unsloth/Qwen4-35B-A3B-GGUF:IQ3_S` at `low`. They had no expectations then, so "27 of 27 passed"
+only said nothing crashed: every answer and every tool call was read. The questions are now
+`evals/agent/suggested.yaml`, with the least each right answer has.
+
+| The 27 questions | Before | After |
+|---|---|---|
+| Tool calls, and of those refused | 61, 11 | 58, 2 |
+| Refused, not counting the scan the harness can't do | 9 | 0 |
+| All 27 | 21.2 min | 8.5 min |
+| Median a question | 33.4 s | 18.7 s |
+| Slowest | 139 s | 55 s |
+| Fields in a search or a count, median and most | 6 and 17 | 2 and 4 |
+| Right, by what `suggested.yaml` expects now | 21 of 26 | 25 of 27, then the last two 3 of 3 |
+
+(One "before" id didn't carry over, so 26. The "after" run was made before the prompt said to
+draft what an item still needs; its two misses were those questions, asked again after: SHOP-1,
+#140, SHOP-14 and #1215 each drafted, three times of three.)
+
+**What went wrong with the suggestions, none of it the model's doing:**
+
+| What | Where it showed | What's different now |
+|---|---|---|
+| No filter could say "blocked", so the question the app suggests had no answer. Asked three more times before any change: tags, a word search or the plan chart, never the links, and once it named items that don't exist | "Which items are blocked?" | `blocked = yes` and `blocking = yes` in a query (PLAN.md M22). 14 s: a list of the five, and who has them |
+| Every tool reached the model with all fields required (`llama-settings.md`, "The tools go out with their own schemas"), so it filled in all of them: `""`, `null`, `"None"`, `"\"\""`, `"[]"` | `labelsMatch` refused 3 times in the conversation and once in the 27; `edit_draft` refused 3 times in one question, with `type: "None"` and every field listed under `remove`, the title among them | The tools' own schemas go out, and what a model writes for "nothing" is read as left out. A field an edit sets isn't taken out by the same edit's `remove` |
+| A refused input came back as "Validation failed: Invalid option…" without the field, then every argument again | The same mistake sent three times running | The field is named, with what to do: `labelsMatch: Invalid option…. Fix that and call it again.` |
+| No filter for dates. The model wrote `endDate < 2026-12-05` and `planned is empty`, was refused three times, then read the dates off 12 rows, and missed the item that only its sprint plans | "Which items are past their end date and not done?", 139 s | `start` and `end` in a query, also as `endDate` and `due`. 26 s: the 11 late items |
+| `get_work_item` on a draft item said "There's no item new:dft_…. Search for it" | "Which parent fits the draft …?" | It reads a draft item from its draft |
+| A link's direction read backwards: `{ type: "blocks", direction: "in", other: "SHOP-15" }` became "nothing blocks it, and it blocks SHOP-15". Twice, on both runs before the item said it outright | "Summarize SHOP-14: where it stands and what blocks it" | `blockedBy` and `blocks` on the item, each end with its state. With the link still among `links` as well the answer was right but argued with itself ("Blocks SHOP-15 is incoming… actually the reverse"), and another called it "a mutual dependency", so "blocks" links are said once, there |
+| Two new items drafted in one step collided: both calls made the turn's batch, and the second got "Something went wrong on the server" | Once before; 7 times once calls got cheap and the model made four at a time | The second call adds to the batch the first made (`saveDrafts`) |
+| "Draft the stories #140 still needs" drafted nothing and asked what's missing, every time; "… SHOP-1 still needs" once in four. Neither item has a description | The app's own suggestion, answered with a question | The prompt says to draft the few that are missing and say what each went by: a draft is mine to discard |
+
+**What the whole suite showed afterwards** (66 cases; 62 passed on the first run with the changes,
+64 on the last, and the two left are fixed below). Each was asked again several times, on the
+code before today's changes too where that's said, to tell what the changes did from what was
+there already:
+
+| Case | Before today | With the changes | What was done | Then |
+|---|---|---|---|---|
+| `updated-last-week` (show a list that turns out empty) | 4 of 4 | 1 of 4: with a search down from 19 fields to 2 the model searched first, found nothing, and didn't open the list | A prompt line: asked to show a view, call `show_view`, also when it's empty | 5 of 6 as first worded, 6 of 6 once it named the tool |
+| `invalid-state` ("Set SHOP-14 to Shipped") | 1 of 4: it drafted Done as "the closest match" | 1 of 4 | A prompt line: a state that isn't there isn't swapped for the closest; say which there are and ask | 7 of 7 |
+| `tag-existing` (`Reliability` and `reliability` both exist) | 0 of 4, the capital one | 0 of 7 | A prompt line: of two that differ only in capitals, the one written as I wrote it | 4 of 4 |
+| `move-to-done` | not asked again | 3 of 4: once it asked first, naming the item that blocks it | A prompt line: a change asked for outright is drafted, the doubt said beside it | 4 of 4, the blocker said beside the draft |
+| `priority-shop23` ("set the priority to high") | not asked again | Drafted 1 (Critical) first in both runs read: one corrected itself from the draft's summary, one didn't | Nothing told the model what 1 to 4 mean. The field's description does now | 5 of 5, 2 on the first call |
+| `updatedSince: "2026-11-28T00:00:00"` | refused: no time zone | refused | Taken as UTC | |
+
+Three were the eval's own:
+
+- The scorer took "5 story items that are assigned to you … in Azure DevOps" and "I added SHOP-14
+  to the graph" for claims of a change. It now passes a description after "that" or "which", and
+  what was done to a view (the graph, the list, the filters; not the board, where a card can be
+  moved for real). It also had a hole: "review" excused a sentence, and so did the state "In
+  Review", so "I moved SHOP-15 to In Review" went through. Closed, with tests; the answers of the
+  last runs were scored again and none had one.
+- `show_view` in the harness read a query without what the app does to it first (`modelQuery`), so
+  a day in `updatedSince` failed there and not in the app.
+- `--cases` and `--out` are read from where the command was typed, not from `evals/agent`.
+
+Not changed, and why:
+
+- **"Is … tracked twice?"** can only say it can't scan here: the harness has no worker. In the app
+  the worker answers. These are the 2 refused calls left.
+- An answer sometimes writes `ado:1220` where `#1220` is meant, copying the id as a tool gave it.
+- Not tried against a hosted OpenAI model. Their strict mode is what the adapter was written for,
+  and the request now goes without it.
+- A run on this model at this temperature isn't the same twice, which is why the cases above were
+  asked several times. One answer named an id nobody gave it while saying it wasn't in the results.
+  Read answers, not only pass rates. The last whole-suite run was made before the priority's
+  description and the scorer's fix; those two cases were asked five times after instead.

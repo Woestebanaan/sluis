@@ -1,0 +1,28 @@
+{
+  "name": "@planner/evals",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "eval": "tsx run.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "duplicates": "tsx --env-file-if-exists=../../.env duplicates.ts"
+  },
+  "dependencies": {
+    "@planner/connectors": "workspace:*",
+    "@planner/core": "workspace:*",
+    "@planner/db": "workspace:*",
+    "@planner/tools": "workspace:*",
+    "@tanstack/ai": "catalog:",
+    "drizzle-orm": "catalog:",
+    "tsx": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

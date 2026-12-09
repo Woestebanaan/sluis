@@ -1,0 +1,15 @@
+#!/bin/sh
+# sluis's .deb, once it's removed (PLAN.md M27, step 9e): a purge also takes away what the
+# postinst added, sluis's apt repository and its key, and the answer to its question. A plain
+# remove keeps them, for when sluis is installed again.
+set -e
+
+if [ "$1" = "purge" ]; then
+  rm -f "${DPKG_ROOT:-}/etc/apt/sources.list.d/sluis.sources" "${DPKG_ROOT:-}/usr/share/keyrings/sluis.asc"
+  if [ -e /usr/share/debconf/confmodule ]; then
+    . /usr/share/debconf/confmodule
+    db_purge
+  fi
+fi
+
+exit 0

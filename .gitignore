@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Secrets and local config (CLAUDE.md, hard rule 7)
+.env
+.env.*
+!.env.example
+config/mapping.yaml
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# The desktop app's shell (apps/desktop/shell): Rust's build output, what Tauri generates, and
+# the Node the build downloads to put in the app
+apps/desktop/shell/src-tauri/target/
+apps/desktop/shell/src-tauri/gen/
+# The permissions build.rs makes for the shell's own commands, at every build.
+apps/desktop/shell/src-tauri/permissions/
+apps/desktop/shell/src-tauri/binaries/
+
+# `pnpm dev`'s data folder (scripts/dev.mjs), and the copy kept beside it before a migration
+.sluis-dev/
+.sluis-dev-before-*/
+.sluis-dev-copying-*/
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Logs
+*.log
+
+# Editor and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# Qwen Code's settings, which aren't part of sluis
+.qwen/

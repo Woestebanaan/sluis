@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { compatibleKinds, embeddingText, fuseRanks, isAncestor, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
+import { pairKey } from "./duplicates";
+import { sampleItems, sampleRelations } from "./sample";
+import type { WorkItem } from "./schemas";
+
+const items = new Map(sampleItems.map((item) => [item.id, item]));
+const get = (id: string) => items.get(id)!;
+const with_ = (id: string, change: Partial<WorkItem> & { project?: string }) => {
+  const { project, ...rest } = change;
+  const item = get(id);
+  return { ...item, ...rest, source: { ...item.source, ...(project ? { project } : {}) } };
+};
+
+describe("compatibleKinds", () => {
+  it("allows a story and a task only between projects, and a bug and a story anywhere", () => {
+    const story = get("jira:SHOP-14");
+    const task = get("jira:SHOP-21");
+    expect(compatibleKinds(story, task)).toBe(false);
+    expect(compatibleKinds(story, with_("jira:SHOP-21", { project: "PAY" }))).toBe(true);
+    expect(compatibleKinds(story, get("jira:SHOP-18"))).toBe(true);
+    expect(compatibleKinds(get("jira:SHOP-1"), get("ado:140"))).toBe(true);
+    expect(compatibleKinds(get("jira:SHOP-1"), get("jira:SHOP-14"))).toBe(false);
+  });
+});
+
+describe("isAncestor", () => {
+  it("follows parents up the tree", () => {
+    expect(isAncestor(items, "ado:100", "ado:1231")).toBe(true);
+    expect(isAncestor(items, "ado:1231", "ado:100")).toBe(false);
+  });
+});
+
+describe("selectCandidates", () => {
+  const found = (...pairs: [string, string, FoundPair][]) => new Map(pairs.map(([a, b, pair]) => [pairKey(a, b), pair]));
+
+  it("keeps pairs within a project, within a tool and between tools, Jira first", () => {
+    const candidates = selectCandidates(
+      found(["ado:1231", "jira:SHOP-14", { wordScore: 0.9, similarity: 0.93 }], ["jira:SHOP-18", "jira:SHOP-25", { similarity: 0.9 }]),
+      { items, relations: [], decided: new Set() },
+    );
+    expect(candidates).toEqual([
+      { pairId: pairKey("ado:1231", "jira:SHOP-14"), aId: "jira:SHOP-14", bId: "ado:1231", scope: "between-tools", status: "candidate", wordScore: 0.9, similarity: 0.93 },
+      { pairId: pairKey("jira:SHOP-18", "jira:SHOP-25"), aId: "jira:SHOP-18", bId: "jira:SHOP-25", scope: "same-project", status: "candidate", similarity: 0.9 },
+    ]);
+  });
+
+  it("never suggests an item with its own parent or child, links that mean different work, or decided pairs", () => {
+    const candidates = selectCandidates(
+      found(
+        ["ado:140", "ado:1231", { similarity: 0.95 }],
+        ["ado:100", "ado:140", { similarity: 0.95 }],
+        ["ado:1215", "ado:1207", { similarity: 0.95 }],
+        ["jira:SHOP-14", "ado:1231", { similarity: 0.95 }],
+      ),
+      { items, relations: sampleRelations, decided: new Set([pairKey("jira:SHOP-14", "ado:1231")]) },
+    );
+    expect(candidates).toEqual([]);
+  });
+
+  it("counts a pair the tool links as duplicates as confirmed", () => {
+    const [confirmed] = selectCandidates(found(["jira:SHOP-25", "jira:SHOP-18", { wordScore: 0.7 }]), { items, relations: sampleRelations, decided: new Set() });
+    expect(confirmed).toMatchObject({ status: "confirmed", scope: "same-project" });
+  });
+});
+
+describe("the judge's input", () => {
+  it("shows the item and its candidates labelled C1, C2, with my decisions as examples", () => {
+    const prompt = judgePrompt(
+      { item: get("jira:SHOP-14"), parentTitle: "Checkout redesign", links: ["blocked by SHOP-15"] },
+      [
+        { item: get("ado:1231"), parentTitle: "Checkout revamp", links: [] },
+        { item: get("jira:SHOP-18"), links: [] },
+      ],
+      [{ a: "Add iDEAL", b: "Add Bancontact", decision: "different" }],
+    );
+    expect(prompt).toContain('- "Add iDEAL" and "Add Bancontact": not the same work');
+    expect(prompt).toContain("Item: Jira Story in SHOP\nTitle: Show the delivery date on the cart page");
+    expect(prompt).toContain("C1: Azure DevOps User Story in Phoenix");
+    expect(prompt).toContain("C2: Jira");
+    expect(prompt).toContain("Linked to: blocked by SHOP-15");
+    expect(prompt).toMatch(/For each candidate, C1 to C2: is it the same work as the item\?$/);
+    expect(embeddingText(get("jira:SHOP-14"), "Checkout redesign")).toBe("story: Show the delivery date on the cart page\nPart of: Checkout redesign");
+  });
+});
+
+describe("the judge's answer", () => {
+  it("is one verdict per candidate, kept by id, with a reason only for duplicates and overlaps", () => {
+    const schema = judgeAnswerSchema(3);
+    expect(schema.safeParse({ verdicts: [{ candidate: "C1", verdict: "duplicate", confidence: 0.9 }] }).success).toBe(false);
+    expect(schema.safeParse({ verdicts: [1, 2, 3, 4].map((n) => ({ candidate: `C${n}`, verdict: "different", confidence: 0.5 })) }).success).toBe(false);
+    const answer = schema.parse({
+      verdicts: [
+        { candidate: "C2", verdict: "duplicate", confidence: 0.95, reason: " Same page, same date. " },
+        { candidate: "C1", verdict: "different", confidence: 0.9, reason: "Never shown." },
+        { candidate: "C2", verdict: "different", confidence: 0.1 },
+      ],
+    });
+    expect(verdictsOf(answer, ["ado:1", "ado:2", "ado:3"])).toEqual(
+      new Map([
+        ["ado:2", { verdict: "duplicate", confidence: 0.95, reason: "Same page, same date." }],
+        ["ado:1", { verdict: "different", confidence: 0.9, reason: "" }],
+      ]),
+    );
+  });
+});
+
+describe("merging the scan's lists", () => {
+  it("puts an item high in two lists above one at the top of one", () => {
+    expect(fuseRanks([["a", "b", "c"], ["b", "d"], ["e", "b"]])).toEqual(["b", "a", "e", "d", "c"]);
+    expect(fuseRanks([])).toEqual([]);
+  });
+});

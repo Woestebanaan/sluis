@@ -1,0 +1,55 @@
+# PLAN.md M27, step 9e: sluis's apt and dnf repositories on GitHub Pages, at
+# https://woestebanaan.github.io/sluis/, made again whole each time a release is published
+# (scripts/repositories.mjs): the .deb and .rpm of the last three published releases, signed with
+# the repository key (README step 17). It also runs by hand from the Actions tab, after the key
+# changed, say.
+#
+# Pages has to be on, with GitHub Actions as its source (README step 17). Only the deploy job can
+# write to Pages, and only the build job has the key.
+name: apt and dnf repositories
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and none cut off: a later run builds from the same releases and more.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - name: apt's, dnf's and rpm's tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c rpm gnupg
+      - run: node scripts/repositories.mjs site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUIS_REPOSITORY_KEY: ${{ secrets.SLUIS_REPOSITORY_KEY }}
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

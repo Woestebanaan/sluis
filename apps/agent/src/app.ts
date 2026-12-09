@@ -1,0 +1,202 @@
+/**
+ * The agent's routes on :8090 (PLAN.md section 14):
+ * - POST /agent/chat: the chat panel. A turn goes on when
+ *   its page goes away, and the api hears when it ends unseen (turns.ts); POST /agent/chat/stop
+ *   is Stop.
+ * - POST /agent/chat/title and /agent/chat/description: a title for a new item from its
+ *   description, and a description improved in its wording, for the agent buttons (writing.ts).
+ *   They read and draft nothing.
+ * - /agent/mcp: the same tools over MCP (Streamable HTTP).
+ *
+ * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
+ *
+ * The agent drafts and never writes. It reaches the api's internal port with its token,
+ * which only reads and drafts, and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
+ */
+import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
+import { agentTools, serverTools, showViewDef, type InternalApi } from "@planner/tools";
+import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
+import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
+import { Hono } from "hono";
+import type { z } from "zod";
+import { requireAppToken } from "./auth";
+import type { AgentEnv } from "./env";
+import { answerOnLastStep } from "./last-step";
+import { refusedInputInWords } from "./refused-input";
+import { createMcpHandler } from "./mcp";
+import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
+import { systemPrompt } from "./prompt";
+import { withScreenNotes } from "./screen";
+import { improveDescription, suggestTitle, WritingError } from "./writing";
+import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
+import { turnOf } from "./turn";
+import { keepRunning, RunningTurns } from "./turns";
+
+/** How many model calls one turn may make: search, look closer, draft, fix the draft, open a view, answer. The last one only answers (last-step.ts). */
+export const MAX_ITERATIONS = 6;
+
+/** The catalog for the system prompt changes only when a sync does. */
+const META_TTL_MS = 5 * 60_000;
+
+export interface AgentDeps {
+  env: Pick<AgentEnv, "api" | "appUrl">;
+  /** Traces requests, model calls and every tool call when OpenTelemetry is on, and measures them. */
+  tracer?: Tracer;
+  meter?: Meter;
+  api: InternalApi;
+  /** The chat model that answers: the one the settings page names (settingsModel in model.ts). */
+  model: ModelSource;
+  now?: () => number;
+  onToolCall?: (call: ToolCallRecord) => void;
+  /** The turns running now. For tests; otherwise each app keeps its own. */
+  turns?: RunningTurns;
+}
+
+/** Why a route can't call the chat model: AI is off (409), or the api that knows didn't answer (503). */
+class NoChatModelError extends Error {
+  constructor(
+    message: string,
+    readonly status: 409 | 503,
+  ) {
+    super(message);
+  }
+}
+
+export function createAgentApp(deps: AgentDeps): Hono {
+  const now = deps.now ?? Date.now;
+  let cached: { meta: AgentMeta; at: number } | undefined;
+  const meta = async () => {
+    if (cached && now() - cached.at < META_TTL_MS) return cached.meta;
+    cached = { meta: await deps.api.meta(), at: now() };
+    return cached.meta;
+  };
+
+  const turns = deps.turns ?? new RunningTurns();
+  const app = new Hono();
+  if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
+  app.use("*", requireAppToken(deps.env.api.token));
+
+  app.post("/agent/chat", async (c) => {
+    let params: Awaited<ReturnType<typeof chatParamsFromRequest>>;
+    try {
+      params = await chatParamsFromRequest(c.req.raw);
+    } catch (thrown) {
+      if (thrown instanceof Response) return thrown;
+      throw thrown;
+    }
+    let prompt: string;
+    try {
+      // The day in UTC: around midnight it can be a day off from the person's own.
+      prompt = systemPrompt(await meta(), new Date(now()).toISOString().slice(0, 10));
+    } catch {
+      return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
+    }
+    let model: Awaited<ReturnType<ModelSource>>;
+    try {
+      model = await deps.model();
+    } catch {
+      return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
+    }
+    if (!model) return c.json({ error: AI_OFF }, 409);
+    const turn = turnOf(params.threadId, params.messages);
+    const abortController = new AbortController();
+    const tracked = turns.start(params.threadId, abortController);
+    const stream = chat({
+      adapter: model.adapter,
+      // What I had on screen goes in front of each question that carries it. The turn above reads the question without it.
+      messages: withScreenNotes(params.messages),
+      threadId: params.threadId,
+      ...(params.runId ? { runId: params.runId } : {}),
+      ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
+      ...(params.resume ? { resume: params.resume } : {}),
+      systemPrompts: [prompt],
+      // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
+      tools: agentTools(deps.api, turn),
+      agentLoopStrategy: maxIterations(MAX_ITERATIONS),
+      modelOptions: chatModelOptions(model.reasoningEffort),
+      // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
+      middleware: [answerOnLastStep(MAX_ITERATIONS), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
+      abortController,
+    });
+    const kept = keepRunning(stream, {
+      onUnseen: tracked.unseen,
+      onEnd: async ({ unseen, error }) => {
+        tracked.end();
+        if (!unseen || tracked.stopped()) return;
+        // The api reads the turn's drafts and decides whether I hear about them.
+        const reported = await deps.api.turnUnseen({ batchId: turn.batchId, threadId: params.threadId });
+        if ("error" in reported) log.warn(`A turn ended after its page went away, and the api didn't take the news: ${reported.error}`);
+        else log.info(`A turn ended after its page went away${error ? ", with an error" : ""}${reported.notified ? "; its drafts get a notification" : "; it left no drafts"}.`);
+      },
+    });
+    // A controller of its own: the page going away cancels the response, not the turn.
+    return toServerSentEventsResponse(kept, { abortController: new AbortController() });
+  });
+
+  // Stop. Without it a turn would go on, as it does when its page goes away.
+  app.post("/agent/chat/stop", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const threadId = chatIdSchema.safeParse((body as { threadId?: unknown } | undefined)?.threadId);
+    if (!threadId.success) return c.json({ error: "Send the conversation to stop as { threadId }." }, 400);
+    return c.json({ stopped: turns.stop(threadId.data) });
+  });
+
+  const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
+  /** A writing route: its input checked, the model's text back, or what went wrong in words. */
+  const writingRoute = <I>(path: string, schema: z.ZodType<I>, run: (input: I) => Promise<Record<string, string>>) =>
+    app.post(path, async (c) => {
+      const body: unknown = await c.req.json().catch(() => undefined);
+      const parsed = schema.safeParse(body);
+      if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Send the description as { description }." }, 400);
+      try {
+        return c.json(await run(parsed.data));
+      } catch (error) {
+        if (error instanceof NoChatModelError) return c.json({ error: error.message }, error.status);
+        if (!(error instanceof WritingError)) throw error;
+        log.warn(`${path} failed: ${error.message}`);
+        return c.json({ error: error.message }, error.status);
+      }
+    });
+  /** The model for a writing route, or why there's none, as that route's answer. */
+  const writingModel = async (): Promise<AnyTextAdapter> => {
+    const model = await deps.model().catch(() => {
+      throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
+    });
+    if (!model) throw new NoChatModelError(AI_OFF, 409);
+    return model.adapter;
+  };
+  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description }) => ({ title: await suggestTitle(await writingModel(), description, tracing) }));
+  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => ({ description: await improveDescription(await writingModel(), description, tracing) }));
+
+  const mcp = createMcpHandler({
+    ...(deps.tracer ? { tracer: deps.tracer } : {}),
+    tools: () => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: "Drafted through MCP" }),
+    showView: async (input) => {
+      // A where is read with the names the catalog has; an id works for anyone it doesn't.
+      const catalog = await meta();
+      const parsed = showViewInputSchema.parse(input);
+      let spec;
+      try {
+        spec = viewSpecFromInput(parsed, { projects: catalog.projects.map((project) => project.key), people: catalog.people, sprints: catalog.sprints, me: catalog.me });
+      } catch (error) {
+        if (!(error instanceof QueryTextError)) throw error;
+        return { error: `That where isn't right: ${error.message}` };
+      }
+      const path = viewPath(spec);
+      // How many items the link's view shows, as the browser tells the model in the chat. Left out when the api can't say.
+      const [found, everything] = await Promise.all([deps.api.count({ query: agentQueryOf(spec.query) }), deps.api.count({})]);
+      const count = "error" in found || "error" in everything ? undefined : { items: found.totalItems, all: everything.totalItems };
+      return { opened: false, url: deps.env.appUrl ? `${deps.env.appUrl}${path}` : path, ...viewOpened(parsed, count) };
+    },
+    showViewDefinition: showViewDef,
+  });
+  app.all("/agent/mcp", (c) => mcp(c.req.raw));
+
+  app.notFound((c) => c.json({ error: `Nothing here: ${c.req.method} ${c.req.path}.` }, 404));
+  app.onError((error, c) => {
+    log.error(`${c.req.method} ${c.req.path} failed: ${error instanceof Error ? error.message : String(error)}`);
+    return c.json({ error: "Something went wrong in the agent. Check its logs." }, 500);
+  });
+  return app;
+}

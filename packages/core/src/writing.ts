@@ -1,0 +1,97 @@
+/**
+ * Writing help from the chat model, for the agent buttons:
+ *
+ * - a title for a new item, from its description (POST /agent/chat/title), in the New item
+ *   dialog's title field;
+ * - a description improved in its wording (POST /agent/chat/description), beside the pencil on
+ *   an item's description in the details.
+ *
+ * Nothing is drafted or changed: the text only lands in the field or the editor, for me to keep,
+ * edit or throw away.
+ */
+import { z } from "zod";
+
+/** The most of a description that's sent for a title: enough to say what it's about, little enough to answer fast. */
+const TITLE_DESCRIPTION_LIMIT = 8_000;
+
+/**
+ * The longest description the agent improves. The answer is about as long as the description,
+ * and one model call may write 4,096 tokens, thinking included (apps/agent/src/model.ts): about
+ * 6,000 characters of text leaves room for both.
+ */
+export const IMPROVE_DESCRIPTION_LIMIT = 6_000;
+
+/** Jira's summary and Azure DevOps' title both stop at 255 characters. */
+export const TITLE_LIMIT = 255;
+
+export const titleSuggestionRequestSchema = z.strictObject({
+  description: z
+    .string()
+    .trim()
+    .min(1, { error: "Write a description first: the title is made from it." })
+    .max(TITLE_DESCRIPTION_LIMIT, { error: `The description is too long for a title suggestion (over ${TITLE_DESCRIPTION_LIMIT.toLocaleString("en")} characters). Write the title yourself.` }),
+});
+
+export const titleSuggestionResponseSchema = z.object({ title: z.string().min(1) });
+
+/**
+ * The model's answer as a title: its first line with words in it, without the wrapping a model
+ * likes to add ("Title:", quotes, Markdown, a full stop), and no longer than the tools take.
+ * Empty when there's nothing left.
+ */
+export function cleanTitle(answer: string): string {
+  const line =
+    answer
+      // A model that thinks out loud in its answer, in place of its reasoning channel.
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .split(/\r?\n/)
+      .map((text) => text.trim())
+      .find((text) => /[\p{L}\p{N}]/u.test(text)) ?? "";
+  let title = line
+    .replace(/^#+\s*/, "")
+    .replace(/^[-*]\s+/, "")
+    .replace(/^\*\*(.*)\*\*$/, "$1")
+    .replace(/^(suggested )?title\s*:\s*/i, "")
+    .replace(/^\*\*(.*)\*\*$/, "$1")
+    .trim();
+  // Quotes around all of it, straight or curly, once or twice.
+  for (let i = 0; i < 2; i++) {
+    const quoted = /^(["'“‘`])(.*)(["'”’`])$/u.exec(title);
+    if (!quoted) break;
+    title = quoted[2]!.trim();
+  }
+  title = title
+    .replace(/\s+/g, " ")
+    // One full stop at the end, not an ellipsis or a version number's.
+    .replace(/(?<![.\d])\.$/, "")
+    .trim();
+  if (title.length <= TITLE_LIMIT) return title;
+  const cut = title.slice(0, TITLE_LIMIT - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${space > TITLE_LIMIT / 2 ? cut.slice(0, space) : cut}…`;
+}
+
+export const descriptionImprovementRequestSchema = z.strictObject({
+  description: z
+    .string()
+    .trim()
+    .min(1, { error: "There's no description to improve. Write one first." })
+    .max(IMPROVE_DESCRIPTION_LIMIT, {
+      error: `The description is too long for the agent to improve in one go (over ${IMPROVE_DESCRIPTION_LIMIT.toLocaleString("en")} characters). Improve it a part at a time in the editor.`,
+    }),
+});
+
+export const descriptionImprovementResponseSchema = z.object({ description: z.string().min(1) });
+
+/**
+ * The model's answer as a description: without thinking out loud, a code fence around all of
+ * it, or a line before it that announces it ("Here is the improved description:"). Empty when
+ * there's nothing left.
+ */
+export function cleanDescription(answer: string): string {
+  let text = answer.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fenced = /^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(text);
+  if (fenced) text = fenced[1]!.trim();
+  text = text.replace(/^(here(?:'s| is) (?:the |an |your )?(?:improved|revised|rewritten|edited)[^\n]*:|(?:improved|revised) description\s*:)[ \t]*\r?\n+/i, "");
+  return text.trim();
+}

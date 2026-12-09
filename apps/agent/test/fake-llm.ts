@@ -1,0 +1,223 @@
+/**
+ * An OpenAI-compatible chat model that answers from a script (PLAN.md section 17), for
+ * the agent's tests and the end-to-end tests. It streams the way llama.cpp does: thinking
+ * in `delta.reasoning_content`, then tool calls or text.
+ *
+ * It lists two models, as the settings page asks (GET /v1/models), and says which effort levels
+ * each has the way llama.cpp's server does (GET /props?model=…; docs/notes/llama-settings.md):
+ * "fake" has low, high and xhigh; "fake-unloaded" has low, medium and high, and says so only
+ * when it may load the model (`autoload` isn't false).
+ *
+ * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
+ */
+import { createServer, type Server } from "node:http";
+import { splitScreenNote } from "@planner/core";
+import { DESCRIPTION_PROMPT, TITLE_PROMPT } from "../src/writing";
+
+export interface FakeMessage {
+  role: string;
+  content?: unknown;
+  tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+  tool_call_id?: string;
+}
+
+export interface FakeReply {
+  /** How long to think before answering, to see the "Thinking…" state. */
+  delayMs?: number;
+  reasoning?: string;
+  text?: string;
+  toolCalls?: { name: string; arguments: unknown }[];
+  /** Stop as if the model reached its token limit. */
+  cut?: boolean;
+}
+
+export type FakeScript = (messages: FakeMessage[], request: Record<string, unknown>) => FakeReply;
+
+const textOf = (content: unknown): string =>
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((part: { text?: string }) => part.text ?? "").join(" ") : "";
+
+const lastUserText = (messages: FakeMessage[]) => textOf([...messages].reverse().find((m) => m.role === "user")?.content);
+
+/** What the person asked last, without the note on what they had on screen. */
+export const lastQuestion = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).question;
+
+/** The note on what the person had on screen when they asked last, if the app sent one. */
+export const lastScreenNote = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).note;
+
+/** The tool results since the person asked, newest last. */
+export function toolResults(messages: FakeMessage[]): { name: string; result: unknown }[] {
+  const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+  const calls = new Map<string, string>();
+  const results: { name: string; result: unknown }[] = [];
+  for (const message of messages.slice(lastUser + 1)) {
+    for (const call of message.tool_calls ?? []) calls.set(call.id, call.function.name);
+    if (message.role === "tool") {
+      let result: unknown = textOf(message.content);
+      try {
+        result = JSON.parse(String(result));
+      } catch {
+        // Left as text.
+      }
+      results.push({ name: calls.get(message.tool_call_id ?? "") ?? "unknown", result });
+    }
+  }
+  return results;
+}
+
+const ITEM = /\b([A-Z][A-Z0-9]+-\d+)\b|#(\d+)/;
+const itemIdIn = (text: string): string | undefined => {
+  const match = ITEM.exec(text);
+  return match ? (match[1] ? `jira:${match[1]}` : `ado:${match[2]}`) : undefined;
+};
+
+/**
+ * The script the end-to-end tests use. A title request answers with the description's first
+ * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
+ * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
+ * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
+ * what's on screen, "List my items" answers with item ids and a link into the app, anything
+ * else answers in words. After a tool
+ * result, it says what happened in one sentence.
+ */
+export const defaultScript: FakeScript = (messages) => {
+  // A title for a description (title.ts): its first sentence, quoted the way a model might.
+  if (messages.some((m) => m.role === "system" && textOf(m.content) === TITLE_PROMPT)) {
+    const sentence = lastUserText(messages).trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";
+    return { reasoning: "A short title.", text: `Title: "${sentence}"` };
+  }
+  // A description improved (writing.ts): "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
+  if (messages.some((m) => m.role === "system" && textOf(m.content) === DESCRIPTION_PROMPT)) {
+    const fixed = lastUserText(messages).trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+    return { reasoning: "Fix the spelling.", text: `\`\`\`markdown\n${fixed}\n\`\`\`` };
+  }
+  const results = toolResults(messages);
+  const last = results.at(-1);
+  if (last) {
+    const result = last.result as { drafts?: unknown[]; problems?: { message: string }[]; error?: string; rows?: unknown[]; items?: number };
+    if (last.name === "propose_changes" || last.name === "propose_work_item") {
+      if (result.problems) return { text: `That draft didn't work: ${result.problems[0]?.message ?? "it has a problem"}` };
+      return { text: `I drafted ${result.drafts?.length ?? 0} change${result.drafts?.length === 1 ? "" : "s"}. Review and apply it in the item's details.` };
+    }
+    // With how many items the view shows, when the browser said (show_view's answer, PLAN.md section 14).
+    if (last.name === "show_view") return { text: typeof result.items === "number" ? `I opened it for you: ${result.items} items.` : "I opened it for you." };
+    if (last.name === "edit_draft") return { text: result.error ? `That didn't work: ${result.error}` : "I changed the draft. Review and apply it in the item's details." };
+    if (last.name === "search_work_items") return { text: `I found ${result.rows?.length ?? 0} items.` };
+    return { text: result.error ?? "Done looking." };
+  }
+
+  const question = lastQuestion(messages);
+  const id = itemIdIn(question);
+  const state = /\bto ([A-Z][\w ]+?)\.?$/.exec(question)?.[1];
+  if (/^draft\b/i.test(question) && id && state) {
+    return {
+      reasoning: "The person wants a state change drafted.",
+      toolCalls: [{ name: "propose_changes", arguments: { reason: "Asked for in the chat.", ops: [{ kind: "update", itemId: id, fields: { state } }] } }],
+    };
+  }
+  const parentOf = /^make (\S+) the parent of new:(\S+?)\.?$/i.exec(question);
+  if (parentOf) {
+    return { reasoning: "The new item's parent lives in its draft.", toolCalls: [{ name: "edit_draft", arguments: { draftId: parentOf[2], fields: { parentId: parentOf[1] }, remove: [], type: "", reason: "" } }] };
+  }
+  if (/^what am i looking at\b/i.test(question)) {
+    const note = lastScreenNote(messages);
+    return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };
+  }
+  if (/^list my items\b/i.test(question)) {
+    return {
+      text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:SHOP-1). Not items: UTF-8, `#1207`.",
+    };
+  }
+  if (/^think\b/i.test(question)) return { delayMs: 1_500, reasoning: "Let me think about this for a while.", text: "Done thinking." };
+  const view = /\b(graph|board|list)\b/i.exec(question)?.[1]?.toLowerCase();
+  if (/^(open|show)\b/i.test(question) && view) {
+    return { reasoning: "A view answers this.", toolCalls: [{ name: "show_view", arguments: { view, query: id ? {} : { sources: ["jira"] }, ...(id && view === "graph" ? { focus: id } : {}) } }] };
+  }
+  if (/^(find|search)\b/i.test(question)) {
+    return { toolCalls: [{ name: "search_work_items", arguments: { text: question.replace(/^(find|search)( for)?\s*/i, "") } }] };
+  }
+  return { reasoning: "Nothing to look up.", text: "I can search work items, open views and draft changes for you to apply." };
+};
+
+function chunk(id: string, delta: Record<string, unknown>, finish: string | null = null) {
+  return `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: "fake", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+}
+
+/** The models it lists, each with the effort levels its template has. */
+const EFFORT_LEVELS: Record<string, string[]> = { fake: ["low", "high", "xhigh"], "fake-unloaded": ["low", "medium", "high"] };
+
+export interface FakeLlm {
+  url: string;
+  /** Every request body it got, for checking what reached the model. */
+  requests: Record<string, unknown>[];
+  /** The Authorization header of each of those requests, "" when there was none. */
+  authorizations: string[];
+  close(): Promise<void>;
+}
+
+export async function startFakeLlm(options: { port?: number; script?: FakeScript } = {}): Promise<FakeLlm> {
+  const script = options.script ?? defaultScript;
+  const requests: Record<string, unknown>[] = [];
+  const authorizations: string[] = [];
+  let counter = 0;
+  const server: Server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (data: Buffer) => (body += data.toString()));
+    request.on("end", () => void answer());
+    const answer = async () => {
+      const url = new URL(request.url ?? "/", "http://fake");
+      if (request.method === "GET" && url.pathname.endsWith("/models")) {
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: Object.keys(EFFORT_LEVELS).map((id) => ({ id, object: "model" })) }));
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/props") {
+        const model = url.searchParams.get("model") ?? "";
+        const levels = Object.hasOwn(EFFORT_LEVELS, model) ? EFFORT_LEVELS[model] : undefined;
+        const refusal = !levels ? { code: 404, message: "model not found" } : model === "fake-unloaded" && url.searchParams.get("autoload") === "false" ? { code: 400, message: "model is not loaded" } : null;
+        response
+          .writeHead(refusal?.code ?? 200, { "content-type": "application/json" })
+          .end(JSON.stringify(refusal ? { error: { ...refusal, type: "invalid_request_error" } } : { model_alias: model, chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: levels }, is_sleeping: false }));
+        return;
+      }
+      if (request.method !== "POST" || !request.url?.endsWith("/chat/completions")) {
+        response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Not here." } }));
+        return;
+      }
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      requests.push(parsed);
+      authorizations.push(request.headers.authorization ?? "");
+      const reply = script((parsed.messages as FakeMessage[]) ?? [], parsed);
+      const id = `fake-${++counter}`;
+      response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      response.write(chunk(id, { role: "assistant", content: null }));
+      if (reply.reasoning) for (const word of reply.reasoning.split(/(?<= )/)) response.write(chunk(id, { reasoning_content: word }));
+      if (reply.delayMs) await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
+      if (reply.toolCalls?.length) {
+        reply.toolCalls.forEach((call, index) => {
+          response.write(chunk(id, { tool_calls: [{ index, id: `call_${counter}_${index}`, type: "function", function: { name: call.name, arguments: "" } }] }));
+          response.write(chunk(id, { tool_calls: [{ index, function: { arguments: JSON.stringify(call.arguments) } }] }));
+        });
+        response.write(chunk(id, {}, "tool_calls"));
+      } else {
+        for (const word of (reply.text ?? "").split(/(?<= )/)) response.write(chunk(id, { content: word }));
+        response.write(chunk(id, {}, reply.cut ? "length" : "stop"));
+      }
+      response.write("data: [DONE]\n\n");
+      response.end();
+    };
+  });
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : options.port;
+  return {
+    url: `http://127.0.0.1:${port}/v1`,
+    requests,
+    authorizations,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+// Run on its own for the end-to-end tests.
+if (process.argv[1]?.endsWith("fake-llm.ts")) {
+  const port = Number(process.env.FAKE_LLM_PORT ?? 18099);
+  void startFakeLlm({ port }).then((llm) => console.log(`fake llm on ${llm.url}`));
+}

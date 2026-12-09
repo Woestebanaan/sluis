@@ -1,0 +1,41 @@
+{
+  "name": "@planner/desktop",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch --clear-screen=false --include '../agent/src/**/*.ts' src/index.ts",
+    "build": "node build.mjs",
+    "app": "node shell/build.mjs",
+    "seed:scale": "tsx src/cli/seed-scale.ts",
+    "verify": "tsx src/cli/verify.ts",
+    "sync:check": "tsx src/cli/check.ts",
+    "fixtures:record": "tsx src/cli/record-fixtures.ts",
+    "measure:looks": "tsx src/cli/first-looks.ts",
+    "measure:waits": "tsx src/cli/waits.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@electric-sql/pglite-pgvector": "catalog:",
+    "@hono/node-server": "catalog:",
+    "@planner/connectors": "workspace:*",
+    "@planner/core": "workspace:*",
+    "@planner/db": "workspace:*",
+    "@planner/telemetry": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "pg-boss": "catalog:",
+    "tsx": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

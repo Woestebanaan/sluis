@@ -1,0 +1,314 @@
+/**
+ * The api for Playwright: the real routes on an in-memory database with the sample
+ * data, so the tests need no data folder and no tokens. Never used by the app itself.
+ *
+ * "Sync now" and "Scan for duplicates" are faked, so the tests get them quick and scripted (the
+ * real jobs do run on an in-process database: apps/desktop, PLAN.md milestone 25).
+ * Everything they would change is done the way the worker does it: sync state (or the
+ * item's pairs, as they are), then an event. Changes go to
+ * pretend tools that start from the sample data, so nothing leaves the process.
+ *
+ * The settings page's jobs are faked the same way: Run now records a run in job_runs, as the
+ * worker does, a moment later, and "Sync now" too.
+ *
+ * Six routes exist only here, for the tests: one puts the sample data back, one changes
+ * an item "in the tool", so the app's next change to it is a conflict, one stores such a change
+ * the way a sync would (with the job that read it and who made it), one stores a verdict
+ * the way the worker's duplicate judge would (for a pair the sample data lacks, too), one
+ * stores a link this app keeps as an earlier "Same work" did, and one takes a tool's write token
+ * away until the next reset.
+ */
+import { serve } from "@hono/node-server";
+import {
+  DUPLICATE_PAIR_SEPARATOR,
+  JOB_QUEUES,
+  jobCrons,
+  midnightInTimeZone,
+  dayInTimeZone,
+  PLANNER_EVENTS_CHANNEL,
+  plannerEventSchema,
+  relationSchema,
+  versionJobSchema,
+  type ItemScan,
+  type JobKey,
+} from "@planner/core";
+import { randomBytes } from "node:crypto";
+import { addLocalLink, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveAdoConnection, saveChosenMe, saveDetectedMe, saveJiraConnection, saveMappingFound, saveAiSettings, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb } from "@planner/db/test-support";
+import { eq, inArray, sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { createPublicApp } from "./app";
+import { createApplier, type Writers } from "./apply/applier";
+import { createFakeWriters } from "./apply/writers";
+import type { ApiEnv } from "./env";
+import { createEventHub } from "./events";
+import { createInternalApp } from "./internal";
+import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PORT = Number(process.env.PORT ?? 18080);
+const INTERNAL_PORT = Number(process.env.INTERNAL_PORT ?? 18081);
+/** The agent's token in the end-to-end tests. Not a secret: it only opens this in-memory api's agent port. */
+const AGENT_TOKEN = process.env.AGENT_INTERNAL_TOKEN ?? "e2e-agent-token-not-a-secret";
+
+/** The chat model the settings name here: the scripted one the Playwright config starts. */
+const LLM_BASE_URL = process.env.E2E_LLM_BASE_URL ?? "http://127.0.0.1:18099/v1";
+/** Keys for this process only, made as it starts: they seal the pretend tokens below in its in-memory database. */
+const settingsKeys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
+
+const { db, listen } = await createTestDb();
+
+/**
+ * What the settings page holds when a test starts: both tools connected, with tokens that open
+ * nothing (changes go to the pretend tools either way), AI on with the scripted chat model, and duplicate
+ * detection on, which the fixtures are small enough for.
+ */
+async function prepareSettings(database: Db): Promise<void> {
+  const now = new Date();
+  await saveJiraConnection(
+    database,
+    settingsKeys,
+    {
+      baseUrl: "https://example.atlassian.net",
+      email: "sanne@example.com",
+      projects: ["SHOP"],
+      // Inside the banner's 14 days, so the tests can see it.
+      readTokenExpiresAt: new Date(Date.now() + 10 * DAY_MS).toISOString().slice(0, 10),
+      writeTokenExpiresAt: null,
+      readToken: "not-a-token",
+      writeToken: "not-a-token",
+    },
+    now,
+  );
+  await saveAdoConnection(database, settingsKeys, { org: "example", projects: ["Phoenix"], readTokenExpiresAt: null, writeTokenExpiresAt: null, readToken: "not-a-token" }, now);
+  await saveAiSettings(database, settingsKeys, { enabled: true, chat: { baseUrl: LLM_BASE_URL, model: "fake", reasoningEffort: "low", judgeEffort: "off" }, embeddings: null, duplicates: true }, now);
+  await forgetModelEfforts(database, now);
+  // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the
+  // read token's owner, as the sync would have found; in Azure DevOps chosen on the page.
+  await saveDetectedMe(database, "jira", "sanne@example.com", now);
+  await saveDetectedMe(database, "azure-devops", null, now);
+  await saveChosenMe(database, "azure-devops", "sanne@example.com", now);
+  // The mapping, as the worker leaves it after its first look in each tool: what the tools offer
+  // to pick from, each tool's fields filled in from that, and no board switched on.
+  await saveMappingFound(
+    database,
+    {
+      jira: {
+        at: now.toISOString(),
+        problems: [],
+        storyPoints: [
+          { id: "customfield_10016", name: "Story point estimate" },
+          { id: "customfield_10028", name: "Story Points" },
+        ],
+        sprint: [{ id: "customfield_10020", name: "Sprint" }],
+        rank: [{ id: "customfield_10019", name: "Rank" }],
+        startDate: [{ id: "customfield_10015", name: "Start date" }],
+        boards: [
+          { id: 42, name: "SHOP board", type: "scrum", project: "SHOP" },
+          { id: 43, name: "SHOP support", type: "kanban", project: "SHOP" },
+        ],
+      },
+      azureDevOps: {
+        at: now.toISOString(),
+        problems: [],
+        storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"],
+        boards: [
+          { project: "Phoenix", team: "Phoenix Team", backlog: "Stories" },
+          { project: "Phoenix", team: "Phoenix Team", backlog: "Epics" },
+        ],
+      },
+    },
+    now,
+  );
+}
+
+/** Empties the database and loads the sample data with the extras the tests look for. */
+async function prepare(database: Db): Promise<void> {
+  await database.execute(
+    sql.raw(
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, app_settings, app_secrets, job_runs CASCADE",
+    ),
+  );
+  await seedSampleData(database);
+  await prepareSettings(database);
+  await database
+    .update(workItems)
+    .set({ description: "## Notes\n\nWrap the price in a <tag> first.\n\n<script>window.hacked = true</script>\n\n[A link](https://example.com/docs) and [a bad one](javascript:window.hacked=true)." })
+    .where(eq(workItems.id, "jira:SHOP-14"));
+  const lastPollAt = new Date(Date.now() - 3 * 60_000);
+  await saveSyncState(database, "jira", "SHOP", { lastPollAt, lastError: null });
+  await saveSyncState(database, "azure-devops", "Phoenix", { lastPollAt, lastError: null });
+  // Runs as the worker records them: the last sync of changes, last night's full sync, this morning's check.
+  const ran = async (queue: string, startedAt: Date, seconds: number, summary: string) => {
+    const id = await startJobRun(database, queue, startedAt);
+    await finishJobRun(database, id, { outcome: "succeeded", summary, now: new Date(startedAt.getTime() + seconds * 1000) });
+  };
+  await ran(JOB_QUEUES.poll, lastPollAt, 2, "Read 3, changed 1.");
+  await ran(JOB_QUEUES.full, new Date(Date.now() - 9 * 60 * 60_000), 94, "Read 42, changed 2, removed 1.");
+  await ran(JOB_QUEUES.placements, new Date(lastPollAt.getTime() + 2000), 1, "28 cards on 2 boards.");
+  await ran(JOB_QUEUES.reconcile, new Date(lastPollAt.getTime() + 3000), 1, "Every open draft still fits.");
+}
+
+await prepare(db);
+
+const events = createEventHub();
+// What the agent's port announces reaches open pages the way it does in the desktop app: NOTIFY, then the hub.
+await listen(PLANNER_EVENTS_CHANNEL, (payload) => {
+  const event = plannerEventSchema.safeParse(JSON.parse(payload));
+  if (event.success) events.publish(event.data);
+});
+const sync: SyncRequester = {
+  requestSync: async () => {
+    setTimeout(() => {
+      void saveSyncState(db, "jira", "SHOP", { lastPollAt: new Date() }).then(() => events.publish({ type: "sync.finished", changed: true }));
+    }, 300);
+    return "queued";
+  },
+  stop: async () => {},
+};
+
+// A scan as the worker runs it, on the pairs the item already has: they show first without a
+// verdict (the search), then with the judge's (the e2e judge calls every one a duplicate). The
+// tests check what the details show; the worker's own tests the search and the judge.
+const scanStates = new Map<string, ItemScan>();
+const SCAN_STEP_MS = 600;
+const scans: ScanRequester = {
+  requestScan: async (itemId) => {
+    if (scanStates.get(itemId)?.state === "queued") return "already-queued";
+    scanStates.set(itemId, { state: "queued" });
+    setTimeout(() => {
+      scanStates.set(itemId, { state: "running" });
+      void (async () => {
+        const undecided = (await readItemCandidates(db, itemId)).filter((row) => row.decision === null && row.status === "candidate").map((row) => row.pairId);
+        if (undecided.length > 0) await db.update(duplicateCandidates).set({ verdict: null, confidence: null, reason: null }).where(inArray(duplicateCandidates.pairId, undecided));
+        events.publish({ type: "duplicates.changed" });
+        setTimeout(() => {
+          void (async () => {
+            if (undecided.length > 0) {
+              await db.update(duplicateCandidates).set({ verdict: "duplicate", confidence: 0.9, reason: "Judged by the e2e api's judge." }).where(inArray(duplicateCandidates.pairId, undecided));
+            }
+            scanStates.set(itemId, { state: "done", finishedAt: new Date().toISOString(), found: undecided.length, judged: undecided.length });
+            events.publish({ type: "duplicates.changed" });
+          })();
+        }, SCAN_STEP_MS);
+      })();
+    }, 200);
+    return "queued";
+  },
+  scanStatus: async (itemId) => scanStates.get(itemId) ?? { state: "none" },
+};
+
+// The jobs on the settings page, as the worker would run them: queued, then a run in job_runs a moment later.
+const TIME_ZONE = "Europe/Amsterdam";
+const JOB_START_MS = 300;
+/** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
+const JOB_RUN_MS = 2_500;
+const waitingJobs = new Set<JobKey>();
+let schedulesTaken = 0;
+const jobs: JobControl = {
+  runJob: async (key) => {
+    if (waitingJobs.has(key)) return "already-queued";
+    waitingJobs.add(key);
+    setTimeout(() => {
+      waitingJobs.delete(key);
+      void (async () => {
+        const id = await startJobRun(db, JOB_QUEUES[key], new Date());
+        setTimeout(() => {
+          void finishJobRun(db, id, { outcome: "succeeded", summary: key === "poll" || key === "full" ? "Read 3, changed 0." : "Done.", now: new Date() }).then(() => {
+            if (key === "poll" || key === "full") events.publish({ type: "sync.finished", changed: false });
+          });
+        }, JOB_RUN_MS);
+      })();
+    }, JOB_START_MS);
+    return "queued";
+  },
+  schedule: async () => {
+    schedulesTaken += 1;
+  },
+  queued: async (queues) => new Map(queues.map((queue) => [queue, [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0])),
+  // What pg-boss would work out from the crons: the next whole interval, or the next time of day in the zone.
+  nextRuns: (schedules) => {
+    const now = Date.now();
+    const next = new Map<string, Date>();
+    for (const { key, queue, cron } of jobCrons(schedules)) {
+      if (!cron) continue;
+      if (key === "poll") {
+        const every = schedules.poll.everyMinutes * 60_000;
+        next.set(queue, new Date(Math.floor(now / every) * every + every));
+        continue;
+      }
+      const [hours = 0, minutes = 0] = (key === "full" ? schedules.full.at : schedules.notifyDaily.at).split(":").map(Number);
+      const today = dayInTimeZone(new Date(now).toISOString(), TIME_ZONE) ?? new Date(now).toISOString().slice(0, 10);
+      let at = Date.parse(midnightInTimeZone(today, TIME_ZONE)) + (hours * 60 + minutes) * 60_000;
+      if (at <= now) at += 24 * 60 * 60_000;
+      next.set(queue, new Date(at));
+    }
+    return next;
+  },
+};
+
+// The agent's unseen-turn notice is queued and dropped: nothing shows notifications yet (PLAN.md M27, step 8).
+const notifications: NotificationQueue = { queueNotification: async () => "queued" };
+
+const env: ApiEnv = { timeZone: TIME_ZONE };
+
+// The applier reads this object on every change, so a reset can swap in fresh pretend tools.
+const writers: Writers & ReturnType<typeof createFakeWriters> = createFakeWriters(db);
+const applier = createApplier({ db, writers, log: () => {} });
+
+const app = new Hono();
+app.post("/__test/reset", async (c) => {
+  await prepare(db);
+  scanStates.clear();
+  waitingJobs.clear();
+  Object.assign(writers, createFakeWriters(db));
+  return c.json({ ok: true });
+});
+app.post("/__test/change-outside", async (c) => {
+  const { itemId, title, state } = (await c.req.json()) as { itemId: string; title?: string; state?: string };
+  const tool = itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const item = await tool.changeOutside(itemId, { ...(title !== undefined ? { title } : {}), ...(state !== undefined ? { state } : {}) });
+  return item ? c.json({ revision: item.workItem.source.revision }) : c.json({ error: "No such item" }, 404);
+});
+app.post("/__test/synced-change", async (c) => {
+  // A change someone made in the tool, stored as the sync that read it would: a new version, with the job and who.
+  const body = (await c.req.json()) as { itemId: string; title?: string; state?: string; by?: string; job?: string; at?: string };
+  const tool = body.itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const item = await tool.changeOutside(body.itemId, { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.state !== undefined ? { state: body.state } : {}) });
+  if (!item) return c.json({ error: "No such item" }, 404);
+  const at = body.at ?? new Date().toISOString();
+  const changed = { ...item, workItem: { ...item.workItem, updatedAt: at }, ...(body.by ? { changedBy: { id: `${body.by.toLowerCase().replace(/\s+/g, ".")}@example.com`, name: body.by } } : {}) };
+  await upsertSyncedItems(db, [changed], new Date(), versionJobSchema.parse(body.job ?? "poll"));
+  events.publish({ type: "sync.finished", changed: true });
+  return c.json({ revision: item.workItem.source.revision });
+});
+app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
+app.post("/__test/read-only", async (c) => {
+  // A tool without a write token: the app can only draft its changes, as in production today.
+  const { tool } = (await c.req.json()) as { tool: "jira" | "azure-devops" };
+  Reflect.deleteProperty(writers, tool);
+  return c.json({ ok: true });
+});
+app.post("/__test/verdict", async (c) => {
+  // What the worker's judge would store for a pair, as a scan would have found it.
+  const { pairId, verdict, confidence, reason } = (await c.req.json()) as { pairId: string; verdict: "duplicate" | "overlap" | "related" | "different"; confidence: number; reason: string };
+  const [aId = pairId, bId = ""] = pairId.split(DUPLICATE_PAIR_SEPARATOR);
+  await db
+    .insert(duplicateCandidates)
+    .values({ pairId, aId, bId, score: 0.8, verdict, confidence, reason })
+    .onConflictDoUpdate({ target: duplicateCandidates.pairId, set: { verdict, confidence, reason } });
+  return c.json({ ok: true });
+});
+app.post("/__test/local-link", async (c) => {
+  // A link only this app keeps, such as "Same work" made between two items of one tool before it drafted the tool's own.
+  const relation = relationSchema.parse(await c.req.json());
+  return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
+});
+// The settings page saves for real, into this process's database. The pretend tools stay as they are.
+app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, applier, settings: { keys: settingsKeys, sampleData: true } }));
+
+serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
+  console.log(`e2e api on :${PORT}`);
+});
+// The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, notifications, scans, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

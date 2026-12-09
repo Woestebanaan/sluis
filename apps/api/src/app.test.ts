@@ -1,0 +1,441 @@
+import { activityPageSchema, createDraftsResponseSchema, metaSchema, resolvedViewSchema, itemDetailSchema } from "@planner/core";
+import { saveBoards, saveChosenMe, saveDetectedMe, saveJiraConnection, saveSprintsAndTypes, saveSyncState, seedSampleData, upsertPeople, type Db } from "@planner/db";
+import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createPublicApp } from "./app";
+import { createApplier } from "./apply/applier";
+import type { ApiEnv } from "./env";
+import { createEventHub, type EventHub } from "./events";
+import { scanOf, SyncUnavailableError, type ScanRequester, type SyncRequester } from "./jobs";
+
+const env: ApiEnv = {};
+
+let db: Db;
+let close: () => Promise<void>;
+
+beforeAll(async () => {
+  ({ db, close } = await createTestDb());
+  // What the settings page holds: Jira connected, its read token running out on a day, and duplicate detection on.
+  await saveJiraConnection(db, {}, { baseUrl: "https://example.atlassian.net", email: "sanne@example.com", projects: ["SHOP"], readTokenExpiresAt: "2027-03-01", writeTokenExpiresAt: "2027-06-01" }, new Date());
+  await setDuplicates(db, true);
+  // Who I am: Sanne, whom Jira's read token belongs to, as the sync would have found. In Azure
+  // DevOps the token's owner is the guest, but there I chose Sanne.
+  await saveDetectedMe(db, "jira", "sanne@example.com", new Date());
+  await saveDetectedMe(db, "azure-devops", "ado-user:live.com#x@y.com", new Date());
+  await saveChosenMe(db, "azure-devops", "sanne@example.com", new Date());
+
+});
+
+afterAll(async () => {
+  await close();
+});
+
+const sync: SyncRequester = { requestSync: async () => "queued", stop: async () => {} };
+const deps = () => ({ db, env, events: createEventHub(), sync, applier: createApplier({ db, writers: {}, log: () => {} }) });
+
+const request = (path = "/api/meta") => createPublicApp(deps()).request(path);
+
+describe("GET /api/meta", () => {
+  beforeAll(async () => {
+    await saveSprintsAndTypes(db, {
+      types: [
+        { source: "jira", project: "SHOP", name: "Story", kind: "story", states: [{ name: "To Do", category: "todo" }] },
+        { source: "jira", project: "SHOP", name: "Bug", kind: "bug", states: [{ name: "Done", category: "done" }] },
+      ],
+      sprints: [{ id: "jira:37", source: "jira", name: "Sprint 37", start: "2026-10-15T08:00:00.000Z", state: "active" }],
+    });
+    await saveBoards(
+      db,
+      "jira",
+      [
+        {
+          id: "jira:42",
+          source: "jira",
+          name: "SHOP board",
+          config: { tool: "jira", type: "scrum", projects: ["SHOP"], columns: [{ name: "To Do", category: "todo", statusIds: ["1"] }] },
+        },
+      ],
+      { complete: true },
+    );
+    await upsertPeople(db, [
+      { id: "sanne@example.com", name: "Sanne", jiraAccountId: "abc" },
+      { id: "ado-user:live.com#x@y.com", name: "Guest", adoUniqueName: "live.com#x@y.com" },
+    ]);
+    await saveSyncState(db, "jira", "SHOP", {
+      lastPollAt: new Date("2026-11-06T10:00:00.000Z"),
+      lastFullAt: new Date("2026-11-06T03:17:00.000Z"),
+      lastError: null,
+    });
+    await saveSyncState(db, "azure-devops", "Phoenix", { lastError: "ADO rejected the token" });
+  });
+
+  it("returns what the plan lists, in the shape the web app will read", async () => {
+    const response = await request();
+    const meta = metaSchema.parse(await response.json());
+
+    expect(meta.tokenExpiry).toEqual({ jira: "2027-03-01", azureDevOps: null });
+    expect(meta.projects).toContainEqual({
+      source: "jira",
+      key: "SHOP",
+      types: [
+        { name: "Bug", kind: "bug", states: [{ name: "Done", category: "done" }] },
+        { name: "Story", kind: "story", states: [{ name: "To Do", category: "todo" }] },
+      ],
+      lastPollAt: "2026-11-06T10:00:00.000Z",
+      lastFullAt: "2026-11-06T03:17:00.000Z",
+      lastError: null,
+    });
+    expect(meta.boards).toEqual([{ id: "jira:42", source: "jira", name: "SHOP board", columns: [{ name: "To Do", category: "todo" }] }]);
+    expect(meta.sprints).toEqual([{ id: "jira:37", source: "jira", name: "Sprint 37", start: "2026-10-15T08:00:00.000Z", end: null, state: "active" }]);
+  });
+
+  it("includes a project with an error and no types yet, so the problem can be shown", async () => {
+    const meta = metaSchema.parse(await (await request()).json());
+    expect(meta.projects).toContainEqual(expect.objectContaining({ key: "Phoenix", types: [], lastError: "ADO rejected the token" }));
+  });
+
+  it("says which people are me, from MY_EMAILS", async () => {
+    const meta = metaSchema.parse(await (await request()).json());
+    expect(meta.me).toEqual(["sanne@example.com"]);
+  });
+
+  it("only calls an email an email", async () => {
+    const meta = metaSchema.parse(await (await request()).json());
+    expect(meta.people).toContainEqual({ id: "sanne@example.com", name: "Sanne", email: "sanne@example.com", tools: ["jira"] });
+    expect(meta.people).toContainEqual({ id: "ado-user:live.com#x@y.com", name: "Guest", tools: ["azure-devops"] });
+  });
+
+  it("says which tools the app can change, without saying how", async () => {
+    const meta = metaSchema.parse(await (await request()).json());
+    expect(meta.writable).toEqual({ jira: false, azureDevOps: false });
+  });
+
+  it("doesn't expose account ids or tool internals", async () => {
+    const text = JSON.stringify(await (await request()).json());
+    expect(text).not.toContain('"abc"');
+    expect(text).not.toContain("statusIds");
+  });
+});
+
+describe("the read routes", () => {
+  let app: ReturnType<typeof createPublicApp>;
+  const post = (path: string, body: unknown) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const get = (path: string) => app.request(path);
+
+  beforeAll(async () => {
+    await seedSampleData(db);
+    app = createPublicApp(deps());
+  });
+
+  it("POST /api/query runs a query", async () => {
+    const response = await post("/api/query", { sources: ["jira"], limit: 2 });
+    const body = (await response.json()) as { items: { source: { system: string } }[]; truncated: boolean };
+    expect(response.status).toBe(200);
+    expect(body.items).toHaveLength(2);
+    expect(body.items.every((item) => item.source.system === "jira")).toBe(true);
+    expect(body.truncated).toBe(true);
+  });
+
+  it("POST /api/count says how many items a query finds, and how many there are in all", async () => {
+    const all = ((await (await post("/api/count", {})).json()) as { items: number; all: number }).all;
+    expect(await (await post("/api/count", { sources: ["jira"], kinds: ["bug"] })).json()).toEqual({ items: 2, all });
+    // Exceptions with no filter: every item, which is what show_view tells the agent's model.
+    expect(await (await post("/api/count", { also: { ids: ["jira:SHOP-14"] } })).json()).toEqual({ items: all, all });
+    expect(await (await post("/api/count", { where: { field: "id", in: ["jira:SHOP-14", "ado:1220"] } })).json()).toEqual({ items: 2, all });
+  });
+
+  it("says what's wrong with a bad query, in words", async () => {
+    const response = await post("/api/query", { kinds: ["saga"] });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/^That query isn't valid\. kinds\.0:/) });
+  });
+
+  it("refuses a field that doesn't exist instead of ignoring it", async () => {
+    expect((await post("/api/query", { kind: ["bug"] })).status).toBe(400);
+  });
+
+  it("says when the body isn't JSON", async () => {
+    const response = await post("/api/query", "{nope");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "That query isn't valid JSON." });
+  });
+
+  it("POST /api/views/resolve answers in the shape the web app reads", async () => {
+    for (const view of ["graph", "list"]) {
+      const response = await post("/api/views/resolve", { view, query: {} });
+      expect(response.status, view).toBe(200);
+      expect(resolvedViewSchema.parse(await response.json()).view).toBe(view);
+    }
+  });
+
+  it("refuses a view that doesn't exist", async () => {
+    expect((await post("/api/views/resolve", { view: "gantt", query: {} })).status).toBe(400);
+  });
+
+  it("GET /api/items/:id handles ids with a colon, encoded or not", async () => {
+    for (const path of ["/api/items/jira:SHOP-14", `/api/items/${encodeURIComponent("jira:SHOP-14")}`]) {
+      const response = await get(path);
+      expect(response.status, path).toBe(200);
+      expect(itemDetailSchema.parse(await response.json()).item.id).toBe("jira:SHOP-14");
+    }
+  });
+
+  it("says plainly when an item doesn't exist", async () => {
+    const response = await get("/api/items/jira:NOPE-1");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: expect.stringContaining("no synced item with the id jira:NOPE-1") });
+  });
+
+  it("GET /api/items/:id shows a draft item by its tempId, and says when no draft makes it", async () => {
+    // The api gives the new item its id; one sent is ignored.
+    const drafted = await post("/api/drafts", { drafts: [{ op: { kind: "create", tempId: "new:7", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pay with stored cards", parentId: "jira:SHOP-1" } } }] });
+    expect(drafted.status).toBe(201);
+    const [draft] = createDraftsResponseSchema.parse(await drafted.json()).drafts;
+    const tempId = draft?.op.kind === "create" ? draft.op.tempId : "";
+    expect(tempId).toBe(`new:${draft?.id}`);
+    const response = await get(`/api/items/${encodeURIComponent(tempId)}`);
+    expect(response.status).toBe(200);
+    expect(itemDetailSchema.parse(await response.json())).toMatchObject({ item: { id: tempId, title: "Pay with stored cards", draft: { isNew: true } }, linked: [expect.objectContaining({ id: "jira:SHOP-1" })] });
+    expect((await get("/api/items/new:7")).status).toBe(404);
+
+    const missing = await get("/api/items/new:8");
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: expect.stringContaining("No draft waits to create new:8") });
+  });
+
+  it("GET /api/activity pages through what happened, newest first", async () => {
+    const first = activityPageSchema.parse(await (await get("/api/activity?limit=5")).json());
+    expect(first.entries).toHaveLength(5);
+    expect(first.next).toBeDefined();
+    const second = activityPageSchema.parse(await (await get(`/api/activity?limit=5&before=${first.next}`)).json());
+    expect(second.entries).toHaveLength(5);
+    expect(Date.parse(second.entries[0]!.at)).toBeLessThanOrEqual(Date.parse(first.entries.at(-1)!.at));
+    expect(second.entries.map((entry) => entry.key)).not.toContain(first.entries.at(-1)!.key);
+  });
+
+  it("GET /api/activity?search= keeps what happened to the items it names", async () => {
+    const found = activityPageSchema.parse(await (await get(`/api/activity?search=${encodeURIComponent("#1207")}`)).json());
+    expect(found.entries.map((entry) => entry.item?.id)).toEqual(["ado:1207"]);
+    const all = activityPageSchema.parse(await (await get("/api/activity?search=%20&limit=5")).json());
+    expect(all.entries).toHaveLength(5);
+  });
+
+  it("says what's wrong with a bad activity request", async () => {
+    const limit = await get("/api/activity?limit=5000");
+    expect(limit.status).toBe(400);
+    expect(await limit.json()).toEqual({ error: expect.stringMatching(/^That activity request isn't valid\. limit:/) });
+    const cursor = await get("/api/activity?before=nonsense");
+    expect(cursor.status).toBe(400);
+    expect(await cursor.json()).toEqual({ error: expect.stringContaining("Open the activity page again") });
+  });
+
+  it("answers an unknown route in JSON, once signed in", async () => {
+    const response = await get("/api/nothing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Nothing here: GET /api/nothing." });
+  });
+});
+
+describe("scanning one item for duplicates", () => {
+  const app = (scans?: ScanRequester) => createPublicApp({ ...deps(), ...(scans ? { scans } : {}) });
+  const post = async (target: ReturnType<typeof app>, id: string) =>
+    target.request(`/api/items/${encodeURIComponent(id)}/duplicates/scan`, { method: "POST" });
+  const get = async (target: ReturnType<typeof app>, id: string) =>
+    target.request(`/api/items/${encodeURIComponent(id)}/duplicates/scan`, {});
+
+  it("queues a scan for that item, and says how it went", async () => {
+    const asked: string[] = [];
+    const scans: ScanRequester = {
+      requestScan: async (id) => (asked.push(id), "queued"),
+      scanStatus: async () => ({ state: "done", finishedAt: "2026-11-10T08:00:00.000Z", found: 5, judged: 3, waiting: 0 }),
+    };
+    const response = await post(app(scans), "jira:SHOP-14");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ status: "queued" });
+    expect(asked).toEqual(["jira:SHOP-14"]);
+    expect(await (await get(app(scans), "jira:SHOP-14")).json()).toMatchObject({ state: "done", found: 5, judged: 3 });
+  });
+
+  it("refuses a draft item, and says when there's no worker queue", async () => {
+    const scans: ScanRequester = { requestScan: async () => "queued", scanStatus: async () => ({ state: "none" }) };
+    const draft = await post(app(scans), "tmp_new1");
+    expect(draft.status).toBe(400);
+    expect(((await draft.json()) as { error: string }).error).toMatch(/isn't in the tool yet/);
+    expect((await post(app(), "jira:SHOP-14")).status).toBe(503);
+    expect(await (await get(app(), "jira:SHOP-14")).json()).toEqual({ state: "none" });
+  });
+
+  it("refuses while duplicate detection is off, and meta says it's off", async () => {
+    const asked: string[] = [];
+    const scans: ScanRequester = { requestScan: async (id) => (asked.push(id), "queued"), scanStatus: async () => ({ state: "running" }) };
+    const off = createPublicApp({ ...deps(), scans });
+    await setDuplicates(db, false);
+    try {
+      const response = await post(off, "jira:SHOP-14");
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as { error: string }).error).toMatch(/Turn it on in Settings, under AI/);
+      expect(asked).toEqual([]);
+      expect(await (await get(off, "jira:SHOP-14")).json()).toEqual({ state: "none" });
+      const meta = (await (await off.request("/api/meta", {})).json()) as { duplicates: boolean };
+      expect(meta.duplicates).toBe(false);
+    } finally {
+      // The same app follows the page: turned on there, it scans again.
+      await setDuplicates(db, true);
+    }
+    expect((await post(off, "jira:SHOP-14")).status).toBe(202);
+    expect(asked).toEqual(["jira:SHOP-14"]);
+  });
+});
+
+describe("a scan job's state", () => {
+  it("reads pg-boss's states, and a failure's message without its stack", () => {
+    expect(scanOf(undefined)).toEqual({ state: "none" });
+    expect(scanOf({ state: "retry", output: {}, completedOn: null })).toEqual({ state: "queued" });
+    expect(scanOf({ state: "active", output: {}, completedOn: null })).toEqual({ state: "running" });
+    const finished = new Date("2026-11-10T08:00:00Z");
+    expect(scanOf({ state: "completed", output: { found: 10, judged: 10 }, completedOn: finished })).toEqual({ state: "done", finishedAt: finished.toISOString(), found: 10, judged: 10 });
+    expect(scanOf({ state: "failed", output: { message: "jira:SHOP-9 is done.", stack: "at scanItem (...)" }, completedOn: finished })).toEqual({
+      state: "failed",
+      finishedAt: finished.toISOString(),
+      problem: "jira:SHOP-9 is done.",
+    });
+  });
+});
+
+describe("POST /api/sync", () => {
+  const withSync = async (requestSync: SyncRequester["requestSync"]) =>
+    createPublicApp({ ...deps(), sync: { requestSync, stop: async () => {} } }).request("/api/sync", { method: "POST" });
+
+  it("queues a sync", async () => {
+    const response = await withSync(async () => "queued");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ status: "queued" });
+  });
+
+  it("says when one is already waiting", async () => {
+    expect(await (await withSync(async () => "already-queued")).json()).toEqual({ status: "already-queued" });
+  });
+
+  it("says what to do when the worker has never run", async () => {
+    const response = await withSync(async () => {
+      throw new SyncUnavailableError("Start the worker, then try again.");
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Start the worker, then try again." });
+  });
+
+  it("hides anything else behind the general message", async () => {
+    const response = await withSync(async () => {
+      throw new Error("secret detail");
+    });
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(await response.json())).not.toContain("secret detail");
+  });
+});
+
+describe("GET /api/events", () => {
+  /** Reads the stream until `done` says enough, then cancels it. */
+  async function readUntil(response: Response, done: (text: string) => boolean): Promise<string> {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const deadline = Date.now() + 5_000;
+    while (!done(text)) {
+      if (Date.now() > deadline) throw new Error(`Timed out. Got: ${text}`);
+      const { value, done: ended } = await reader.read();
+      if (ended) break;
+      text += decoder.decode(value);
+    }
+    await reader.cancel();
+    return text;
+  }
+
+  it("forwards events to an open stream, and stops listening when it closes", async () => {
+    const hub = createEventHub();
+    let listening = 0;
+    const events: EventHub = {
+      publish: hub.publish,
+      subscribe: (listener) => {
+        listening += 1;
+        const stop = hub.subscribe(listener);
+        return () => {
+          listening -= 1;
+          stop();
+        };
+      },
+    };
+    const app = createPublicApp({ ...deps(), events });
+    const response = await app.request("/api/events", {});
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+
+    const reading = readUntil(response, (text) => text.includes("sync.finished"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    hub.publish({ type: "sync.finished", changed: true });
+    const text = await reading;
+    expect(text).toContain("event: ready");
+    expect(text).toContain('event: planner\ndata: {"type":"sync.finished","changed":true}');
+    await vi.waitFor(() => expect(listening).toBe(0));
+  });
+
+  it("keeps an idle stream open with comments", async () => {
+    const app = createPublicApp({ ...deps(), heartbeatMs: 5 });
+    const response = await app.request("/api/events", {});
+    expect(await readUntil(response, (text) => text.includes(": still here"))).toContain(": still here");
+  });
+});
+
+describe("the routes that change things", () => {
+  const post = async (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    createPublicApp(deps()).request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const edit = { op: { kind: "update", itemId: "jira:SHOP-14", fields: { title: "x" } } };
+
+  it("refuse a change another site started, by Sec-Fetch-Site", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      const response = await post("/api/edits", edit, { "sec-fetch-site": site });
+      expect(response.status, site).toBe(403);
+      expect(await response.json()).toEqual({ error: "This change came from another site, so it was refused. Make it from the app itself." });
+    }
+    expect((await post("/api/sync", {}, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  });
+
+  it("refuse a change from another origin when the browser only sends Origin", async () => {
+    expect((await post("/api/edits", edit, { origin: "https://evil.example", host: "sluis.example.com" })).status).toBe(403);
+    expect((await post("/api/edits", edit, { origin: "null", host: "sluis.example.com" })).status).toBe(403);
+  });
+
+  it("let the app's own page through, and requests that don't come from a page", async () => {
+    // No write token in these tests, so the edit fails, but it got past the checks.
+    const cases: Record<string, string>[] = [{ "sec-fetch-site": "same-origin" }, { origin: "https://sluis.example.com", host: "sluis.example.com" }, {}];
+    for (const headers of cases) {
+      const response = await post("/api/edits", edit, headers);
+      expect(response.status, JSON.stringify(headers)).toBe(200);
+      expect(await response.json()).toMatchObject({ result: { status: "failed", error: expect.stringContaining("no write token for it") } });
+    }
+  });
+
+  it("leave reads alone", async () => {
+    const response = await createPublicApp(deps()).request("/api/meta", { headers: { "sec-fetch-site": "cross-site" } });
+    expect(response.status).toBe(200);
+  });
+
+  it("say what's wrong with a change they can't read", async () => {
+    const response = await post("/api/edits", { op: { kind: "update", itemId: "jira:SHOP-14", fields: { colour: "red" } } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/^That edit isn't valid\. op\.fields: Unrecognized key/) });
+    expect((await post("/api/drafts/apply", { draftIds: [] })).status).toBe(400);
+  });
+
+  it("answer 404 for a draft or change that doesn't exist", async () => {
+    expect((await post("/api/drafts/nope/discard", {})).status).toBe(404);
+    expect((await post("/api/changes/nope/revert", {})).status).toBe(404);
+  });
+});

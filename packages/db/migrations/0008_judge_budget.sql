@@ -1,0 +1,3 @@
+ALTER TABLE "duplicate_candidates" ADD COLUMN "judged_on_request" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE INDEX "duplicate_candidates_judged_at_idx" ON "duplicate_candidates" USING btree ("judged_at");--> statement-breakpoint
+CREATE INDEX "duplicate_candidates_to_judge_idx" ON "duplicate_candidates" USING btree (("verdict" IS NULL),greatest("score", coalesce("similarity", 0))) WHERE "duplicate_candidates"."decision" IS NULL AND "duplicate_candidates"."status" = 'candidate' AND ("duplicate_candidates"."judged_at" IS NULL OR "duplicate_candidates"."computed_at" > "duplicate_candidates"."judged_at");

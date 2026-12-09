@@ -1,0 +1,356 @@
+/**
+ * What the read connectors hand to the worker's sync jobs, and what GET /api/meta
+ * returns. These live here because packages/connectors and packages/db both use
+ * them and neither depends on the other.
+ */
+import { z } from "zod";
+import {
+  kindSchema,
+  sourceSchema,
+  statusCategorySchema,
+  itemStatusSchema,
+  type ItemAttachment,
+  type ItemComment,
+  type Kind,
+  type Relation,
+  type Source,
+  type ItemStatus,
+  type WorkItem,
+} from "./schemas";
+
+// ---------------------------------------------------------------------------
+// One read from a tool
+// ---------------------------------------------------------------------------
+
+/**
+ * A person as one tool reports them. The lowercased email is the id, which is what
+ * joins the same person across Jira and Azure DevOps. A tool that hides the email
+ * gets an id of its own, so that person stays separate rather than being guessed at.
+ */
+export interface PersonSighting {
+  id: string;
+  name: string;
+  jiraAccountId?: string;
+  adoUniqueName?: string;
+}
+
+/**
+ * The email in a person id, if it is one. The ids given to people whose email is
+ * hidden start with a prefix like "ado-user:", and can still contain an @.
+ */
+export function emailFromPersonId(id: string): string | undefined {
+  return /^[^\s@:#]+@[^\s@:#]+$/.test(id) ? id : undefined;
+}
+
+/** One set of sprint states for both tools. Jira's words, because they read best. */
+const sprintStateSchema = z.enum(["closed", "active", "future"]);
+export type SprintState = z.infer<typeof sprintStateSchema>;
+
+const SPRINT_STATES: Record<string, SprintState> = {
+  // Jira
+  closed: "closed",
+  active: "active",
+  future: "future",
+  // Azure DevOps' timeFrame
+  past: "closed",
+  current: "active",
+};
+
+/** A tool's own word for a sprint's state. Undefined for a word we don't know, so it's never guessed at. */
+export function normalizeSprintState(state: string | null | undefined): SprintState | undefined {
+  return state ? SPRINT_STATES[state.trim().toLowerCase()] : undefined;
+}
+
+export interface SprintSighting {
+  id: string;
+  source: Source;
+  name: string;
+  /** ISO timestamps. */
+  start?: string;
+  end?: string;
+  state?: SprintState;
+}
+
+export interface SyncedItem {
+  workItem: WorkItem;
+  /** Every link the tool reports on this item, normalized. */
+  relations: Relation[];
+  /** The tool's response for this item, kept for fields we don't map yet. */
+  raw: unknown;
+  people: PersonSighting[];
+  sprints: SprintSighting[];
+  /**
+   * Who made the item's last change, when the tool says: Azure DevOps' System.ChangedBy. Jira's
+   * search doesn't, so it's undefined there. Notifications use it to leave out my own changes.
+   */
+  changedBy?: { id: string; name: string };
+  /**
+   * The item's discussion, oldest first, when the reader read it: the sync replaces what it
+   * stored. Undefined leaves the stored comments as they are.
+   */
+  comments?: ItemComment[];
+  /**
+   * The files attached to the item, when the reader read them: the sync replaces what it
+   * stored. Undefined leaves the stored attachments as they are.
+   */
+  attachments?: ItemAttachment[];
+}
+
+/** An item we saw but couldn't read. It still exists in the tool, so a full sync must not mark it removed. */
+export interface SkippedItem {
+  externalId: string;
+  itemId: string;
+  reason: string;
+}
+
+export interface ItemPage {
+  items: SyncedItem[];
+  skipped: SkippedItem[];
+  /** Items of a type we deliberately don't sync, such as Azure DevOps test cases. */
+  ignored: number;
+  /**
+   * When the tool ran the query behind this page. An item that changes later has a
+   * later timestamp, so the cursor must not pass this point.
+   */
+  asOf?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Catalog: types, workflow states, boards
+// ---------------------------------------------------------------------------
+
+const workflowStateSchema = z.object({ name: z.string(), category: itemStatusSchema });
+export type WorkflowState = z.infer<typeof workflowStateSchema>;
+
+export interface TypeSnapshot {
+  source: Source;
+  project: string;
+  /** The tool's own name: "Story", "User Story". */
+  name: string;
+  kind: Kind;
+  states: { name: string; category: ItemStatus }[];
+}
+
+const boardColumnSchema = z.object({ name: z.string(), category: statusCategorySchema });
+
+type BoardColumn = z.infer<typeof boardColumnSchema>;
+
+interface JiraBoardConfig {
+  tool: "jira";
+  /** "scrum" or "kanban". */
+  type: string;
+  /** Projects the board reads from. Items in these projects whose status has a column are on the board. */
+  projects: string[];
+  columns: (BoardColumn & { statusIds: string[] })[];
+  /** The board in Jira, for a link (docs/notes/board-links.md). Boards synced before 2026-11-26 have none until the next full sync. */
+  url?: string | undefined;
+}
+
+interface AdoBoardConfig {
+  tool: "azure-devops";
+  project: string;
+  team: string;
+  /** The backlog level the board shows: "Stories", "Features". */
+  backlog: string;
+  columns: (BoardColumn & {
+    /** Work item type to the state that this column means for it. */
+    stateMappings: Record<string, string>;
+    isSplit: boolean;
+  })[];
+  /** Per-board field names that hold each item's column and done flag. */
+  fields: { column: string; done?: string | undefined };
+  /** The board's tag colors (Board settings, Tag colors; docs/notes/tags.md), enabled ones only. */
+  tagColors?: { tag: string; background: string; text?: string | undefined }[] | undefined;
+  /** The board in Azure DevOps, for a link (docs/notes/board-links.md). Boards synced before 2026-11-26 have none until the next full sync. */
+  url?: string | undefined;
+}
+
+/** A board's own settings, as the sync stores them (boards.config). Nothing validates them: only the connectors write them. */
+export type BoardConfig = JiraBoardConfig | AdoBoardConfig;
+
+export interface BoardSnapshot {
+  id: string;
+  source: Source;
+  name: string;
+  config: BoardConfig;
+}
+
+export interface ToolCatalog {
+  types: TypeSnapshot[];
+  boards: BoardSnapshot[];
+  sprints: SprintSighting[];
+  /** False when a board couldn't be read. Then a board missing from the list may still exist, so it must not be deleted. */
+  boardsComplete: boolean;
+  /** What couldn't be read, in plain words. Everything that could be read is still returned. */
+  errors: string[];
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/meta
+// ---------------------------------------------------------------------------
+
+export const metaSchema = z.object({
+  projects: z.array(
+    z.object({
+      source: sourceSchema,
+      key: z.string(),
+      types: z.array(z.object({ name: z.string(), kind: kindSchema, states: z.array(workflowStateSchema) })),
+      lastPollAt: z.string().nullable(),
+      lastFullAt: z.string().nullable(),
+      lastError: z.string().nullable(),
+    }),
+  ),
+  boards: z.array(
+    z.object({
+      id: z.string(),
+      source: sourceSchema,
+      name: z.string(),
+      columns: z.array(boardColumnSchema),
+    }),
+  ),
+  sprints: z.array(
+    z.object({
+      id: z.string(),
+      source: sourceSchema,
+      name: z.string(),
+      start: z.string().nullable(),
+      end: z.string().nullable(),
+      state: sprintStateSchema.nullable(),
+    }),
+  ),
+  people: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string().optional(),
+      /** The tools the sync has seen this person in. Only those can assign them. */
+      tools: z.array(sourceSchema),
+    }),
+  ),
+  /**
+   * Dates like 2027-03-01, as I gave them with the tokens in Settings; null when I gave none.
+   * They drive the expiry banner. Each is the earlier of that tool's read and write token.
+   */
+  tokenExpiry: z.object({ jira: z.string().nullable(), azureDevOps: z.string().nullable() }),
+  /** Whether the api holds a write token for each tool, so the app can make changes there. */
+  writable: z.object({ jira: z.boolean(), azureDevOps: z.boolean() }),
+  /** Whether duplicate detection is on in Settings. Off, the app shows no possible duplicates. */
+  duplicates: z.boolean(),
+  /**
+   * Whether AI is on in Settings, with a chat model (settings.ts, aiOn). Off, the app shows no
+   * agent: no sidebar, no agent mode, no Ask the agent, and no button that has it write. An api
+   * from before it says nothing, which is off.
+   */
+  ai: z.boolean().default(false),
+  /**
+   * The people I am, in each tool: whom the settings page names under each connection, found
+   * from the read token's owner unless I chose someone. Mine and the agent's "me" go by
+   * them. Empty while nobody is found or chosen, or the sync hasn't seen them.
+   */
+  me: z.array(z.string()),
+});
+export type Meta = z.infer<typeof metaSchema>;
+
+/**
+ * Which of `people` I am: those whose id is one of `mine` (the settings page's "This is me",
+ * packages/core/src/settings.ts), compared without case. Someone the sync hasn't seen is left out.
+ */
+export function peopleWhoAreMe(people: readonly { id: string }[], mine: readonly string[]): string[] {
+  const wanted = new Set(mine.map((id) => id.trim().toLowerCase()));
+  return people.filter((person) => wanted.has(person.id.toLowerCase())).map((person) => person.id);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface ExpiringToken {
+  tool: Source;
+  /** The date as configured: 2027-03-01. */
+  date: string;
+  /** Whole days left. Zero or less means it has expired. */
+  daysLeft: number;
+}
+
+/** The tokens to warn about, soonest first. A token is good through its expiry date. */
+export function expiringTokens(tokenExpiry: Meta["tokenExpiry"], now: Date, withinDays = 14): ExpiringToken[] {
+  const entries: [Source, string | null][] = [
+    ["jira", tokenExpiry.jira],
+    ["azure-devops", tokenExpiry.azureDevOps],
+  ];
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const found: ExpiringToken[] = [];
+  for (const [tool, date] of entries) {
+    if (!date) continue;
+    const expires = Date.parse(date.length === 10 ? `${date}T00:00:00.000Z` : date);
+    if (Number.isNaN(expires)) continue;
+    const daysLeft = Math.ceil((expires - today) / DAY_MS);
+    if (daysLeft <= withinDays) found.push({ tool, date, daysLeft });
+  }
+  return found.sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
+/** When any project last finished reading from its tool. Null before the first sync. */
+export function lastSyncAt(meta: Pick<Meta, "projects">): string | null {
+  let latest: string | null = null;
+  for (const project of meta.projects) {
+    for (const at of [project.lastPollAt, project.lastFullAt]) {
+      if (at && (!latest || Date.parse(at) > Date.parse(latest))) latest = at;
+    }
+  }
+  return latest;
+}
+
+// ---------------------------------------------------------------------------
+// Jobs and live updates
+// ---------------------------------------------------------------------------
+
+/** The worker's pg-boss queues. The api queues sync.poll for "Sync now". */
+export const JOB_QUEUES = {
+  poll: "sync.poll",
+  full: "sync.full",
+  placements: "placements.rebuild",
+  reconcile: "drafts.reconcile",
+  embeddings: "embeddings.update",
+  /** One item's duplicates, because I asked or the agent did: the only search and the only judging (PLAN.md section 13). */
+  scanItem: "duplicates.scan-item",
+  /** One notification found (PLAN.md milestone 16), which nothing shows until M27, step 8. */
+  notify: "notify",
+  /** Once a day: tokens close to running out. */
+  notifyDaily: "notify.daily",
+} as const;
+
+/** The Postgres channel the worker and the apply path NOTIFY, and the api LISTENs on. */
+export const PLANNER_EVENTS_CHANNEL = "planner_events";
+
+/** Stays small: NOTIFY payloads are limited to 8,000 bytes. */
+export const plannerEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("sync.finished"),
+    /** Whether any item changed. When false only the last sync time moved. */
+    changed: z.boolean(),
+  }),
+  /** A change was applied, or a draft was created, edited or discarded. Views and the item's details refresh. */
+  z.object({ type: z.literal("drafts.changed") }),
+  /** New duplicate candidates or verdicts. Item pages and the duplicates list refresh. */
+  z.object({ type: z.literal("duplicates.changed") }),
+  /**
+   * A conversation with the agent was saved or deleted (`id`), or all of them were (no id), on
+   * any window. Every open agent catches up, so every window shows the same one.
+   */
+  z.object({ type: z.literal("chats.changed"), id: z.string().optional() }),
+  /**
+   * A connection or a model was saved or removed on the settings page (PLAN.md milestone 24).
+   * The api's writers follow it, and every open settings page and the status banner read again.
+   */
+  z.object({ type: z.literal("settings.changed") }),
+]);
+export type PlannerEvent = z.infer<typeof plannerEventSchema>;
+
+/** The earliest of some dates like 2027-03-01, as written. Null when none is set. Unreadable dates are skipped. */
+export function earliestDate(...dates: (string | null | undefined)[]): string | null {
+  let earliest: string | null = null;
+  for (const date of dates) {
+    if (!date || Number.isNaN(Date.parse(date))) continue;
+    if (earliest === null || Date.parse(date) < Date.parse(earliest)) earliest = date;
+  }
+  return earliest;
+}

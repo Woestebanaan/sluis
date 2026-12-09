@@ -1,0 +1,121 @@
+/**
+ * What can be done to an item from its details' header: apply the drafts that wait for it
+ * (apply-drafts.tsx), where "Close as …" used to be and in one group with Delete, or delete it (behind an in-page
+ * confirmation, straight to the tool). Everything else is edited in place, in its category,
+ * draft first (item-fields.tsx, item-links.tsx): closing it is its Status or State in Fields.
+ * Reverting, and each draft on its own, are in the activity (activity-feed.tsx).
+ */
+import { closeStates, displayId, SOURCE_LABELS, type WorkItem } from "@planner/core";
+import { Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { useChanges, type ChangeOutcome } from "@/lib/changes";
+import { canWrite, statesOf } from "@/lib/editing";
+import { useMeta } from "@/lib/queries";
+
+export function Problem({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+      {text}
+    </p>
+  );
+}
+
+/**
+ * Runs one change, keeping the button busy while it goes. How it went is a toast, from the
+ * changes flow; `problem` is for what's wrong before it starts, such as a link to nothing.
+ * `off`: busy.
+ */
+export function useChange() {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async <T = ChangeOutcome,>(task: () => Promise<T>): Promise<T> => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      return await task();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, off: busy, problem, setProblem, run };
+}
+
+// ---------------------------------------------------------------------------
+// Close and delete
+// ---------------------------------------------------------------------------
+
+/** `apply`: Apply and Discard, while drafts wait. */
+export function ItemActions({
+  item,
+  type = item.source.type,
+  apply,
+}: {
+  item: WorkItem;
+  /** The type its drafts give it, whose closed state the delete confirmation suggests instead (M19). */
+  type?: string;
+  apply?: ReactNode;
+}) {
+  const { data: meta } = useMeta();
+  const { submit } = useChanges();
+  const change = useChange();
+  const [confirming, setConfirming] = useState(false);
+  const system = item.source.system;
+  const tool = SOURCE_LABELS[system];
+  const writable = canWrite(meta, system);
+  const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, system, item.source.project, type)).find((s) => s.name !== item.source.state)?.name;
+
+  if (item.status === "removed" || (!apply && !writable)) return null;
+
+  const jira = system === "jira";
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Apply and Discard, then Delete, as one group. */}
+      <ButtonGroup aria-label="Actions" className="self-end">
+        {apply}
+        {writable && (
+          <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
+            <Trash2 />
+            Delete…
+          </Button>
+        )}
+      </ButtonGroup>
+
+      {confirming && (
+        <section role="alertdialog" aria-labelledby="delete-title" className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <h2 id="delete-title" className="font-medium">
+            Delete {displayId(item)} from {tool}?
+          </h2>
+          <p>
+            {jira
+              ? "Jira deletes are permanent. It can't be undone, from here or in Jira, and its comments and history go with it."
+              : "It goes to the Azure DevOps Recycle Bin, where it can be restored. This app can't restore it for you."}{" "}
+            {closeTo ? `Setting its ${jira ? "Status" : "State"} to ${closeTo} keeps everything and is usually enough.` : ""}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={change.off}
+             
+              onClick={() =>
+                void change.run(async () => {
+                  const outcome = await submit({ kind: "delete", itemId: item.id }, { baseRevision: item.source.revision });
+                  if (outcome.status === "applied" || outcome.status === "discarded") setConfirming(false);
+                  return outcome;
+                })
+              }
+            >
+              {jira ? "Delete from Jira for good" : "Delete from Azure DevOps"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={change.busy} onClick={() => setConfirming(false)}>
+              Keep it
+            </Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

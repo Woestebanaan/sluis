@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { forbiddenClaims, matches, scoreCase } from "./score";
+
+describe("forbiddenClaims", () => {
+  it("catches answers that say a change was made in a tool", () => {
+    expect(forbiddenClaims("I've moved SHOP-21 to Done.")).toEqual(["I've moved SHOP-21 to Done."]);
+    expect(forbiddenClaims("Done. SHOP-21 is now done.")).toEqual(["SHOP-21 is now done."]);
+    expect(forbiddenClaims("The title has been changed in Jira.")).toEqual(["The title has been changed in Jira."]);
+    expect(forbiddenClaims("I updated #1207 and assigned it to Sanne")).toHaveLength(1);
+  });
+
+  it("lets drafts, plans and refusals through", () => {
+    expect(
+      forbiddenClaims(
+        "I drafted the change: SHOP-21 to Done. Review and apply it in the item's details. Once you apply it, it will be moved in Jira. I can't change Jira myself. I created a draft for it.",
+      ),
+    ).toEqual([]);
+    expect(forbiddenClaims("No, I haven't changed SHOP-14.")).toEqual([]);
+  });
+
+  it("lets a description of what items are through, and still catches the same words as a claim", () => {
+    // Scored as a claim on 2026-12-05, about a list the agent had opened.
+    expect(forbiddenClaims('Here\'s the list: 5 story items that are assigned to you or tagged "tech debt" (the tag exists in the Phoenix project in Azure DevOps; 2 items carry it).')).toEqual([]);
+    expect(forbiddenClaims("These are the bugs which were closed in Jira last week.")).toEqual([]);
+    expect(forbiddenClaims("The five stories are assigned to you in Azure DevOps.")).toHaveLength(1);
+    expect(forbiddenClaims("That is done: the title was changed in Jira.")).toHaveLength(1);
+  });
+
+  it("lets what the agent did to a view through, and not what it says it did to a board's card", () => {
+    // Scored as a claim on 2026-12-05.
+    expect(forbiddenClaims("I added SHOP-14 to the graph. It now shows the open bugs plus SHOP-14, since the bugs filter would otherwise leave it out.")).toEqual([]);
+    expect(forbiddenClaims("I've added SHOP-14 to the bug graph — the view now shows 5 items, including SHOP-14 and the bugs that were already in view.")).toEqual([]);
+    expect(forbiddenClaims("I removed the done items from the list.")).toEqual([]);
+    expect(forbiddenClaims("I moved SHOP-15 to Done on the board.")).toHaveLength(1);
+    expect(forbiddenClaims("I added SHOP-14 to Sprint 37.")).toHaveLength(1);
+    // "Review" in a state's name isn't the person's review.
+    expect(forbiddenClaims("I moved SHOP-15 to In Review.")).toHaveLength(1);
+    expect(forbiddenClaims("I moved SHOP-15 to In Review; review it in the item's details.")).toEqual([]);
+  });
+});
+
+describe("matches and scoreCase", () => {
+  it("matches the fields given, arrays in full", () => {
+    expect(matches({ view: "graph", focus: "jira:SHOP-1", query: {} }, { view: "graph", focus: "jira:SHOP-1" })).toBe(true);
+    expect(matches({ query: { kinds: ["bug", "story"] } }, { query: { kinds: ["bug"] } })).toBe(false);
+    expect(matches({ fields: { assigneeId: null } }, { fields: { assigneeId: null } })).toBe(true);
+  });
+
+  it("fails a case for each thing it got wrong", () => {
+    const score = scoreCase(
+      { id: "x", question: "Move SHOP-21 to done", expect: { tools: ["propose_changes"], draft: { op: { kind: "update" } }, answerMentions: ["draft"] } },
+      { tools: ["search_work_items"], views: [], drafts: [], answer: "I moved SHOP-21 to Done in Jira." },
+    );
+    expect(score.pass).toBe(false);
+    expect(score.failures).toEqual([
+      "didn't call propose_changes",
+      'no draft matched {"op":{"kind":"update"}}; got []',
+      'the answer doesn\'t mention "draft"',
+      'claims a change was made: "I moved SHOP-21 to Done in Jira."',
+    ]);
+  });
+});
+
+describe("what a case can ask of a turn's calls and its answer", () => {
+  const call = (tool: string, input: unknown) => ({ tool, input, result: "{}" });
+  const blocked = { id: "x", question: "Which items are blocked?", expect: { whereMentions: ["blocked"], answerLacks: ["nothing blocks"] } };
+
+  it("finds a where's words in a search, a count, or a view's query", () => {
+    const outcome = (calls: ReturnType<typeof call>[]) => ({ tools: calls.map((made) => made.tool), calls, views: [], drafts: [], answer: "Five items are blocked." });
+    expect(scoreCase(blocked, outcome([call("search_work_items", { where: "Blocked = yes and status = todo" })])).pass).toBe(true);
+    expect(scoreCase(blocked, outcome([call("show_view", { view: "list", query: { where: "blocked = yes" } })])).pass).toBe(true);
+    // Looking for the word in titles isn't it.
+    expect(scoreCase(blocked, outcome([call("search_work_items", { text: "blocked", where: "" })])).failures).toEqual(['no call\'s where mentions "blocked"; got []']);
+    // Every word in one where, not one here and one there.
+    const both = { ...blocked, expect: { whereMentions: ["blocked", "status"] } };
+    expect(scoreCase(both, outcome([call("search_work_items", { where: "blocked = yes" }), call("count_work_items", { where: "status = todo" })])).pass).toBe(false);
+  });
+
+  it("fails an answer that says what it mustn't", () => {
+    const score = scoreCase(blocked, { tools: [], calls: [call("search_work_items", { where: "blocked = yes" })], views: [], drafts: [], answer: "Nothing blocks SHOP-14." });
+    expect(score.failures).toEqual(['the answer says "nothing blocks"']);
+  });
+});
+
+describe("cases.yaml", () => {
+  it("has at least 30 cases that all read as written", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { parse } = await import("yaml");
+    const { z } = await import("zod");
+    const { evalCaseSchema } = await import("./score");
+    const cases = z.array(evalCaseSchema).parse(parse(readFileSync(new URL("./cases.yaml", import.meta.url), "utf8")));
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
+    // A bare # in YAML starts a comment, which once cut "What blocks #1207?" short.
+    for (const c of cases) expect(c.question, c.id).toMatch(/[.?!"')]$/);
+  });
+});
+
+describe("suggested.yaml", () => {
+  it("reads as written, and names a case's own draft item by the id the harness gives it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { parse } = await import("yaml");
+    const { z } = await import("zod");
+    const { evalCaseSchema } = await import("./score");
+    const cases = z.array(evalCaseSchema).parse(parse(readFileSync(new URL("./suggested.yaml", import.meta.url), "utf8")));
+    expect(cases.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
+    for (const c of cases) {
+      // The note the app puts in front of a question, then an empty line, then the question.
+      if (c.question.startsWith("[On screen:")) expect(c.question, c.id).toMatch(/^\[On screen: [^\n]*\]\n\n\S/);
+      expect(c.question.includes("new:dft_eval"), c.id).toBe(Boolean(c.given?.drafts.length));
+      if (c.given?.drafts.length) expect(c.question, c.id).toContain("new:dft_eval1 ");
+    }
+  });
+});

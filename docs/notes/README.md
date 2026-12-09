@@ -1,0 +1,41 @@
+# Notes
+
+What was verified about an outside API, or measured, with links to the source. One topic per
+file. Add a row here when you add a note.
+
+| Note | What it answers |
+|---|---|
+| **Jira and Azure DevOps** | |
+| `jira-read-api.md` | What the sync reads from Jira Cloud: tokens and scopes, search, links, boards, rate limits |
+| `jira-write-api.md` | How the Jira writer makes each change, and the scope each call needs |
+| `jira-links.md` | Which way a Jira link points: the docs' reading of the write fields is backwards |
+| `ado-read-api.md` | What the sync reads from Azure DevOps: tokens, finding changed items, types and states, links, boards |
+| `ado-write-api.md` | How the Azure DevOps writer makes each change, and what the token needs |
+| `ado-reorder.md` | Reordering cards on an Azure Boards backlog |
+| `comments.md` | Reading and posting comments in both tools |
+| `attachments.md` | Reading and uploading files in both tools |
+| `dates.md` | How both tools keep planning dates, the time zone trap in Azure DevOps, and which dates the production project uses |
+| `who-am-i.md` | How the sync finds whose read token it is in each tool, for "This is me": Jira's current user, and a work item query with `@Me` in Azure DevOps, whose read token may call nothing that names its owner |
+| `tool-styles.md` | How each tool draws its own cards, which ours copy |
+| `query-language.md` | What the query line takes from JQL and WIQL, where it differs, and why it's neither (M22) |
+| **Scale** | |
+| `plan-scale.md` | The Planning view's queries and scrolling at a million items (M20) |
+| `graph-scale.md` | The graph's queries at a million items (milestone 9), and every view's with exceptions and conditions (M21, M22) |
+| `activity-scale.md` | The Activity page's query at 900,000 stored versions, before and after its index |
+| `board-list-scale.md` | The board's and the list's queries at a million items (milestones 11 and 12) |
+| `desktop.md` | The desktop app (M25, M26): sluis in one process on PGlite. pg-boss on it, what PGlite leaves to the app, what one connection costs, the measurements at 20,000 and 100,000 items, the shell, signing, what's still open |
+| `updates.md` | How VS Code updates itself, what Tauri's updater does on each system, and what that means for sluis (M27, step 9) |
+| `duplicates-scale.md` | History: why the first duplicate detection didn't scale. Replaced by `duplicate-scan.md` |
+| **Duplicates and models** | |
+| `duplicate-scan.md` | How a scan of one item works: its time budget, the search, the judge, accuracy |
+| `duplicate-test-data.md` | The planted duplicates `pnpm eval:duplicates` checks against |
+| `embeddings.md` | The embeddings model, its server's memory, and the first judge's budget |
+| `pgvector.md` | Creating the pgvector extension: by itself on PGlite, as a superuser on a Postgres server |
+| `llama-settings.md` | llama.cpp's settings and what TanStack AI sends it |
+| `agent-evals.md` | What `pnpm eval:agent` asks and how it scores |
+| **Web app** | |
+| `dnd-kit.md` | Dragging on the board with @dnd-kit/react |
+| `shadcn-sidebar.md` | Two shadcn Sidebars on one page |
+| `notifications.md` | Which events notify, and how the worker found and sent them through Web Push until M27 |
+| **Running it** | |
+| `observability.md` | Traces, metrics and logs with OpenTelemetry |
