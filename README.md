@@ -704,10 +704,10 @@ installed app trusts this key and no other, and the check can't be turned off. S
 lost, every installed copy has to be installed again by hand**, with a new key. Make it on the Mac, which has Tauri's
 command line (step 15):
 
-**It's made** (2026-12-09, key id `9E2FE0957E628685`): steps 1, 3 and 4 are done, with a long password made at random
-and kept in `~/.tauri/sluis-updates.password`. Step 2 is still yours: the key's file and that password into your
-password manager, then delete the password file. Don't make another one: the steps below are what was done, and
-what to do again only if the key is lost.
+**It's made** (2026-12-09, key id `9E2FE0957E628685`): steps 1, 3, 4 and 5 are done, with a long password made at
+random, kept in the Mac's login Keychain as `sluis-updates` and for now in `~/.tauri/sluis-updates.password`. Step 2
+is still yours: the key's file and that password into your password manager, then delete the password file. Don't
+make another one: the steps below are what was done, and what to do again only if the key is lost.
 
 1. **Make it**:
 
@@ -737,9 +737,17 @@ what to do again only if the key is lost.
 
    Only the build step of `windows.yml` and `linux.yml` gets them, and those run for a tag (step 18) or by hand,
    never for a pull request.
-5. **On the Mac, for the cask's shape**: `export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sluis-updates.key`, then
-   `pnpm desktop:app cask`. It asks for the password while it signs the update; or set
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in that Terminal first. The build hands both to Tauri alone.
+5. **On the Mac, for the cask's shape**: the password goes in the login Keychain (the Mac's own store of passwords,
+   which your login unlocks), where the build finds it:
+
+   ```bash
+   security add-generic-password -s sluis-updates -a "$USER" -l "sluis update key password" -w
+   ```
+
+   It asks for the password twice. Then `pnpm desktop:app cask` takes the key from `~/.tauri/sluis-updates.key` and
+   its password from the Keychain, unless `TAURI_SIGNING_PRIVATE_KEY` or `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is set
+   in that Terminal. Without the Keychain's item, Tauri asks for the password while it signs the update. Actions'
+   secrets can't stand in: only workflows on GitHub can read them. The build hands both to Tauri alone.
 
 Without the public key in `tauri.conf.json`, or without `TAURI_SIGNING_PRIVATE_KEY`, the shapes that update
 themselves (`cask`, `windows`, `linux`) stop before building and say so. `pnpm desktop:app`, the App Store's, needs

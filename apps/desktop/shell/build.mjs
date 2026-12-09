@@ -29,13 +29,15 @@
  * The shapes that update themselves carry Tauri's updater (the shell's `updater` feature) and
  * need the update key (README step 16): its public half in tauri.conf.json, which the app checks
  * every update against, and its private half in TAURI_SIGNING_PRIVATE_KEY (the key's file or its
- * text) with TAURI_SIGNING_PRIVATE_KEY_PASSWORD, or Tauri asks for the password. Only Tauri
- * gets them: the web build, the backend and the shell's tests run without.
+ * text) with TAURI_SIGNING_PRIVATE_KEY_PASSWORD, or Tauri asks for the password. On the Mac,
+ * when they aren't set, the key's file is ~/.tauri/sluis-updates.key and its password is the
+ * login Keychain's `sluis-updates`, where README step 16 keeps them. Only Tauri gets them: the
+ * web build, the backend and the shell's tests run without.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { arch, platform, tmpdir } from "node:os";
+import { arch, homedir, platform, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +45,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
 const tauri = path.join(here, "src-tauri");
 
+/** On the Mac, the update key's file and the Keychain item with its password (README step 16). */
+const MAC_UPDATE_KEY = path.join(homedir(), ".tauri", "sluis-updates.key");
+const MAC_UPDATE_KEY_PASSWORD = "sluis-updates";
 /** Tauri's command line, the one the shell's packages were tried with (Cargo.toml has tauri itself). */
 const TAURI_CLI = "2.12.6";
 /**
@@ -267,11 +272,21 @@ if (updates) {
         (shape === "cask" ? "\nThe Mac App Store's shape doesn't update itself and needs no key: pnpm desktop:app" : ""),
     );
   }
+  // On the Mac, where the key is kept (README step 16), what the environment doesn't set.
+  if (platform() === "darwin") {
+    if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim() && existsSync(MAC_UPDATE_KEY)) process.env.TAURI_SIGNING_PRIVATE_KEY = MAC_UPDATE_KEY;
+    if (process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD === undefined) {
+      const password = said("security", ["find-generic-password", "-s", MAC_UPDATE_KEY_PASSWORD, "-w"]);
+      if (password) process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = password;
+    }
+  }
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim()) {
     fail(
       "This shape's updates are signed with the update key, and TAURI_SIGNING_PRIVATE_KEY isn't set. Set it to the key's file\n" +
         "(or its text), and TAURI_SIGNING_PRIVATE_KEY_PASSWORD to its password, or Tauri asks for it: README step 16.\n" +
-        "In CI both come from the repository's Actions secrets.",
+        (platform() === "darwin"
+          ? `On a Mac it's found without them at ${MAC_UPDATE_KEY}, with its password in the login Keychain as "${MAC_UPDATE_KEY_PASSWORD}".`
+          : "In CI both come from the repository's Actions secrets."),
     );
   }
 }
