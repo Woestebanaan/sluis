@@ -741,10 +741,17 @@ mod tests {
     }
 
     #[test]
-    fn a_test_build_is_a_development_build() {
-        // What Updates::new decides here, where nothing was bundled: never a look.
+    fn a_test_build_doesnt_update_itself() {
+        // What Updates::new decides here, where nothing was bundled: never a look. A debug build
+        // is a development build; a release one, as build.mjs runs these tests, isn't a package.
         let folder = temp_folder("new");
-        let reason = if cfg!(feature = "updater") { DEVELOPMENT } else { NO_UPDATER };
+        let reason = if !cfg!(feature = "updater") {
+            NO_UPDATER
+        } else if cfg!(debug_assertions) {
+            DEVELOPMENT
+        } else {
+            NOT_INSTALLED
+        };
         assert_eq!(Updates::new(&folder, "0.56.0".into()).report().state, State::Off { reason: reason.into() });
         std::fs::remove_dir_all(&folder).unwrap();
     }
