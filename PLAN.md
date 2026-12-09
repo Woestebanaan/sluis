@@ -2817,8 +2817,9 @@ puts right the docs it makes untrue, and stops for my review.
       `Woestebanaan/sluis` with one commit, `523857d`, of the tree as 9e left it, under my name
       and address; this checkout's `main` moved to it, its old tags and branches deleted. The
       Mac's checkout has to be cloned again.
-    Open, mine: the repository key and Pages (README step 17), the update key (step 16), making
-    the new repository public, deleting `sluis-old`, and taking the cluster's runner set for
+    The update key (step 16) was made on 2026-12-09: its public half in `tauri.conf.json`, both
+    halves in Actions' secrets; a copy kept apart is mine.
+    Open, mine: the repository key and Pages (README step 17), making the new repository public, deleting `sluis-old`, and taking the cluster's runner set for
     sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
