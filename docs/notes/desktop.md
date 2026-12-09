@@ -1244,7 +1244,75 @@ at `http://127.0.0.1:8780/*` and nowhere else: `core:window:allow-start-dragging
 isn't in front takes one click before it can be dragged (Tauri issue 4316; letting the first
 click through would also press whatever is under it, an Apply button included); a page without
 the top bar, such as the one that says the key is missing, starts under the buttons and can't be
-dragged; the window that says the backend didn't start keeps a plain title bar.
+dragged (since 2026-12-09 the page's own not-found and error pages have a bare bar to drag, see
+below; the backend's page about the key still hasn't); the window that says the backend didn't
+start keeps a plain title bar.
+
+### On Windows and Linux too
+
+2026-12-09, asked for as "integrate the search and command bar into the windows title bar (and
+remove the logo) similar as in the mac version", then "if possible do the same for the linux
+build".
+
+**What there was to build on.** Tauri 2.12 has no title bar that lies over the page on Windows
+or Linux: `TitleBarStyle` is the Mac's alone, and there's nothing like Electron's
+`titleBarOverlay`. What it has is a window without decorations, with no title bar and no
+buttons, which the page then has to give back. Read in the sources of the versions in
+`Cargo.lock`:
+
+- *Moving the window* is the same script as on a Mac (`tauri-2.12.7/src/window/scripts/drag.js`):
+  a press on `data-tauri-drag-region` asks `start_dragging`, a double click
+  `internal_toggle_maximize`, which `capabilities/default.json` already allows. On Windows
+  tao starts the system's own move, as from a title bar (`drag_window`, with `HTCAPTION`), so a
+  drag to the screen's edge should snap and a drag of a maximized window restore it, as usual.
+- *Resizing* is Tauri's too: for a window without decorations, `tauri-runtime-wry-2.12.5`
+  (`undecorated_resizing.rs`) gives it edges to resize by, on Windows and on Linux through GTK,
+  and `tao-0.37.3` answers the top edge on Windows itself.
+- *The shadow* is Windows' alone (`WebviewWindowBuilder::shadow`): with it the window keeps the
+  system's shadow, a 1-pixel border, and on Windows 11 rounded corners. Linux has none to ask for.
+
+**The shell** (`main.rs`): on Windows and Linux the window opens without decorations (on Windows
+with the shadow), and `TITLE_BAR`, now with the system's name filled in by `title_bar`, writes
+`data-title-bar="windows"` or `"linux"` before the page loads. The window's three buttons are
+Tauri's own commands, which the page may now ask for on those two systems alone, from the app's
+own address: `core:window:allow-minimize`, `allow-toggle-maximize`, `allow-close` and
+`allow-is-maximized` (`capabilities/window-buttons.json`, with `"platforms": ["windows",
+"linux"]`). Closing the window quits sluis, as the system's own button did: nothing in the shell
+catches a close. The shell still holds no token and calls no tool.
+
+**The page** (`lib/title-bar.ts`, `components/window-buttons.tsx`, `top-bar.tsx`, `index.css`):
+the bar is 38 tall with the small parts, as on a Mac; no mark, and its first column stays empty
+so the search keeps the middle. At its right end, flush with the window's edge and from the
+bar's top to its border: Minimize, Maximize (Restore once the window is maximized) and Close, 46
+wide as Windows' own, with their glyphs drawn in one thin line and Close turning Windows' red.
+The same buttons on Linux, as VS Code draws them there. Whether the window is maximized is asked
+of the shell (`is_maximized`) when the page loads and whenever its size changes. They're not in
+the tab order, as Windows' own aren't. The shell's invoke moved to `lib/shell.ts`, which
+`updates.ts` uses too. The not-found and error pages, which have no top bar, get a bare one
+(`BareTitleBar`): the bar's height to drag, with the buttons on Windows and Linux, so no page of
+the app's leaves the window without a way to close it.
+
+**Checked:**
+
+- *The layout and the buttons*, in a browser on the sample data with the attribute set and a
+  stand-in for the shell's invoke (`e2e/title-bar.spec.ts`, and pictures of it light and dark
+  looked at): for `windows` and for `linux`, 38 tall, no link in the bar, the three buttons 46
+  wide and 37 tall at the window's edge, each asking its command, Restore once the stand-in says
+  maximized and the page's size changes, everything fitting at 520 wide, and the bare bar on the
+  not-found page; on a Mac no buttons of the page's; in a browser none, and no bare bar.
+- *The shell*: `cargo check --target x86_64-pc-windows-msvc` passes and clippy says nothing (on
+  this Linux machine, with an empty stand-in for `llvm-rc`, which only makes the `.exe`'s
+  resources); on Linux the 26 tests pass, a new one for `title_bar` among them, and clippy says
+  nothing.
+- **Not seen by me:** either window. Mine to look at: the buttons, a drag, a double click,
+  resizing at each edge, and on Linux how the window's edge looks on my desktop.
+
+**Known and left:** Windows 11 shows Snap Layouts when the pointer rests on its own Maximize
+button; a button the page draws doesn't get that (a drag to the screen's edge still snaps).
+Right-clicking the bar doesn't give the system's window menu (Alt+Space should). On Linux the window has no shadow
+and no border, so against a background of the same colour its edge doesn't show. The backend's
+page about a missing key has no bar (Alt+F4 closes it), and the window that says the backend
+didn't start keeps the system's title bar, on all three systems.
 
 ## Windows, built on Linux
 
