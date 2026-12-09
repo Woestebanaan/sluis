@@ -257,6 +257,11 @@ describe("the board at a few thousand items", () => {
     await seedScaleBoards(db, { concurrency: 2 });
   }, 120_000);
   afterAll(() => close());
+  /**
+   * Each test's limit. GitHub's runners take three to five times as long as a Mac: paging every
+   * lane by assignee takes about 13 s on a Mac and 37 to 67 s there, past the 60 s it had.
+   */
+  const SLOW = 180_000;
 
   const cases: [GroupBy, Query][] = [
     ["none", {}],
@@ -281,7 +286,7 @@ describe("the board at a few thousand items", () => {
         }
       }
       expect([...paged.pageCounts.values()].some((pages) => pages > 1)).toBe(true);
-    }, 60_000);
+    }, SLOW);
   }
 
   it("reads a cell up to a card further down in one page, and the next page goes on after it", async () => {
@@ -296,7 +301,7 @@ describe("the board at a few thousand items", () => {
     expect(long!.cards.map((card) => card.item.id)).toEqual(ids.slice(0, target + 1));
     const [rest] = (await readBoardPages(db, { boards: boardIds, pages: [{ kind: "cell", lane, column, after: long!.next! }] })).cells;
     expect(rest!.cards.map((card) => card.item.id)).toEqual(ids.slice(target + 1, target + 1 + BOARD_PAGE));
-  }, 60_000);
+  }, SLOW);
 
   it("reads lanes up to the selected item's lane in one page, where it says its lane is", async () => {
     const paged = await wholeBoard(db, { groupBy: "assignee" });
@@ -310,7 +315,7 @@ describe("the board at a few thousand items", () => {
     const [page] = (await readBoardPages(db, { groupBy: "assignee", boards: boardIds, pages: [{ kind: "lanes", after: paged.board.lanes.next!, size: 11 }] })).lanes;
     expect(page!.lanes.map((l) => l.key)).toEqual(paged.lanes.slice(first, first + 11).map((l) => l.key));
     expect(page!.lanes.at(-1)!.key).toBe(far.key);
-  }, 60_000);
+  }, SLOW);
 
   it("keeps each cell in the tools' order across pages: Jira first, then by rank", async () => {
     const { cells } = await wholeBoard(db, {});
@@ -322,7 +327,7 @@ describe("the board at a few thousand items", () => {
         if (a.title !== b.title) expect(compareItems(a, b), `${key}: ${a.id} before ${b.id}`).toBeLessThanOrEqual(0);
       }
     }
-  }, 60_000);
+  }, SLOW);
 
   /** Every item's tree path (groups left out) and kind, as stored. */
   async function treeOf() {
@@ -383,7 +388,7 @@ describe("the board at a few thousand items", () => {
       }
       // Without lanes a column is many pages, so some item's cards span them.
       if (groupBy === "none") expect(spread).toBeGreaterThan(0);
-    }, 120_000);
+    }, SLOW);
   }
 
   it("stacks under the highest ancestor that passes the filters, and counts the children they hide", async () => {
@@ -421,7 +426,7 @@ describe("the board at a few thousand items", () => {
     }
     expect(dimmed).toBeGreaterThan(0);
     expect(hiding).toBeGreaterThan(0);
-  }, 120_000);
+  }, SLOW);
 
   it("names no parents without stacks", async () => {
     expect((await readBoard(db, {})).cells.flatMap((cell) => cell.parents)).toEqual([]);
