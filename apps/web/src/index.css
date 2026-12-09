@@ -4,7 +4,7 @@
 @import "@xyflow/react/dist/style.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
-/* The top bar is the window's title bar in the desktop app's own window on a Mac (see the end of this file). */
+/* The top bar is the window's title bar in the desktop app's own window (see the end of this file). */
 @custom-variant title-bar {
   :root[data-title-bar] & {
     @slot;
@@ -207,14 +207,16 @@
 }
 
 /*
- * The desktop app's own window on a Mac (apps/desktop/shell; lib/title-bar.ts): the same idea in
- * a window whose title bar lies over the page. There's no title bar area to ask the system for,
- * so the height is set here and the shell centres the window's three buttons on it (main.rs,
- * WINDOW_BUTTONS, which has to follow this height). The buttons' room is the bar's first part
- * (top-bar.tsx). Dragging isn't CSS here: WebKit has no app-region, and the shell's script moves
- * the window instead. Nothing in the bar is selected while it's dragged.
+ * The desktop app's own window (apps/desktop/shell; lib/title-bar.ts): a window without a title
+ * bar of its own, whose top bar is it. There's no title bar area to ask the system for, so the
+ * height is set here. On a Mac the system's three buttons lie over the page and the shell
+ * centres them on this height (main.rs, WINDOW_BUTTONS, which has to follow it); their room is
+ * the bar's first part (top-bar.tsx). On Windows and Linux the bar draws its own at its right
+ * end, as tall as the bar (window-buttons.tsx). Dragging isn't CSS here: the Mac's and Linux's
+ * WebKit have no app-region, and the shell's script moves the window instead, on all three.
+ * Nothing in the bar is selected while it's dragged.
  */
-:root[data-title-bar="mac"] [data-slot="top-bar"] {
+:root[data-title-bar] [data-slot="top-bar"] {
   height: 2.375rem;
   padding-block: 0;
   -webkit-user-select: none;

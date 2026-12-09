@@ -1,0 +1,22 @@
+{
+  "identifier": "window-buttons",
+  "description": "On Windows and Linux, what the page in the app's window may ask the shell besides capabilities/default.json: to minimize the window, to maximize or restore it, to close it, and whether it's maximized. The window has no title bar of its own there, so its three buttons are the page's, at the right end of its top bar (apps/web/src/components/window-buttons.tsx; main.rs, TITLE_BAR). Closing the window quits sluis, as the system's own button did. Only the page at the app's own address may (main.rs, PORT).",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:8780/*"
+    ]
+  },
+  "permissions": [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized"
+  ]
+}

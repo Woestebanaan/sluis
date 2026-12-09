@@ -21,10 +21,11 @@
 // The window is the app's and nothing else's. A link out of it (the item in its tool, a link in
 // a description) asks for a new window, and gets my own browser instead: see for_my_browser.
 //
-// On a Mac the window has no title bar of its own: the page's top bar is it (TITLE_BAR). On
-// Windows and Linux it keeps the system's. The page may ask this app to move the window and
-// to zoom it, and for the four things of updates.rs, and no more (capabilities/default.json), and
-// only the page at the app's own address may.
+// The window has no title bar of its own: the page's top bar is it (TITLE_BAR). The page may ask
+// this app to move the window and to zoom it, and for the four things of updates.rs
+// (capabilities/default.json); on Windows and Linux also to minimize, maximize and close it,
+// since the window's buttons are the page's there (capabilities/window-buttons.json); and no
+// more, and only the page at the app's own address may.
 
 // On Windows a program is a console program unless it says otherwise, and then a console window
 // opens beside the app's own.
@@ -56,13 +57,14 @@ const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// would leave the database as a crash does.
 const STOP_TIMEOUT: Duration = Duration::from_secs(75);
 
-/// Tells the page, before it loads, that its top bar is this window's title bar. The page then
-/// leaves the mark out, keeps room for the window's three buttons and marks the bar as the part
-/// that moves the window (apps/web/src/lib/title-bar.ts, top-bar.tsx, index.css). It doesn't
-/// count on the root element being there when it runs: where it isn't yet, it waits for it.
-#[cfg(target_os = "macos")]
+/// Tells the page, before it loads, that its top bar is this window's title bar, and on which
+/// system (`SYSTEM`, which `title_bar` fills in). The page then leaves the mark out, keeps room
+/// for the Mac's three buttons or draws the window's own at the bar's right end on Windows and
+/// Linux, and marks the bar as the part that moves the window (apps/web/src/lib/title-bar.ts,
+/// top-bar.tsx, window-buttons.tsx, index.css). It doesn't count on the root element being there
+/// when it runs: where it isn't yet, it waits for it.
 const TITLE_BAR: &str = r#"(function () {
-  const mark = () => { document.documentElement.dataset.titleBar = "mac"; };
+  const mark = () => { document.documentElement.dataset.titleBar = "SYSTEM"; };
   if (document.documentElement) return mark();
   new MutationObserver((_, observer) => {
     if (!document.documentElement) return;
@@ -78,6 +80,11 @@ const TITLE_BAR: &str = r#"(function () {
 /// the top; the third one ends at 73 (docs/notes/desktop.md, "The top bar in the title bar").
 #[cfg(target_os = "macos")]
 const WINDOW_BUTTONS: (f64, f64) = (13.0, 21.0);
+
+/// TITLE_BAR for one system: `mac`, `windows` or `linux`, the names the page knows.
+fn title_bar(system: &str) -> String {
+    TITLE_BAR.replace("SYSTEM", system)
+}
 
 /// This app's Node, until it has ended or the app has taken it to stop it; and where its log is.
 struct Backend {
@@ -312,14 +319,21 @@ fn open_when_ready(app: AppHandle, key: String) {
     eprintln!("sluis: its own Node answered after {} ms", started.elapsed().as_millis());
     let url = format!("http://127.0.0.1:{PORT}/?sluis_key={key}").parse().unwrap();
     let builder = WebviewWindowBuilder::new(&app, "main", WebviewUrl::External(url)).title("sluis").inner_size(1280.0, 820.0);
-    // On a Mac the page's top bar is the title bar: the window's own lies over it with no title in
-    // it. On Windows and Linux the window keeps the system's title bar, and the page its own top bar.
+    // The page's top bar is the title bar. On a Mac the window's own lies over it with no title in
+    // it. On Windows and Linux the window has none at all, and the page draws the window's three
+    // buttons in its top bar; Tauri gives a window without decorations edges to resize it by. On
+    // Windows the shadow is what keeps it looking like a window: the system's shadow, and rounded
+    // corners on Windows 11. Linux has no shadow to ask for.
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(LogicalPosition::new(WINDOW_BUTTONS.0, WINDOW_BUTTONS.1))
-        .initialization_script(TITLE_BAR);
+        .initialization_script(title_bar("mac"));
+    #[cfg(windows)]
+    let builder = builder.decorations(false).shadow(true).initialization_script(title_bar("windows"));
+    #[cfg(target_os = "linux")]
+    let builder = builder.decorations(false).initialization_script(title_bar("linux"));
     let window = builder
         // No second window, whatever the link: the answer is my browser or nothing.
         .on_new_window(|url, _features| {
@@ -515,6 +529,15 @@ mod tests {
         ];
         assert_eq!(outside(&vars, appdir), expected);
         assert_eq!(outside(&vars, &format!("{appdir}/")), expected);
+    }
+
+    #[test]
+    fn the_title_bar_script_names_the_system_the_page_knows() {
+        for system in ["mac", "windows", "linux"] {
+            let script = title_bar(system);
+            assert!(script.contains(&format!("dataset.titleBar = \"{system}\";")), "{script}");
+            assert!(!script.contains("SYSTEM"), "{script}");
+        }
     }
 
     #[test]

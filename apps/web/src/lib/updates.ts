@@ -3,15 +3,15 @@
  * apps/desktop/shell/src-tauri/src/updates.rs). Only in the app's own window: a browser has no
  * shell, and there useUpdates() is undefined, so nothing about updates shows.
  *
- * The page asks the shell with the `invoke` Tauri puts in its window (`__TAURI_INTERNALS__`, what
- * @tauri-apps/api's `invoke` calls), for four commands and no more, which the shell grants this
- * page alone (capabilities/default.json): the state, the mode, a look, and the restart. The shell
- * tells of each change with a `sluis:update` event on the window. What it sends is checked here,
- * as every answer from outside the page is.
+ * The page asks the shell with the `invoke` Tauri puts in its window (lib/shell.ts), for four
+ * commands and no more, which the shell grants this page alone (capabilities/default.json): the
+ * state, the mode, a look, and the restart. The shell tells of each change with a `sluis:update`
+ * event on the window. What it sends is checked here, as every answer from outside the page is.
  */
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import { timeAgo } from "./format";
+import { shellInvoke } from "./shell";
 
 export const updateModeSchema = z.enum(["automatic", "start", "manual"]);
 export type UpdateMode = z.infer<typeof updateModeSchema>;
@@ -49,16 +49,6 @@ export const UPDATE_MODES: Record<UpdateMode, { label: string; description: stri
   start: { label: "At start", description: "sluis looks for a new version shortly after it starts, and downloads it in the background. Not again until the next start." },
   manual: { label: "Only when I ask", description: "sluis asks nothing of the network until you press Check for updates, under About." },
 };
-
-/** Tauri's invoke, as the shell puts it in its window. */
-type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
-
-/** The shell's invoke, or nothing in a browser. */
-function shellInvoke(target: Window): Invoke | undefined {
-  const internals = (target as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__;
-  const invoke = internals?.invoke;
-  return typeof invoke === "function" ? (command, args) => (invoke as Invoke).call(internals, command, args) : undefined;
-}
 
 export interface Updates {
   /** What the shell said last; nothing until it has. */

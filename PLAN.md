@@ -905,11 +905,17 @@ that drawing. On every route the layout has:
 - **A top bar**, on one row at every width: the **command menu**'s search field and one small
   **Sync now** button (the icon alone on a narrow window, with the last sync time beside it from
   `lg` up; its tooltip and name say both). Under it, the token expiry banner when a token expires
-  within 14 days. In the desktop app's window on a Mac the top bar is the window's title bar
-  (2026-12-04, asked for as "integrate the search/command bar and the sync button into the macos
-  title bar? and remove the logo"): 38 points tall with smaller parts (the `title-bar:`
-  variant in `index.css`), the window's three buttons where the mark was, and dragging it moves the
-  window (`lib/title-bar.ts`; `docs/notes/desktop.md`, "The top bar in the title bar").
+  within 14 days. In the desktop app's window the top bar is the window's title bar, on a Mac
+  since 2026-12-04 (asked for as "integrate the search/command bar and the sync button into the
+  macos title bar? and remove the logo") and on Windows and Linux since 2026-12-09 ("integrate
+  the search and command bar into the windows title bar (and remove the logo) similar as in the
+  mac version", then "do the same for the linux build"): 38 points tall with smaller parts (the
+  `title-bar:` variant in `index.css`), no mark, and dragging it moves the window. On a Mac the
+  window's three buttons sit where the mark was; on Windows and Linux the page draws Minimize,
+  Maximize or Restore, and Close at the bar's right end, as Windows' title bar has them
+  (`components/window-buttons.tsx`). The not-found and error pages, which have no top bar, get a
+  bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
+  `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
 - **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list, planning and
   activity, each named in a tooltip. Activity carries the number of drafts waiting for me as a
   badge. At the bottom Settings.
@@ -1281,8 +1287,8 @@ Gone since 2026-12-08 (M27, step 4): the manifest, the service worker, new versi
 Install and the badge, with vite-plugin-pwa and Workbox. sluis is the desktop app (M25, M26,
 section 16), whose window the shell opens. What's left: a request that gets no answer says the
 backend has stopped (`BACKEND_GONE` in `lib/api.ts`), and nothing else watches the network; the
-top bar sits in the Mac window's title bar (the `title-bar:` variant, which only the shell's
-window turns on); and `/?item=<id>` and `/?open=drafts` open an item or the drafts, for the
+top bar sits in the window's title bar (the `title-bar:` variant, which only the shell's window
+turns on); and `/?item=<id>` and `/?open=drafts` open an item or the drafts, for the
 system's notifications to open (M27, step 8). How it was: M15 (section 19), and
 `docs/progress-log.md`.
 
@@ -2549,6 +2555,13 @@ puts right the docs it makes untrue, and stops for my review.
   on Apple's computers running macOS, so not on the runners (asked 2026-12-09; `desktop.md`,
   "The Mac's app isn't built on the runners"). My look on Windows is done (said 2026-12-09).
   Open: my look on Linux.
+  Since 2026-12-09 the top bar is the title bar on Windows and Linux too, as on a Mac (section
+  15): the window has no decorations there, the page draws the window's three buttons, and the
+  page may ask the shell to minimize, maximize and close the window, on those two alone
+  (`capabilities/window-buttons.json`). Checked: the shell compiles for Windows and passes its
+  tests and clippy on Linux, and the bar in a browser on the sample data. Open: my look at both
+  windows, for the buttons, a drag, resizing at the edges, and Windows' Snap Layouts, which a
+  button the page draws doesn't get (`docs/notes/desktop.md`, "On Windows and Linux too").
 - [x] **8. The system's notifications.** The events of before (`notifications.ts`), shown by the
   shell through Tauri's notification plugin (its Rust packages through the license check first),
   on all three systems, while the app runs. Settings, Notifications, has the kinds and a
