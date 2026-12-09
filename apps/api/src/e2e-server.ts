@@ -247,7 +247,7 @@ const jobs: JobControl = {
   },
 };
 
-// The agent's unseen-turn notice is queued and dropped: nothing shows notifications yet (PLAN.md M27, step 8).
+// The agent's unseen-turn notice and Settings' test are queued and dropped: the desktop app's shell shows notifications, and there's none here (PLAN.md M27, step 8).
 const notifications: NotificationQueue = { queueNotification: async () => "queued" };
 
 const env: ApiEnv = { timeZone: TIME_ZONE };
@@ -305,7 +305,7 @@ app.post("/__test/local-link", async (c) => {
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
 // The settings page saves for real, into this process's database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, applier, settings: { keys: settingsKeys, sampleData: true } }));
+app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true } }));
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);

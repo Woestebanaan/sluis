@@ -1,14 +1,14 @@
 /**
- * Notifications in the worker (PLAN.md milestone 16): spotting them in a sync, the sync kind, and
- * the daily check of the tokens. Nothing shows them until PLAN.md M27 step 8.
+ * Notifications in the worker (PLAN.md milestone 16): spotting them in a sync, the sync kind, the
+ * daily check of the tokens, and the notify job, which hands them to the desktop app (M27, step 8).
  */
-import type { ItemComment, ItemPage, SyncedItem } from "@planner/core";
-import type { Db } from "@planner/db";
+import type { ItemComment, ItemPage, ShellNotification, SyncedItem } from "@planner/core";
+import { saveNotificationSettings, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import type { ToolReader } from "@planner/connectors";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { syncPoll } from "./jobs";
-import { dailyCheck, SyncTrouble } from "./notify";
+import { dailyCheck, showNotification, SyncTrouble } from "./notify";
 
 const NOW = new Date("2026-11-13T10:00:00.000Z");
 const now = () => NOW;
@@ -133,5 +133,48 @@ describe("sync trouble", () => {
       { tool: "jira" as const, token: "read" as const, date: "2026-11-14" },
     ];
     expect(dailyCheck({ tokens, tools: ["azure-devops"], now })).toEqual([{ key: "token:azure-devops/read", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-18", daysLeft: 5 } }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The notify job (PLAN.md M27, step 8)
+// ---------------------------------------------------------------------------
+
+describe("the notify job", () => {
+  const assigned = { kind: "assigned", itemId: "ado:7", title: "Show the delivery date", by: "Priya Shah" } as const;
+  const comment = { kind: "comment", itemId: "ado:7", title: "Show the delivery date", by: "Priya Shah", commentId: "c1", words: "Can we ship it Friday?", count: 1 } as const;
+  const all = { assigned: true, comment: true, agent: true, sync: true };
+
+  function shower() {
+    const shown: ShellNotification[] = [];
+    return { shown, show: (notification: ShellNotification) => shown.push(notification) };
+  }
+
+  it("hands the words and where a click goes to the app, and says only the kind", async () => {
+    const app = shower();
+    expect(await showNotification({ db, shower: app }, assigned)).toBe("Showed one (assigned).");
+    expect(app.shown).toEqual([{ title: "Priya Shah assigned you #7", body: "Show the delivery date", open: { to: "item", id: "ado:7" } }]);
+  });
+
+  it("shows a comment's first words only when Settings says so", async () => {
+    const app = shower();
+    await showNotification({ db, shower: app }, comment);
+    await saveNotificationSettings(db, { kinds: all, commentPreview: true }, NOW);
+    await showNotification({ db, shower: app }, comment);
+    expect(app.shown.map((shown) => shown.body)).toEqual(["Show the delivery date", "Show the delivery date\n“Can we ship it Friday?”"]);
+  });
+
+  it("leaves out a kind that's off, and still shows a test", async () => {
+    await saveNotificationSettings(db, { kinds: { assigned: false, comment: true, agent: true, sync: false }, commentPreview: false }, NOW);
+    const app = shower();
+    expect(await showNotification({ db, shower: app }, assigned)).toBe("Found one (assigned), a kind that's off in Settings, Notifications.");
+    expect(await showNotification({ db, shower: app }, { kind: "sync", reason: "failing", tool: "jira", project: "SHOP", polls: 3 })).toMatch(/^Found one \(sync \(failing\)\), a kind that's off/);
+    expect(await showNotification({ db, shower: app }, { kind: "test" })).toBe("Showed one (test).");
+    expect(app.shown).toHaveLength(1);
+    expect(app.shown[0]?.open).toEqual({ to: "app" });
+  });
+
+  it("says so when nothing shows notifications here", async () => {
+    expect(await showNotification({ db }, assigned)).toBe("Found one (assigned). Only the desktop app shows notifications, and this isn't it.");
   });
 });

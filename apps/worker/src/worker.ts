@@ -2,7 +2,7 @@
  * The worker's jobs, on pg-boss (PLAN.md section 12): sync.poll, sync.full,
  * placements.rebuild (which also counts the tags in use, milestone 17), drafts.reconcile,
  * embeddings.update, duplicates.scan-item, and notify and notify.daily (milestone 16, which find
- * notifications and show none until PLAN.md M27 step 8). After
+ * notifications; the desktop app's shell shows them, PLAN.md M27 step 8). After
  * each sync it tells the api, which tells open browsers. Every job run is a span and a
  * measurement (telemetry.ts), and the log is OpenTelemetry's (docs/notes/observability.md).
  * Each run is also recorded with what it did, for the settings page (job_runs), and the
@@ -42,7 +42,7 @@ import { liveModels, liveReaders, lookForMapping } from "./live";
 import { embeddingsCall } from "./models";
 import { detectMe, failureMessage, rebuildPlacements, reconcileDrafts, syncFull, syncLine, syncPoll, type JobDeps, type SyncSummary } from "./jobs";
 import { chatJudge } from "./judge";
-import { dailyCheck, notifyRunSchema, ONCE_A_DAY, SyncTrouble } from "./notify";
+import { dailyCheck, notifyRunSchema, ONCE_A_DAY, showNotification, SyncTrouble, type NotificationShower } from "./notify";
 import type { NotifyJob } from "@planner/core";
 import { workerTelemetry } from "./telemetry";
 
@@ -88,6 +88,8 @@ export interface WorkerDeps {
   /** The time zone the schedules' times are in: this machine's (apps/desktop/src/env.ts). */
   timeZone: string;
   telemetry: { tracer: Tracer; meter: Meter };
+  /** Where the notify job hands a notification to be shown: the desktop app's shell (PLAN.md M27, step 8). Without it, none shows. */
+  notifications?: NotificationShower;
 }
 
 export interface RunningWorker {
@@ -96,7 +98,7 @@ export interface RunningWorker {
 }
 
 /** Registers every job on the queue, puts the schedules in place and starts what a fresh start needs. */
-export async function startWorker({ db, boss, keys, env, timeZone, telemetry }: WorkerDeps): Promise<RunningWorker> {
+export async function startWorker({ db, boss, keys, env, timeZone, telemetry, notifications }: WorkerDeps): Promise<RunningWorker> {
   const observe = workerTelemetry(telemetry.tracer, telemetry.meter);
   // What's connected, and the models, as Settings has them when a job starts.
   const currentReaders = liveReaders(db, keys, env);
@@ -239,12 +241,11 @@ export async function startWorker({ db, boss, keys, env, timeZone, telemetry }: 
     if (failed) throw new Error(failed);
   });
 
-  // Nothing shows a notification until PLAN.md M27 step 8: the run records which kind was found.
-  // Never logs what it says, only its kind.
+  // One notification, to the desktop app's shell if Settings wants its kind (PLAN.md M27, step 8).
+  // The run says its kind, never what it says.
   await work<unknown>(QUEUES.notify, async ([job], note) => {
     const run = notifyRunSchema.parse(job?.data);
-    const what = run.job.kind === "sync" ? `sync (${run.job.reason})` : run.job.kind;
-    note.summary = `Found one (${what}). sluis doesn't show notifications yet.`;
+    note.summary = await showNotification({ db, shower: notifications }, run.job);
   });
 
   await work(QUEUES.notifyDaily, async (_jobs, note) => {

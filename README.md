@@ -20,14 +20,14 @@ notifications through Web Push; those are gone from this repository.
 | M7: duplicates | Rebuilt on 2026-11-14 as a scan of one item, about 8 s, in v0.36.0; off until you give it an embeddings model: step 13 |
 | M8: hardening | Tracing and the runbook done. The cluster's network rules and backups went with it; a backup of the data folder comes after M27 |
 | M9: a graph for a million items | Done. The graph loads a level at a time; measured on a million generated items |
-| M13, M15, M16: the phone version, the installed web app, notifications | Removed in M27 (2026-12-08). sluis still finds what it would tell you about; the system's own notifications will show it (M27, step 8) |
+| M13, M15, M16: the phone version, the installed web app, notifications | The phone version and the installed web app were removed in M27 (2026-12-08). Notifications are back as your system's own, in the desktop app, while it runs: **Settings**, **Notifications** (M27, step 8) |
 | M20: planning | Done, in v0.48.0: a Gantt chart at Planning in the menu, with sprints, blocking links, the critical path, and dates you change in an item's details or by dragging a bar, draft first |
 | M21: exceptions to the filters | Done, in v0.49.0. Open an item the filters hide and it shows anyway, under "Also showing" in the filter bar; on the graph a card says how many children it has ("0/40"), and opening the ones that don't match shows them too |
 | M22: the query line | Done, in v0.49.0. "Query" in the filter bar shows the filters as one line of text to read and type, with `or`, `not` and brackets: `status = todo and (assignee = me or tag = urgent)`. The "?" beside it says how |
 | M23: counting, for the agent | Done, in v0.49.0. Ask "who has the most items assigned?" or "how many open bugs per project?": the agent counts every item instead of reading the first 50 |
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). Open: a duplicate scan with an embeddings server (`docs/notes/desktop.md`) |
-| M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, and a release with apt and dnf repositories (steps 16 to 18). Still to do: the system's notifications, and trying the updates on each system |
+| M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
 
@@ -199,8 +199,8 @@ and open <http://localhost:5173>. A new data folder starts with nothing connecte
 the app shows a banner "Nothing is connected yet".
 
 **c. Save your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
-down the left side: **Connections**, **Mapping**, **AI**, **Planning**, **Background jobs**, **About** and
-**Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
+down the left side: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
+**Updates**, **About** and **Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
 other one's block empty.
 
 - **Azure DevOps:** Organization, Projects, Read token, and the Write token (leave it empty for now: step 11

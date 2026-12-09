@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { agentBatchNotice, itemsChangedHereSince } from "./notifications";
-import { appliedChanges, draftBatches, drafts } from "./schema";
+import { agentBatchNotice, itemsChangedHereSince, readNotificationSettings, saveNotificationSettings } from "./notifications";
+import { appliedChanges, appSettings, draftBatches, drafts } from "./schema";
 import { createTestDb } from "./test-support";
 
 let db: Db;
@@ -42,5 +42,21 @@ describe("what notifications read", () => {
     // Another conversation's turn, or mine, isn't the agent's to report.
     expect(await agentBatchNotice(db, "bat_agent_1", "t2")).toBeNull();
     expect(await agentBatchNotice(db, "bat_me", "t1")).toBeNull();
+  });
+});
+
+describe("Settings, Notifications", () => {
+  const all = { assigned: true, comment: true, agent: true, sync: true };
+
+  it("is every kind and no comment's words until I save, then what I saved", async () => {
+    expect(await readNotificationSettings(db)).toEqual({ kinds: all, commentPreview: false });
+    await saveNotificationSettings(db, { kinds: { ...all, sync: false }, commentPreview: true }, NOW);
+    await saveNotificationSettings(db, { kinds: { ...all, comment: false }, commentPreview: true }, new Date(NOW.getTime() + 1_000));
+    expect(await readNotificationSettings(db)).toEqual({ kinds: { ...all, comment: false }, commentPreview: true });
+  });
+
+  it("reads a saved value it no longer understands as the defaults", async () => {
+    await db.insert(appSettings).values({ key: "notifications", value: { kinds: "all", commentPreview: 1 } });
+    expect(await readNotificationSettings(db)).toEqual({ kinds: all, commentPreview: false });
   });
 });

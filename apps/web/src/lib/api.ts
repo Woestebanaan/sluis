@@ -1,6 +1,8 @@
 /** The api, with every response validated (CLAUDE.md: zod at every boundary). */
 import {
   attachmentFileSchema,
+  notificationSettingsSchema,
+  type NotificationSettings,
   type AttachmentFile,
   boardPagesSchema,
   boardRevealSchema,
@@ -199,6 +201,12 @@ export const api = {
   saveMe: (me: MeInput): Promise<SettingsView> => request("/api/settings/me", settingsViewSchema, postJson(me, "PUT")),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
+  /** Settings, Notifications (M27, step 8): which kinds show, and a comment's first words. Once for the app. */
+  notificationSettings: (): Promise<NotificationSettings> => request("/api/settings/notifications", notificationSettingsSchema),
+  saveNotificationSettings: (settings: NotificationSettings): Promise<NotificationSettings> =>
+    request("/api/settings/notifications", notificationSettingsSchema, postJson(settings, "PUT")),
+  /** A test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
+  testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),
   /** Ends this run of sluis and starts another without what was picked. Answers with the run it ends. */

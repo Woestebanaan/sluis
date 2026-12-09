@@ -18,6 +18,9 @@ shown beside it.
   checks that it's sluis's own. Restart to update, in the top bar, is your click; nothing restarts by
   itself. Settings, Updates says when sluis looks: automatically, at start, or only when you ask.
   Installed from a `.deb` or `.rpm`, your system's own updater brings new versions.
+- **Notifications are back**, as your system's own, while sluis runs: an item assigned to you, a
+  comment on yours, the agent's drafts, and sync trouble. A click opens the item. Settings,
+  Notifications says which you get, whether a comment's first words show, and sends a test.
 - **Your data is copied before a new version changes it**, beside the data folder, and an older
   sluis won't open data a newer one changed.
 - **Quitting waits for an apply under way**, so a change sent to Jira or Azure DevOps isn't cut off

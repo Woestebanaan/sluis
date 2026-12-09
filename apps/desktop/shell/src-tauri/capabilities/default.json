@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "What the page in the app's window may ask the shell for: to move the window when its top bar is dragged, to zoom it when the bar is double-clicked, and four things about updates: their state, their mode, a look, and the restart that puts a downloaded version in place (updates.rs). Nothing else: not the updater plugin's own commands, which would let the page download and install anything. Only the page at the app's own address may, since that's the only page the window shows (main.rs, PORT).",
+  "description": "What the page in the app's window may ask the shell for: to move the window when its top bar is dragged, to zoom it when the bar is double-clicked, four things about updates: their state, their mode, a look, and the restart that puts a downloaded version in place (updates.rs), and whether notifications are allowed, which the notification plugin's own script in the page asks when it loads. Nothing else: not the updater plugin's own commands, which would let the page download and install anything, and none that shows a notification, which only the shell does (notifications.rs). Only the page at the app's own address may, since that's the only page the window shows (main.rs, PORT).",
   "windows": [
     "main"
   ],
@@ -15,6 +15,7 @@
     "allow-update-state",
     "allow-update-mode",
     "allow-update-look",
-    "allow-update-restart"
+    "allow-update-restart",
+    "notification:allow-is-permission-granted"
   ]
 }

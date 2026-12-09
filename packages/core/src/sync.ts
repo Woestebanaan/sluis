@@ -312,7 +312,7 @@ export const JOB_QUEUES = {
   embeddings: "embeddings.update",
   /** One item's duplicates, because I asked or the agent did: the only search and the only judging (PLAN.md section 13). */
   scanItem: "duplicates.scan-item",
-  /** One notification found (PLAN.md milestone 16), which nothing shows until M27, step 8. */
+  /** One notification found (PLAN.md milestone 16), shown by the desktop app's shell (M27, step 8). */
   notify: "notify",
   /** Once a day: tokens close to running out. */
   notifyDaily: "notify.daily",

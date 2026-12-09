@@ -21,7 +21,9 @@
  * same address with the same key, so the window carries on. Nothing in a reset reaches a tool.
  *
  * GET /api/version is the desktop app's own: the version that runs and the one that opened the
- * folder before this start, for the page's What's new (M27, step 9d).
+ * folder before this start, for the page's What's new (M27, step 9d). So is GET
+ * /api/notifications, where the shell waits for the notifications the jobs found, to show them as
+ * the system's own (notifications.ts; M27, step 8).
  *
  * A run stops in this order: no new change is taken and the changes under way finish (an apply
  * among them, writes.ts; M27, step 9c), the agent stops, the ports close, the jobs finish, and
@@ -50,6 +52,7 @@ import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
 import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
+import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { PACKAGED, resources } from "./resources";
 import { agentRoutes, requireOwnHost, webRoutes } from "./web";
 import { trackWrites } from "./writes";
@@ -74,6 +77,8 @@ export interface DesktopOptions extends DesktopEnv {
   telemetry: { tracer: Tracer; meter: Meter };
   /** A reset that couldn't start sluis again: nothing answers any more. Without it, that's only logged. */
   onFailure?: (error: unknown) => void;
+  /** How long the shell's question for notifications waits for one. The tests make it short. */
+  notificationWaitMs?: number;
 }
 
 export interface RunningDesktop {
@@ -117,6 +122,8 @@ interface RunStart {
   lastOpenedBy?: string | undefined;
   /** What the page's Reset calls: ends this run and starts the next. False while one is under way. */
   onReset(request: ResetRequest): boolean;
+  /** The notifications that wait for the shell, the process's: a reset keeps them and their numbers. */
+  outbox: Outbox;
 }
 
 /** Listens on 127.0.0.1, or says plainly that the port is taken. Port 0 takes any free one. */
@@ -142,6 +149,7 @@ export async function startDesktop(options: DesktopOptions): Promise<RunningDesk
   let resetting: Promise<void> | undefined;
   // Set before anything can ask for a reset: the first run's routes answer only once it's started.
   let run: Run | undefined;
+  const outbox = createOutbox();
 
   const reset = (request: ResetRequest): boolean => {
     const before = run;
@@ -151,7 +159,7 @@ export async function startDesktop(options: DesktopOptions): Promise<RunningDesk
       log.info("Stopping for the reset: finishing running jobs, then closing the database.");
       await before.stop();
       if (stopped) return;
-      run = await startRun(options, { key, port: before.port, reset: request, lastOpenedBy: before.lastOpenedBy, onReset: reset });
+      run = await startRun(options, { key, port: before.port, reset: request, lastOpenedBy: before.lastOpenedBy, onReset: reset, outbox });
       log.info(`sluis started again after the reset, at ${run.url}.`);
     })()
       .catch((error: unknown) => {
@@ -164,7 +172,7 @@ export async function startDesktop(options: DesktopOptions): Promise<RunningDesk
     return true;
   };
 
-  const first = await startRun(options, { key, port: options.port, onReset: reset });
+  const first = await startRun(options, { key, port: options.port, onReset: reset, outbox });
   run = first;
   const current = () => run ?? first;
   return {
@@ -241,7 +249,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
 
     // The job queue on the same database: pg-boss neither opens nor closes it.
     const boss = new PgBoss({ db: fromPglite(client), backend: "pglite", schema: "pgboss" });
-    const worker = await startWorker({ db, boss, keys: readKeys, env: workerEnv, timeZone: options.timeZone, telemetry: options.telemetry });
+    const worker = await startWorker({ db, boss, keys: readKeys, env: workerEnv, timeZone: options.timeZone, telemetry: options.telemetry, notifications: start.outbox });
     opened.push(() => worker.stop());
     // The api's side of the queue is the worker's queue, which runs already and isn't this side's to stop.
     const jobs = jobsOn(boss, { start: async () => {}, stop: async () => {} });
@@ -312,6 +320,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         sync: jobs,
         scans: jobs,
         jobs,
+        notifications: jobs,
         applier,
         settings: {
           keys,
@@ -332,6 +341,8 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     );
     // The desktop app's alone: for What's new (M27, step 9d).
     app.get("/api/version", (c) => c.json({ version: resources.version, ...(lastOpenedBy ? { lastOpenedBy } : {}) } satisfies AppVersion));
+    // The desktop app's alone too: what its shell shows (M27, step 8).
+    notificationRoutes(app, start.outbox, options.notificationWaitMs);
     app.all("/api/*", (c) => c.json({ error: "There's no such route in the api." }, 404));
     webRoutes(app, options.webRoot);
 

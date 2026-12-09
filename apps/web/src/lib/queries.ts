@@ -13,6 +13,7 @@ export const queryKeys = {
   chats: ["chats"] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
+  notifications: ["settings", "notifications"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -75,6 +76,11 @@ export function useJobs() {
 /** The connections and the models, as the settings page shows them: never a token, only whether one is saved. */
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
+}
+
+/** Settings, Notifications: which kinds show, and whether a comment's first words do. */
+export function useNotificationSettings() {
+  return useQuery({ queryKey: queryKeys.notifications, queryFn: api.notificationSettings });
 }
 
 /**

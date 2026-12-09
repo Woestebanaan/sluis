@@ -27,6 +27,7 @@ const options = (folder: string, env: Record<string, string> = {}): DesktopOptio
   timeZone: "Europe/Amsterdam",
   env,
   telemetry,
+  notificationWaitMs: 1_000,
 });
 
 /** A request as this app's own window sends it: with the cookie that carries this run's key. */
@@ -90,6 +91,24 @@ describe("sluis as one process on sample data", () => {
     expect(seen).toContain('"type":"sync.finished"');
   });
 
+  it("hands its shell what the notify job shows, once, behind this run's key (M27, step 8)", async () => {
+    type Answer = { notifications: { seq: number; title: string; body: string; open: unknown }[]; next: number };
+    const { next: start } = await json<Answer>(desktop, "/api/notifications?after=0");
+    // The test goes the way every notification goes: a notify job, which the worker in this process runs.
+    expect((await ask(desktop, "/api/settings/notifications/test", { method: "POST" })).status).toBe(202);
+    let answer: Answer = { notifications: [], next: start };
+    await until("the test notification", async () => {
+      answer = await json<Answer>(desktop, `/api/notifications?after=${start}`);
+      return answer.notifications.length > 0;
+    });
+    expect(answer.notifications).toEqual([{ seq: start + 1, title: expect.stringMatching(/sluis/), body: expect.any(String), open: { to: "app" } }]);
+    expect(answer.next).toBe(start + 1);
+    // Asked after it, there's nothing new: the question waits, then says so.
+    const waited = Date.now();
+    expect(await json<Answer>(desktop, `/api/notifications?after=${answer.next}`)).toEqual({ notifications: [], next: start + 1 });
+    expect(Date.now() - waited).toBeGreaterThanOrEqual(900);
+  });
+
   it("serves the web build: the page for any address of the app, assets kept, and no page for a missing asset or route", async () => {
     const page = await ask(desktop, "/views/board");
     expect([page.status, page.headers.get("cache-control")]).toEqual([200, "no-cache"]);
@@ -120,7 +139,7 @@ describe("sluis as one process on sample data", () => {
   });
 
   it("answers no other program on this machine: the api, the chat and the page need this run's key, and the web build's files don't", async () => {
-    for (const route of ["/api/meta", "/api/events", "/agent/chat", "/agent/mcp"]) {
+    for (const route of ["/api/meta", "/api/events", "/api/notifications", "/agent/chat", "/agent/mcp"]) {
       const refused = await fetch(desktop.url + route);
       expect([route, refused.status, refused.headers.get("cache-control")]).toEqual([route, 401, "no-store"]);
       expect(await refused.json()).toEqual({ error: expect.stringMatching(/doesn't carry this run's key/) });

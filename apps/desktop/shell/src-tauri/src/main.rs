@@ -7,7 +7,9 @@
 // `cfg(target_os = "linux")`. With the `updater` feature, which every shape but the Mac App
 // Store's has, it carries Tauri's updater too, and looks for new versions (updates.rs; PLAN.md
 // M27, step 9). The Mac's cask moves the store's data out of its container on its first start
-// (container.rs; PLAN.md M27, step 9e).
+// (container.rs; PLAN.md M27, step 9e). While it runs, it shows what the backend's jobs found as
+// the system's own notifications, and a click on one opens it in the window (notifications.rs;
+// PLAN.md M27, step 8).
 //
 // Node's life is tied to this app's from both sides. The app holds the other end of Node's
 // standard input and never writes to it, so when the app goes, however it goes, Node sees the
@@ -29,6 +31,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod container;
+mod notifications;
 mod updates;
 
 #[cfg(any(target_os = "linux", test))]
@@ -44,6 +47,7 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder}
 #[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, TitleBarStyle};
 
+/// Where this app's Node listens, and the only page the window shows (capabilities/default.json).
 const PORT: u16 = 8780;
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long Node gets to stop, when quitting or restarting for an update: the changes under way
@@ -329,6 +333,7 @@ fn open_when_ready(app: AppHandle, key: String) {
     if let Err(e) = window {
         eprintln!("sluis: the window didn't open: {e}");
     }
+    notifications::keep_showing(app.clone(), key);
     loop {
         std::thread::sleep(Duration::from_millis(500));
         match node_now(&app) {
@@ -340,7 +345,9 @@ fn open_when_ready(app: AppHandle, key: String) {
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
+    // The system's notifications (notifications.rs): the page may ask only whether they're allowed,
+    // which the plugin's own script in it does (capabilities/default.json).
+    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     // The updater, in every shape but the Mac App Store's (Cargo.toml, the `updater` feature;
     // PLAN.md M27, step 9). It checks what it downloads against the public key in
     // tauri.conf.json, and looks where its `endpoints` say. The page can't reach it:
@@ -350,6 +357,8 @@ fn main() {
     let app = builder
         .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart])
         .setup(move |app| {
+            // Before any notification shows: one shown before the handler exists reports no click.
+            notifications::on_click(app.handle());
             let key = make_key();
             let folder = app.path().app_data_dir()?;
             // Before the data folder is made: an empty one would keep the data in the container.

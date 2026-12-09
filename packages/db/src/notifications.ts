@@ -1,13 +1,29 @@
 /**
  * What notifications read (PLAN.md milestone 16): the items this app changed itself, so a sync
- * doesn't tell me about my own change, and an agent turn's drafts that still wait. The words and
- * the kinds are core's (packages/core/src/notifications.ts); nothing shows them until M27 step 8.
- * Reads only.
+ * doesn't tell me about my own change, and an agent turn's drafts that still wait. And Settings,
+ * Notifications (M27, step 8): which kinds show and whether a comment's first words do, kept once
+ * for the app in app_settings under "notifications". The words and the kinds are core's
+ * (packages/core/src/notifications.ts). Reset leaves the setting as it is, as it does Planning's.
  */
-import { targetItemId } from "@planner/core";
+import { notificationSettingsOf, targetItemId, type NotificationSettings } from "@planner/core";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import type { Db } from "./client";
-import { appliedChanges, draftBatches, drafts } from "./schema";
+import { appliedChanges, appSettings, draftBatches, drafts } from "./schema";
+
+const SETTINGS_KEY = "notifications";
+
+/** Which kinds show and whether a comment's words do: what I saved, or the defaults. */
+export async function readNotificationSettings(db: Db): Promise<NotificationSettings> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
+  return notificationSettingsOf(row?.value);
+}
+
+export async function saveNotificationSettings(db: Db, settings: NotificationSettings, now: Date): Promise<void> {
+  await db
+    .insert(appSettings)
+    .values({ key: SETTINGS_KEY, value: settings, updatedAt: now })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: settings, updatedAt: now } });
+}
 
 /** Of these items, the ones this app changed in a tool since `since` (applied_changes). */
 export async function itemsChangedHereSince(db: Db, itemIds: readonly string[], since: Date): Promise<Set<string>> {

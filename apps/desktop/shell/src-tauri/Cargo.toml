@@ -26,6 +26,12 @@ getrandom = "=0.3.4"
 # AppImage themselves (createUpdaterArtifacts: true), not archives of them, and the Mac's
 # archive is unpacked by what the plugin always has there.
 tauri-plugin-updater = { version = "=2.14.1", optional = true, default-features = false, features = ["rustls-tls", "system-proxy"] }
+# Tauri's notification plugin (PLAN.md M27, step 8; docs/notes/notifications.md): the system's own
+# notifications on a Mac, Windows and Linux, and a click on one reported back (notifications.rs).
+# It shows them with notify-rust: NSUserNotificationCenter on a Mac, a toast on Windows, and on
+# Linux the desktop's notification service over D-Bus, in Rust (zbus), so the AppImage needs no
+# library of the system's for it.
+tauri-plugin-notification = "=2.8.1"
 
 [features]
 # The updater, in every shape but the Mac App Store's, which allows no updater of an app's own

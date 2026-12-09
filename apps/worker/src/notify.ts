@@ -1,11 +1,13 @@
 /**
  * Notifications (PLAN.md milestone 16), in the worker: what a sync finds to tell me about, the
  * sync kind (reads that keep failing, tokens that run out), and the `notify` queue they go into.
- * Web Push delivered them until 2026-12-08; the system's own notifications will (PLAN.md M27,
- * step 8), so until then the queue's job records what was found and shows nothing. A
- * notification only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
+ * Web Push delivered them until 2026-12-08; since M27 step 8 the queue's job (showNotification)
+ * leaves out the kinds Settings, Notifications turned off, puts the words together and hands them
+ * to the desktop app, whose shell shows them as the system's own notifications. A notification
+ * only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
  */
-import { notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type Source, type TokenExpiry } from "@planner/core";
+import { notificationOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
+import { readNotificationSettings, type Db } from "@planner/db";
 import { z } from "zod";
 import type { SyncSummary } from "./jobs";
 
@@ -13,6 +15,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What the notify queue carries. */
 export const notifyRunSchema = z.object({ job: notifyJobSchema });
+
+/** Where a notification goes to be shown: the desktop app's, for its shell (apps/desktop/src/notifications.ts). */
+export interface NotificationShower {
+  show(notification: ShellNotification): void;
+}
+
+/**
+ * The notify job: one notification, shown if Settings wants its kind. Says what it did, for the
+ * job's run on the settings page: its kind, never its words.
+ */
+export async function showNotification(deps: { db: Db; shower?: NotificationShower | undefined }, job: NotifyJob): Promise<string> {
+  const what = job.kind === "sync" ? `sync (${job.reason})` : job.kind;
+  const settings = await readNotificationSettings(deps.db);
+  if (!notificationWanted(job, settings)) return `Found one (${what}), a kind that's off in Settings, Notifications.`;
+  if (!deps.shower) return `Found one (${what}). Only the desktop app shows notifications, and this isn't it.`;
+  const { title, body, open } = notificationOf(job, { commentPreview: settings.commentPreview });
+  deps.shower.show({ title, body, open });
+  return `Showed one (${what}).`;
+}
 
 // ---------------------------------------------------------------------------
 // Where the sync kind comes from

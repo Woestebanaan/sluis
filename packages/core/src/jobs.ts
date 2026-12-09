@@ -32,7 +32,7 @@ export const jobSchedulesSchema = z.object({
   poll: z.object({ on: z.boolean(), everyMinutes: z.union(SYNC_EVERY_MINUTES.map((minutes) => z.literal(minutes))) }),
   /** sync.full: everything, once a day. */
   full: z.object({ on: z.boolean(), at: timeOfDaySchema }),
-  /** notify.daily: tokens close to running out, and devices that only fail. */
+  /** notify.daily: tokens close to running out. */
   notifyDaily: z.object({ on: z.boolean(), at: timeOfDaySchema }),
 });
 export type JobSchedules = z.infer<typeof jobSchedulesSchema>;

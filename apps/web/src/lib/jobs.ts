@@ -21,7 +21,7 @@ export const JOB_WORDS: Record<JobKey, JobWords> = {
   reconcile: { name: "Drafts check", does: "Marks drafts that were already done in the tools, or that went out of date." },
   embeddings: { name: "Duplicate search index", does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },
   scanItem: { name: "Duplicate scans", does: "Compares one item with every open item, and lets the judge look at the closest." },
-  notify: { name: "Notifications", does: "Records what sluis would tell you. It doesn't show notifications yet." },
+  notify: { name: "Notifications", does: "Shows what sluis tells you as your system's own notification, if Settings, Notifications has its kind on." },
 };
 
 /** When a job runs that isn't on a clock. */
@@ -30,7 +30,7 @@ export const JOB_TRIGGERS: Partial<Record<JobKey, string>> = {
   reconcile: "After the board places.",
   embeddings: "After the board places, and when the worker starts.",
   scanItem: "When you click Scan for duplicates on an item, or the agent asks.",
-  notify: "When a sync spots something for you, after an agent's answer you didn't see, and after the daily check.",
+  notify: "When a sync spots something for you, after an agent's answer you didn't see, after the daily check, and when you send a test.",
 };
 
 /** "Every 2 minutes", "Every night at 03:17", "Every day at 09:00", or "Off". */

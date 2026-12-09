@@ -1,7 +1,8 @@
 /**
  * Notifications (PLAN.md milestone 16): what sluis tells me, and what each says. Web Push carried
- * them until 2026-12-08; the system's own notifications will (M27, step 8). Until then the worker
- * finds them and nothing shows them.
+ * them until 2026-12-08; since M27 step 8 the desktop app's shell shows them as the system's own
+ * notifications, while sluis runs. Settings, Notifications keeps which kinds show and whether a
+ * comment's first words do, once for the app (notificationSettingsOf).
  *
  * A notification only reads and points into the app. It has no buttons that change anything (an
  * Apply there wouldn't be a click in the app, CLAUDE.md hard rule 1), and it never carries a
@@ -21,25 +22,50 @@ import { expiringTokens } from "./sync";
 // ---------------------------------------------------------------------------
 
 /** The kinds, each on or off. Decided 2026-11-13: all four, all on to start with. */
-const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync"] as const;
-/**
- * A kind, as Settings, Notifications will save which are on (PLAN.md M27, step 8).
- * @public
- */
-export const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
-type NotificationKind = z.infer<typeof notificationKindSchema>;
+export const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync"] as const;
+const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
 
-/**
- * Each kind's words for Settings, Notifications, which comes back with the system's notifications
- * (PLAN.md M27, step 8). Nothing shows them until then.
- * @public
- */
+/** Each kind's words for Settings, Notifications (PLAN.md M27, step 8). */
 export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, { label: string; description: string }> = {
   assigned: { label: "Assigned to me", description: "Someone else assigns an item to you." },
   comment: { label: "Comments on mine", description: "Someone else comments on an item assigned to you." },
-  agent: { label: "The agent finished", description: "The agent drafted changes while sluis wasn't open." },
+  agent: { label: "The agent finished", description: "The agent drafted changes after you'd left its conversation." },
   sync: { label: "Sync trouble", description: "Syncing failed three times in a row, or a token runs out within a week. At most once a day." },
 };
+
+// ---------------------------------------------------------------------------
+// Settings, Notifications
+// ---------------------------------------------------------------------------
+
+/**
+ * What Settings, Notifications keeps (PLAN.md M27, step 8), once for the app: which kinds show,
+ * and whether a comment's first words do. A kind that's off is still found, and its job's run
+ * says it was left out.
+ */
+export const notificationSettingsSchema = z.strictObject({
+  kinds: z.record(notificationKindSchema, z.boolean()),
+  /** A comment's first words in its notification. Off to start with: they show on the lock screen too. */
+  commentPreview: z.boolean(),
+});
+export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+
+/** Decided 2026-11-13: all four kinds on, and no comment's words until I turn them on. */
+const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  kinds: { assigned: true, comment: true, agent: true, sync: true },
+  commentPreview: false,
+};
+
+/** What was saved, with the default for anything it doesn't say or that isn't in its shape: nothing saved yet, or a kind added since. */
+export function notificationSettingsOf(saved: unknown): NotificationSettings {
+  const value = z.object({ kinds: z.record(z.string(), z.unknown()).optional().catch(undefined), commentPreview: z.boolean().optional().catch(undefined) }).catch({}).parse(saved ?? {});
+  const kinds = { ...DEFAULT_NOTIFICATION_SETTINGS.kinds };
+  for (const kind of NOTIFICATION_KINDS) {
+    const on = value.kinds?.[kind];
+    if (typeof on === "boolean") kinds[kind] = on;
+  }
+  return { kinds, commentPreview: value.commentPreview ?? DEFAULT_NOTIFICATION_SETTINGS.commentPreview };
+}
 
 /** Polls in a row that fail before the sync kind says so. */
 export const SYNC_FAILURES_TO_NOTIFY = 3;
@@ -92,8 +118,13 @@ export const notifyJobSchema = z.discriminatedUnion("kind", [
       daysLeft: z.number().int(),
     }),
   ]),
+  // Settings, Notifications' Send a test: shows whichever kinds are on, so I can see that they show at all.
+  z.object({ kind: z.literal("test") }),
 ]);
 export type NotifyJob = z.infer<typeof notifyJobSchema>;
+
+/** Whether Settings lets a job's notification show: a test always does. */
+export const notificationWanted = (job: NotifyJob, settings: NotificationSettings): boolean => job.kind === "test" || settings.kinds[job.kind];
 
 /**
  * What the agent tells the api's internal port when a turn whose page went away has ended: which
@@ -111,14 +142,22 @@ export const unseenTurnResponseSchema = z.object({ notified: z.boolean() });
 // What a notification shows
 // ---------------------------------------------------------------------------
 
-/** Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx). */
-type NotificationTarget = { to: "item"; id: string } | { to: "drafts" } | { to: "app" };
+/**
+ * Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx).
+ * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts).
+ */
+export const notificationTargetSchema = z.discriminatedUnion("to", [
+  z.strictObject({ to: z.literal("item"), id: z.string().min(1).max(200) }),
+  z.strictObject({ to: z.literal("drafts") }),
+  z.strictObject({ to: z.literal("app") }),
+]);
+type NotificationTarget = z.infer<typeof notificationTargetSchema>;
 
 const TITLE_LIMIT = 100;
 const BODY_LIMIT = 300;
 
 export interface NotificationText {
-  kind: NotificationKind;
+  kind: NotifyJob["kind"];
   title: string;
   body: string;
   /** One per item, so a second notification about it replaces the first. */
@@ -180,7 +219,20 @@ export function notificationOf(job: NotifyJob, { commentPreview }: { commentPrev
         `token:${job.tool}/${job.token}`,
         { to: "app" },
       );
+    case "test":
+      return make("sluis can tell you things", "This is how its notifications look. Click one to bring sluis to the front.", "test", { to: "app" });
   }
+}
+
+/**
+ * What the desktop app's shell shows (PLAN.md M27, step 8): the words and where a click goes. The
+ * tag stays behind: Tauri's notification plugin can't replace one notification with the next on a
+ * desktop, so each shows on its own.
+ */
+export interface ShellNotification {
+  title: string;
+  body: string;
+  open: NotificationTarget;
 }
 
 // ---------------------------------------------------------------------------

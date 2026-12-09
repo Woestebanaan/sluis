@@ -145,6 +145,26 @@ back across a release that changed nothing in the database just works.
 folder takes, beside it. Make room, or check that sluis may write in the folder that holds the
 data folder, and start sluis again. Nothing was migrated, so the version before still opens it.
 
+## No notification shows
+
+sluis shows them only while it runs, through the system's own notifications (PLAN.md M27, step 8).
+Go through it in this order:
+
+1. **Settings**, **Notifications**: is the kind on? Press **Send a test**. A test shows whatever
+   the kinds are.
+2. **Settings**, **Background jobs**, **Notifications**, its last run: "Showed one (test)" means
+   sluis handed it to the system; "a kind that's off" means step 1; no run at all means the job
+   queue didn't take it (Send a test says why).
+3. It was handed over, and still nothing shows: that's the system's settings. On a Mac, System
+   Settings, Notifications, sluis (the first one may have asked whether sluis may). On Windows,
+   Settings, System, Notifications, sluis; and only an installed sluis gets them, since the Start
+   menu's shortcut is what Windows knows it by. On Linux, the desktop's notification settings,
+   and a notification service must run (GNOME, KDE and most others have one).
+
+A second notification about the same item doesn't replace the first, and on Windows a click from
+the Action Center only opens sluis, not the item: what Tauri's plugin can do on a desktop
+(`docs/notes/notifications.md`, "The system's own").
+
 ## Check that the agent is shut in
 
 The agent drafts and never writes. It holds no Jira or Azure DevOps token and no key, and reaches

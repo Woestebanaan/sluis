@@ -112,7 +112,7 @@ Only open-source libraries (see `CLAUDE.md`, rule 5). Pin exact versions when yo
 | API | hono, @hono/node-server, zod | MIT |
 | Database | drizzle-orm, drizzle-kit | Apache-2.0; confirm drizzle-kit with the license check |
 | Database in a folder | @electric-sql/pglite, @electric-sql/pglite-pgvector: PostgreSQL in the process, for the desktop app and the tests (M25, M27) | Apache-2.0 |
-| The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 384 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
+| The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); tauri-plugin-notification 2.8.1, the system's notifications (M27, step 8); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 428 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
 | Jobs | pg-boss | MIT |
 | Markdown conversion | turndown (HTML to Markdown), marked (Markdown to HTML), react-markdown and remark-gfm (showing descriptions, with raw HTML off) | MIT |
 | Testing | vitest, @playwright/test (writer tests use a scripted fetch instead of msw, like the reader tests) | MIT, Apache-2.0 |
@@ -641,7 +641,7 @@ pg-boss on the same database: PGlite, in the desktop app's process (M25). Jobs:
 | `embeddings.update` | after `placements.rebuild`, and when the worker starts | Drop the pairs of done and removed items; embed open items that are new or changed (text: kind, title, description trimmed to ~2,000 characters, parent title), found with one query on the revision and parent title stored with each vector; skip when `text_hash` is unchanged; drop vectors of done and removed items. 200 items a page, 16 texts a request |
 | `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | The only search and the only judging (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
 | `drafts.reconcile` | after a sync | Mark drafts applied or out of date (section 11) |
-| `notify` | after a sync that spotted something, after an unseen agent turn, on sync trouble | One notification (M16, `docs/notes/notifications.md`). Web Push sent it to the devices that wanted its kind until M27 step 4 (2026-12-08); now the run records its kind and nothing shows it, until the system's own notifications (M27, step 8) |
+| `notify` | after a sync that spotted something, after an unseen agent turn, on sync trouble, and Settings, Notifications' Send a test | One notification (M16, `docs/notes/notifications.md`): left out when Settings, Notifications has its kind off, otherwise handed to the desktop app, whose shell shows it as the system's own (M27, step 8). The run says its kind, never its words. Web Push sent them to the devices until M27 step 4 (2026-12-08) |
 | `notify.daily` | daily at 09:00 in this machine's time zone (by default) | Warn about tokens within a week of running out |
 
 The chat model has one slot (llama.cpp `parallel = 1`), shared by chat and a scan's judge: a judge
@@ -1288,17 +1288,22 @@ system's notifications to open (M27, step 8). How it was: M15 (section 19), and
 
 ### Notifications
 
-What sluis tells me about (M16), kept for the system's own notifications (M27, step 8): an item
+What sluis tells me about (M16), as the system's own notifications since M27 step 8: an item
 assigned to me by someone else, someone else's comment on an item of mine, the agent's drafts from
 a turn I'd left before it ended, and sync trouble (three failed reads in a row, a token within a
 week of running out; once a day). The kinds and their words are `notificationOf` in
 `packages/core/src/notifications.ts`. They're found by the sync, `SyncTrouble` and the daily check
 (`apps/worker/src/notify.ts`) and by the agent's unseen turn through the internal port, each
-queued as a `notify` job (section 12). Until step 8 the job's run says what it found, and nothing
-shows it. A notification will only read and point into the app: no buttons, no token, and a
-comment's first words only when I turn that on. Web Push carried them to each device until M27,
-step 4 (2026-12-08), with a Settings section of its own; step 8 brings the section back, saved
-once for the app instead of per device.
+queued as a `notify` job (section 12). The job leaves out a kind Settings, Notifications has off,
+and hands the rest to the desktop process, where the shell waits for them on `GET
+/api/notifications` with the run's key and shows them through Tauri's notification plugin, while
+sluis runs, on a Mac, Windows and Linux (`apps/desktop/shell/src-tauri/src/notifications.rs`). A
+click brings the window forward and opens the item, or the drafts (`/?item=<id>`, `/?open=drafts`).
+A notification only reads and points into the app: no buttons, no token, and a comment's first
+words only when I turn that on. Settings, Notifications has the four kinds, the words and Send a
+test, saved once for the app (app_settings, key `notifications`); Web Push's section was per
+device. What the plugin does on each system is in `docs/notes/notifications.md`, "The system's
+own".
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
   the bottom of the menu or Settings in the command menu. Its sections are a list down the left
@@ -2537,12 +2542,29 @@ puts right the docs it makes untrue, and stops for my review.
   on Apple's computers running macOS, so not on the runners (asked 2026-12-09; `desktop.md`,
   "The Mac's app isn't built on the runners"). My look on Windows is done (said 2026-12-09).
   Open: my look on Linux.
-- [ ] **8. The system's notifications.** The events of before (`notifications.ts`), shown by the
+- [x] **8. The system's notifications.** The events of before (`notifications.ts`), shown by the
   shell through Tauri's notification plugin (its Rust packages through the license check first),
   on all three systems, while the app runs. Settings, Notifications, has the kinds and a
   comment's first words, saved once for the app instead of per device. A click opens the item in
   the window. To try on each system: the Mac asks for permission, Windows shows them for an
   installed app, Linux through its desktop's notification service.
+  Built on 2026-12-09, at my request ("push and continue", after 9e):
+  - **The way one goes**: the `notify` job reads Settings, Notifications, leaves out a kind that's
+    off, and hands the words and where a click goes to an outbox in the desktop process
+    (`apps/desktop/src/notifications.ts`). The shell waits for them on `GET /api/notifications`
+    with the run's key, a long poll, and shows each with tauri-plugin-notification 2.8.1
+    (`src/notifications.rs`). A click comes back as the plugin's `tap`: the window comes forward,
+    and a `sluis:open` event on the page opens the item or the drafts without loading again
+    (`apps/web/src/lib/shell-open.ts`). The plugin's 44 Rust packages are MIT or Apache-2.0.
+  - **Settings, Notifications**, between Planning and Background jobs: the four kinds, a comment's
+    first words (off to start with), and Send a test in the app's window, which goes through the
+    notify job like any other (`components/notification-settings.tsx`,
+    `apps/api/src/notification-routes.ts`). Saved in app_settings under `notifications`; Reset
+    leaves it as it is.
+  - **What a desktop can't do**: a second notification about an item doesn't replace the first
+    (the plugin passes no tag on a desktop), and on Windows a click is reported only while the
+    toast is on screen, not from the Action Center (`docs/notes/notifications.md`).
+  Open, mine: trying it on each system, with 9f.
 - [ ] **9. Updates, the way VS Code does them.** Asked for on 2026-12-09: "Can you create a plan to
   process/function to upgrade the sluis application when a new version is available? take vscode
   as an example", then "make it step 9 of M27". Planned that day; nothing is built. What VS Code

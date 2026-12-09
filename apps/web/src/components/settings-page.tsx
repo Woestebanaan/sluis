@@ -11,6 +11,8 @@
  *   embeddings models, and whether duplicate detection runs (ai-settings.tsx). The models come
  *   from this page and nowhere else (PLAN.md milestone 24). Its icon is the agent's own.
  * - Planning: how the critical path counts days (lib/plan-settings.ts).
+ * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
+ *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
  * - Updates: when sluis looks for a new version (update-settings.tsx; M27, step 9d). Listed only
@@ -23,12 +25,13 @@
  */
 import { Link, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, ChartGantt, CircleFadingArrowUp, Info, Plug, RotateCcw, Shuffle, Timer, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, CircleFadingArrowUp, Info, Plug, RotateCcw, Shuffle, Timer, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
+import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { UpdateSettings, UpdateStatus } from "@/components/update-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,7 +42,7 @@ import { useResetStatus } from "@/lib/queries";
 import { useUpdates } from "@/lib/updates";
 
 /** The sections, in the order of the list. The first shows when the address names none. */
-export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "jobs", "updates", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "updates", "about", "reset"] as const;
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 const SECTIONS: Record<SettingsSection, { label: string; icon: LucideIcon; title: string; description?: string; content: () => ReactNode }> = {
@@ -70,6 +73,13 @@ const SECTIONS: Record<SettingsSection, { label: string; icon: LucideIcon; title
     title: "Planning",
     description: "How the Planning view's critical path counts the room between two items. Kept in this browser.",
     content: () => <PlanningSettings />,
+  },
+  notifications: {
+    label: "Notifications",
+    icon: Bell,
+    title: "Notifications",
+    description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis. A notification only tells you: it changes nothing anywhere.",
+    content: () => <NotificationSettings />,
   },
   jobs: {
     label: "Background jobs",

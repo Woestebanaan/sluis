@@ -6,8 +6,8 @@
  * The drafts panel's routes, which change only this app's drafts, are in drafts-routes.ts, the
  * files I add before a draft sends them in attachment-routes.ts, the chat panel's stored
  * conversations in chat-routes.ts, and the settings page's background jobs (their schedules, Run now, and how each run went) in job-routes.ts,
- * its connections and models in settings-routes.ts, and its Reset, which only the desktop app
- * hands in, in reset-routes.ts.
+ * its connections and models in settings-routes.ts, which notifications show in
+ * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
  */
 import { ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type TagsInUse } from "@planner/core";
 import {
@@ -51,7 +51,8 @@ import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
 import { jsonBody, problemsOf } from "./input";
 import { registerJobRoutes } from "./job-routes";
-import { SyncUnavailableError, type JobControl, type ScanRequester, type SyncRequester } from "./jobs";
+import { SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
+import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
@@ -68,6 +69,8 @@ export interface AppDeps {
   scans?: ScanRequester;
   /** The settings page's jobs: Run now, the schedules, and what waits. Without it, the page can't start one. */
   jobs?: JobControl;
+  /** The worker's notify queue, for Settings, Notifications' test (M27, step 8). Without it there's no test. */
+  notifications?: NotificationQueue;
   /** Applies drafts and direct edits. The only thing here that reaches a writer. */
   applier: Applier;
   /**
@@ -229,6 +232,7 @@ export function createPublicApp(deps: AppDeps): Hono {
 
   registerJobRoutes(app, { db: deps.db, jobs: deps.jobs, timeZone: deps.env.timeZone ?? "UTC", duplicates: duplicatesOn });
   registerSettingsRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, sampleData: deps.settings?.sampleData ?? false, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}), ...(deps.settings?.send ? { send: deps.settings.send } : {}) });
+  registerNotificationRoutes(app, { db: deps.db, notifications: deps.notifications });
   registerResetRoutes(app, deps.reset);
   registerApplyRoutes(app, deps.applier);
   registerDraftRoutes(app, { db: deps.db });

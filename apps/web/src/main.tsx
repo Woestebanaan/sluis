@@ -3,6 +3,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "./lib/api";
+import { listenForOpen } from "./lib/shell-open";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
 
@@ -34,6 +35,9 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
 }
+
+// A click on one of sluis's notifications, in the desktop app's window: the shell says where to go (PLAN.md M27, step 8).
+listenForOpen(window, (search) => void router.navigate({ to: "/", search }));
 
 // Follow the system's light or dark setting.
 const scheme = window.matchMedia("(prefers-color-scheme: dark)");
