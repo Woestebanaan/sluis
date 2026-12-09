@@ -138,7 +138,7 @@ const openItem = sql`w.removed_at IS NULL AND w.status NOT IN ('done', 'removed'
 
 /**
  * The open items nearest to `itemId` by meaning: `perTool` from each tool, compared with every
- * vector, exactly (no index, so nothing is missed: about 140 ms at 20,000 open items). Two lists,
+ * vector, exactly (no index, so nothing is missed: about 240 ms at 20,000 open items on PGlite). Two lists,
  * so close neighbours in one tool can't crowd out a match in the other. Empty when the item has
  * no vector yet.
  */

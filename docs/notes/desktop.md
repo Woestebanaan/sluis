@@ -1464,9 +1464,12 @@ the web / kubernetes implementation." So: **go on, and the app replaces the clus
 
 ## Still open
 
-- **A duplicate scan** end to end, with an embeddings server through a port-forward. Embedding
-  20,000 items takes that server about half an hour at 12 texts a second, on the cluster I share.
-  The real project's 1,337 would take about two minutes.
+- ~~**A duplicate scan** end to end, with an embeddings server through a port-forward.~~
+  Measured on 2026-12-09 without the server, which went with the cluster: the search on PGlite
+  at 20,047 open items takes about half a second, twice PostgreSQL's, and the closest show after
+  about 0.75 s, at most 1.1 s (`docs/notes/duplicate-scan.md`, "On PGlite"). Embedding 20,000
+  items took that server about half an hour at 12 texts a second; the real project's 1,337
+  would take about two minutes.
 - ~~The shell.~~ In the repository since 2026-12-04 ("The shell in the repository"), with a
   license check for its Rust packages. ~~A look at the app's window by eye~~: done the same
   day ("My look at the app").

@@ -11,14 +11,14 @@ budget; milestone 10 (a million items, `duplicates-scale.md`) was dropped with i
 |---|---:|---|
 | The worker picks the job up | ≤ 0.5 s | pg-boss polls the scan's queue every half second, its least (`pollingIntervalSeconds`) |
 | Embed the item, only if it changed since the last sync | about 0.1 s | the cluster's embeddings server, about 12 texts a second on 8 CPU threads (`embeddings.md`) |
-| The search: meaning, words, the rules, storing the ten | 180–280 ms, median 266 | `scanItem` against 19,972 open items with synthetic vectors, 12 items |
+| The search: meaning, words, the rules, storing the ten | 312–526 ms, median 475, on PGlite (the desktop app); 180–280 ms, median 266, on PostgreSQL 17 | `scanItem` against about 20,000 open items with synthetic vectors, 12 items ("On PGlite", below) |
 | The judge, one call for ten candidates | 6.3–7.4 s | the cluster's `qwen3.8-27b`, see below |
-| **All of it** | **about 8 s** | the closest show after about 1 s |
+| **All of it** | **about 8 s** | the closest show after about 0.75 s, at most about 1.1 s on PGlite |
 
 The page reads the scan's state every half second and gets the pairs through live updates
 (`duplicates.changed`), once after the search and once after the judge.
 
-## The search, at 20,000 open items
+## The search, at 20,000 open items, on PostgreSQL (2026-11-14)
 
 PostgreSQL 17.11 with pgvector 0.8.0 on the dev machine (`shared_buffers` 128 MB, warm cache),
 42,002 items from `pnpm db:seed:scale`, 19,972 of them open, each with a random 1024-dimension vector
@@ -38,6 +38,33 @@ similarities, the rules' facts and storing ten pairs) took 180 to 280 ms for eac
 
 At about 100,000 open items exact search would take on the order of a second; past that, an index
 (per tool, `halfvec`, as measured in `duplicates-scale.md`) would come back.
+
+## On PGlite, the desktop app's database (2026-12-09)
+
+PLAN.md M25's last open box: the same search on PGlite 0.5.15 with its pgvector, in the desktop app's
+own folder code, on the same dev machine as above. A folder filled by `pnpm --filter
+@planner/desktop seed:scale --items 42000` (42,002 items in 3.5 minutes, 20,047 of them open), a
+random 1024-dimension unit vector for each open item (20.8 s to store), then 12 items picked by
+their id's hash, from a script that was not kept:
+
+| Query | Time |
+|---|---:|
+| `nearestByMeaning`: 15 from each tool, exact, both tools (36 runs) | 234–265 ms, median 240 |
+| The exact search alone, one `ORDER BY vector <=> $1 LIMIT 15` (`EXPLAIN ANALYZE`) | 166 ms |
+| The whole search phase of `scanItem`, the embedding call a stand-in and no judge (12 runs) | 312–526 ms, median 475 |
+
+About twice PostgreSQL's times, as PGlite runs PostgreSQL in WebAssembly on one thread; the
+process held 424 MB before and 494 MB after. The plan shows the vectors stored apart from their
+rows (TOAST: 1024 floats are 4 KB, past PostgreSQL's 2 KB): 294,000 buffers read for 20,047 rows.
+Added up: the worker picks the scan up within half a second, embeds the item in about 0.1 s only
+if it changed (the cluster's server; a server of mine on the Settings page does its own speed),
+and searches in about half a second, so **the closest show after about 0.75 s, at most about
+1.1 s**: M7's "within a second" holds most of the time, at its edge when the item changed just
+before. If it ever needs to be faster, `halfvec` (2 KB a vector) would read half as much; that's
+a change to the database, so it isn't made.
+
+Not measured here: a real embeddings server (the cluster's went with it; embedding 20,000 items
+at its 12 a second took about half an hour), and the judge, which is the model's time.
 
 ## The judge, on the cluster's GPU
 

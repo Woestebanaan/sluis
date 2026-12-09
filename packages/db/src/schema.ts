@@ -484,7 +484,7 @@ export const embeddings = pgTable(
     embeddedAt: timestamptz("embedded_at").notNull().defaultNow(),
   },
   // No vector index: a scan compares the item with every vector, exactly, which takes about
-  // 140 ms at 20,000 open items (docs/notes/duplicate-scan.md) and misses nothing.
+  // 240 ms at 20,000 open items on PGlite (docs/notes/duplicate-scan.md) and misses nothing.
   (t) => [primaryKey({ columns: [t.itemId, t.model] })],
 );
 

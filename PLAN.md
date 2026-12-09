@@ -674,7 +674,7 @@ agent's `analyze_item` say it's off. With AI off it still runs when it's on, by 
 the embeddings model nor the judge is asked (`modelSettingsOf` in `apps/worker/src/models.ts`).
 
 1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
-   no index, so nothing is missed (about 140 ms at 20,000), the 15 nearest from each tool so one tool
+   no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each tool so one tool
    can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
    any of the item's own words (its title's first, then what its description repeats, 40 at most),
    and the title's letters (`pg_trgm`), 30 each. The three lists are merged by rank (reciprocal rank
@@ -1447,7 +1447,7 @@ Still open:
       (that the name **This is me** shows is mine, and a change made from the app with the saved
       write token) is dropped with the cluster (M27); the desktop app made such a change on
       2026-12-04 (M26).
-- [ ] M25: the desktop app's spike (below), started 2026-11-28 and not released: one process on a
+- [x] M25: the desktop app's spike (below), started 2026-11-28 and not released: one process on a
       database in a folder runs the api, the jobs (pg-boss on PGlite), live updates and the web
       build, with the agent beside it, and stays within the budget on 20,000 and 100,000
       generated items; a million loads and works, in seconds rather than under one. The real
@@ -1455,7 +1455,8 @@ Still open:
       tool, first looks under 270 ms (`docs/notes/desktop.md`). The verdict is in since
       2026-12-04: go on, and the app replaces the cluster. The shell is in the repository since
       the same day and `pnpm desktop:app` builds the app. I looked at its window that day: "all
-      pages seem to work". Open: a duplicate scan with an embeddings server.
+      pages seem to work". A duplicate scan on PGlite at 20,000 open items: the closest after
+      about 0.75 s, measured 2026-12-09 with a stand-in for the embeddings server.
 - [x] M26: the desktop app applies changes (below), built 2026-12-04 and not released. I made
       the change from the app that day, in Azure DevOps's test projects, with a write token I
       entered on its settings page: "I can change items so that works too".
@@ -2205,8 +2206,14 @@ own parts together, `database.ts` is the database in a folder, `folder.ts` the d
   to 3.3 s of waiting while the cards are rebuilt, which takes 25 s there.
   **Done on the real project** (2026-11-29, 1,337 items): first looks 118 to 263 ms, a search
   6 to 10 ms, start 302 ms, the folder 121 MB, 438 to 615 MB of memory.
-- [ ] **A duplicate scan** end to end on PGlite, with an embeddings server through a
-  port-forward: the closest by meaning on 20,000 open items within M7's budget.
+- [x] **A duplicate scan** end to end on PGlite, with an embeddings server through a
+  port-forward: the closest by meaning on 20,000 open items within M7's budget. Measured on
+  2026-12-09 without the server, which went with the cluster; its embedding of one item was
+  measured before at about 0.1 s. `scanItem` on 20,047 open items with synthetic vectors, the
+  embedding call a stand-in: nearest by meaning 234 to 265 ms, the whole search 312 to 526 ms,
+  about twice PostgreSQL's. With the pickup and an embedding, the closest show after about 0.75 s,
+  at most about 1.1 s: within the second most of the time (`docs/notes/duplicate-scan.md`, "On
+  PGlite").
 - [x] **The agent as a second process**, as in the cluster: the internal token and nothing else,
   no database, no key of the settings. It's started with an environment of its own and never
   imported. Its routes want the token (`AGENT_AUTH=internal-token`), which the desktop adds when
