@@ -704,10 +704,10 @@ installed app trusts this key and no other, and the check can't be turned off. S
 lost, every installed copy has to be installed again by hand**, with a new key. Make it on the Mac, which has Tauri's
 command line (step 15):
 
-**It's made** (2026-12-09, key id `9E2FE0957E628685`): steps 1, 3, 4 and 5 are done, with a long password made at
-random, kept in the Mac's login Keychain as `sluis-updates` and for now in `~/.tauri/sluis-updates.password`. Step 2
-is still yours: the key's file and that password into your password manager, then delete the password file. Don't
-make another one: the steps below are what was done, and what to do again only if the key is lost.
+**It's made** (2026-12-09, key id `9E2FE0957E628685`), and steps 1 to 5 are done: a long password made at random, in
+the Mac's login Keychain as `sluis-updates`, and the key with its password in a note in the password manager, which
+says how to put the key's file back. Don't make another one: the steps below are what was done, and what to do
+again only if the key is lost.
 
 1. **Make it**:
 
