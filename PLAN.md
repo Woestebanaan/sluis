@@ -902,10 +902,13 @@ Hokusai was drawn before that and never released.) The drawing is kept once, in
 `apps/web/scripts/render-icons.mjs` writes it, the favicon and the desktop app's icon from
 that drawing. On every route the layout has:
 
-- **A top bar**, on one row at every width: the **command menu**'s search field and one small
-  **Sync now** button (the icon alone on a narrow window, with the last sync time beside it from
-  `lg` up; its tooltip and name say both). Under it, the token expiry banner when a token expires
-  within 14 days. In the desktop app's window the top bar is the window's title bar, on a Mac
+- **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
+  behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
+  at its end of the trail; Alt+Left and Alt+Right, and Cmd+[ and Cmd+] on a Mac, the keys kept out
+  of text fields), the **command menu**'s search field beside them, and one small **Sync now**
+  button (the icon alone on a narrow window, with the last sync time beside it from `lg` up; its
+  tooltip and name say both). Under it, the token expiry banner when a token expires within
+  14 days. In the desktop app's window the top bar is the window's title bar, on a Mac
   since 2026-12-04 (asked for as "integrate the search/command bar and the sync button into the
   macos title bar? and remove the logo") and on Windows and Linux since 2026-12-09 ("integrate
   the search and command bar into the windows title bar (and remove the logo) similar as in the

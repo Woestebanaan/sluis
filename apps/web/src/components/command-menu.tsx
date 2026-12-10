@@ -36,14 +36,9 @@ import { errorMessage } from "@/lib/format";
 import { useAiOn, useMeta } from "@/lib/queries";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
-import { isMac } from "@/lib/keys";
+import { isMac, isTyping } from "@/lib/keys";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
-
-
-/** Typing in a field: "/" is a character there, not a way to open the menu. */
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 export function CommandMenu() {
   const [open, setOpen] = useState(false);

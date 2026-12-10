@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CommandMenu } from "@/components/command-menu";
+import { NavHistory } from "@/components/nav-history";
 import { UpdateButton } from "@/components/update-button";
 import { WindowButtons } from "@/components/window-buttons";
 import { Logo } from "@/components/logo";
@@ -38,7 +39,8 @@ function SyncStatus() {
       )}
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs font-normal text-muted-foreground title-bar:h-6" disabled={busy} onClick={sync} aria-label={`Sync now. ${status}`}>
+          {/* aria-disabled while syncing, not disabled: a click then no longer falls through to the title bar's drag region (as in nav-history.tsx). */}
+          <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs font-normal text-muted-foreground title-bar:h-6 aria-disabled:opacity-50" aria-disabled={busy} onClick={busy ? undefined : sync} aria-label={`Sync now. ${status}`}>
             <RefreshCw className={cn("size-4 title-bar:size-3.5", busy && "animate-spin motion-reduce:animate-none")} />
             <span aria-live="polite" className="hidden whitespace-nowrap lg:inline">
               {status}
@@ -57,13 +59,14 @@ function SyncStatus() {
  * The app's mark, the command menu's search field in the middle (command-menu.tsx: items,
  * views, New item and the agent), and Sync now; before it, in the app's own window, Restart to
  * update once a new version is downloaded (update-button.tsx), and after it, in that window on
- * Windows and Linux, the window's own buttons. The views and the activity are also in the
- * menu on the left (nav-menu.tsx), and the mark sits above it.
+ * Windows and Linux, the window's own buttons. Beside the search field, the two arrows back and
+ * forward through the trail behind (nav-history.tsx), as VS Code's command center has them. The
+ * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above it.
  * The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
  *
  * In the desktop app's window the bar is the window's title bar (lib/title-bar.ts), and the mark
  * isn't drawn. On a Mac the window's three buttons sit where the mark was; on Windows and Linux
- * the bar draws its own at its right end (window-buttons.tsx), and its left end stays empty.
+ * the bar draws its own at its right end (window-buttons.tsx).
  * Dragging the bar anywhere but on the search field or a button moves the window (the shell's
  * own script reads the attribute; double-clicking it zooms or maximizes the window, as a title
  * bar does).
@@ -86,7 +89,7 @@ export function TopBar() {
         // Room for the window's three buttons, which the shell places (main.rs): they end 73 points from the left.
         <div data-slot="window-buttons" aria-hidden className="h-full w-19 shrink-0" />
       ) : buttons ? (
-        // The first column, empty, so the search keeps the middle; it moves the window like the rest of the bar.
+        // The first column, empty, so the middle column keeps the middle; it moves the window like the rest of the bar.
         <div aria-hidden className="shrink-0" />
       ) : (
         <Link
@@ -98,8 +101,12 @@ export function TopBar() {
           <Logo className="size-full" />
         </Link>
       )}
-      <CommandMenu />
-      {/* One row at every width: the search takes what the mark and the sync button leave. */}
+      {/* The arrows beside the search field, as VS Code's command center has them; the search takes what they leave. */}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <NavHistory />
+        <CommandMenu />
+      </div>
+      {/* One row at every width: Update, Sync now and the window's buttons at the bar's end. */}
       <div className={cn("flex shrink-0 items-center justify-end gap-1", buttons && "self-stretch")}>
         <UpdateButton />
         <SyncStatus />
