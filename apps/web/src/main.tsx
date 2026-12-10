@@ -33,7 +33,10 @@ const router = createRouter({ routeTree, defaultPreload: false, scrollRestoratio
 
 // The arrows' mark follows every entry, even while the top bar is away: the root's not-found and
 // error pages replace the layout, and a push missed there leaves the mark high with nothing ahead
-// of it when the bar comes back (components/nav-history.tsx).
+// of it when the bar comes back (components/nav-history.tsx). It starts where the app opened, so
+// a back taken from a page without the bar — a reload there, then the browser's own back — still
+// finds the page it left lying forward.
+raiseMark(router.history.location.state.__TSR_index, true);
 router.history.subscribe(({ location, action }) => raiseMark(location.state.__TSR_index, action.type === "PUSH"));
 
 declare module "@tanstack/react-router" {

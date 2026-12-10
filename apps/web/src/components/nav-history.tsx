@@ -37,11 +37,9 @@ export function raiseMark(index: number, pushed: boolean): void {
 
 function useCanGoForward(): boolean {
   const router = useRouter();
-  const [canGoForward, setCanGoForward] = useState(() => {
-    // A reload starts the mark over, as above; the bar's first mount sees where the app is.
-    if (highest === Number.NEGATIVE_INFINITY) highest = router.history.location.state.__TSR_index;
-    return router.history.location.state.__TSR_index < highest;
-  });
+  // main.tsx raised the mark to where the app is when it loaded, before the bar first mounts, so
+  // the first render only reads the mark; the bar never writes it.
+  const [canGoForward, setCanGoForward] = useState(() => router.history.location.state.__TSR_index < highest);
   useEffect(() => {
     // main.tsx raises the mark first: it subscribed when the app loaded, before this bar did.
     return router.history.subscribe(({ location }) => setCanGoForward(location.state.__TSR_index < highest));
