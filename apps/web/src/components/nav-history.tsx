@@ -1,9 +1,11 @@
 /**
- * Go back and go forward through the pages visited, the two arrows of VS Code's title bar: the
+ * Go back and go forward through the trail behind, the two arrows of VS Code's title bar: the
  * router's own history, so "back" returns to where the page came from and "forward" to where it
- * went after. Each sits disabled at its end of the trail — the router's own useCanGoBack, and
- * here too for forward, which the router doesn't answer for. Alt+Left and Alt+Right do the same,
- * as in VS Code.
+ * went after — the pages and the items picked on the way, as the browser's own history keeps
+ * them. Each sits disabled at its end of the trail — the router's own useCanGoBack, and here too
+ * for forward, which the router doesn't answer for. Alt+Left and Alt+Right do the same on Windows
+ * and Linux, and Cmd+[ and Cmd+] on a Mac, where Option+Left is the text cursor's own and Mac
+ * apps and browsers use Cmd+[; as in VS Code, the keys stay out of text fields.
  */
 import { useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -11,6 +13,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { isMac, isTyping } from "@/lib/keys";
 
 /**
  * Whether a page lies forward. The router numbers every entry of the history, and one lies
@@ -18,12 +21,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
  * throws away whatever was forward, so it sets the high-water mark, and anything else only moves
  * within what's there. The browser's own history length can't answer this: it counts the pages
  * from before the app opened too.
+ *
+ * The mark lives outside the component, so it survives the bar unmounting and mounting again (the
+ * root's not-found and error pages replace the layout). A reload starts it over: the browser then
+ * keeps the forward entries, but the app can't see how far they reach, so Forward sits disabled
+ * after a reload until the next push or back.
  */
+let highest = Number.NEGATIVE_INFINITY;
+
 function useCanGoForward(): boolean {
   const router = useRouter();
-  const [canGoForward, setCanGoForward] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(() => router.history.location.state.__TSR_index < highest);
   useEffect(() => {
-    let highest = router.history.location.state.__TSR_index;
+    if (highest === Number.NEGATIVE_INFINITY) highest = router.history.location.state.__TSR_index;
     return router.history.subscribe(({ location, action }) => {
       const index = location.state.__TSR_index;
       highest = action.type === "PUSH" ? index : Math.max(highest, index);
@@ -33,16 +43,17 @@ function useCanGoForward(): boolean {
   return canGoForward;
 }
 
-function NavButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+function NavButton({ label, shortcut, keyShortcuts, atEnd, onClick, children }: { label: string; shortcut: string; keyShortcuts: string; atEnd: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6" disabled={disabled} onClick={onClick} aria-label={label}>
+        {/* aria-disabled, not disabled: the button stays focusable and keeps its tooltip, and a click on it at the end of the trail no longer falls through to the title bar's drag region. */}
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6 aria-disabled:opacity-50" aria-disabled={atEnd} aria-label={label} aria-keyshortcuts={keyShortcuts} onClick={atEnd ? undefined : onClick}>
           {children}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="start">
-        {label}
+        {label} ({shortcut})
       </TooltipContent>
     </Tooltip>
   );
@@ -53,29 +64,37 @@ export function NavHistory() {
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
+  const mac = isMac();
 
-  // Alt+Left and Alt+Right, as in VS Code; they do nothing when the way is closed.
+  // Alt+Left and Alt+Right on Windows and Linux, Cmd+[ and Cmd+] on a Mac, as in VS Code. They
+  // stay out of fields, where the keys belong to the text, and out of anything a handler has
+  // already taken; they do nothing when the way is closed. The state is read when the key is
+  // pressed, so the listener is added once.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.key === "ArrowLeft" && canGoBack) {
+      if (event.defaultPrevented || event.isComposing || isTyping(event.target)) return;
+      const plain = isMac()
+        ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+        : event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      if (!plain) return;
+      const back = isMac() ? event.key === "[" : event.key === "ArrowLeft";
+      const forward = isMac() ? event.key === "]" : event.key === "ArrowRight";
+      if ((back && router.history.canGoBack()) || (forward && router.history.location.state.__TSR_index < highest)) {
         event.preventDefault();
-        router.history.back();
-      } else if (event.key === "ArrowRight" && canGoForward) {
-        event.preventDefault();
-        router.history.forward();
+        if (back) router.history.back();
+        else router.history.forward();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, canGoBack, canGoForward]);
+  }, [router]);
 
   return (
-    <ButtonGroup data-slot="nav-history" aria-label="Page history" className="shrink-0">
-      <NavButton label="Go back" disabled={!canGoBack} onClick={() => router.history.back()}>
+    <ButtonGroup aria-label="Page history" className="shrink-0">
+      <NavButton label="Go back" shortcut={mac ? "⌘[" : "Alt+←"} keyShortcuts={mac ? "Meta+[" : "Alt+ArrowLeft"} atEnd={!canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft className="size-4 title-bar:size-3.5" />
       </NavButton>
-      <NavButton label="Go forward" disabled={!canGoForward} onClick={() => router.history.forward()}>
+      <NavButton label="Go forward" shortcut={mac ? "⌘]" : "Alt+→"} keyShortcuts={mac ? "Meta+]" : "Alt+ArrowRight"} atEnd={!canGoForward} onClick={() => router.history.forward()}>
         <ArrowRight className="size-4 title-bar:size-3.5" />
       </NavButton>
     </ButtonGroup>
