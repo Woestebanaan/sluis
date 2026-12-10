@@ -58,6 +58,29 @@ test("the arrows sit disabled on a page nothing precedes, and walk the trail beh
   await expect(page).toHaveURL(/\/views\/board/);
 });
 
+test("the mark follows a push from the page without the bar, so forward sits disabled when the bar comes back", async ({ page }) => {
+  await page.goto("/views/gantt");
+  const nothing = page.getByText("There's nothing at this address.");
+  await expect(nothing).toBeVisible();
+
+  // Into the app, on to Board, and back to the page without the bar: the trail lies behind, Graph forward.
+  await page.getByRole("link", { name: "Open your last view" }).click();
+  await expect(page).toHaveURL(/\/views\/graph/);
+  await view(page, "Board").click();
+  await expect(page).toHaveURL(/\/views\/board/);
+  await back(page).click();
+  await expect(page).toHaveURL(/\/views\/graph/);
+  await expect(forward(page)).toBeEnabled();
+  await back(page).click();
+  await expect(nothing).toBeVisible();
+
+  // Out again: the push drops the forward entries, Graph and Board both, so nothing lies forward
+  // when the bar comes back — however high the mark sat while the bar was away.
+  await page.getByRole("link", { name: "Open your last view" }).click();
+  await expect(page).toHaveURL(/\/views\/graph/);
+  await expect(forward(page)).toBeDisabled();
+});
+
 test("Alt+Left and Alt+Right do the same, and do nothing at the ends, as in VS Code", async ({ page }) => {
   await page.goto("/views/list");
   await view(page, "Board").click();

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { raiseMark } from "./components/nav-history";
 import { ApiError } from "./lib/api";
 import { listenForOpen } from "./lib/shell-open";
 import { routeTree } from "./routeTree.gen";
@@ -29,6 +30,11 @@ const queryClient = new QueryClient({
 // The Planning view places its own chart: on today, on the selected item's bar, and where it was
 // when the zoom changes. The router putting the old place back would undo that.
 const router = createRouter({ routeTree, defaultPreload: false, scrollRestoration: ({ location }) => !location.pathname.startsWith("/views/plan") });
+
+// The arrows' mark follows every entry, even while the top bar is away: the root's not-found and
+// error pages replace the layout, and a push missed there leaves the mark high with nothing ahead
+// of it when the bar comes back (components/nav-history.tsx).
+router.history.subscribe(({ location, action }) => raiseMark(location.state.__TSR_index, action.type === "PUSH"));
 
 declare module "@tanstack/react-router" {
   interface Register {
