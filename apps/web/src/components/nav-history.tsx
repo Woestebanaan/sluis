@@ -48,7 +48,7 @@ function NavButton({ label, disabled, onClick, children }: { label: string; disa
   );
 }
 
-/** The two arrows in the top bar, as small as the sync button beside them and smaller in the title bar. */
+/** The two arrows beside the search field in the top bar, as small as the sync button and smaller in the title bar. */
 export function NavHistory() {
   const router = useRouter();
   const canGoBack = useCanGoBack();

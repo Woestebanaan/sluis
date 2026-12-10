@@ -16,6 +16,13 @@ test("the arrows sit disabled on a page nothing precedes, and walk the pages vis
   await expect(back(page)).toBeDisabled();
   await expect(forward(page)).toBeDisabled();
 
+  // Beside the search field, as VS Code's command center has them: after the mark, before the field.
+  const arrows = (await history(page).boundingBox())!;
+  const mark = (await page.getByRole("link", { name: "sluis" }).boundingBox())!;
+  const field = (await page.getByRole("button", { name: /Search or run a command/ }).boundingBox())!;
+  expect(mark.x + mark.width).toBeLessThanOrEqual(arrows.x);
+  expect(arrows.x + arrows.width).toBeLessThanOrEqual(field.x);
+
   // Board, then Graph, through the menu: each push leaves the trail behind, and nothing forward.
   await view(page, "Board").click();
   await expect(page).toHaveURL(/\/views\/board/);
