@@ -28,6 +28,9 @@ shown beside it.
 - **Settings, Reset** clears what sluis keeps on your computer, a part at a time or all of it.
 - **Settings, AI** is where the agent and duplicate detection are turned on, with the models they
   use.
+- **Back and forward arrows in the top bar**, as VS Code's title bar has them: they walk the trail
+  behind, and each sits disabled at its end. Alt+Left and Alt+Right do the same on Windows and
+  Linux; on a Mac, Cmd+[ and Cmd+]. In the app's window they sit in the title bar, small.
 
 ## 0.56.0 — 2026-11-27
 
