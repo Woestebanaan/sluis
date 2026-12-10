@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.57.0 — 2026-12-10
+
 - **sluis is a desktop app** for the Mac, Windows and Linux: one window, everything on your computer,
   nothing in a cluster. The phone version and the installed web app are gone.
 - **sluis is open source**, under the Apache License 2.0. What it carries from others, and their licenses,
