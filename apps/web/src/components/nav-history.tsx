@@ -22,23 +22,27 @@ import { isMac, isTyping } from "@/lib/keys";
  * within what's there. The browser's own history length can't answer this: it counts the pages
  * from before the app opened too.
  *
- * The mark lives outside the component, so it survives the bar unmounting and mounting again (the
- * root's not-found and error pages replace the layout). A reload starts it over: the browser then
- * keeps the forward entries, but the app can't see how far they reach, so Forward sits disabled
- * after a reload until the next push or back.
+ * main.tsx raises the mark on every entry, for as long as the app lives: the bar can be away when
+ * an entry arrives — the root's not-found and error pages replace the layout — and a mark that
+ * missed a push still sits high when the bar comes back, with Forward enabled and nothing ahead
+ * of it. A reload starts it over: the browser then keeps the forward entries, but the app can't
+ * see how far they reach, so Forward sits disabled after a reload until the next push or back.
  */
 let highest = Number.NEGATIVE_INFINITY;
 
+/** Raises the mark to an entry the router reached: a push throws the forward entries away, so it sets the mark, and anything else only moves within what's there. */
+export function raiseMark(index: number, pushed: boolean): void {
+  highest = pushed ? index : Math.max(highest, index);
+}
+
 function useCanGoForward(): boolean {
   const router = useRouter();
+  // main.tsx raised the mark to where the app is when it loaded, before the bar first mounts, so
+  // the first render only reads the mark; the bar never writes it.
   const [canGoForward, setCanGoForward] = useState(() => router.history.location.state.__TSR_index < highest);
   useEffect(() => {
-    if (highest === Number.NEGATIVE_INFINITY) highest = router.history.location.state.__TSR_index;
-    return router.history.subscribe(({ location, action }) => {
-      const index = location.state.__TSR_index;
-      highest = action.type === "PUSH" ? index : Math.max(highest, index);
-      setCanGoForward(index < highest);
-    });
+    // main.tsx raises the mark first: it subscribed when the app loaded, before this bar did.
+    return router.history.subscribe(({ location }) => setCanGoForward(location.state.__TSR_index < highest));
   }, [router]);
   return canGoForward;
 }
