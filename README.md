@@ -200,7 +200,7 @@ the app shows a banner "Nothing is connected yet".
 
 **c. Save your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
 down the left side: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
-**Updates**, **About** and **Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
+**About** (with updates: Check for updates, and Look for new versions) and **Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
 other one's block empty.
 
 - **Azure DevOps:** Organization, Projects, Read token, and the Write token (leave it empty for now: step 11

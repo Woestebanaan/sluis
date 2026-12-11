@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+- **Settings, About** now holds updates: what's going on, Check for updates, and Look for new
+  versions (automatically, at start, or only when you ask). The Updates section is gone.
 - **The app's icon is in the window's title bar** on Windows and Linux, at the bar's left end, as
   Windows' own title bar has it. Clicking it does nothing; dragging it moves the window, as the
   rest of the bar does.
