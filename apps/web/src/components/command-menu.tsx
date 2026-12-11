@@ -6,7 +6,7 @@
  * - commands whose names match: the views and the activity (keeping the filters and the
  *   selected item, like the menu on the left), New item and Settings; What's new, and in the
  *   app's own window Check for updates and, once a new version is downloaded, Restart to update
- *   (lib/updates.ts);
+ *   (lib/updates.ts); Report a bug (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
  *   asking the agent them, while AI is on;
  * - items whose title, description or id match, from both tools, which open in the details.
@@ -18,11 +18,12 @@
  */
 import { SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { Bot, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RotateCw, Search, Settings, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { Bot, Bug, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RotateCw, Search, Settings, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { NewItemDialog } from "@/components/new-item-dialog";
 import { toast } from "@/components/ui/toast";
+import { startBugReport } from "@/components/bug-report";
 import { showWhatsNew } from "@/components/whats-new";
 import { ItemTypeIcon } from "@/components/tool-style";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command";
@@ -135,6 +136,8 @@ export function CommandMenu() {
       run: () => void navigate({ to: "/settings" }),
     },
     { id: "whats-new", label: "What's new", group: "Updates", icon: Sparkles, keywords: ["release notes", "changelog", "version", "changes"], run: showWhatsNew },
+    // The menu closes first; the screenshot waits until it's gone (lib/screenshot.ts).
+    { id: "report-bug", label: "Report a bug", group: "Help", icon: Bug, keywords: ["bug", "issue", "problem", "broken", "error", "feedback", "github", "screenshot"], run: startBugReport },
     ...(updates && report && report.state !== "off"
       ? [
           report.state === "ready"
@@ -217,7 +220,7 @@ export function CommandMenu() {
                 </CommandGroup>
               )}
 
-              {(["Go to", "Create", "Updates"] as const).map((group) => {
+              {(["Go to", "Create", "Updates", "Help"] as const).map((group) => {
                 const inGroup = commands.filter((command) => command.group === group);
                 if (inGroup.length === 0) return null;
                 return (

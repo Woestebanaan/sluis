@@ -1353,9 +1353,12 @@ own".
 Asked for on 2026-12-11 ("can you add in the titlebar a tiny bug button next to the sync button
 it should start a bugreport dialog similar to this dialog (screenshot functionality)", with
 another app's dialog as the example). The bug sits just before Sync now in the top bar, in the
-window's title bar and in a browser (`components/bug-report.tsx`). A click takes a screenshot of
-the window first and then opens the dialog, so the dialog isn't in it, nor a tooltip
-(`lib/screenshot.ts`, `data-screenshot` in `index.css`). In the app's own window it is the
+window's title bar and in a browser (`components/bug-report.tsx`), and the command menu has Report
+a bug too, under Help (asked for on 2026-12-11: "can you add a action for bug report so I can start
+it using the search and command bar?"). Either takes a screenshot of the window first and then
+opens the dialog, so the dialog isn't in it, nor a tooltip, nor the command menu, which the
+screenshot waits a second at most to finish closing (`lib/screenshot.ts`, `data-screenshot` in
+`index.css`). In the app's own window it is the
 window's own pixels, what I see, from the web view itself: the shell's `screenshot` command
 (`apps/desktop/shell/src-tauri/src/screenshot.rs`: WebKit's snapshot of the WKWebView on a Mac,
 WebView2's CapturePreview on Windows, WebKitGTK's snapshot on Linux), which hands the PNG back only

@@ -1,7 +1,7 @@
 /**
  * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's small bug beside Sync
- * now, and the dialog it opens. A click takes a screenshot of the window first, before the
- * dialog opens (lib/screenshot.ts: in the app's own window the window's own pixels, from the
+ * now, and the dialog it opens, also from the command menu's Report a bug (`startBugReport`).
+ * A click takes a screenshot of the window first, before the dialog opens (lib/screenshot.ts: in the app's own window the window's own pixels, from the
  * shell), and Retake closes the dialog while it takes another. In the dialog I say what
  * happened, and can hide parts of the screenshot under black boxes and mark the problem with red
  * frames (screenshot-editor.tsx). Open GitHub issue form opens sluis's new-issue form in my
@@ -13,7 +13,7 @@
  */
 import { useLocation } from "@tanstack/react-router";
 import { Bug, ChevronRight, ExternalLink, Loader2, SquareDashedMousePointer } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AnnotatedImage, ScreenshotEditor } from "@/components/screenshot-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -40,6 +40,14 @@ type Shot =
   | { state: "removed" };
 
 type TakenShot = Extract<Shot, { state: "taken" }>;
+
+/** The top bar's bug, listening for the command menu. */
+const listeners = new Set<() => void>();
+
+/** Starts a bug report as the top bar's bug does, a screenshot of the window first: the command menu's Report a bug. */
+export const startBugReport = (): void => {
+  for (const listener of listeners) listener();
+};
 
 /** The top bar's bug and the report it opens, kept while the dialog is closed. */
 export function BugReport() {
@@ -80,6 +88,16 @@ export function BugReport() {
     await take();
     setOpen(true);
   };
+
+  // The command menu's Report a bug, with the report as it is when it's asked.
+  const fromMenu = useEffectEvent(() => void openReport());
+  useEffect(() => {
+    const listener = () => fromMenu();
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
 
   const discard = () => {
     asked.current++;

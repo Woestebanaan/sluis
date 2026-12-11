@@ -5,7 +5,8 @@
  * shell, or if the shell's fails, the page draws itself instead with modern-screenshot (MIT),
  * which copies each element's computed style into an SVG: close, but not the same pixels, and the
  * dialog says so. Either way it's taken before the report's dialog opens, or while it's closed for
- * a retake, with tooltips hidden (index.css, `data-screenshot`). The image stays in this window
+ * a retake, with tooltips hidden (index.css, `data-screenshot`), and once what's on its way out
+ * has gone, such as the command menu it was asked from, fading. The image stays in this window
  * until I copy it, with the boxes I drew burnt into it (`withBoxes`).
  */
 import { domToBlob } from "modern-screenshot";
@@ -28,6 +29,27 @@ function shown(node: Node): boolean {
 
 /** Two frames, so what the page just changed (a dialog closed, a tooltip hidden) is on screen. */
 const painted = (target: Window) => new Promise<void>((done) => target.requestAnimationFrame(() => target.requestAnimationFrame(() => done())));
+
+/**
+ * Waits, a second at most, for what's moving and will stop (a dialog closing, a popup fading),
+ * not for what goes on for ever (a spinner, a loading row). Whether there was any.
+ */
+async function settled(target: Window): Promise<boolean> {
+  const ending = target.document.getAnimations().filter((animation) => {
+    const end = animation.effect?.getComputedTiming().endTime;
+    return animation.playState === "running" && typeof end === "number" && Number.isFinite(end);
+  });
+  if (ending.length === 0) return false;
+  let timer: number | undefined;
+  await Promise.race([
+    Promise.all(ending.map((animation) => animation.finished.catch(() => undefined))),
+    new Promise<void>((done) => {
+      timer = target.setTimeout(done, 1_000);
+    }),
+  ]);
+  target.clearTimeout(timer);
+  return true;
+}
 
 /** The page drawn by itself, the whole window at the screen's sharpness, scrolled as it is. */
 function drawPage(target: Window): Promise<Blob> {
@@ -67,6 +89,8 @@ export async function takeScreenshot(target: Window = window): Promise<Screensho
   root.dataset.screenshot = "";
   try {
     await painted(target);
+    // A dialog that's closing is unmounted once its animation ends, and then has to be painted away.
+    if (await settled(target)) await painted(target);
     const invoke = shellInvoke(target);
     let drawn = "This browser has no way to copy the window, so the page drew itself: close to what you see, but not the same pixels.";
     if (invoke) {

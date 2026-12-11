@@ -19,6 +19,7 @@ shown beside it.
   report about how something looks needs. Retake moves the report aside while it takes another.
 - **Hide or mark parts of the screenshot.** Drag over it to cover something in black before it
   leaves your computer, or to draw a red frame around the problem. Undo takes the last box away.
+- **Report a bug from the command menu**: type "bug" in the search field, or press ⌘K / Ctrl+K.
 
 ## 0.58.0 — 2026-12-11
 

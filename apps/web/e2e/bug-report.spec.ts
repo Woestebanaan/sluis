@@ -12,8 +12,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 declare global {
   interface Window {
-    /** The stand-in shell's screenshots: for each, whether tooltips were hidden while it was taken. */
-    screenshots: boolean[];
+    /** The stand-in shell's screenshots: for each, whether tooltips were hidden while it was taken, and how many dialogs were on the page, a closing one too. */
+    screenshots: { hidden: boolean; dialogs: number }[];
   }
 }
 
@@ -34,7 +34,7 @@ async function withShell(page: Page) {
       __TAURI_INTERNALS__: {
         invoke: async (command: string) => {
           if (command !== "screenshot") throw `The page may not ask for ${command}.`;
-          window.screenshots.push("screenshot" in document.documentElement.dataset);
+          window.screenshots.push({ hidden: "screenshot" in document.documentElement.dataset, dialogs: document.querySelectorAll('[data-slot="dialog-content"]').length });
           const canvas = new OffscreenCanvas(size.width, size.height);
           const context = canvas.getContext("2d")!;
           context.fillStyle = "#ffffff";
@@ -119,13 +119,30 @@ test("in the app's window the shell takes the screenshot, with tooltips hidden, 
   // The shell's own pixels, as they came, and nothing said about the page drawing itself.
   expect(await preview(page).evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([SHOT.width, SHOT.height]);
   await expect(dialog(page).getByText(/not the same pixels/)).toHaveCount(0);
-  expect(await page.evaluate(() => window.screenshots)).toEqual([true]);
+  expect(await page.evaluate(() => window.screenshots)).toEqual([{ hidden: true, dialogs: 0 }]);
   expect(await page.evaluate(() => "screenshot" in document.documentElement.dataset)).toBe(false);
 
   await happened(page).fill("The board's columns overlap.");
   await dialog(page).getByRole("button", { name: "Retake screenshot" }).click();
   await expect(happened(page)).toHaveValue("The board's columns overlap.");
-  expect(await page.evaluate(() => window.screenshots)).toEqual([true, true]);
+  // The report steps aside for it.
+  expect(await page.evaluate(() => window.screenshots)).toEqual([
+    { hidden: true, dialogs: 0 },
+    { hidden: true, dialogs: 0 },
+  ]);
+});
+
+test("the command menu's Report a bug starts a report, once the menu has gone from the screenshot", async ({ page }) => {
+  await withShell(page);
+  await openList(page);
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  const menu = page.getByRole("dialog", { name: "Search or run a command" });
+  await menu.getByRole("combobox").fill("report a bug");
+  await menu.getByRole("option", { name: "Report a bug", exact: true }).click();
+  await expect(happened(page)).toBeFocused({ timeout: 15_000 });
+  await expect(preview(page)).toBeVisible();
+  await expect(menu).toBeHidden();
+  expect(await page.evaluate(() => window.screenshots)).toEqual([{ hidden: true, dialogs: 0 }]);
 });
 
 test("Hide and Mark boxes are drawn on the screenshot, can be undone, and are in the image that's copied", async ({ page }) => {

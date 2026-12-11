@@ -5,11 +5,16 @@ vi.mock("modern-screenshot", () => ({ domToBlob }));
 
 const { takeScreenshot } = await import("./screenshot");
 
-/** Enough of a window for takeScreenshot: its root and body, its size and sharpness, frames, and a shell when given one. */
-function windowWith(invoke?: (command: string) => Promise<unknown>) {
+/** Enough of an animation for takeScreenshot: running, and ending at `endTime` (Infinity goes on for ever). */
+const animation = (endTime: number, finished: Promise<unknown> = new Promise(() => undefined)) => ({ playState: "running", effect: { getComputedTiming: () => ({ endTime }) }, finished });
+
+/** Enough of a window for takeScreenshot: its root and body, what moves, its size and sharpness, frames and timers, and a shell when given one. */
+function windowWith(invoke?: (command: string) => Promise<unknown>, animations: unknown[] = []) {
   const dataset: Record<string, string> = {};
   const target = {
-    document: { body: "the body", documentElement: { dataset } },
+    document: { body: "the body", documentElement: { dataset }, getAnimations: () => animations },
+    setTimeout: (done: () => void, wait: number) => setTimeout(done, wait),
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
     innerWidth: 1280,
     innerHeight: 800,
     devicePixelRatio: 2,
@@ -40,6 +45,18 @@ describe("takeScreenshot", () => {
     expect(shot.drawn).toBeUndefined();
     expect(new Uint8Array(await shot.image.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
     expect(domToBlob).not.toHaveBeenCalled();
+  });
+
+  it("waits for a dialog that's closing, and not for a spinner", async () => {
+    let gone!: () => void;
+    const closing = animation(200, new Promise<void>((done) => (gone = done)));
+    const invoke = vi.fn(async () => new Uint8Array([137]).buffer);
+    const taken = takeScreenshot(windowWith(invoke, [closing, animation(Infinity)]).target);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(invoke).not.toHaveBeenCalled();
+    gone();
+    await taken;
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
   it("draws the page itself in a browser, scrolled as it is, without the body's own margin, and says so", async () => {
