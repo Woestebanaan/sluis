@@ -1,7 +1,9 @@
 /**
  * The settings store (PLAN.md milestone 28): the one thing that reads, watches and writes
  * settings.json in the data folder. Every setting that isn't a secret is in that file once it
- * differs from its default; tokens and keys are never in it (CLAUDE.md, hard rule 7).
+ * differs from its default; tokens and keys are never in it (CLAUDE.md, hard rule 7): a
+ * setting that needs one names it, `${secret:name}` (core's secrets.ts), and a token written
+ * there is refused, in the file and in a change, without being repeated.
  *
  * - It reads the file when it opens and whenever the file changes, mine or an editor's (a watch
  *   on the folder, and a look at the file every two seconds for what a watch misses), and works

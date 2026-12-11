@@ -199,8 +199,10 @@ and open <http://localhost:5173>. A new data folder starts with nothing connecte
 the app shows a banner "Nothing is connected yet".
 
 **c. Save your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
-down the left side: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
-**About** (with updates: Check for updates, and Look for new versions) and **Reset**. **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the
+down the left side: **Connections**, **Secrets**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
+**About** (with updates: Check for updates, and Look for new versions) and **Reset**; the search field above them finds a
+setting by a word. **Connections**, which opens first, has one block per tool. (**Secrets** lists the tokens and keys you save,
+each by name, and is a second place to add, replace or remove one.) Using only one of the two tools? Leave the
 other one's block empty.
 
 - **Azure DevOps:** Organization, Projects, Read token, and the Write token (leave it empty for now: step 11

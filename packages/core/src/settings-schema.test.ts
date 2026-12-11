@@ -51,6 +51,25 @@ describe("settings.json's schema", () => {
     }
   });
 
+  it("lets a setting that names a secret take only ${secret:name}, and has the editor say so and offer it", () => {
+    const properties = propertiesOf(SETTINGS);
+    const secrets = Object.entries(SETTINGS).filter(([, setting]) => "secret" in setting);
+    expect(secrets).toHaveLength(6);
+    for (const [id] of secrets) {
+      const entry = properties[id] as { type: string; pattern: string; default: string; patternErrorMessage: string; defaultSnippets: { body: string }[] };
+      expect(entry.type, id).toBe("string");
+      const pattern = new RegExp(entry.pattern);
+      expect(pattern.test(entry.default), id).toBe(true);
+      expect(pattern.test("${secret:my-own.token_2}"), id).toBe(true);
+      for (const not of ["ATATT3xFfGF0", "${secret:}", "${env:TOKEN}", "x ${secret:a}", ""]) expect(pattern.test(not), `${id}: ${not}`).toBe(false);
+      expect(entry.patternErrorMessage, id).toBe("Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.");
+      // Put in as written (^), quotes and all; \$ is a dollar that isn't the snippet's own, and the name is where the cursor lands.
+      expect(entry.defaultSnippets, id).toEqual([{ label: "${secret:name}", description: "A secret from Settings, under Secrets, by its name.", body: '^"\\${secret:${1:name}}"' }]);
+    }
+    // No other setting has either word.
+    for (const [id, entry] of Object.entries(properties)) if (!secrets.some(([secret]) => secret === id)) expect(entry, id).not.toHaveProperty("patternErrorMessage");
+  });
+
   it("keeps a setting's earlier name, marked as one to rename", () => {
     const list = {
       "paint.width": { section: "planning", title: "Width", description: "How wide.", schema: z.number().int().optional(), was: ["paint.size"] },

@@ -11,6 +11,7 @@ import { openSecret, sealSecret, type SettingsKeys } from "./secrets";
 import { seedSampleData } from "./seed";
 import {
   importMapping,
+  listSecrets,
   readMapping,
   readMappingFound,
   readMe,
@@ -26,6 +27,8 @@ import {
   readSettingsView,
   readToolAccess,
   removeConnection,
+  removeNamedSecret,
+  saveNamedSecret,
   saveAdoConnection,
   saveAdoMapping,
   saveJiraConnection,
@@ -68,6 +71,74 @@ describe("sealing", () => {
 
   it("seals the same value differently each time", () => {
     expect(sealSecret(keys.settings!, "jira.read", "token-1")).not.toEqual(sealSecret(keys.settings!, "jira.read", "token-1"));
+  });
+});
+
+describe("secrets by name", () => {
+  const at = new Date("2026-12-11T10:00:00Z");
+
+  it("are none until one is saved", async () => {
+    expect(await listSecrets(db())).toEqual([]);
+  });
+
+  it("are listed by name with what they're for and when they were saved, never with their value", async () => {
+    await saveNamedSecret(db(), keys, { name: "my-token", use: "read", value: "a-secret-value" }, at);
+    await saveNamedSecret(db(), keys, { name: "apply.token", use: "write", value: "another-secret-value" }, at);
+    const listed = await listSecrets(db());
+    expect(listed).toEqual([
+      { name: "apply.token", use: "write", savedAt: "2026-12-11T10:00:00.000Z" },
+      { name: "my-token", use: "read", savedAt: "2026-12-11T10:00:00.000Z" },
+    ]);
+    const stored = JSON.stringify(await db().select().from(appSecrets));
+    expect(stored).not.toContain("a-secret-value");
+    expect(stored).not.toContain("another-secret-value");
+  });
+
+  it("seal one for changing with the key the jobs are never handed", async () => {
+    await saveNamedSecret(db(), keys, { name: "apply.token", use: "write", value: "write-me" }, at);
+    const [row] = await db().select().from(appSecrets);
+    expect(row?.key).toBe("write");
+    expect(openSecret(keys.write!, "apply.token", row!)).toBe("write-me");
+    expect(openSecret(keys.settings!, "apply.token", row!)).toBeUndefined();
+  });
+
+  it("are the same secrets the forms save: a read token saved by its name is the one the sync reads with", async () => {
+    await saveJiraConnection(db(), keys, jira, at);
+    await saveNamedSecret(db(), keys, { name: "jira.read", use: "read", value: "saved-on-the-secrets-page" }, at);
+    expect((await readToolAccess(db(), keys, "read")).jira?.token).toBe("saved-on-the-secrets-page");
+    expect((await readSettingsView(db(), keys, { sampleData: false })).jira).toMatchObject({ readToken: true, writeToken: false });
+  });
+
+  it("never serve the other use: a write token saved for reading isn't changed with, and it says what to do", async () => {
+    await saveJiraConnection(db(), keys, { ...jira, readToken: "read-1" }, at);
+    await saveNamedSecret(db(), keys, { name: "jira.write", use: "read", value: "sealed-with-the-jobs-key" }, at);
+    const access = await readToolAccess(db(), keys, "write");
+    expect(JSON.stringify(access)).not.toContain("sealed-with-the-jobs-key");
+    expect(JSON.stringify(access)).toContain("is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing.");
+  });
+
+  it("replace what's there under the name, and count as a change of the settings", async () => {
+    const before = await readSettingsRevision(db());
+    await saveNamedSecret(db(), keys, { name: "my-token", use: "read", value: "first" }, at);
+    await saveNamedSecret(db(), keys, { name: "my-token", use: "write", value: "second" }, new Date("2026-12-12T10:00:00Z"));
+    expect(await listSecrets(db())).toEqual([{ name: "my-token", use: "write", savedAt: "2026-12-12T10:00:00.000Z" }]);
+    expect(await readSettingsRevision(db())).toBe(before + 2);
+  });
+
+  it("go when they're removed, which says whether there was one", async () => {
+    await saveNamedSecret(db(), keys, { name: "my-token", use: "read", value: "first" }, at);
+    const before = await readSettingsRevision(db());
+    expect(await removeNamedSecret(db(), "my-token", at)).toBe(true);
+    expect(await removeNamedSecret(db(), "my-token", at)).toBe(false);
+    expect(await listSecrets(db())).toEqual([]);
+    expect(await readSettingsRevision(db())).toBe(before + 1);
+  });
+
+  it("aren't saved without the key their use needs", async () => {
+    await expect(saveNamedSecret(db(), { settings: keys.settings! }, { name: "apply.token", use: "write", value: "write-me" }, at)).rejects.toThrow(
+      "The secret apply.token can't be saved: this part of sluis has no key to seal it with. Start sluis again, and save once more. Nothing was saved.",
+    );
+    expect(await listSecrets(db())).toEqual([]);
   });
 });
 

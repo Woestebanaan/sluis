@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "sluis settings",
-  "description": "What sluis reads, asks and does on its own, except its tokens and keys: those are saved in the app and are never in this file. Only what differs from the defaults needs a line. A line sluis can't use is said on its Settings page, and the rest of the file still counts.",
+  "description": "What sluis reads, asks and does on its own, except its tokens and keys: those are saved in the app, on Settings under Secrets, and this file only names one, as ${secret:name}. Only what differs from the defaults needs a line. A line sluis can't use is said on its Settings page, and the rest of the file still counts.",
   "type": "object",
   "allowComments": true,
   "allowTrailingCommas": true,
@@ -12,7 +12,7 @@
     },
     "jira.address": {
       "title": "Jira's address",
-      "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, never in this file.",
+      "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
       "type": "string",
       "pattern": "^https:\\/\\/\\S+$",
       "examples": [
@@ -43,6 +43,36 @@
         ]
       ]
     },
+    "jira.readToken": {
+      "title": "Jira: read token",
+      "description": "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+      "default": "${secret:jira.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "jira.writeToken": {
+      "title": "Jira: write token",
+      "description": "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
+      "default": "${secret:jira.write}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
     "jira.me": {
       "title": "This is me, in Jira",
       "description": "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
@@ -51,7 +81,7 @@
     },
     "azureDevOps.organization": {
       "title": "Azure DevOps organization",
-      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, never in this file.",
+      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
       "type": "string",
       "pattern": "^[^\\s/:]+$",
       "examples": [
@@ -71,6 +101,36 @@
         [
           "Webshop"
         ]
+      ]
+    },
+    "azureDevOps.readToken": {
+      "title": "Azure DevOps: read token",
+      "description": "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+      "default": "${secret:azure-devops.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "azureDevOps.writeToken": {
+      "title": "Azure DevOps: write token",
+      "description": "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
+      "default": "${secret:azure-devops.write}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
       ]
     },
     "azureDevOps.me": {
@@ -323,7 +383,7 @@
     },
     "ai.chat.address": {
       "title": "Chat model: address",
-      "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, never in this file.",
+      "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
       "type": "string",
       "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
       "examples": [
@@ -335,6 +395,21 @@
       "description": "The chat model, as its server names it.",
       "type": "string",
       "minLength": 1
+    },
+    "ai.chat.key": {
+      "title": "Chat model: key",
+      "description": "The secret that holds the chat model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
+      "default": "${secret:chat.key}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
     },
     "ai.chat.effort": {
       "title": "Agent effort",
@@ -361,6 +436,21 @@
       "description": "The embeddings model, as its server names it.",
       "type": "string",
       "minLength": 1
+    },
+    "ai.embeddings.key": {
+      "title": "Embeddings model: key",
+      "description": "The secret that holds the embeddings model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
+      "default": "${secret:embeddings.key}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
     },
     "duplicates.enabled": {
       "title": "Duplicate detection",

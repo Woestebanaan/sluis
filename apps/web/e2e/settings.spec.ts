@@ -312,11 +312,12 @@ test.describe("the mapping on the Settings page", () => {
 test.describe("the Settings page's sections", () => {
   test("are listed beside the page, one showing at a time, Connections first, with the section in the address", async ({ page }) => {
     await page.goto("/settings");
-    await expect(sections(page).getByRole("link")).toHaveText(["Connections", "Mapping", "AI", "Planning", "Notifications", "Background jobs", "About"]);
+    await expect(sections(page).getByRole("link")).toHaveText(["Connections", "Secrets", "Mapping", "AI", "Planning", "Notifications", "Background jobs", "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
 
     for (const [link, region, address] of [
+      ["Secrets", "Secrets", /\/settings\?section=secrets$/],
       ["Mapping", "Mapping", /\/settings\?section=mapping$/],
       ["AI", "AI", /\/settings\?section=ai$/],
       ["Planning", "Planning", /\/settings\?section=planning$/],

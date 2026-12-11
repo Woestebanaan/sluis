@@ -15,13 +15,15 @@
  * - A setting that gets a new name keeps the old one in `was`: the file is still read by it, and
  *   says so. The file has no version number; each setting carries its own history.
  * - No setting holds a token or a key (CLAUDE.md, hard rule 7): those stay sealed in the
- *   database, and a line that looks like one is refused where the file is read.
+ *   database. A setting that needs one names it, `${secret:name}` (secrets.ts), and takes nothing
+ *   else; any other line that looks like a token is refused where the file is read.
  */
 import { z } from "zod";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { adoMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
 import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
+import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
 
 /** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
@@ -49,6 +51,11 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
    * in the app's own window isn't to be used until I've said so there (hard rule 1).
    */
   restricted?: true;
+  /**
+   * Its value names a secret, `${secret:name}`, of this use: "read" for what the sync and the
+   * models open, "write" for what only an Apply may.
+   */
+  secret?: SecretUse;
   /** The ids it had before. The file is still read by them. */
   was?: readonly string[];
   /** A value or two, for the schema and for an empty field. */
@@ -78,7 +85,7 @@ export const SETTINGS = {
     section: "connections",
     title: "Jira's address",
     description:
-      "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, never in this file.",
+      "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
     schema: jiraConnectionSchema.shape.baseUrl.optional(),
     follows: "connections",
     restricted: true,
@@ -100,6 +107,24 @@ export const SETTINGS = {
     follows: "connections",
     examples: [["SHOP", "OPS"]],
   }),
+  "jira.readToken": setting({
+    section: "connections",
+    title: "Jira: read token",
+    description: "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+    schema: secretReferenceSchema.default(secretReference("jira.read")),
+    follows: "connections",
+    restricted: true,
+    secret: "read",
+  }),
+  "jira.writeToken": setting({
+    section: "connections",
+    title: "Jira: write token",
+    description: "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
+    schema: secretReferenceSchema.default(secretReference("jira.write")),
+    follows: "connections",
+    restricted: true,
+    secret: "write",
+  }),
   "jira.me": setting({
     section: "connections",
     title: "This is me, in Jira",
@@ -109,7 +134,7 @@ export const SETTINGS = {
   "azureDevOps.organization": setting({
     section: "connections",
     title: "Azure DevOps organization",
-    description: "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, never in this file.",
+    description: "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
     schema: adoConnectionSchema.shape.org.optional(),
     follows: "connections",
     restricted: true,
@@ -122,6 +147,24 @@ export const SETTINGS = {
     schema: adoConnectionSchema.shape.projects.optional(),
     follows: "connections",
     examples: [["Webshop"]],
+  }),
+  "azureDevOps.readToken": setting({
+    section: "connections",
+    title: "Azure DevOps: read token",
+    description: "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+    schema: secretReferenceSchema.default(secretReference("azure-devops.read")),
+    follows: "connections",
+    restricted: true,
+    secret: "read",
+  }),
+  "azureDevOps.writeToken": setting({
+    section: "connections",
+    title: "Azure DevOps: write token",
+    description: "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
+    schema: secretReferenceSchema.default(secretReference("azure-devops.write")),
+    follows: "connections",
+    restricted: true,
+    secret: "write",
   }),
   "azureDevOps.me": setting({
     section: "connections",
@@ -272,7 +315,7 @@ export const SETTINGS = {
     section: "ai",
     title: "Chat model: address",
     description:
-      "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, never in this file.",
+      "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
     schema: chatModel.baseUrl.optional(),
     follows: "ai",
     restricted: true,
@@ -284,6 +327,15 @@ export const SETTINGS = {
     description: "The chat model, as its server names it.",
     schema: chatModel.model.optional(),
     follows: "ai",
+  }),
+  "ai.chat.key": setting({
+    section: "ai",
+    title: "Chat model: key",
+    description: "The secret that holds the chat model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
+    schema: secretReferenceSchema.default(secretReference("chat.key")),
+    follows: "ai",
+    restricted: true,
+    secret: "read",
   }),
   "ai.chat.effort": setting({
     section: "ai",
@@ -308,6 +360,15 @@ export const SETTINGS = {
     description: "The embeddings model, as its server names it.",
     schema: embeddingsModel.model.optional(),
     follows: "ai",
+  }),
+  "ai.embeddings.key": setting({
+    section: "ai",
+    title: "Embeddings model: key",
+    description: "The secret that holds the embeddings model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
+    schema: secretReferenceSchema.default(secretReference("embeddings.key")),
+    follows: "ai",
+    restricted: true,
+    secret: "read",
   }),
   "duplicates.enabled": setting({
     section: "ai",

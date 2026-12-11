@@ -79,6 +79,7 @@ import {
   type JobSchedules,
   type JobsOverview,
   type RunnableJob,
+  secretsViewSchema,
   settingsViewSchema,
   resetStatusSchema,
   type ResetRequest,
@@ -97,6 +98,8 @@ import {
   type ModelEffortsInput,
   type ModelList,
   type ModelListInput,
+  type SecretInput,
+  type SecretsView,
   type SettingsView,
   type Source,
 } from "@planner/core";
@@ -199,6 +202,10 @@ export const api = {
   saveAdoMapping: (mapping: AdoMappingInput): Promise<SettingsView> => request("/api/settings/mapping/azure-devops", settingsViewSchema, postJson(mapping, "PUT")),
   // Who I am in a tool: a person the sync has seen, or null to go by the read token's owner.
   saveMe: (me: MeInput): Promise<SettingsView> => request("/api/settings/me", settingsViewSchema, postJson(me, "PUT")),
+  /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
+  secrets: (): Promise<SecretsView> => request("/api/secrets", secretsViewSchema),
+  saveSecret: ({ name, ...secret }: SecretInput & { name: string }): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(secret, "PUT")),
+  removeSecret: (name: string): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, { method: "DELETE" }),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
   /** Settings, Notifications (M27, step 8): which kinds show, and a comment's first words. Once for the app. */

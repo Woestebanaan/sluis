@@ -83,8 +83,8 @@ describe("the internal port's route table", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", apiKey: "llama-key" } });
 
-      // No route of this port answers with a connection or a token, whatever is asked.
-      for (const path of ["/internal/settings", "/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings"]) {
+      // No route of this port answers with a connection, a token or the list of secrets, whatever is asked.
+      for (const path of ["/internal/settings", "/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings", "/internal/secrets", "/internal/secrets/jira.read", "/api/secrets", "/api/secrets/jira.read"]) {
         expect((await internal.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status).toBe(404);
       }
       const everything = await Promise.all(["/internal/meta", "/internal/settings/model", "/internal/tags", "/internal/drafts"].map(async (path) => (await internal.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));

@@ -11,6 +11,10 @@
  * readModelAccess and readAgentModel, which the services call for their own use. The api's
  * settings routes get readSettingsView, which says only whether each one is saved.
  *
+ * A secret has a name (PLAN.md milestone 28): the six the forms save have the names a setting
+ * names to start with ("jira.read", "chat.key"), and Settings › Secrets saves any other the same
+ * way (listSecrets, saveNamedSecret, removeNamedSecret), sealed with the key its use has.
+ *
  * Every change adds one to "settings-revision", so a running process can tell cheaply whether
  * what it built from the settings (readers, writers, model clients) is still right.
  */
@@ -19,6 +23,7 @@ import {
   fillMapping,
   jiraConnectionSchema,
   keyOfSecret,
+  keyOfUse,
   MAPPING_PART,
   mappingFoundSchema,
   modelEffortsFoundSchema,
@@ -36,6 +41,7 @@ import {
   SOURCE_LABELS,
   sourceSchema,
   tokenSecret,
+  useOfKey,
   type AdoConnection,
   type AdoMapping,
   type AgentModel,
@@ -49,7 +55,9 @@ import {
   type MeByTool,
   type ModelAccess,
   type ModelEffortsFound,
+  type SavedSecret,
   type SecretName,
+  type SecretUse,
   type SettingsView,
   type Source,
   type TokenInput,
@@ -269,6 +277,13 @@ async function openSecrets(db: Db, keys: SettingsKeys, names: readonly { name: S
     const row = rows.find((candidate) => candidate.name === name);
     if (!row) continue;
     const keyName = keyOfSecret(name);
+    // Saved on Settings › Secrets for the other use: a token to change with is taken only from
+    // a secret sealed with the key the jobs don't have, and one to read with only from the other.
+    if (row.key !== keyName) {
+      const [needed, saved] = keyName === "write" ? ["changing", "reading"] : ["reading", "changing"];
+      opened.set(name, { problem: `${what} is saved for ${saved}, and it's needed for ${needed}. Save it again in Settings, under Secrets, for ${needed}.` });
+      continue;
+    }
     const key = keys[keyName];
     if (!key) {
       opened.set(name, { problem: `${what} is saved, but this part of sluis has no key to open it.` });
@@ -278,6 +293,46 @@ async function openSecrets(db: Db, keys: SettingsKeys, names: readonly { name: S
     opened.set(name, value === undefined ? { problem: `${what} was sealed with another key than this data folder's, so it can't be opened. Save it again in ${where}.` } : { value });
   }
   return opened;
+}
+
+// ---------------------------------------------------------------------------
+// Secrets by name, for Settings › Secrets
+// ---------------------------------------------------------------------------
+
+/** Every saved secret: its name, what it's for and when it was saved. Never its value. */
+export async function listSecrets(db: Db): Promise<SavedSecret[]> {
+  const rows = await db.select({ name: appSecrets.name, key: appSecrets.key, updatedAt: appSecrets.updatedAt }).from(appSecrets).orderBy(appSecrets.name);
+  return rows.map((row) => ({ name: row.name, use: useOfKey(row.key), savedAt: row.updatedAt.toISOString() }));
+}
+
+/**
+ * Saves a secret under its name, sealed with the key its use has: one for changing with the key
+ * the jobs are never handed. One that's there under the name is replaced, whatever it was for.
+ */
+export async function saveNamedSecret(db: Db, keys: SettingsKeys, input: { name: string; use: SecretUse; value: string }, now: Date): Promise<void> {
+  const keyName = keyOfUse(input.use);
+  const key = keys[keyName];
+  if (!key) {
+    throw new SettingsError(`The secret ${input.name} can't be saved: this part of sluis has no key to seal it with. Start sluis again, and save once more. Nothing was saved.`);
+  }
+  const box = sealSecret(key, input.name, input.value);
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(appSecrets)
+      .values({ name: input.name, key: keyName, ...box, updatedAt: now })
+      .onConflictDoUpdate({ target: appSecrets.name, set: { key: keyName, ...box, updatedAt: now } });
+    await changed(tx, now);
+  });
+}
+
+/** Takes a secret away. Says whether there was one. */
+export async function removeNamedSecret(db: Db, name: string, now: Date): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.delete(appSecrets).where(eq(appSecrets.name, name)).returning({ name: appSecrets.name });
+    if (rows.length === 0) return false;
+    await changed(tx, now);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
  * The drafts panel's routes, which change only this app's drafts, are in drafts-routes.ts, the
  * files I add before a draft sends them in attachment-routes.ts, the chat panel's stored
  * conversations in chat-routes.ts, and the settings page's background jobs (their schedules, Run now, and how each run went) in job-routes.ts,
- * its connections and models in settings-routes.ts, which notifications show in
+ * its connections and models in settings-routes.ts, its secrets by name in secrets-routes.ts, which notifications show in
  * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
  */
 import { ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type TagsInUse } from "@planner/core";
@@ -55,6 +55,7 @@ import { SyncUnavailableError, type JobControl, type NotificationQueue, type Sca
 import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
+import { registerSecretRoutes } from "./secrets-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
 
 export interface AppDeps {
@@ -232,6 +233,7 @@ export function createPublicApp(deps: AppDeps): Hono {
 
   registerJobRoutes(app, { db: deps.db, jobs: deps.jobs, timeZone: deps.env.timeZone ?? "UTC", duplicates: duplicatesOn });
   registerSettingsRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, sampleData: deps.settings?.sampleData ?? false, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}), ...(deps.settings?.send ? { send: deps.settings.send } : {}) });
+  registerSecretRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}) });
   registerNotificationRoutes(app, { db: deps.db, notifications: deps.notifications });
   registerResetRoutes(app, deps.reset);
   registerApplyRoutes(app, deps.applier);

@@ -78,16 +78,47 @@ describe("the settings store, opened", () => {
   });
 
   it("says what's wrong in the file with its line, and uses the rest", async () => {
-    await save('{\n  "sync.changes.everyMinutes": 7,\n  "planning.dayz": "working",\n  "jira.readToken": "abc",\n  "ai.enabled": true\n}\n');
+    await save('{\n  "sync.changes.everyMinutes": 7,\n  "planning.dayz": "working",\n  "jira.password": "abc",\n  "ai.enabled": true\n}\n');
     const { values, problems } = (await open()).state();
     expect(values).toMatchObject({ "sync.changes.everyMinutes": 2, "planning.days": "calendar", "ai.enabled": true });
     expect(problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([
       ["invalid", "sync.changes.everyMinutes", 2],
       ["unknown", "planning.dayz", 3],
-      ["secret", "jira.readToken", 4],
+      ["secret", "jira.password", 4],
     ]);
     expect(problems[0]?.message).toMatch(/Until that's fixed, the default counts\.$/);
     expect(JSON.stringify(problems)).not.toContain("abc");
+  });
+
+  it("takes the name of a secret where a setting needs one, and never a token", async () => {
+    await save('{\n  "jira.readToken": "${secret:work-jira}",\n  "jira.writeToken": "ATATT3xFfGF0-pasted-by-mistake"\n}\n');
+    const store = await open();
+    const { values, from, problems } = store.state();
+    // The name counts; the pasted token doesn't, and the setting goes by the secret it names to start with.
+    expect(values).toMatchObject({ "jira.readToken": "${secret:work-jira}", "jira.writeToken": "${secret:jira.write}" });
+    expect(from).toMatchObject({ "jira.readToken": "file", "jira.writeToken": "default" });
+    expect(problems).toEqual([
+      {
+        kind: "secret",
+        id: "jira.writeToken",
+        line: 3,
+        message: "jira.writeToken: Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file. Until that's fixed, the default counts.",
+      },
+    ]);
+
+    // Nor does sluis write one there itself: the change is refused whole, and the file stays as it was.
+    const before = await fileText();
+    const refused = await store.change({ set: { "ai.enabled": true, "ai.chat.key": "sk-pasted-by-mistake" } }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(SettingsFileError);
+    expect(JSON.stringify((refused as SettingsFileError).problems)).not.toContain("sk-pasted-by-mistake");
+    expect((refused as SettingsFileError).problems.join(" ")).toContain("Name a secret from Settings, under Secrets, as ${secret:name}.");
+    expect(await fileText()).toBe(before);
+
+    await store.change({ set: { "ai.chat.key": "${secret:llama}" } });
+    expect(await fileText()).toContain('"ai.chat.key": "${secret:llama}"');
+    // Naming the one it names to start with needs no line.
+    await store.change({ set: { "ai.chat.key": "${secret:chat.key}" } });
+    expect(await fileText()).not.toContain("ai.chat.key");
   });
 
   it("goes by its defaults for a file with a mistake in it, and says so", async () => {

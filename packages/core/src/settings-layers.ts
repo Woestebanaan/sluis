@@ -8,6 +8,7 @@
  * said, with what counts instead; a line that's no setting is said and left alone. A problem
  * names the line's id and never its value: something pasted in the wrong place may be a token.
  */
+import { secretNameOf, type SecretUsage } from "./secrets";
 import type { Setting, SettingEffect, SettingList, ValuesOf } from "./settings-list";
 
 export type SettingLayer = "default" | "found" | "file";
@@ -15,8 +16,9 @@ export type SettingLayer = "default" | "found" | "file";
 export interface SettingsProblem {
   /**
    * "syntax": the file can't be read at all. "invalid": a value doesn't pass its check.
-   * "unknown": no setting has this id. "secret": it looks like a token, which the file never
-   * holds. "renamed": the setting has another id now. "twice": the id is in the file twice.
+   * "unknown": no setting has this id. "secret": it looks like a token, or it's something else
+   * than a secret's name where one belongs; the file never holds a token itself. "renamed": the
+   * setting has another id now. "twice": the id is in the file twice.
    */
   kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice";
   /** The id as the file has it. None when it's about the file as a whole. */
@@ -44,7 +46,10 @@ export interface ResolvedSettings<List extends SettingList> {
 /** Lines of the file that are about the file, not settings. */
 const FILE_KEYS = new Set(["$schema"]);
 
-/** An id that reads like a token, a key or a password. No setting may have one, and the file is told so. */
+/**
+ * An id that reads like a token, a key or a password. A setting with one takes only a secret's
+ * name (`secret` in the list); any other such line in the file is refused.
+ */
 export const looksSecret = (id: string): boolean => /token|secret|passw|credential|api[-_.]?key|\.key$/i.test(id);
 
 const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`);
@@ -120,7 +125,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     const parsed = setting.schema.safeParse(file[key]);
     if (!parsed.success) {
       const instead = values[id] === undefined ? "Until that's fixed, it counts as not set." : stillCounts[from[id]];
-      problems.push({ kind: "invalid", id: key, message: `${key}: ${complaints(parsed.error.issues)} ${instead}` });
+      problems.push({ kind: setting.secret ? "secret" : "invalid", id: key, message: `${key}: ${complaints(parsed.error.issues)} ${instead}` });
     } else if (parsed.data !== undefined) {
       [values[id], from[id]] = [parsed.data, "file"];
     }
@@ -132,7 +137,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
       problems.push({
         kind: "secret",
         id: key,
-        message: `${key} looks like a token or a key. Those are never read from settings.json: take it out of the file, and save it in Settings, where it's kept encrypted.`,
+        message: `${key} looks like a token or a key. Those are never read from settings.json: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as \${secret:name}.`,
       });
     } else {
       problems.push({ kind: "unknown", id: key, message: `${key} isn't a setting sluis knows, so it does nothing. Check its spelling, or take it out.` });
@@ -150,4 +155,12 @@ export function changedSettings<List extends SettingList>(list: List, before: Va
 /** What has to follow a change of these settings, each once. */
 export function effectsOf(list: SettingList, ids: readonly string[]): SettingEffect[] {
   return [...new Set(ids.flatMap((id) => (Object.hasOwn(list, id) ? (list[id]?.follows ?? []) : [])))];
+}
+
+/** Which secret each setting that takes one names, with the use it needs of it, in the list's order. */
+export function secretsUsed<List extends SettingList>(list: List, values: ValuesOf<List>): SecretUsage[] {
+  return Object.entries<Setting>(list).flatMap(([id, setting]) => {
+    const name = setting.secret ? secretNameOf((values as Record<string, unknown>)[id]) : undefined;
+    return setting.secret && name !== undefined ? [{ name, id, title: setting.title, use: setting.secret }] : [];
+  });
 }

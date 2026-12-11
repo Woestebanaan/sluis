@@ -1430,8 +1430,9 @@ the work items on screen.
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
   the bottom of the menu or Settings in the command menu. Its sections are a list down the left
   side, one showing at a time, with the section in the address (`?section=ai`): Connections,
-  Mapping and AI (M24) come first, then Planning, Background jobs and About, and Reset last
-  (M26). Its Background jobs (section 12) list the jobs with Run now and their schedules; its
+  Secrets (M28: the tokens and keys by name), Mapping and AI (M24) come first, then Planning,
+  Background jobs and About, and Reset last (M26). A search above them finds a setting by a
+  word of its title, id or description, and shows where it's set (M28). Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
   when it was built, baked in by `vite.config.ts` from git.
 - **Stop** in the agent sends `POST /agent/chat/stop` before it closes the stream, since a turn
@@ -1603,7 +1604,9 @@ Still open:
       Mac and Linux (9f).
 - [ ] M28: settings in a `settings.json` (below; issue #8), on the branch `settings-json`: the
       list of settings, the file's schema and the store that reads, watches and writes it are
-      built and tested (2026-12-11). Nothing uses them yet: open are the api's routes on the
+      built and tested (2026-12-11). In use already: Settings has a Secrets section, where every
+      token and key has a name that a setting names as `${secret:name}`, and a search over the
+      list of settings. The file itself isn't followed yet: open are the api's routes on the
       store, what follows a change, moving today's settings over, the page, and holding back a
       restricted setting changed outside the app.
 
@@ -3071,8 +3074,9 @@ I've moved to the app.
 Proposed in issue #8 on 2026-12-11 ("improve and rewrite the settingspage (and architecture) like
 a settings.json (except the secrets ofcourse) similar to vscode"), and started the same day ("can
 you start a new branch and start implementing it? Think about a good json schema that is
-extensible for future features"). On the branch `settings-json`. **Nothing of it is in use yet**:
-until the open boxes below are done, settings are kept and changed as M24 left them.
+extensible for future features"). On the branch `settings-json`. **The file isn't in use yet**:
+until the open boxes below are done, settings are kept and changed as M24 left them. What is in
+use: the Secrets section and the search, both on the Settings page (the two boxes for them below).
 
 What it's for: every setting that isn't a secret is a line in one file, `settings.json` in the
 data folder, which holds only what differs from the defaults, can be read, edited, copied and
@@ -3080,15 +3084,23 @@ compared, and is followed while the app runs. Each setting is declared once, and
 schema, the checks, the defaults and the page come from that one list. Tokens and keys stay
 sealed in `app_secrets` and are entered only in the app's own window (hard rule 7, unchanged).
 
+**Secrets have names, and a setting names the one it uses** (asked 2026-12-11: "can you make a
+specific page for secrets then reference them in the settings json using ${variables} similar
+like vscode"; this replaces the issue's "tokens and keys keep their fields in place"). Every
+token and key is a secret with a name, saved on Settings › Secrets. A setting that needs one
+holds only `${secret:name}`: `"jira.readToken": "${secret:jira.read}"`. So the file says which
+token goes where, can be copied to another machine or shown to someone, and never holds a
+token. `${kind:name}` leaves room for other kinds of variable; `secret` is the only one.
+
 The issue's open questions, **each taken as the issue proposed, for me to confirm**: flat ids
 (`"ai.chat.model"`), as VS Code has them; what sluis finds in a tool stays a layer below the
 file, so only a choice made in the window ever writes the file; the day a token runs out stays
-with the token; a restricted setting changed outside the app waits for a yes in the window; the
+with the token (with the secret, once "a secret's own day" below is done); a restricted setting changed outside the app waits for a yes in the window; the
 shell's `updates.json` stays as it is for now. Still to answer: a Save button per card or a save
 per change, and whether the editor in the app comes with the first version.
 
-- [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 41 settings
-  in six of the page's sections, each with an id, a title, a description, its check, what has
+- [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 47 settings
+  (41, and the six that name a secret) in six of the page's sections, each with an id, a title, a description, its check, what has
   to follow a change (`follows`: the connections, the mapping, AI, the schedules) and, for the
   ones that decide where a token is sent or what an Apply writes, `restricted`. The checks and
   their sentences are the forms' own (`settings.ts`, `mapping.ts`, `jobs.ts`), not a second set.
@@ -3104,7 +3116,8 @@ per change, and whether the editor in the app comes with the first version.
   - A setting that gets a new name keeps the old one in `was`: the file is still read by it and
     says so, the schema marks it as one to rename, and the next write from the app renames it.
     The file has no version number; each setting carries its own history.
-  - No id may read like a token or a key (a test), and a line in the file that does is refused
+  - An id may read like a token or a key only if the setting takes nothing but a secret's name
+    (`secret` in the list; a test holds both ways). Any other such line in the file is refused
     with where a token belongs, without its value being repeated anywhere.
 - [x] **The layers** (`packages/core/src/settings-layers.ts`): the default, then what sluis
   found in a tool, then the file; the highest that has a value counts, and each value says
@@ -3119,6 +3132,11 @@ per change, and whether the editor in the app comes with the first version.
   no setting flagged. `allowComments`, `allowTrailingCommas`, `enumDescriptions` and
   `deprecationMessage` are VS Code's words, ignored elsewhere. A check written in code (a time
   zone that exists) isn't in a schema, so the schema allows a little more than sluis takes.
+  A setting that names a secret takes only `${secret:name}` (a `pattern`), says so in words
+  under a token typed there (`patternErrorMessage`), and offers `"${secret:name}"` with the
+  cursor on the name (`defaultSnippets`); both read as the JSON language service reads them
+  (`docs/notes/settings-json-schema.md`). The saved names can't be offered: they're in the
+  database, and the schema is the same file for everyone.
 - [x] **The store** (`packages/settings`, a new package; jsonc-parser 3.3.1, MIT): reads
   `settings.json` (JSON with comments, a comma after the last line allowed), watches it (the
   folder, and a look at the file every two seconds for what a watch misses) and tells whoever
@@ -3132,18 +3150,69 @@ per change, and whether the editor in the app comes with the first version.
   are done here). It writes `settings.schema.json` beside the file, and a new file's first
   line points at it. The agent's code may not import the package (`.dependency-cruiser.cjs`,
   `agent-no-settings-file`).
+- [x] **Secrets by name, and the settings that name them** (`packages/core/src/secrets.ts`,
+  2026-12-11). A name is letters, digits, dots, dashes and underscores, at most 64. A reference
+  is the whole value, `${secret:name}`, and nothing else passes: not a token, not a reference
+  inside other text, not another kind of variable. Six settings take one: `jira.readToken`,
+  `jira.writeToken`, `azureDevOps.readToken`, `azureDevOps.writeToken`, `ai.chat.key` and
+  `ai.embeddings.key`, all `restricted` (which token goes to which address). Each names to
+  start with the secret the forms have saved since M24 (`jira.read`, `jira.write`,
+  `azure-devops.read`, `azure-devops.write`, `chat.key`, `embeddings.key`), so what's saved
+  today needs no line in the file and no migration.
+  - **A secret is for reading or for changing**, chosen when it's saved, and that decides the
+    key it's sealed with: one for changing with the key the background jobs are never handed
+    (hard rule 2). A setting says which use it needs (`secret: "read" | "write"`), and a write
+    token is taken only from a secret saved for changing: the api refuses to save a secret for
+    the other use than a setting that names it needs, and the readers of the six
+    (`openSecrets` in `packages/db/src/settings.ts`) refuse one whose row says the other key,
+    with what to do. So no line in the file and no save on the page can put a write token
+    where a job can open it.
+  - A token written where a name belongs is refused where the file is read and where the app
+    would write it (the store's `change`), as a problem of the kind "secret", and its value is
+    in no message.
+  - **Not yet:** the app doesn't follow a name other than the six, because it doesn't read
+    the file yet ("the api on the store" below). A secret saved under another name is kept and
+    listed, and nothing uses it.
+- [x] **Settings › Secrets** (`apps/api/src/secrets-routes.ts`,
+  `apps/web/src/components/secret-settings.tsx`, 2026-12-11): `GET /api/secrets` lists every
+  saved secret, and every name a setting uses that has nothing saved yet, each with what it's
+  for, when it was saved and which settings use it; `PUT /api/secrets/:name` saves one, `DELETE`
+  takes one away. A value goes in and is never in an answer; the public port only, so the
+  agent can't see, save or remove one (the internal port's test asks). After a change,
+  whatever the settings that name it would have follow follows (the connections, the models),
+  and every window hears `settings.changed`. The page: the list with Add, Replace and Remove
+  (which asks first, and says which setting has none after), each with the `${secret:…}` a
+  setting names it by, and "A new secret" for a name of my own, with what it's for. The
+  connections' and AI's forms keep their token fields for now and save the same secrets.
+- [x] **Search** ("also make settings searchable", 2026-12-11;
+  `packages/core/src/settings-search.ts`, `settings-page.tsx`): a field above the sections
+  looks in every setting's title, id and description, and in what each value of a choice
+  means; every word has to be there, and a word in the title counts before one in the id,
+  before one in the description. An id is found whole (`sync.full.at`) or by its parts
+  ("every minutes"). The sections are found too, by their own names and by a few words for
+  what they hold that isn't in the list (About: version, updates). What's found shows in
+  place of the section, each a link to the section it's set in (under Secrets for a setting
+  that names one); Escape, the cross or picking a section ends the search. **Not yet:** a
+  result opens its section, not the one field in it; that comes when the page's rows are made
+  from the list.
 - [ ] **The api on the store**: `GET /api/settings` (each value, where it's from, the file's
-  problems) and `PATCH /api/settings` on the public port; the secrets' own routes, which say
-  only whether one is saved; the many `PUT` routes gone. The jobs get a store they can read
-  and not change.
+  problems) and `PATCH /api/settings` on the public port; the many `PUT` routes gone. The jobs
+  get a store they can read and not change. The readers take each token from the secret its
+  setting names (today: from the six names), still by the use the setting needs, and
+  `/api/secrets` says which settings use what from the store's values.
+- [ ] **A secret's own day**: the day a token runs out moves from the connection onto the
+  secret (a column on `app_secrets`), so Secrets shows and sets it and the daily check warns
+  by the secret's name.
 - [ ] **What follows a change**: readers, writers and model clients built again on the store's
   revision (`fromSettings` counts the database's today), the schedules, the notifications; what
   the worker finds (`mapping-found`, the token's owner) handed to the store as its middle layer.
 - [ ] **Moving over**: the first start writes `settings.json` from the `app_settings` rows,
   leaving out what equals a default; Planning's days come from the window once; the rows go a
   version later. Reset's parts take their ids out of the file; a factory reset takes the file.
-- [ ] **The page**: rows made from the list, search, a mark and a filter for what's changed,
-  Reset to default; Mapping's and the models' own editors on the store; Open settings.json.
+- [ ] **The page**: rows made from the list (the search then opens the one row), a mark and
+  a filter for what's changed, Reset to default; Mapping's and the models' own editors on the
+  store; a token's field in a form becomes a choice of secret, with Secrets one click away;
+  Open settings.json.
 - [ ] **Restricted settings**: one changed outside the app's window isn't used until I say so
   in the window.
 

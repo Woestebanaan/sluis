@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES } from "./jobs";
 import { NOTIFICATION_KINDS, notificationSettingsOf } from "./notifications";
-import { NO_AI } from "./settings";
-import { looksSecret, resolveSettings, sameValue } from "./settings-layers";
+import { keyOfUse } from "./secrets";
+import { keyOfSecret, NO_AI, SECRET_NAMES } from "./settings";
+import { looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import { SETTINGS, type Setting } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
@@ -18,8 +19,31 @@ describe("the list of settings", () => {
     for (const id of ids) expect(ids.filter((other) => other.startsWith(`${id}.`))).toEqual([]);
   });
 
-  it("has no setting that reads like a token or a key, now or under an earlier name", () => {
-    for (const [id, setting] of all) expect([id, ...(setting.was ?? [])].filter(looksSecret)).toEqual([]);
+  it("lets only a setting that names a secret read like a token or a key, and such a one takes nothing but a name", () => {
+    for (const [id, setting] of all) {
+      expect(looksSecret(id), id).toBe(setting.secret !== undefined);
+      if (!setting.secret) expect((setting.was ?? []).filter(looksSecret), id).toEqual([]);
+    }
+    for (const [id, setting] of all.filter(([, one]) => one.secret)) {
+      for (const token of ["ATATT3xFfGF0-a-token", "glpat-123", "${secret:}", "Bearer ${secret:jira.read}", "${env:JIRA_TOKEN}", 12, null]) {
+        expect(setting.schema.safeParse(token).success, `${id}: ${String(token)}`).toBe(false);
+      }
+      expect(setting.schema.parse("${secret:my-own_token.2}"), id).toBe("${secret:my-own_token.2}");
+    }
+  });
+
+  it("names each secret a setting uses to start with, a write token's as one for changing", () => {
+    expect(secretsUsed(SETTINGS, defaults)).toEqual([
+      { name: "jira.read", id: "jira.readToken", title: "Jira: read token", use: "read" },
+      { name: "jira.write", id: "jira.writeToken", title: "Jira: write token", use: "write" },
+      { name: "azure-devops.read", id: "azureDevOps.readToken", title: "Azure DevOps: read token", use: "read" },
+      { name: "azure-devops.write", id: "azureDevOps.writeToken", title: "Azure DevOps: write token", use: "write" },
+      { name: "chat.key", id: "ai.chat.key", title: "Chat model: key", use: "read" },
+      { name: "embeddings.key", id: "ai.embeddings.key", title: "Embeddings model: key", use: "read" },
+    ]);
+    // The names the forms have saved them under since M24, each sealed with the key its use has.
+    expect(secretsUsed(SETTINGS, defaults).map((usage) => usage.name).sort()).toEqual([...SECRET_NAMES].sort());
+    for (const usage of secretsUsed(SETTINGS, defaults)) expect(keyOfUse(usage.use), usage.name).toBe(keyOfSecret(usage.name as (typeof SECRET_NAMES)[number]));
   });
 
   it("never gives an earlier name to a setting that's still there", () => {
@@ -32,6 +56,12 @@ describe("the list of settings", () => {
 
   it("starts where sluis starts today", () => {
     expect(defaults).toEqual({
+      "jira.readToken": "${secret:jira.read}",
+      "jira.writeToken": "${secret:jira.write}",
+      "azureDevOps.readToken": "${secret:azure-devops.read}",
+      "azureDevOps.writeToken": "${secret:azure-devops.write}",
+      "ai.chat.key": "${secret:chat.key}",
+      "ai.embeddings.key": "${secret:embeddings.key}",
       "mapping.jira.rankField": "customfield_10019",
       "mapping.jira.kinds": {},
       "mapping.jira.priorities": {},
@@ -91,7 +121,11 @@ describe("the list of settings", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
+      "jira.readToken",
+      "jira.writeToken",
       "azureDevOps.organization",
+      "azureDevOps.readToken",
+      "azureDevOps.writeToken",
       "mapping.jira.storyPointsField",
       "mapping.jira.sprintField",
       "mapping.jira.rankField",
@@ -105,7 +139,9 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.endDateFields",
       "mapping.azureDevOps.timeZone",
       "ai.chat.address",
+      "ai.chat.key",
       "ai.embeddings.address",
+      "ai.embeddings.key",
     ]);
   });
 

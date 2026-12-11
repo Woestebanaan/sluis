@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { changedSettings, checkSetting, effectsOf, looksSecret, resolveSettings, sameValue } from "./settings-layers";
+import { secretReference, secretReferenceSchema } from "./secrets";
+import { changedSettings, checkSetting, effectsOf, looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import type { SettingList } from "./settings-list";
 
 /** A small list of its own, so the layers are tried apart from what sluis has today. */
@@ -25,13 +26,17 @@ const LIST = {
     follows: "ai",
   },
   "paint.note": { section: "planning", title: "Note", description: "A note, or null for none.", schema: z.string().nullable().optional() },
+  "paint.shopToken": { section: "planning", title: "Shop token", description: "The secret the shop is asked with.", schema: secretReferenceSchema.default(secretReference("shop")), secret: "read" },
+  "paint.orderToken": { section: "planning", title: "Order token", description: "The secret paint is ordered with.", schema: secretReferenceSchema.optional(), secret: "write" },
 } satisfies SettingList;
+
+const NO_PAINT = { "paint.color": "red", "paint.width": undefined, "paint.names": [], "paint.note": undefined, "paint.shopToken": "${secret:shop}", "paint.orderToken": undefined };
 
 describe("the layers of a setting", () => {
   it("gives the default when nothing sets it, and nothing for a setting without one", () => {
     const { values, from, problems } = resolveSettings(LIST, {});
-    expect(values).toEqual({ "paint.color": "red", "paint.width": undefined, "paint.names": [], "paint.note": undefined });
-    expect(from).toEqual({ "paint.color": "default", "paint.width": "default", "paint.names": "default", "paint.note": "default" });
+    expect(values).toEqual(NO_PAINT);
+    expect(new Set(Object.values(from))).toEqual(new Set(["default"]));
     expect(problems).toEqual([]);
   });
 
@@ -92,8 +97,34 @@ describe("the layers of a setting", () => {
       ["secret", "chat.key"],
       ["secret", "ai.chat.apiKey"],
     ]);
-    expect(problems[0]?.message).toMatch(/never read from settings\.json.*save it in Settings/);
+    expect(problems[0]?.message).toBe(
+      "jira.readToken looks like a token or a key. Those are never read from settings.json: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as ${secret:name}.",
+    );
+    expect(JSON.stringify(problems)).not.toMatch(/abc|def|ghi/);
     for (const id of ["paint.color", "mapping.jira.kinds", "sync.full.at"]) expect(looksSecret(id), id).toBe(false);
+  });
+
+  it("takes a secret's name where a setting needs a secret, and never the token itself", () => {
+    const named = resolveSettings(LIST, { file: { "paint.shopToken": "${secret:my-shop}", "paint.orderToken": "${secret:orders}" } });
+    expect(named.problems).toEqual([]);
+    expect(secretsUsed(LIST, named.values)).toEqual([
+      { name: "my-shop", id: "paint.shopToken", title: "Shop token", use: "read" },
+      { name: "orders", id: "paint.orderToken", title: "Order token", use: "write" },
+    ]);
+
+    const pasted = resolveSettings(LIST, { file: { "paint.shopToken": "sk-not-for-anyones-eyes", "paint.orderToken": "sk-not-for-anyones-eyes" } });
+    expect(pasted.values).toMatchObject({ "paint.shopToken": "${secret:shop}", "paint.orderToken": undefined });
+    expect(pasted.problems).toEqual([
+      {
+        kind: "secret",
+        id: "paint.shopToken",
+        message: "paint.shopToken: Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file. Until that's fixed, the default counts.",
+      },
+      { kind: "secret", id: "paint.orderToken", message: expect.stringMatching(/A token or a key itself is never written in this file\. Until that's fixed, it counts as not set\.$/) },
+    ]);
+    expect(JSON.stringify(pasted.problems)).not.toContain("sk-not-for-anyones-eyes");
+    // Only the settings that take a secret say which one they use.
+    expect(secretsUsed(LIST, resolveSettings(LIST, {}).values)).toEqual([{ name: "shop", id: "paint.shopToken", title: "Shop token", use: "read" }]);
   });
 
   it("still reads a setting by the name it had, and says its new one", () => {

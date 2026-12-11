@@ -14,6 +14,8 @@ export const queryKeys = {
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   notifications: ["settings", "notifications"] as const,
+  // Under "settings": a connection's form saves a secret too, and the list follows it.
+  secrets: ["settings", "secrets"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -76,6 +78,11 @@ export function useJobs() {
 /** The connections and the models, as the settings page shows them: never a token, only whether one is saved. */
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
+}
+
+/** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
+export function useSecrets() {
+  return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
 }
 
 /** Settings, Notifications: which kinds show, and whether a comment's first words do. */
