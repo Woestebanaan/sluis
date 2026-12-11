@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **A tool given only its tokens says what it still needs.** With a token saved but no
+  organization or project (or, for Jira, no address, email or project), Connections said only
+  "Not connected". Now the tool's part and the token's own row say what's missing and where to
+  fill it in.
+
 ## 0.59.0 — 2026-12-11
 
 - **Your settings are a file now: `settings.jsonc`.** Every setting is one line in it, in sluis's

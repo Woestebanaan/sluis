@@ -3372,7 +3372,12 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     to it in Secrets. A token typed there is saved in Secrets ("Save in Secrets") and nowhere
     else, and the frame says under the field that it's kept encrypted, never shown again and
     never written in settings.jsonc. So a connection is still set up in one place, and nothing
-    about the row suggests the token is a setting's value.
+    about the row suggests the token is a setting's value. **A token saved for a tool that
+    isn't connected says so** (2026-12-12, after "I entered devops tokens but it doesnt work":
+    the organization and the project weren't set, and the page said only "Not connected"):
+    under the token, "Saved, but not in use yet", with what the tool still needs
+    (`connectionNeeds` in `packages/core/src/settings-values.ts`), and the tool's part says
+    the same in place of "Nothing is read from it."
   - **The Secrets section is a table** (`components/secret-settings.tsx`), not rows like the
     settings': name, opened for, saved when, runs out (a calendar at a click), used by (each a
     way back to the setting's row), Replace and Remove, with what's being typed or asked under

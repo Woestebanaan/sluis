@@ -58,16 +58,26 @@ export function connectedTools(values: SettingsValues): Connections {
   };
 }
 
-const list = (words: string[]): string => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+/** A few things in a sentence: "its organization and a project", "its address, the account's email and a project". */
+export const listWords = (words: string[]): string => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+const list = listWords;
+
+/**
+ * What each tool's connection still needs before anything is read from it, in the order its
+ * rows are on the page: nothing for a tool that's connected, all of it for one not begun. A
+ * token isn't among them: a saved token connects nothing by itself, and the page says so
+ * with this where one is saved for a tool that lacks the rest.
+ */
+export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[] } {
+  return {
+    jira: [values["jira.address"] ? undefined : "its address", values["jira.email"] ? undefined : "the account's email", values["jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    azureDevOps: [values["azureDevOps.organization"] ? undefined : "its organization", values["azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+  };
+}
 
 /** A connection I started on and didn't finish: what it still lacks, with where to add it. Nothing for a tool that's connected, or not begun. */
 export function unfinishedConnections(values: SettingsValues): string[] {
-  const jira = [
-    values["jira.address"] ? undefined : "its address",
-    values["jira.email"] ? undefined : "the account's email",
-    values["jira.projects"] ? undefined : "a project",
-  ].flatMap((missing) => missing ?? []);
-  const azureDevOps = [values["azureDevOps.organization"] ? undefined : "its organization", values["azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []);
+  const { jira, azureDevOps } = connectionNeeds(values);
   return [
     ...(jira.length > 0 && jira.length < 3 ? [`Jira isn't connected yet: it still needs ${list(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
     ...(azureDevOps.length === 1 ? [`Azure DevOps isn't connected yet: it still needs ${list(azureDevOps)}. Add it in Settings, under Connections.`] : []),

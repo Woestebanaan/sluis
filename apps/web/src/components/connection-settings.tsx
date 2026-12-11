@@ -11,7 +11,7 @@
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
  */
-import { connectedTools, SOURCE_LABELS, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
+import { connectedTools, connectionNeeds, listWords, SOURCE_LABELS, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
 import { useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
@@ -27,14 +27,22 @@ import { connectionSettings, mappingSettings, valuesOf } from "@/lib/setting-row
 /** A tool as its settings' ids start. */
 const PREFIX = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
 
-/** "Connected", "Read-only", or what's still missing. The secrets are left out of it until they're read. */
+/** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
   const name = SOURCE_LABELS[tool];
   const connection = connectedTools(values)[PREFIX[tool]];
   if (!connection) {
     // Begun and not finished: what it still needs, in the words the rest of sluis says it with.
     const unfinished = unfinishedConnections(values).find((sentence) => sentence.startsWith(name));
-    return { label: "Not connected", detail: unfinished ?? "Nothing is read from it.", connected: false };
+    if (unfinished) return { label: "Not connected", detail: unfinished, connected: false };
+    // Not begun, yet a token is saved for it (given first, or left by a connection that was removed): a token alone connects nothing, so say what does.
+    const tokenSaved = secrets?.some((secret) => secret.saved && (["read", "write"] as const).some((token) => tokenSecretOf(values, tool, token)?.name === secret.name)) ?? false;
+    const needs = connectionNeeds(values)[PREFIX[tool]];
+    return {
+      label: "Not connected",
+      detail: tokenSaved ? `Nothing is read from it. A token is saved, but it still needs ${listWords(needs)}: fill ${needs.length === 1 ? "it" : "them"} in here.` : "Nothing is read from it.",
+      connected: false,
+    };
   }
   const projects = `${connection.projects.length === 1 ? "Project" : "Projects"} ${connection.projects.join(", ")}`;
   if (!secrets) return { label: "Connected", detail: `${projects}.`, connected: true };

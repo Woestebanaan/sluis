@@ -197,6 +197,33 @@ test.describe("the connections on the Settings page", () => {
     await expect(secretRow(page, "azure-devops.write")).toContainText("Not saved");
   });
 
+  test("a tool given only its tokens says what it still needs, in its part and under the token, until it has the rest", async ({ page, request }) => {
+    // Azure DevOps as someone has it who pasted the tokens first: both saved, and neither its organization nor a project set.
+    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["azureDevOps.organization", "azureDevOps.projects", "azureDevOps.me"] } })).ok()).toBe(true);
+    expect((await request.put(`${API}/api/secrets/azure-devops.write`, { data: { value: "not-a-token", use: "write" } })).ok()).toBe(true);
+    await page.goto("/settings");
+    const ado = tool(page, "Azure DevOps");
+    await expect(ado).toContainText("Not connected");
+    await expect(ado).toContainText("Nothing is read from it. A token is saved, but it still needs its organization and a project: fill them in here.");
+    for (const id of ["azureDevOps.readToken", "azureDevOps.writeToken"]) {
+      await expect(row(page, id)).toContainText("Saved, but not in use yet: Azure DevOps isn't connected. It still needs its organization and a project, above.");
+    }
+    // Jira is connected: its tokens say nothing of the kind.
+    await expect(row(page, "jira.readToken")).not.toContainText("not in use yet");
+
+    // One of the two given: what's left is said, and the token's row follows.
+    await control(page, "Azure DevOps organization").fill("example");
+    await control(page, "Azure DevOps organization").press("Enter");
+    await expect(ado).toContainText("Azure DevOps isn't connected yet: it still needs a project.");
+    await expect(row(page, "azureDevOps.readToken")).toContainText("It still needs a project, above.");
+    // Both given: it's connected, and nothing more is said under the tokens.
+    await control(page, "Azure DevOps projects").fill("Phoenix");
+    await control(page, "Azure DevOps projects").press("Enter");
+    await expect(ado).toContainText("Connected");
+    await expect(ado).toContainText("Project Phoenix. Read by the sync, and changed when you save, drag, create, delete or apply.");
+    await expect(row(page, "azureDevOps.readToken")).not.toContainText("not in use yet");
+  });
+
   test("a token is added right in its setting's row, which saves it in Secrets and nowhere else", async ({ page, request }) => {
     await page.goto("/settings");
     const slot = row(page, "azureDevOps.writeToken");
@@ -260,7 +287,9 @@ test.describe("the connections on the Settings page", () => {
     await jira.getByRole("button", { name: "Remove connection" }).click();
     await asked.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(jira).toContainText("Not connected");
-    await expect(jira).toContainText("Nothing is read from it.");
+    // Its tokens are still saved, and a token alone connects nothing: the part says what does, and so does the token's row.
+    await expect(jira).toContainText("Nothing is read from it. A token is saved, but it still needs its address, the account's email and a project: fill them in here.");
+    await expect(row(page, "jira.readToken")).toContainText("Saved, but not in use yet: Jira isn't connected. It still needs its address, the account's email and a project, above.");
     await expect(control(page, "Jira's address")).toHaveValue("");
     await expect(control(page, "Jira projects")).toHaveValue("");
     // Nothing of it is left to remove, or in the file: neither the connection nor its part of the mapping. Azure DevOps is as it was.

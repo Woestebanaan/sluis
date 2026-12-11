@@ -14,8 +14,11 @@
  * Nothing saved is a fault only where something waits for it: a connected tool's read token,
  * without which nothing is read (lib/secret-rows.ts). A write token or a model's key that
  * isn't saved is a choice, and its slot says so without alarm.
+ *
+ * A token saved for a tool that isn't connected does nothing yet, and the slot says so right
+ * where it was saved, with what the tool still needs: its rows are above the token's.
  */
-import { SECRET_USE_WORDS, secretNameOf, secretReference, useMismatch, type SettingId } from "@planner/core";
+import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, useMismatch, type SettingId } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -62,6 +65,9 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const wrong = !secrets || !named ? null : !saved ? "not saved yet" : otherUse ? `saved for ${SECRET_USE_WORDS[otherUse].label.toLowerCase()}` : null;
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
+  // The tool this is a token of, when it's a tool's, and what its connection still needs.
+  const tool = id.startsWith("jira.") ? ({ needs: "jira", name: SOURCE_LABELS.jira } as const) : id.startsWith("azureDevOps.") ? ({ needs: "azureDevOps", name: SOURCE_LABELS["azure-devops"] } as const) : undefined;
+  const needs = tool ? connectionNeeds(values)[tool.needs] : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");
 
   const inputId = useId();
@@ -202,6 +208,11 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
         )}
       </div>
       {wrong === "not saved yet" && !typing && <p className={cn("text-xs", missing ? "text-destructive" : "text-muted-foreground")}>Nothing is saved under {named} yet, so there's none to use.</p>}
+      {tool && saved && !otherUse && needs.length > 0 && !typing && (
+        <p className={cn("text-xs", KEY)}>
+          Saved, but not in use yet: {tool.name} isn't connected. It still needs {listWords(needs)}, above.
+        </p>
+      )}
       {otherUse && <p className="text-xs text-destructive">{useMismatch(named, otherUse, { title, use })}</p>}
       {locked && !typing && <p className="text-xs text-destructive">{locked}</p>}
     </div>

@@ -25,6 +25,8 @@ import {
   tokenDatesOf,
   tokenExpiryOf,
   tokenSecretOf,
+  connectionNeeds,
+  listWords,
   unfinishedConnections,
 } from "./settings-values";
 
@@ -76,6 +78,21 @@ describe("the connected tools", () => {
 
   it("holds no token: a connection is where to ask, and a token is a secret's", () => {
     expect(JSON.stringify(connectedTools(valuesOf({ ...JIRA, ...ADO, "jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
+  });
+});
+
+describe("what a connection still needs", () => {
+  it("is all of it for a tool that isn't begun, which a saved token doesn't change, and nothing once it's connected", () => {
+    expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"] });
+    expect(connectionNeeds(valuesOf({ "azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
+    expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
+  });
+
+  it("is said as a sentence would have it", () => {
+    expect(listWords([])).toBe("");
+    expect(listWords(["a project"])).toBe("a project");
+    expect(listWords(connectionNeeds(DEFAULT_SETTINGS).azureDevOps)).toBe("its organization and a project");
+    expect(listWords(connectionNeeds(DEFAULT_SETTINGS).jira)).toBe("its address, the account's email and a project");
   });
 });
 
