@@ -223,13 +223,15 @@ test("the critical path: the chain without room, to the last end or the selected
   const planning = page.getByRole("region", { name: "Planning" });
   await expect(planning.getByRole("radio", { name: "Calendar days" })).toBeChecked();
   await planning.getByRole("radio", { name: "Working days" }).click();
-  await expect(planning.getByText(/Holidays aren't known here/)).toBeVisible();
+  await expect(planning.getByText(/Holidays aren't known/)).toBeVisible();
+  // A setting, saved as it's chosen.
+  await expect(planning.getByRole("status")).toHaveText("Saved.");
   await page.goto("/views/plan?criticalPath=true");
   await expect(pathNote(page)).toHaveText(/2 items decide when “Refund API for partial refunds” ends, counted in working days/);
   await expect(bar(page, "ado:1220")).toHaveAttribute("data-critical", "");
   await expect(bar(page, "ado:1220")).toHaveAttribute("title", /No room: any delay moves the end/);
   await expect(arrow(page, "ado:1220", "ado:1211")).toHaveAttribute("data-tone", "critical");
-  // Remembered in this browser.
+  // Kept in settings.json, for the app.
   await page.reload();
   await expect(pathNote(page)).toHaveText(/counted in working days/);
 });

@@ -142,7 +142,6 @@ common ones; the README's Getting Started says where each value comes from.
 | `SLUIS_STOP_WITH_STDIN` | the backend | `true`: stop when standard input closes, for an app that starts it and holds the other end |
 | `SLUIS_HOSTS` | the backend | another name the requests may give as their host, for a tunnel |
 | `SYNC_DONE_DAYS` | the jobs | `90` (the default), or `all`: how long a finished item keeps being synced |
-| `MAPPING_CONFIG` | the jobs | optional, and only to bring an earlier installation's `mapping.yaml` along: saved to the settings page once, when no mapping is saved there |
 | `TZ` | the backend | the jobs' times are in the machine's time zone; this overrides it |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | the backend, the agent | optional: traces and metrics over OTLP/HTTP. Without it nothing leaves the machine |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the other standard `OTEL_*` | the backend; the agent takes only the endpoint and `OTEL_LOG_LEVEL` | optional (`docs/notes/observability.md`) |
@@ -168,9 +167,11 @@ fills that tool's part in; no board is switched on for me. What I save on the pa
 a part that's there is never filled in again. A tool whose part couldn't be filled in (no field
 named like story points, a token that can't read the field list) isn't read until I fill it in,
 and its jobs say so with where. Saving the mapping starts a full sync. A tool's part goes with
-its connection. `config/mapping.example.yaml` shows the shape, and a `mapping.yaml` from before
-is saved to the page once, when no mapping is saved (`MAPPING_CONFIG`, or the data folder's
-`mapping.yaml`). The model is `packages/core/src/mapping.ts`.
+its connection. `config/mapping.example.yaml` shows the shape. The model is
+`packages/core/src/mapping.ts`. Since M28 each part of the mapping is a setting, a line of
+`settings.json`: what the worker found counts for a field until I choose another (it's the layer
+under the file, and nothing is "filled in" and saved any more), and a `mapping.yaml` from before
+M25 is no longer read at all.
 
 ## 6. Domain model (`packages/core`)
 
@@ -364,7 +365,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
-| `app_settings` | settings every device shares (app data: the api writes it) | `key` pk (`job-schedules`: when the scheduled jobs run, section 12), `value jsonb`, `updated_at` |
+| `app_settings` | what the database keeps beside `settings.json` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
@@ -509,15 +510,14 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /api/items/:id` | One item with links, history, drafts and duplicate candidates. A draft item's tempId (`new:<draft id>`) gets the item its draft makes, with its draft mark; once applied, the item it became |
 | `GET /api/activity?before=&search=` | What happened to every item, newest first, a page at a time: changes made from here, versions the sync stored (with the job that stored each and who changed it in the tool), drafts that went nowhere; drafts waiting for me on the first page. `search` keeps the entries about items whose id starts with it or whose title has all its words, and new items' drafts by their title |
 | `GET /api/jobs` | The worker's jobs for Settings: the schedules and their time zone (this machine's), and per job whether it runs now, how many runs wait, its last finished run and when its schedule starts it next |
-| `PUT /api/jobs/schedules` | Change when the scheduled jobs run (section 12): saved in `app_settings`, then put in pg-boss. Read-only work only |
 | `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
-| `GET /api/settings` | The connections and AI as Settings shows them (M24): whether AI is on, the models, everything but the secrets, and of each token and key only whether one is saved. Also whether this api can seal a token (it has the keys) and whether it runs on sample data |
-| `PUT /api/settings/jira`, `PUT /api/settings/azure-devops` | Save a connection, with whichever tokens come along (text replaces the saved one, `null` removes it, left out keeps it), all or nothing. 400 says what's wrong and at which fields; 409 when a token can't be sealed, or the Azure DevOps organization would change while the first one's items are stored. Then the writers follow, a first read is queued, and `settings.changed` goes to every open page. Changes nothing in a tool |
-| `DELETE /api/settings/jira`, `DELETE /api/settings/azure-devops` | Take a connection away, with both its tokens |
-| `PUT /api/settings/ai` | Save AI: whether it's on (`enabled`, off until I turn it on; 400 at `chat.baseUrl` when it's on without a chat model), the chat model and the embeddings model (each with its key, as a token above), and whether duplicate detection runs. Off keeps the models |
+| `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.json`), what counts without the file, what's wrong in the file with the line, and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
+| `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.json` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
+| `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
+| `POST /api/settings/open` | Opens `settings.json` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address it was saved with only. 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
 | `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
-| `PUT /api/settings/me` | Who I am in a tool (`{ tool, personId }`): a person the sync has seen, or `null` to go by the read token's owner, whom the sync found. Decides `meta.me`, the agent's "me" and the notifications; changes nothing in a tool |
+| `GET /api/secrets`, `PUT /api/secrets/:name`, `PUT /api/secrets/:name/expires`, `DELETE /api/secrets/:name` | The tokens and keys by name (M28): the list (never a value), save one for reading or for changing with the day it runs out, change only that day, take one away. A setting names the one it uses as `${secret:name}` |
 | `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
 | `POST /api/tree/level`, `/levels`, `/reveal`, `/search` | The graph, one level at a time (section 15, "Views"); with `spans`, the Planning view's outline |
 | `POST /api/plan/critical-path` | The Planning view's critical path over every planned item the filters match (M20) |
@@ -656,8 +656,9 @@ it runs, Running or Waiting, its last run (when, how long, and what it did, such
 1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
 `notify` (about something). The three on a clock can be changed and saved: how often the sync reads
 what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
-the daily check (or off), all in this machine's time zone. The api saves them in `app_settings` and puts them
-in pg-boss; the worker reads them when it starts. The worker records each run in `job_runs`, and a
+the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.json`
+(M28: `sync.changes.*`, `sync.full.*`, `dailyCheck.*`); a change is put in pg-boss as what follows it,
+and the worker reads them when it starts. The worker records each run in `job_runs`, and a
 run left unfinished when a worker stopped as interrupted (pg-boss runs that job again). Each version
 a sync stores keeps which job read it and who made the change in the tool, for the activity.
 
@@ -1331,7 +1332,7 @@ another isn't a conflict when the only changes since a draft's base revision are
 Gone since 2026-12-08 (M27, step 4): the to-do list at `/m`, its item pages, filter screen,
 activity and agent mode, with their components, lib files and Playwright projects; sluis is a
 desktop app. What it brought that stays: **This is me** under Settings, Connections, which Mine and
-the agent's "me" go by (`PUT /api/settings/me`); one conversation with the agent that every window
+the agent's "me" go by (the settings `jira.me` and `azureDevOps.me` since M28); one conversation with the agent that every window
 shows ("Agent sidebar", above); and turns that go on when their page goes away (section 14). How
 it was: M13 and M18 (section 19), and `docs/progress-log.md`.
 
@@ -1361,7 +1362,7 @@ sluis runs, on a Mac, Windows and Linux (`apps/desktop/shell/src-tauri/src/notif
 click brings the window forward and opens the item, or the drafts (`/?item=<id>`, `/?open=drafts`).
 A notification only reads and points into the app: no buttons, no token, and a comment's first
 words only when I turn that on. Settings, Notifications has the four kinds, the words and Send a
-test, saved once for the app (app_settings, key `notifications`); Web Push's section was per
+test, kept once for the app (the settings `notifications.*` since M28); Web Push's section was per
 device. What the plugin does on each system is in `docs/notes/notifications.md`, "The system's
 own".
 
@@ -1435,8 +1436,13 @@ the work items on screen.
   the bottom of the menu or Settings in the command menu. Its sections are a list down the left
   side, one showing at a time, with the section in the address (`?section=ai`): Connections,
   Secrets (M28: the tokens and keys by name), Mapping and AI (M24) come first, then Planning,
-  Background jobs and About, and Reset last (M26). A search above them finds a setting by a
-  word of its title, id or description, and shows where it's set (M28). Its Background jobs (section 12) list the jobs with Run now and their schedules; its
+  Background jobs and About, and Reset last (M26). Every setting is a row that saves by itself
+  and a line of `settings.json` in the data folder (M28): marked Changed while the file has
+  its line, with a Reset. A search above the sections finds a setting by a word of its title,
+  id or description and opens its row; Changed beside it shows only what the file holds; Open
+  settings.json opens the file. A line of the file that decides where a token is sent or what
+  a change of mine writes, changed outside the app, is listed at the top and isn't used until
+  I say so there. Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
   when it was built, baked in by `vite.config.ts` from git.
 - **Stop** in the agent sends `POST /agent/chat/stop` before it closes the stream, since a turn
@@ -1607,12 +1613,15 @@ Still open:
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
 - [ ] M28: settings in a `settings.json` (below; issue #8), on the branch `settings-json`: the
-      list of settings, the file's schema and the store that reads, watches and writes it are
-      built and tested (2026-12-11). In use already: Settings has a Secrets section, where every
-      token and key has a name that a setting names as `${secret:name}`, and a search over the
-      list of settings. The file itself isn't followed yet: open are the api's routes on the
-      store, what follows a change, moving today's settings over, the page, and holding back a
-      restricted setting changed outside the app.
+      list of settings, the file's schema and the store that reads, watches and writes it, and,
+      since 2026-12-11, the file in use: sluis reads every setting from it, the window writes
+      it, what depends on a setting follows a change while the app runs, a restricted line
+      changed outside the app waits for my yes, and a secret keeps the day it runs out. What
+      M24 kept in the database was dropped, not moved. Settings has a Secrets section, where
+      every token and key has a name that a setting names as `${secret:name}`, a search
+      over the list of settings, and every setting as a row made from that list, saved as
+      it's changed. Every box below is ticked. Open: my look at it, the built app tried with
+      a real connection, and the branch merged into `main`.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -1876,8 +1885,9 @@ four are built; the open boxes are things only I can try.
 - [x] **How room is counted** is a setting: Settings, a **Planning** card between Notifications
   and About, "Count the critical path in" **Calendar days** (at first) or **Working days** (Monday
   to Friday; an end on a weekend counts as the Friday before, a start as the Monday after;
-  holidays aren't known). Kept in this browser (`planner.plan.days`, `lib/plan-settings.ts`), sent
-  with each critical path request.
+  holidays aren't known). Kept in this browser at first (`planner.plan.days`); since M28 it's the
+  setting `planning.days` in `settings.json`, read through `lib/plan-settings.ts` and sent with each
+  critical path request.
 - [x] No drawing library: positioned boxes, one SVG for the arrows, TanStack Virtual. (Ruled out:
   SVAR's Gantt, from memory GPL-3.0; frappe-gantt and gantt-task-react, MIT, draw every row.)
 - [x] **Desktop only.** The chart is part of the full site: no touch targets, no touch dragging,
@@ -3078,9 +3088,10 @@ I've moved to the app.
 Proposed in issue #8 on 2026-12-11 ("improve and rewrite the settingspage (and architecture) like
 a settings.json (except the secrets ofcourse) similar to vscode"), and started the same day ("can
 you start a new branch and start implementing it? Think about a good json schema that is
-extensible for future features"). On the branch `settings-json`. **The file isn't in use yet**:
-until the open boxes below are done, settings are kept and changed as M24 left them. What is in
-use: the Secrets section and the search, both on the Settings page (the two boxes for them below).
+extensible for future features"). On the branch `settings-json`. **The file is in use** since
+2026-12-11 ("finish all the other steps"): sluis reads every setting from it, the window writes
+it, and what depends on a setting follows a change while the app runs. What M24 kept in the
+database wasn't moved over ("remove the existing data its ok to lose it (at this stage)").
 
 What it's for: every setting that isn't a secret is a line in one file, `settings.json` in the
 data folder, which holds only what differs from the defaults, can be read, edited, copied and
@@ -3099,15 +3110,17 @@ token. `${kind:name}` leaves room for other kinds of variable; `secret` is the o
 The issue's open questions, **each taken as the issue proposed, for me to confirm**: flat ids
 (`"ai.chat.model"`), as VS Code has them; what sluis finds in a tool stays a layer below the
 file, so only a choice made in the window ever writes the file; the day a token runs out stays
-with the token (with the secret, once "a secret's own day" below is done); a restricted setting changed outside the app waits for a yes in the window; the
-shell's `updates.json` stays as it is for now. Still to answer: a Save button per card or a save
-per change, and whether the editor in the app comes with the first version.
+with the token (it's the secret's: "a secret's own day" below); a restricted setting changed
+outside the app waits for a yes in the window; the shell's `updates.json` stays as it is for now. Built without my saying, and mine to change: a
+change saves by itself, one setting at a time, as VS Code's do, with no Save button per card;
+and there's no editor for the file in the app: Open settings.json hands it to the computer's own.
 
 - [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 47 settings
   (41, and the six that name a secret) in six of the page's sections, each with an id, a title, a description, its check, what has
   to follow a change (`follows`: the connections, the mapping, AI, the schedules) and, for the
   ones that decide where a token is sent or what an Apply writes, `restricted`. The checks and
-  their sentences are the forms' own (`settings.ts`, `mapping.ts`, `jobs.ts`), not a second set.
+  their sentences are the ones M24's forms had (`settings.ts`, `mapping.ts`, `jobs.ts`), and
+  since the file came into use the only set: the forms' own shapes are gone.
   **How it stays open to what comes later:**
   - An id is `area.name` or `area.part.name` in camelCase, and no id is the start of another, so
     the file could be written nested one day. A test holds both.
@@ -3174,9 +3187,8 @@ per change, and whether the editor in the app comes with the first version.
   - A token written where a name belongs is refused where the file is read and where the app
     would write it (the store's `change`), as a problem of the kind "secret", and its value is
     in no message.
-  - **Not yet:** the app doesn't follow a name other than the six, because it doesn't read
-    the file yet ("the api on the store" below). A secret saved under another name is kept and
-    listed, and nothing uses it.
+  - A name other than the six is followed since "the api on the store" below: a setting may
+    name a secret of my own naming, and the readers take the token from there.
 - [x] **Settings › Secrets** (`apps/api/src/secrets-routes.ts`,
   `apps/web/src/components/secret-settings.tsx`, 2026-12-11): `GET /api/secrets` lists every
   saved secret, and every name a setting uses that has nothing saved yet, each with what it's
@@ -3186,8 +3198,8 @@ per change, and whether the editor in the app comes with the first version.
   whatever the settings that name it would have follow follows (the connections, the models),
   and every window hears `settings.changed`. The page: the list with Add, Replace and Remove
   (which asks first, and says which setting has none after), each with the `${secret:…}` a
-  setting names it by, and "A new secret" for a name of my own, with what it's for. The
-  connections' and AI's forms keep their token fields for now and save the same secrets.
+  setting names it by, and "A new secret" for a name of my own, with what it's for. Since
+  "the page" below it is the only place a token or a key goes in.
 - [x] **Search** ("also make settings searchable", 2026-12-11;
   `packages/core/src/settings-search.ts`, `settings-page.tsx`): a field above the sections
   looks in every setting's title, id and description, and in what each value of a choice
@@ -3199,26 +3211,106 @@ per change, and whether the editor in the app comes with the first version.
   that names one); Escape, the cross or picking a section ends the search. **Not yet:** a
   result opens its section, not the one field in it; that comes when the page's rows are made
   from the list.
-- [ ] **The api on the store**: `GET /api/settings` (each value, where it's from, the file's
-  problems) and `PATCH /api/settings` on the public port; the many `PUT` routes gone. The jobs
-  get a store they can read and not change. The readers take each token from the secret its
-  setting names (today: from the six names), still by the use the setting needs, and
-  `/api/secrets` says which settings use what from the store's values.
-- [ ] **A secret's own day**: the day a token runs out moves from the connection onto the
-  secret (a column on `app_secrets`), so Secrets shows and sets it and the daily check warns
-  by the secret's name.
-- [ ] **What follows a change**: readers, writers and model clients built again on the store's
-  revision (`fromSettings` counts the database's today), the schedules, the notifications; what
-  the worker finds (`mapping-found`, the token's owner) handed to the store as its middle layer.
-- [ ] **Moving over**: the first start writes `settings.json` from the `app_settings` rows,
-  leaving out what equals a default; Planning's days come from the window once; the rows go a
-  version later. Reset's parts take their ids out of the file; a factory reset takes the file.
-- [ ] **The page**: rows made from the list (the search then opens the one row), a mark and
-  a filter for what's changed, Reset to default; Mapping's and the models' own editors on the
-  store; a token's field in a form becomes a choice of secret, with Secrets one click away;
-  Open settings.json.
-- [ ] **Restricted settings**: one changed outside the app's window isn't used until I say so
-  in the window.
+- [x] **The api on the store** (2026-12-11; `apps/api/src/settings-routes.ts`): `GET
+  /api/settings` (each value, where it's from, what counts without the file, the file's
+  problems with their lines, the lines that wait for my yes) and `PATCH /api/settings` (lines
+  to write and lines to take out, all or nothing), on the public port only; the many `PUT`
+  routes, `DELETE /api/settings/:tool`, `PUT /api/jobs/schedules` and `GET`/`PUT
+  /api/settings/notifications` are gone. What a value's own check can't say is checked in the
+  route: AI on needs a chat model, "me" is someone the sync has seen, and another Azure DevOps
+  organization is refused while the first one's items are stored.
+  - The shapes the sync, the apply path, the models, the schedules and the notifications take
+    didn't change; `packages/core/src/settings-values.ts` makes them from the flat lines
+    (`connectedTools`, `mappingOf`, `aiSettingsOf`, `jobSchedulesOf`, `notificationSettingsOf`,
+    `myIdsOf`), and is the only place that does. A tool is connected once its address (or
+    organization), the account's email and a project are set; one I started on and didn't
+    finish is said with what it lacks.
+  - The readers take each token from the secret its setting names
+    (`readToolAccess(db, keys, values, kind)` in `packages/db/src/settings.ts`), opened only with
+    the key of the use the setting needs: a secret saved for reading is refused as a write
+    token, and the other way round, before any key is tried. So a name of my own works
+    (`"jira.writeToken": "${secret:work-jira}"`), and no line can put a write token where a job
+    can open it. `/api/secrets` says which settings use what from the file's values.
+  - **Who gets what:** the public port, behind the run's key, gets the store to change. The
+    jobs get the values to read and a way to say they found something in a tool
+    (`WorkerSettings` in `apps/worker/src/live.ts`); the agent's port gets the values to read.
+    Three rules hold that (`.dependency-cruiser.cjs`): `agent-no-settings-file`,
+    `jobs-no-settings-store` and `internal-port-no-settings-store`.
+  - The command-line tools (`pnpm sync:check` and the others) read the folder's settings once,
+    as sluis would have them at its start (`apps/desktop/src/cli/data-folder.ts`).
+- [x] **A secret's own day** (2026-12-11): the day a token runs out is the secret's
+  (`app_secrets.expires_at`, migration 0026), given when it's saved and changed on its own
+  (`PUT /api/secrets/:name/expires`). The banner and the daily check go by the tokens the
+  connected tools' settings name (`tokenDatesOf`), in the words they had: "Jira's read token".
+  A model's key can have a day too; nothing warns about it yet.
+- [x] **What follows a change** (2026-12-11; `apps/api/src/settings-follow.ts`, used by the
+  desktop app and the browser tests' api alike): the store says which settings changed, in the
+  window or in the file, and one listener acts. Connections and mapping: the writers are built
+  again, then a sync of changes (a new connection) or a full sync (a new mapping) is queued; a
+  tool that got another address or organization first loses what was found in the old one.
+  Schedules: the job queue gets the new times. AI: nothing to do; the model clients, like the
+  readers, are built again where they're used, by the settings' count and the database's
+  (`fromSettings`). Every window hears `settings.changed`, also when only what's wrong in the
+  file changed. A secret's change follows the same way. What the worker finds (`mapping-found`,
+  whose a read token is: `me-found`) stays in the database and is the store's middle layer
+  (`readFoundSettings`): the first field of each kind counts until I choose another, so
+  nothing is "filled in" and saved any more, and a field I take out of the file goes back to
+  what was found. Finding something starts no read by itself: the worker found it on its way
+  to one. Nothing here changes Jira or Azure DevOps.
+- [x] **Starting over, not moving over** (decided 2026-12-11: "remove the existing data its ok
+  to lose it (at this stage)"): migration 0026 deletes the `app_settings` rows M24 kept
+  (`jira`, `azure-devops`, `ai`, `me`, `mapping`, `job-schedules`, `notifications`), and the
+  connections, AI, the mapping's choices, the schedules and the notifications are set again in
+  Settings. The secrets stay under the names the settings name to start with, so a token saved
+  before still opens once its connection is set again; its day isn't kept (it was the
+  connection's). Planning's count of days starts at its default (it was the window's). A
+  `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset**: the
+  parts take their settings' lines out of the file (`settingsResetBy`: Connections with the
+  mapping, AI, Background jobs) and the secrets those lines name out of the database
+  (`secretsResetBy`); a factory reset takes `settings.json` and its schema with the rest.
+- [x] **The page** (2026-12-11; `apps/web/src/components/setting-row.tsx`, `setting.tsx`,
+  `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does,
+  its id as the file has it, **Changed** while its value is from the file, and **Reset** then
+  (which says what it goes back to: the default, or what sluis found). A row saves by itself:
+  a switch or a choice at once, a text field when I leave it or press Enter (Escape puts back
+  what was there; emptied, its line is taken out). Under it: why the last change was refused,
+  else what's wrong with its line in the file. The forms and their Save buttons are gone.
+  - The control follows from what the setting is (`controlOf`, from the file's own schema): a
+    switch, a choice with what each value means, a text, a list with commas between, a time. A
+    setting that takes a token or a key gets a choice among the secrets saved for the use it
+    needs, with Secrets one click away. Sixteen settings keep an editor of their own
+    (`setting.tsx`): This is me (the people the sync has seen), the mapping's fields with what
+    the tool offers, the names by kind and priority, the boards to switch on
+    (`mapping-controls.tsx`), a model's name from its server's list and the effort levels
+    (`ai-controls.tsx`).
+  - Above the sections: the search, whose results for a setting open its row
+    (`?section=…&setting=<id>`: it comes into view, marked for a moment; the command menu's
+    results too); **Changed**, which shows every setting with a line in the file, by section;
+    and **Open settings.json** in the desktop app, the file's path elsewhere.
+  - Two notices above the section when they apply: the lines that wait for my yes, each with
+    what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
+    what's wrong in the file, with the line.
+  - Connections: a tool's state says what it still lacks in the words the jobs use; **Remove
+    connection** takes the tool's settings and mapping out of the file and leaves its secrets.
+    Secrets shows and changes the day each runs out. Background jobs changes the three
+    schedules in place. Planning's count is the setting `planning.days`, also for the chart
+    (`lib/plan-settings.ts`).
+  - An edit of the file outside the app shows without a reload (`settings.changed`), and never
+    writes over a field I'm typing in.
+- [x] **Restricted settings** (2026-12-11; `resolveSettings` in
+  `packages/core/src/settings-layers.ts`, the store's `confirm`): the 22 settings marked
+  `restricted` decide where a token is sent or what a change of mine writes. Such a line counts
+  only as I said yes to it in the app's window: what the window writes is said yes to as it's
+  written, and a line changed anywhere else (an editor, a file copied in) is **held**: what I
+  said yes to before stays in use, or else what counts without the file, the page lists it
+  with what the file says, and `POST /api/settings/confirm` makes it count. A yes is to the
+  value the page showed, which it sends along: the store reads the file again first and
+  refuses a line that says something else by then. What I said yes to is kept in the database
+  (`settings-confirmed`), not in the folder's files, so a `settings.json` from elsewhere brings
+  no yes of its own. A line that equals what counts anyway is never held, and taking a line
+  out isn't either: defaults are safe by themselves. A reset takes my yes with the settings it
+  resets (`resetData`), so a line the file couldn't be rid of then waits to be asked about.
+  A secret that only a held line names isn't taken by a reset: the reset goes by what's in use.
 
 ## 20. Questions to ask me along the way
 

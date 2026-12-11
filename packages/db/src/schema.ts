@@ -519,10 +519,11 @@ export const chatThreads = pgTable(
 // ---------------------------------------------------------------------------
 
 /**
- * Settings that every device shares, by name: "job-schedules" (packages/db/src/jobs.ts) is when
- * the worker's jobs run; "jira", "azure-devops" and "ai" are the connections and AI with its models
- * (packages/db/src/settings.ts), with "settings-revision" counting their changes. Nothing secret:
- * tokens are in app_secrets. App data, written by the api's settings routes.
+ * What the database keeps beside settings.json, by name (packages/db/src/settings.ts; PLAN.md
+ * milestone 28): what sluis found in the tools ("mapping-found", "me-found", "model-efforts"),
+ * which restricted settings I said yes to ("settings-confirmed"), and "settings-revision",
+ * which counts the changes of the secrets and of what was found. The settings themselves are
+ * the file's. Nothing secret: tokens are in app_secrets.
  */
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
@@ -536,13 +537,15 @@ export const appSettings = pgTable("app_settings", {
  * the database holds no token anyone can use. Only packages/db/src/settings.ts reads or writes it.
  */
 export const appSecrets = pgTable("app_secrets", {
-  /** Which secret: "jira.read", "azure-devops.write", "chat.key", "embeddings.key" (SECRET_NAMES in packages/core). */
+  /** The secret's name, as a setting names it: "jira.read", "chat.key", or one of my own (packages/core/src/secrets.ts). */
   name: text("name").primaryKey(),
-  /** Which key sealed it: "settings", or "write" for a write token, which only the api holds. */
+  /** Which key sealed it: "settings", or "write" for a secret that's for changing, which only the public port's routes hold. */
   key: text("key").notNull(),
   /** AES-256-GCM: the nonce, and the sealed value with its tag, both in base64. */
   nonce: text("nonce").notNull(),
   sealed: text("sealed").notNull(),
+  /** The day it runs out, as I gave it on Settings › Secrets (milestone 28). Null: I gave none. */
+  expiresAt: date("expires_at"),
   updatedAt: timestamptz("updated_at").notNull().defaultNow(),
 });
 

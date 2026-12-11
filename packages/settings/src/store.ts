@@ -15,6 +15,11 @@
  *   port's settings route). It checks first and writes all or nothing, through a file beside it
  *   and a rename, so the file is never half written. Jobs read; nothing of the agent's may
  *   import this package (.dependency-cruiser.cjs).
+ * - A restricted setting's line counts only as I said yes to it in the app's window: what
+ *   `change` writes is said yes to as it's written, and a line an editor changed is held until
+ *   `confirm` (core's settings-layers.ts). What I said yes to is kept by whoever opens the
+ *   store (`confirmed`: the database, packages/db/src/settings.ts), not in the folder, so a
+ *   file copied in from elsewhere brings no yes of its own.
  * - It writes settings.schema.json beside the file, so any editor completes and checks it.
  */
 import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
@@ -54,6 +59,10 @@ interface SettingsState {
   from: Record<SettingId, SettingLayer>;
   /** What's wrong in the file, each with its line when it has one. */
   problems: SettingsProblem[];
+  /** The restricted settings whose line in the file waits for my yes, each with what the line says. */
+  held: Partial<Record<SettingId, unknown>>;
+  /** What counts for each setting without the file: its default, or what sluis found. */
+  withoutFile: SettingsValues;
   /** Counts up each time a value in use changed, so what was built from the settings knows it's old. */
   revision: number;
 }
@@ -74,7 +83,11 @@ interface SettingsChanges {
 
 /** A change the store refuses, with what's wrong per setting and what to do. Nothing was written. */
 export class SettingsFileError extends Error {
-  constructor(readonly problems: readonly string[]) {
+  constructor(
+    readonly problems: readonly string[],
+    /** The same by setting, where the store knows which setting a sentence is about, for the page to put it there. */
+    readonly fields: Readonly<Record<string, string>> = {},
+  ) {
     super(problems.join(" "));
     this.name = "SettingsFileError";
   }
@@ -88,11 +101,25 @@ export interface SettingsStore {
   onChange(listener: (changed: SettingsChanged) => void): () => void;
   /** Writes lines of the file, all or none. Only for a change I make in the app's own window. */
   change(changes: SettingsChanges): Promise<SettingsState>;
+  /**
+   * Says yes to held lines of the file, so they count: by id, each with what the line said when
+   * I looked. A line that says something else by now is refused, and nothing changes: a yes is
+   * never to a value I didn't see. Only for the app's own window.
+   */
+  confirm(lines: Readonly<Record<string, unknown>>): Promise<SettingsState>;
+  /** Makes the file when there's none, with the line that names its schema, so there's something to open in an editor. */
+  create(): Promise<void>;
   /** What sluis found in the tools, by id: the layer between the defaults and the file. */
   found(values: Readonly<Record<string, unknown>>): void;
   /** Reads the file again now, without waiting to be told it changed. */
   reload(): Promise<void>;
   close(): void;
+}
+
+/** The restricted settings' values I said yes to in the app's window, by id, kept outside the data folder's files. */
+export interface ConfirmedSettings {
+  read(): Promise<Readonly<Record<string, unknown>>>;
+  write(values: Readonly<Record<string, unknown>>): Promise<void>;
 }
 
 export interface SettingsStoreOptions {
@@ -101,6 +128,11 @@ export interface SettingsStoreOptions {
   /** Whether to follow the file while it's open. Off for a tool that reads once. */
   watch?: boolean;
   found?: Readonly<Record<string, unknown>>;
+  /**
+   * Where the restricted settings' values I said yes to are kept. Without it every line of the
+   * file counts: for a test, or a tool nobody has to say yes to.
+   */
+  confirmed?: ConfirmedSettings;
   /** Told what the store can't tell anyone else: a listener that threw, a folder it can't watch. */
   warn?: (message: string) => void;
 }
@@ -128,11 +160,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let fileProblems: SettingsProblem[] = [];
   let lineOf: (id: string) => number | undefined = () => undefined;
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
-  let current: SettingsState = { ...resolveSettings(SETTINGS, { found }), revision: 0 };
+  /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
+  let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? await options.confirmed.read() : undefined;
+  const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, ...(confirmed ? { confirmed } : {}) });
+  const first = resolveSettings(SETTINGS, layers({}));
+  let current: SettingsState = { ...first, withoutFile: first.values, revision: 0 };
 
   /** Works the layers out again, and tells the listeners when anything differs from before. */
   const settle = (): void => {
-    const resolved = resolveSettings(SETTINGS, { file: lines, found });
+    const resolved = resolveSettings(SETTINGS, layers(lines));
     const problems = [
       ...fileProblems,
       ...resolved.problems.map((problem) => {
@@ -141,8 +177,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       }),
     ];
     const ids = changedSettings(SETTINGS, current.values, resolved.values);
-    const told = ids.length > 0 || !sameValue(current.problems, problems);
-    current = { values: resolved.values, from: resolved.from, problems, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+    const withoutFile = resolveSettings(SETTINGS, { found }).values;
+    // Also when no value in use changed: a line that waits for my yes and says something else now is news to the page.
+    const told =
+      ids.length > 0 ||
+      !sameValue(current.problems, problems) ||
+      !sameValue(current.from, resolved.from) ||
+      !sameValue(current.held, resolved.held) ||
+      !sameValue(current.withoutFile, withoutFile);
+    current = { values: resolved.values, from: resolved.from, problems, held: resolved.held, withoutFile, revision: current.revision + (ids.length > 0 ? 1 : 0) };
     if (!told) return;
     const changed: SettingsChanged = { ids, follows: effectsOf(SETTINGS, ids) };
     for (const listener of listeners) {
@@ -175,6 +218,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     } else {
       const meanwhile = readOnce ? "Until that's fixed, sluis goes by the settings it read before." : "Until that's fixed, nothing in the file counts.";
       fileProblems = parsed.problems.map((problem) => ({ ...problem, message: `${problem.message} ${meanwhile}` }));
+      // What was wrong with a line read before still holds for what's in use, but its line is of a text that's gone.
+      lineOf = () => undefined;
     }
     settle();
   };
@@ -185,6 +230,12 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     const mine = last.then(work, work);
     last = mine.catch(() => undefined);
     return mine;
+  };
+
+  /** Keeps what I said yes to. One that can't be kept still counts while this sluis runs, and is asked again at the next start. */
+  const keep = async (): Promise<void> => {
+    if (!confirmed) return;
+    await options.confirmed?.write(confirmed).catch((error: unknown) => warn(`Couldn't keep which settings you said yes to (${words(error)}), so sluis asks about them again when it starts next.`));
   };
 
   const write = async (next: string): Promise<void> => {
@@ -228,10 +279,57 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     }
 
     const next = changeSettingsText(text ?? NEW_FILE, { set: toSet, remove: [...toRemove] });
+    // What the window writes is said yes to as it's written, before the file is read again.
+    const before = confirmed;
+    if (confirmed) {
+      const yes: Record<string, unknown> = { ...confirmed };
+      for (const id of toRemove) delete yes[id];
+      for (const [id, value] of Object.entries(toSet)) if (isSettingId(id) && (SETTINGS[id] as { restricted?: true }).restricted) yes[id] = value;
+      confirmed = yes;
+    }
     // No file is made only to say that nothing differs from the defaults.
-    if (text === undefined ? Object.keys(toSet).length === 0 : next === text) return current;
-    await write(next);
+    if (text === undefined ? Object.keys(toSet).length === 0 : next === text) {
+      // The same line as the file has: writing it from the window is a yes to it all the same.
+      if (confirmed && !sameValue(confirmed, before)) {
+        await keep();
+        settle();
+      }
+      return current;
+    }
+    try {
+      await write(next);
+    } catch (error) {
+      confirmed = before;
+      throw error;
+    }
+    if (confirmed && !sameValue(confirmed, before)) await keep();
     await read();
+    return current;
+  };
+
+  const confirm = async (seen: Readonly<Record<string, unknown>>): Promise<SettingsState> => {
+    await read();
+    const ids = Object.keys(seen);
+    const unknown = ids.filter((id) => !isSettingId(id));
+    if (unknown.length > 0) throw new SettingsFileError([...unknown.map((id) => `There's no setting ${id}.`), "Nothing changed."]);
+    if (!confirmed) return current;
+    // A yes is to what I saw. The file was read again just now: a line that says something else waits for another look.
+    const moved: Record<string, string> = {};
+    for (const id of ids) {
+      if (isSettingId(id) && Object.hasOwn(current.held, id) && !sameValue(current.held[id], seen[id])) {
+        moved[id] = `${id} was changed in settings.json again since you looked, so your yes was to something else. Look at what it says now.`;
+      }
+    }
+    if (Object.keys(moved).length > 0) throw new SettingsFileError([...Object.values(moved), "Nothing changed."], moved);
+    const yes: Record<string, unknown> = { ...confirmed };
+    for (const id of ids) {
+      // Only a line that's held now; one that isn't (any more) is left as it is.
+      if (isSettingId(id) && Object.hasOwn(current.held, id)) yes[id] = current.held[id];
+    }
+    if (sameValue(yes, confirmed)) return current;
+    confirmed = yes;
+    await keep();
+    settle();
     return current;
   };
 
@@ -269,6 +367,14 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       return () => void listeners.delete(listener);
     },
     change: (changes) => inTurn(() => change(changes)),
+    confirm: (lines) => inTurn(() => confirm(lines)),
+    create: () =>
+      inTurn(async () => {
+        await read();
+        if (text !== undefined || unreadable) return;
+        await write(NEW_FILE);
+        await read();
+      }),
     found: (values) => {
       found = values;
       settle();

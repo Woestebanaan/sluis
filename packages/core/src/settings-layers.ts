@@ -4,6 +4,10 @@
  * such as the field story points are in or whom a read token belongs to; and settings.json, what
  * I chose.
  *
+ * A restricted setting (settings-list.ts) decides where a token is sent or what an Apply writes,
+ * so its line in the file counts only as I said yes to it in the app's own window (`confirmed`):
+ * one changed anywhere else is held, with what counted before still in use, until I say so there.
+ *
  * Nothing here stops on a bad file. A value that doesn't pass its check is left out of use and
  * said, with what counts instead; a line that's no setting is said and left alone. A problem
  * names the line's id and never its value: something pasted in the wrong place may be a token.
@@ -18,9 +22,10 @@ export interface SettingsProblem {
    * "syntax": the file can't be read at all. "invalid": a value doesn't pass its check.
    * "unknown": no setting has this id. "secret": it looks like a token, or it's something else
    * than a secret's name where one belongs; the file never holds a token itself. "renamed": the
-   * setting has another id now. "twice": the id is in the file twice.
+   * setting has another id now. "twice": the id is in the file twice. "held": a restricted
+   * setting's line was changed outside the app, and waits for my yes.
    */
-  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice";
+  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice" | "held";
   /** The id as the file has it. None when it's about the file as a whole. */
   id?: string;
   /** The line in settings.json, counted from 1, when the file's reader knows it. */
@@ -34,6 +39,12 @@ export interface SettingsLayers {
   file?: Readonly<Record<string, unknown>>;
   /** What sluis found in the tools, by id. */
   found?: Readonly<Record<string, unknown>>;
+  /**
+   * The restricted settings' values I said yes to in the app's window, by id. With it, a
+   * restricted line that says anything else is held. Left out, every line of the file counts:
+   * for a reading nobody has to say yes to, such as a test's.
+   */
+  confirmed?: Readonly<Record<string, unknown>>;
 }
 
 export interface ResolvedSettings<List extends SettingList> {
@@ -41,6 +52,8 @@ export interface ResolvedSettings<List extends SettingList> {
   /** Which layer each value is from. */
   from: Record<keyof List & string, SettingLayer>;
   problems: SettingsProblem[];
+  /** The restricted settings whose line in the file is held, each with what the line says, in the list's order. */
+  held: Partial<Record<keyof List & string, unknown>>;
 }
 
 /** Lines of the file that are about the file, not settings. */
@@ -96,6 +109,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
   const values: Record<string, unknown> = {};
   const from: Record<string, SettingLayer> = {};
   const problems: SettingsProblem[] = [];
+  const held: Record<string, unknown> = {};
   const read = new Set<string>(FILE_KEYS);
 
   for (const [id, setting] of Object.entries<Setting>(list)) {
@@ -126,8 +140,23 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     if (!parsed.success) {
       const instead = values[id] === undefined ? "Until that's fixed, it counts as not set." : stillCounts[from[id]];
       problems.push({ kind: setting.secret ? "secret" : "invalid", id: key, message: `${key}: ${complaints(parsed.error.issues)} ${instead}` });
+    } else if (parsed.data !== undefined && !sameValue(parsed.data, values[id])) {
+      const yes = setting.restricted && layers.confirmed ? (Object.hasOwn(layers.confirmed, id) ? setting.schema.safeParse(layers.confirmed[id]) : { success: false as const }) : undefined;
+      if (yes === undefined || (yes.success && sameValue(yes.data, parsed.data))) {
+        [values[id], from[id]] = [parsed.data, "file"];
+        continue;
+      }
+      // Not what I said yes to: what I did say yes to still counts, or else what counts without the file.
+      held[id] = parsed.data;
+      const before = yes.success && yes.data !== undefined;
+      if (before) [values[id], from[id]] = [yes.data, "file"];
+      problems.push({
+        kind: "held",
+        id: key,
+        message: `${key} was changed outside sluis, and it decides where a token is sent or what a change of yours writes. It isn't used until you say so in Settings; until then ${before ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
+      });
     } else if (parsed.data !== undefined) {
-      [values[id], from[id]] = [parsed.data, "file"];
+      from[id] = "file";
     }
   }
 
@@ -144,7 +173,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     }
   }
 
-  return { values: values as ValuesOf<List>, from: from as Record<keyof List & string, SettingLayer>, problems };
+  return { values: values as ValuesOf<List>, from: from as Record<keyof List & string, SettingLayer>, problems, held: held as Partial<Record<keyof List & string, unknown>> };
 }
 
 /** The settings whose value differs between two readings, in the list's order. */

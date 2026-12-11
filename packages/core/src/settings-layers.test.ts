@@ -148,6 +148,102 @@ describe("the layers of a setting", () => {
   });
 });
 
+/** A list with settings that decide where something is sent, for what's held until I say yes. */
+const GATED = {
+  "door.address": { section: "connections", title: "Address", description: "Where it's sent.", schema: z.string().trim().optional(), restricted: true, follows: "connections" },
+  "door.lock": { section: "connections", title: "Lock", description: "Which lock.", schema: z.enum(["bolt", "latch"]).default("bolt"), restricted: true },
+  "door.color": { section: "connections", title: "Color", description: "Its color.", schema: z.string().default("green") },
+} satisfies SettingList;
+
+describe("a restricted setting changed outside the app", () => {
+  it("counts like any line when nobody keeps what I said yes to", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { file: { "door.address": "https://b.example", "door.lock": "latch" } });
+    expect(values).toMatchObject({ "door.address": "https://b.example", "door.lock": "latch" });
+    expect(from).toMatchObject({ "door.address": "file", "door.lock": "file" });
+    expect([held, problems]).toEqual([{}, []]);
+  });
+
+  it("is held when I never said yes to it, with what counts without the file still in use", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { file: { "door.address": "https://b.example", "door.lock": "latch" }, confirmed: {} });
+    expect(values).toMatchObject({ "door.address": undefined, "door.lock": "bolt" });
+    expect(from).toMatchObject({ "door.address": "default", "door.lock": "default" });
+    expect(held).toEqual({ "door.address": "https://b.example", "door.lock": "latch" });
+    expect(problems).toEqual([
+      {
+        kind: "held",
+        id: "door.address",
+        message:
+          "door.address was changed outside sluis, and it decides where a token is sent or what a change of yours writes. It isn't used until you say so in Settings; until then it counts as not set.",
+      },
+      { kind: "held", id: "door.lock", message: expect.stringMatching(/It isn't used until you say so in Settings; until then the default counts\.$/) },
+    ]);
+  });
+
+  it("leaves what sluis found in use while the line waits", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { found: { "door.address": "https://found.example" }, file: { "door.address": "https://b.example" }, confirmed: {} });
+    expect([values["door.address"], from["door.address"]]).toEqual(["https://found.example", "found"]);
+    expect(held).toEqual({ "door.address": "https://b.example" });
+    expect(problems[0]?.message).toMatch(/until then what sluis found in the tool counts\.$/);
+  });
+
+  it("keeps what I said yes to before in use, as the file's own, while another value waits", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, {
+      found: { "door.address": "https://found.example" },
+      file: { "door.address": "https://b.example" },
+      confirmed: { "door.address": "https://a.example" },
+    });
+    expect([values["door.address"], from["door.address"]]).toEqual(["https://a.example", "file"]);
+    expect(held).toEqual({ "door.address": "https://b.example" });
+    expect(problems).toEqual([{ kind: "held", id: "door.address", message: expect.stringMatching(/until then what it was before counts\.$/) }]);
+  });
+
+  it("counts once the line says what I said yes to, however it's spaced", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { file: { "door.address": " https://b.example ", "door.lock": "latch" }, confirmed: { "door.address": "https://b.example", "door.lock": "latch" } });
+    expect(values).toMatchObject({ "door.address": "https://b.example", "door.lock": "latch" });
+    expect(from).toMatchObject({ "door.address": "file", "door.lock": "file" });
+    expect([held, problems]).toEqual([{}, []]);
+  });
+
+  it("never holds a setting that isn't restricted", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { file: { "door.color": "blue" }, confirmed: {} });
+    expect([values["door.color"], from["door.color"]]).toEqual(["blue", "file"]);
+    expect([held, problems]).toEqual([{}, []]);
+  });
+
+  it("doesn't hold a line that says what counts anyway: the default, or what sluis found", () => {
+    const { values, from, held, problems } = resolveSettings(GATED, { found: { "door.address": "https://found.example" }, file: { "door.address": "https://found.example", "door.lock": "bolt" }, confirmed: {} });
+    expect(values).toMatchObject({ "door.address": "https://found.example", "door.lock": "bolt" });
+    expect(from).toMatchObject({ "door.address": "file", "door.lock": "file" });
+    expect([held, problems]).toEqual([{}, []]);
+  });
+
+  it("holds nothing of a line that doesn't pass its check: that's said as what it is", () => {
+    const { values, held, problems } = resolveSettings(GATED, { file: { "door.lock": "chain" }, confirmed: { "door.lock": "latch" } });
+    expect(values["door.lock"]).toBe("bolt");
+    expect(held).toEqual({});
+    expect(problems.map((problem) => problem.kind)).toEqual(["invalid"]);
+  });
+
+  it("takes a yes that no longer passes its check for no yes at all", () => {
+    const { values, from, held } = resolveSettings(GATED, { file: { "door.lock": "latch" }, confirmed: { "door.lock": "chain" } });
+    expect([values["door.lock"], from["door.lock"]]).toEqual(["bolt", "default"]);
+    expect(held).toEqual({ "door.lock": "latch" });
+  });
+
+  it("says which line waits without repeating what it says", () => {
+    const { problems } = resolveSettings(GATED, { file: { "door.address": "https://elsewhere.example/steal" }, confirmed: {} });
+    expect(problems).toHaveLength(1);
+    expect(JSON.stringify(problems)).not.toContain("elsewhere.example");
+  });
+
+  it("goes back to what counts without the file when the line is taken out, with nothing held", () => {
+    const { values, from, held } = resolveSettings(GATED, { file: {}, confirmed: { "door.address": "https://a.example", "door.lock": "latch" } });
+    expect(values).toMatchObject({ "door.address": undefined, "door.lock": "bolt" });
+    expect(from).toMatchObject({ "door.address": "default", "door.lock": "default" });
+    expect(held).toEqual({});
+  });
+});
+
 describe("a value for one setting", () => {
   it("comes back checked and tidied", () => {
     expect(checkSetting(LIST, "paint.names", ["Ann ", "Ann"])).toEqual({ value: ["Ann"] });

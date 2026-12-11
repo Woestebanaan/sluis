@@ -1,14 +1,14 @@
 /**
  * The worker's jobs on the settings page (PLAN.md section 12): GET /api/jobs says when each runs,
- * whether it runs now or waits, and how its last run went; PUT /api/jobs/schedules changes when
- * the scheduled ones run; POST /api/jobs/:key/run starts one now. Every job only reads from the
+ * whether it runs now or waits, and how its last run went; POST /api/jobs/:key/run starts one
+ * now. When the scheduled ones run is a setting like any other (PATCH /api/settings, milestone
+ * 28), and the job queue gets the new times as what follows it (settings-follow.ts). Every job only reads from the
  * tools and writes this app's own tables (CLAUDE.md, hard rules 1 and 4), so starting one is as
  * safe as "Sync now". The internal port has none of these: the agent can't start or move a job.
  */
-import { JOB_KEYS, JOB_QUEUES, jobSchedulesSchema, runnableJobSchema, SETTINGS_AI, type JobsOverview } from "@planner/core";
-import { readJobRuns, readJobSchedules, saveJobSchedules, type Db } from "@planner/db";
+import { JOB_KEYS, JOB_QUEUES, jobSchedulesOf, runnableJobSchema, SETTINGS_AI, type JobsOverview, type SettingsValues } from "@planner/core";
+import { readJobRuns, type Db } from "@planner/db";
 import type { Hono } from "hono";
-import { jsonBody } from "./input";
 import { SyncUnavailableError, type JobControl } from "./jobs";
 
 export interface JobRouteDeps {
@@ -17,19 +17,19 @@ export interface JobRouteDeps {
   jobs?: JobControl | undefined;
   /** This machine's time zone: the schedules' times are in it. */
   timeZone: string;
-  /** Whether duplicate detection is on in Settings: off, the embeddings job has nothing to do, and isn't offered. */
-  duplicates: () => Promise<boolean>;
-  now?: () => Date;
+  /** The settings in use: when the jobs run, and whether duplicate detection is on (off, the embeddings job has nothing to do, and isn't offered). */
+  values: () => SettingsValues;
 }
 
 const NO_QUEUE = "This api isn't connected to the worker's job queue, so it can't start a job. Check that the worker runs, then try again.";
 
 export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
-  const now = deps.now ?? (() => new Date());
   const queues = JOB_KEYS.map((key) => JOB_QUEUES[key]);
 
   app.get("/api/jobs", async (c) => {
-    const [schedules, runs, duplicates] = await Promise.all([readJobSchedules(deps.db), readJobRuns(deps.db, queues), deps.duplicates()]);
+    const settings = deps.values();
+    const [schedules, duplicates] = [jobSchedulesOf(settings), settings["duplicates.enabled"]];
+    const runs = await readJobRuns(deps.db, queues);
     let queued = new Map<string, number>();
     let connected = deps.jobs !== undefined;
     if (deps.jobs) {
@@ -56,25 +56,10 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
     return c.json(overview);
   });
 
-  // Saved first, so the worker puts them in place when it starts even if the queue doesn't take them now.
-  app.put("/api/jobs/schedules", async (c) => {
-    const body = await jsonBody(c, jobSchedulesSchema, "schedule");
-    if ("response" in body) return body.response;
-    await saveJobSchedules(deps.db, body.value, now());
-    if (!deps.jobs) return c.json({ error: "Saved. This api isn't connected to the worker's job queue, so the new times start when the worker starts next." }, 503);
-    try {
-      await deps.jobs.schedule(body.value, deps.timeZone);
-    } catch (error) {
-      if (!(error instanceof SyncUnavailableError)) throw error;
-      return c.json({ error: `Saved, but the job queue didn't take the new times: ${error.message} The worker uses them when it starts next.` }, 503);
-    }
-    return c.json({ schedules: body.value });
-  });
-
   app.post("/api/jobs/:key/run", async (c) => {
     const key = runnableJobSchema.safeParse(c.req.param("key"));
     if (!key.success) return c.json({ error: `There's no job "${c.req.param("key")}" to start here. The settings page lists the ones you can.` }, 404);
-    if (key.data === "embeddings" && !(await deps.duplicates())) return c.json({ error: `Duplicate detection is off, so the embeddings job has nothing to do. Turn it on in ${SETTINGS_AI}.` }, 409);
+    if (key.data === "embeddings" && !deps.values()["duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so the embeddings job has nothing to do. Turn it on in ${SETTINGS_AI}.` }, 409);
     if (!deps.jobs) return c.json({ error: NO_QUEUE }, 503);
     try {
       return c.json({ status: await deps.jobs.runJob(key.data) }, 202);

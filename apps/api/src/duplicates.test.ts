@@ -1,6 +1,6 @@
 import { pairKey } from "@planner/core";
 import { duplicateCandidates, localLinks, readItemDetail, seedSampleData, type Db } from "@planner/db";
-import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { createTestDb, testSettings } from "@planner/db/test-support";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
@@ -16,9 +16,15 @@ let app: ReturnType<typeof createPublicApp>;
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
-  await setDuplicates(db, true);
   // No write tokens: deciding on duplicates must work without them, since it changes nothing in a tool.
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier: createApplier({ db, writers: {}, log: () => {} }) });
+  app = createPublicApp({
+    db,
+    env,
+    events: createEventHub(),
+    sync: { requestSync: async () => "queued", stop: async () => {} },
+    applier: createApplier({ db, writers: {}, log: () => {} }),
+    values: testSettings({ "duplicates.enabled": true }).values,
+  });
 });
 afterEach(async () => {
   await close();

@@ -11,12 +11,17 @@
  * The settings page's jobs are faked the same way: Run now records a run in job_runs, as the
  * worker does, a moment later, and "Sync now" too.
  *
- * Six routes exist only here, for the tests: one puts the sample data back, one changes
+ * The settings are real: a settings.json in a folder made for this process and removed with it,
+ * read, watched and written by the settings store as in the desktop app, with what follows a
+ * change (settings-follow.ts) going to the faked jobs.
+ *
+ * Eight routes exist only here, for the tests: one puts the sample data back, one changes
  * an item "in the tool", so the app's next change to it is a conflict, one stores such a change
  * the way a sync would (with the job that read it and who made it), one stores a verdict
  * the way the worker's duplicate judge would (for a pair the sample data lacks, too), one
- * stores a link this app keeps as an earlier "Same work" did, and one takes a tool's write token
- * away until the next reset.
+ * stores a link this app keeps as an earlier "Same work" did, one takes a tool's write token
+ * away until the next reset, one writes settings.json the way an editor outside the app would,
+ * and one says what the file holds.
  */
 import { serve } from "@hono/node-server";
 import {
@@ -33,7 +38,11 @@ import {
   type JobKey,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { addLocalLink, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveAdoConnection, saveChosenMe, saveDetectedMe, saveJiraConnection, saveMappingFound, saveAiSettings, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openSettingsStore } from "@planner/settings";
+import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -44,6 +53,7 @@ import type { ApiEnv } from "./env";
 import { createEventHub } from "./events";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
+import { followSettings } from "./settings-follow";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PORT = Number(process.env.PORT ?? 18080);
@@ -58,38 +68,47 @@ const settingsKeys: SettingsKeys = { settings: randomBytes(32), write: randomByt
 
 const { db, listen } = await createTestDb();
 
+// settings.json, in a folder of this process's own: followed as the desktop app follows its
+// data folder's, so a test can change it in the window or, like an editor, in the file.
+const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
+process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(0));
+const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
+
+/** The settings a test starts with, as the lines I'd have set in the window. */
+const START_SETTINGS = {
+  "jira.address": "https://example.atlassian.net",
+  "jira.email": "sanne@example.com",
+  "jira.projects": ["SHOP"],
+  "azureDevOps.organization": "example",
+  "azureDevOps.projects": ["Phoenix"],
+  // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the read token's owner,
+  // as the sync would have found; in Azure DevOps chosen in the settings.
+  "azureDevOps.me": "sanne@example.com",
+  "ai.enabled": true,
+  "ai.chat.address": LLM_BASE_URL,
+  "ai.chat.model": "fake",
+  "duplicates.enabled": true,
+};
+
 /**
- * What the settings page holds when a test starts: both tools connected, with tokens that open
- * nothing (changes go to the pretend tools either way), AI on with the scripted chat model, and duplicate
- * detection on, which the fixtures are small enough for.
+ * What the settings hold when a test starts: both tools connected, with tokens that open
+ * nothing (changes go to the pretend tools either way), AI on with the scripted chat model, and
+ * duplicate detection on, which the fixtures are small enough for. The file is written anew, the
+ * way a change in the window writes it.
  */
 async function prepareSettings(database: Db): Promise<void> {
   const now = new Date();
-  await saveJiraConnection(
-    database,
-    settingsKeys,
-    {
-      baseUrl: "https://example.atlassian.net",
-      email: "sanne@example.com",
-      projects: ["SHOP"],
-      // Inside the banner's 14 days, so the tests can see it.
-      readTokenExpiresAt: new Date(Date.now() + 10 * DAY_MS).toISOString().slice(0, 10),
-      writeTokenExpiresAt: null,
-      readToken: "not-a-token",
-      writeToken: "not-a-token",
-    },
-    now,
-  );
-  await saveAdoConnection(database, settingsKeys, { org: "example", projects: ["Phoenix"], readTokenExpiresAt: null, writeTokenExpiresAt: null, readToken: "not-a-token" }, now);
-  await saveAiSettings(database, settingsKeys, { enabled: true, chat: { baseUrl: LLM_BASE_URL, model: "fake", reasoningEffort: "low", judgeEffort: "off" }, embeddings: null, duplicates: true }, now);
+  // Inside the banner's 14 days, so the tests can see it.
+  const soon = new Date(Date.now() + 10 * DAY_MS).toISOString().slice(0, 10);
+  await saveNamedSecret(database, settingsKeys, { name: "jira.read", use: "read", value: "not-a-token", expiresAt: soon }, now);
+  await saveNamedSecret(database, settingsKeys, { name: "jira.write", use: "write", value: "not-a-token" }, now);
+  await saveNamedSecret(database, settingsKeys, { name: "azure-devops.read", use: "read", value: "not-a-token" }, now);
   await forgetModelEfforts(database, now);
-  // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the
-  // read token's owner, as the sync would have found; in Azure DevOps chosen on the page.
   await saveDetectedMe(database, "jira", "sanne@example.com", now);
   await saveDetectedMe(database, "azure-devops", null, now);
-  await saveChosenMe(database, "azure-devops", "sanne@example.com", now);
   // The mapping, as the worker leaves it after its first look in each tool: what the tools offer
-  // to pick from, each tool's fields filled in from that, and no board switched on.
+  // to pick from, the first field of each kind in use, and no board switched on.
   await saveMappingFound(
     database,
     {
@@ -124,13 +143,23 @@ async function prepareSettings(database: Db): Promise<void> {
 
 /** Empties the database and loads the sample data with the extras the tests look for. */
 async function prepare(database: Db): Promise<void> {
+  preparing = true;
   await database.execute(
     sql.raw(
       "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
+  // The people are in the database by now, so "This is me" is someone the sync has seen.
+  writeFileSync(store.file, "{}\n");
+  await store.reload();
+  await store.change({ set: START_SETTINGS });
+  await settings.followed();
+  // What the worker found comes after the connections, as it does when it looks in a tool: a
+  // tool that gets an address loses what was found at its last one (settings-follow.ts).
   await prepareSettings(database);
+  await settings.refound();
+  await settings.followed();
   await database
     .update(workItems)
     .set({ description: "## Notes\n\nWrap the price in a <tag> first.\n\n<script>window.hacked = true</script>\n\n[A link](https://example.com/docs) and [a bad one](javascript:window.hacked=true)." })
@@ -147,9 +176,8 @@ async function prepare(database: Db): Promise<void> {
   await ran(JOB_QUEUES.full, new Date(Date.now() - 9 * 60 * 60_000), 94, "Read 42, changed 2, removed 1.");
   await ran(JOB_QUEUES.placements, new Date(lastPollAt.getTime() + 2000), 1, "28 cards on 2 boards.");
   await ran(JOB_QUEUES.reconcile, new Date(lastPollAt.getTime() + 3000), 1, "Every open draft still fits.");
+  preparing = false;
 }
-
-await prepare(db);
 
 const events = createEventHub();
 // What the agent's port announces reaches open pages the way it does in the desktop app: NOTIFY, then the hub.
@@ -205,8 +233,11 @@ const JOB_START_MS = 300;
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
 let schedulesTaken = 0;
+/** While the settings are put back for a test: what follows that starts no job and counts no schedule. */
+let preparing = false;
 const jobs: JobControl = {
   runJob: async (key) => {
+    if (preparing) return "queued";
     if (waitingJobs.has(key)) return "already-queued";
     waitingJobs.add(key);
     setTimeout(() => {
@@ -223,7 +254,7 @@ const jobs: JobControl = {
     return "queued";
   },
   schedule: async () => {
-    schedulesTaken += 1;
+    if (!preparing) schedulesTaken += 1;
   },
   queued: async (queues) => new Map(queues.map((queue) => [queue, [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0])),
   // What pg-boss would work out from the crons: the next whole interval, or the next time of day in the zone.
@@ -251,6 +282,10 @@ const jobs: JobControl = {
 const notifications: NotificationQueue = { queueNotification: async () => "queued" };
 
 const env: ApiEnv = { timeZone: TIME_ZONE };
+
+// What follows a change of the settings, as in the desktop app: the faked jobs get the schedules and the reads.
+const settings = await followSettings({ db, store, jobs, timeZone: TIME_ZONE });
+await prepare(db);
 
 // The applier reads this object on every change, so a reset can swap in fresh pretend tools.
 const writers: Writers & ReturnType<typeof createFakeWriters> = createFakeWriters(db);
@@ -283,6 +318,23 @@ app.post("/__test/synced-change", async (c) => {
   return c.json({ revision: item.workItem.source.revision });
 });
 app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
+app.post("/__test/settings-file", async (c) => {
+  // settings.json written as an editor outside the app would: the text as given, and the store reads it as it would any change of the file.
+  const { text } = (await c.req.json()) as { text: string };
+  writeFileSync(store.file, text);
+  await store.reload();
+  await settings.followed();
+  return c.json({ ok: true });
+});
+app.get("/__test/settings-file", (c) => {
+  let text = "";
+  try {
+    text = readFileSync(store.file, "utf8");
+  } catch {
+    // No file: nothing differs from the defaults.
+  }
+  return c.json({ text });
+});
 app.post("/__test/read-only", async (c) => {
   // A tool without a write token: the app can only draft its changes, as in production today.
   const { tool } = (await c.req.json()) as { tool: "jira" | "azure-devops" };
@@ -304,11 +356,11 @@ app.post("/__test/local-link", async (c) => {
   const relation = relationSchema.parse(await c.req.json());
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
-// The settings page saves for real, into this process's database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true } }));
+// The settings page saves for real, into this process's settings.json and database. The pretend tools stay as they are.
+app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed } }));
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, notifications, scans, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, notifications, scans, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

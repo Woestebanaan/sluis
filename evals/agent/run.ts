@@ -18,9 +18,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, QueryTextError, modelQuery, queryOfAgent, viewOpened } from "@planner/core";
-import { agentNames, countView, listDrafts, readMyIds, runQuery, saveChosenMe, saveDrafts, saveSprintsAndTypes, seedSampleData } from "@planner/db";
-import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { AGENT_TOKEN_HEADER, QueryTextError, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened } from "@planner/core";
+import { agentNames, countView, listDrafts, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, serverTools, showViewDef } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
@@ -73,18 +73,16 @@ await saveSprintsAndTypes(db, {
 
 const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
-/** The person asking, for "me" and "mine": Sanne, as in the end-to-end tests. The settings page names her. */
-await saveChosenMe(db, "jira", "sanne@example.com", new Date());
-await saveChosenMe(db, "azure-devops", "sanne@example.com", new Date());
-await setDuplicates(db, true);
-const internal = createInternalApp({ db, token: TOKEN, log: () => {} });
+/** The settings: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
+const settings = resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", "duplicates.enabled": true } }).values;
+const internal = createInternalApp({ db, token: TOKEN, values: () => settings, log: () => {} });
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
   fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
 });
 const prompt = systemPrompt(await api.meta(), new Date().toISOString().slice(0, 10));
-const names = await agentNames(db, await readMyIds(db));
+const names = await agentNames(db, myIdsOf(settings));
 const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
 let ids = 0;

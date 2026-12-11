@@ -9,15 +9,34 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import { NO_AI } from "@planner/core";
+import { resolveSettings, SETTINGS, type SettingId, type SettingsReader } from "@planner/core";
 import type { Connection, Db } from "./client";
 import { MIGRATIONS_FOLDER } from "./migrations-folder";
 import * as schema from "./schema";
-import { saveAiSettings } from "./settings";
+import { readFoundSettings } from "./settings";
 
-/** Turns duplicate detection on or off as the settings page would, with no model named. */
-export async function setDuplicates(db: Db, on: boolean): Promise<void> {
-  await saveAiSettings(db, {}, { ...NO_AI, duplicates: on }, new Date());
+/**
+ * Settings for a test, in memory: `lines` are what settings.json would hold, and `set` changes
+ * them as a change in the window would, counting the revision on. `refound` reads what the
+ * database keeps as found in the tools again, as the settings store does when the worker tells it.
+ */
+export function testSettings(lines: Partial<Record<SettingId, unknown>> = {}, db?: Db): SettingsReader & { set(lines: Partial<Record<SettingId, unknown>>): void; refound(): Promise<void> } {
+  let file = { ...lines };
+  let found: Partial<Record<SettingId, unknown>> = {};
+  let revision = 0;
+  return {
+    values: () => resolveSettings(SETTINGS, { file, found }).values,
+    revision: () => revision,
+    set: (next) => {
+      file = Object.fromEntries(Object.entries({ ...file, ...next }).filter(([, value]) => value !== undefined));
+      revision += 1;
+    },
+    refound: async () => {
+      if (!db) return;
+      found = await readFoundSettings(db);
+      revision += 1;
+    },
+  };
 }
 
 const extensions = { vector, pg_trgm };

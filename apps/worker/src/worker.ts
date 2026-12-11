@@ -16,15 +16,13 @@
  * 25) a database in a folder, with the api in the same process.
  */
 import type { ToolReader } from "@planner/connectors";
-import { JOB_QUEUES as QUEUES, SETTINGS_AI, tokenDates } from "@planner/core";
+import { JOB_QUEUES as QUEUES, jobSchedulesOf, myIdsOf, SETTINGS_AI, tokenDatesOf } from "@planner/core";
 import {
   dropFinishedCandidates,
   finishJobRun,
   interruptJobRuns,
   notifyEvent,
-  readConnections,
-  readJobSchedules,
-  readMyIds,
+  listSecrets,
   readSyncState,
   rebuildTags,
   safeErrorText,
@@ -38,7 +36,7 @@ import type { PgBoss } from "pg-boss";
 import { z } from "zod";
 import { scanItem, ScanItemError, ScanJudgeError } from "./duplicates";
 import { updateEmbeddings } from "./embeddings";
-import { liveModels, liveReaders, lookForMapping } from "./live";
+import { liveModels, liveReaders, lookForMapping, type WorkerSettings } from "./live";
 import { embeddingsCall } from "./models";
 import { detectMe, failureMessage, rebuildPlacements, reconcileDrafts, syncFull, syncLine, syncPoll, type JobDeps, type SyncSummary } from "./jobs";
 import { chatJudge } from "./judge";
@@ -83,6 +81,8 @@ export interface WorkerDeps {
   boss: PgBoss;
   /** The key that opens the read tokens and the chat model's key. Never the write tokens' key. */
   keys: SettingsKeys;
+  /** The settings in use, to read: settings.json's, as its store has them. The jobs change none. */
+  settings: WorkerSettings;
   /** How the process runs: CONNECTORS_MODE, SYNC_DONE_DAYS. */
   env: Record<string, string | undefined>;
   /** The time zone the schedules' times are in: this machine's (apps/desktop/src/env.ts). */
@@ -98,23 +98,24 @@ export interface RunningWorker {
 }
 
 /** Registers every job on the queue, puts the schedules in place and starts what a fresh start needs. */
-export async function startWorker({ db, boss, keys, env, timeZone, telemetry, notifications }: WorkerDeps): Promise<RunningWorker> {
+export async function startWorker({ db, boss, keys, settings, env, timeZone, telemetry, notifications }: WorkerDeps): Promise<RunningWorker> {
   const observe = workerTelemetry(telemetry.tracer, telemetry.meter);
   // What's connected, and the models, as Settings has them when a job starts.
-  const currentReaders = liveReaders(db, keys, env);
-  const currentModels = liveModels(db, keys, (models) => ({
+  const currentReaders = liveReaders(db, keys, settings, env);
+  const currentModels = liveModels(db, keys, settings, (models) => ({
     embed: models.embeddings ? observe.embed(models.embeddings, embeddingsCall(models.embeddings)) : undefined,
     judge: models.chat ? chatJudge(models.chat, telemetry) : undefined,
   }));
   // Who I am in the tools is the settings page's too: whom each read token belongs to, unless I chose someone.
-  const jobDeps = async (): Promise<JobDeps> => ({ db, readers: (await currentReaders()).readers, me: await readMyIds(db) });
+  const jobDeps = async (): Promise<JobDeps> => ({ db, readers: (await currentReaders()).readers, me: myIdsOf(settings.values()) });
   /** Asks the tools whose tokens these are. A change shows on the settings page and in Mine at once. */
   const findMe = async (readers: readonly ToolReader[], onlyNeverAsked: boolean) => {
     const changed = await detectMe({ db, readers }, { onlyNeverAsked }).catch((error: unknown) => {
       warnFailed("Couldn't find out whose tokens these are")(error);
       return false;
     });
-    if (changed) await notifyEvent(db, { type: "settings.changed" }).catch(warnFailed("Couldn't announce who the tokens belong to"));
+    // Whose a read token is counts as me until I choose someone: the layer under the file, which tells the page too.
+    if (changed) await settings.refound().catch(warnFailed("Couldn't hand on who the tokens belong to"));
   };
   /** Whether a connected project was never read in full: boards, types and all are still to come. */
   const neverSynced = async (readers: readonly ToolReader[]) => {
@@ -224,7 +225,7 @@ export async function startWorker({ db, boss, keys, env, timeZone, telemetry, no
 
   await work(QUEUES.full, async (_jobs, note) => {
     // The night's look at what the tools offer, so a board made yesterday is on the settings page to pick.
-    await lookForMapping(db, keys, env).catch(warnFailed("Couldn't look in the tools for the mapping's fields and boards"));
+    await lookForMapping(db, keys, settings, env).catch(warnFailed("Couldn't look in the tools for the mapping's fields and boards"));
     const { readers, problems } = await currentReaders();
     if (readers.length === 0) {
       note.summary = problems.join(" ");
@@ -245,12 +246,12 @@ export async function startWorker({ db, boss, keys, env, timeZone, telemetry, no
   // The run says its kind, never what it says.
   await work<unknown>(QUEUES.notify, async ([job], note) => {
     const run = notifyRunSchema.parse(job?.data);
-    note.summary = await showNotification({ db, shower: notifications }, run.job);
+    note.summary = showNotification({ settings: settings.values(), shower: notifications }, run.job);
   });
 
   await work(QUEUES.notifyDaily, async (_jobs, note) => {
     const { readers } = await currentReaders();
-    const jobs = dailyCheck({ tokens: tokenDates(await readConnections(db)), tools: readers.map((reader) => reader.system) });
+    const jobs = dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), tools: readers.map((reader) => reader.system) });
     await queueNotifications(jobs);
     note.summary = `${jobs.length === 0 ? "No token runs out within a week" : `${jobs.length} ${jobs.length === 1 ? "warning" : "warnings"} about tokens`}.`;
   });
@@ -352,8 +353,8 @@ export async function startWorker({ db, boss, keys, env, timeZone, telemetry, no
     await notifyEvent(db, { type: "drafts.changed" }).catch(warnFailed("Couldn't announce the reconciled drafts"));
   });
 
-  // When I set them on the settings page, in this machine's time zone; the api changes them there too.
-  await scheduleJobs(boss, await readJobSchedules(db), timeZone);
+  // When the settings say, in this machine's time zone. A change of them while sluis runs is put in place by whoever follows the settings (apps/api's settings-follow.ts).
+  await scheduleJobs(boss, jobSchedulesOf(settings.values()), timeZone);
   for (const retired of RETIRED_SCHEDULES) await boss.unschedule(retired).catch(() => {});
 
   // A database from before the tags table, or after a deploy, has the tags in use at once.

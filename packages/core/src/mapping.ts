@@ -3,16 +3,16 @@
  * which boards are read (PLAN.md section 8, and milestone 25's "after it"). It differs per Jira
  * site and per Azure DevOps process, so it can't be built in.
  *
- * It's kept on the settings page (packages/db/src/settings.ts), where it used to be a file,
- * mapping.yaml. The worker looks in each connected tool for what it offers (`MappingFound`: the
- * fields that look like story points, the sprint field, the boards) and fills in a tool's part
- * the first time, so a new connection is read without anyone copying a field id. The page shows
- * what was found to pick from. The same shape is still read from a mapping.yaml once, to bring
- * an earlier installation's mapping along (packages/connectors/src/config.ts).
+ * Each part of it is a setting, a line of settings.json (settings-list.ts; milestone 28), and
+ * settings-values.ts puts the lines together into this shape for the readers and the writers.
+ * The worker looks in each connected tool for what it offers (`MappingFound`: the fields that
+ * look like story points, the sprint field, the boards). The first of each kind counts for a
+ * setting until I choose another, so a new connection is read without anyone copying a field
+ * id, and the page shows all of what was found to pick from.
  */
 import { z } from "zod";
 import { isTimeZone } from "./dates";
-import { kindSchema, prioritySchema, type Source } from "./schemas";
+import { kindSchema, prioritySchema } from "./schemas";
 
 const kindsSchema = z.record(z.string(), kindSchema);
 const fieldId = (what: string) => z.string().trim().min(1, { error: `Name ${what}.` });
@@ -84,21 +84,9 @@ export type AdoMapping = NonNullable<Mapping["azureDevOps"]>;
 export const NO_MAPPING: Mapping = { jiraBoards: [] };
 
 export type MappingPart = "jira" | "azureDevOps";
-export const MAPPING_PART: Record<Source, MappingPart> = { jira: "jira", "azure-devops": "azureDevOps" };
 
 /** Where the mapping is changed, as every message about it ends. */
 export const SETTINGS_MAPPING = "Settings, under Mapping";
-
-// ---------------------------------------------------------------------------
-// What the page sends
-// ---------------------------------------------------------------------------
-
-/** Jira's part as the page saves it: its fields, and which of its boards are read. */
-export const jiraMappingInputSchema = z.strictObject({ fields: jiraMappingSchema, boards: mappingSchema.shape.jiraBoards });
-export type JiraMappingInput = z.input<typeof jiraMappingInputSchema>;
-/** Azure DevOps's part as the page saves it. Its boards are among its fields. */
-export const adoMappingInputSchema = z.strictObject({ fields: adoMappingSchema });
-export type AdoMappingInput = z.input<typeof adoMappingInputSchema>;
 
 // ---------------------------------------------------------------------------
 // What a tool offers
@@ -136,47 +124,8 @@ export type AdoFound = z.infer<typeof adoFoundSchema>;
 export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional() });
 export type MappingFound = z.infer<typeof mappingFoundSchema>;
 
-/** Bug is a bug in both tools, whatever level or category its type has: what mapping.yaml's example said. */
-const USUAL_KINDS = { Bug: "bug" } as const;
-
-/**
- * Jira's part from what its site offers: the first field of each kind. Undefined when the site
- * has no field named like story points or no sprint field, which only I can settle. No board is
- * picked: which ones to read is mine to say.
- */
-export function jiraMappingFrom(found: JiraFound): JiraMapping | undefined {
-  const [points] = found.storyPoints;
-  const [sprint] = found.sprint;
-  if (!points || !sprint) return undefined;
-  const [rank] = found.rank;
-  const [start] = found.startDate;
-  return jiraMappingSchema.parse({
-    storyPointsField: points.id,
-    sprintField: sprint.id,
-    ...(rank ? { rankField: rank.id } : {}),
-    ...(start ? { startDateField: start.id } : {}),
-    kinds: USUAL_KINDS,
-  });
-}
-
-/** Azure DevOps's part from what its projects offer. Undefined when no story type has an estimate field we know. */
-export function adoMappingFrom(found: AdoFound): AdoMapping | undefined {
-  if (found.storyPoints.length === 0) return undefined;
-  return adoMappingSchema.parse({ storyPointsField: found.storyPoints, kinds: USUAL_KINDS });
-}
-
-/**
- * The mapping with each part it lacks filled in from what was found, and which parts those
- * were. A part that's there is never touched: what I saved stays.
- */
-export function fillMapping(mapping: Mapping, found: MappingFound): { mapping: Mapping; filled: MappingPart[] } {
-  const jira = !mapping.jira && found.jira ? jiraMappingFrom(found.jira) : undefined;
-  const azureDevOps = !mapping.azureDevOps && found.azureDevOps ? adoMappingFrom(found.azureDevOps) : undefined;
-  return {
-    mapping: { ...mapping, ...(jira ? { jira } : {}), ...(azureDevOps ? { azureDevOps } : {}) },
-    filled: [...(jira ? ["jira" as const] : []), ...(azureDevOps ? ["azureDevOps" as const] : [])],
-  };
-}
+/** Bug is a bug in both tools, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
+export const USUAL_KINDS = { Bug: "bug" } as const;
 
 /** Why a connected tool can't be read or written yet: its part of the mapping is missing. Says what was tried and what to do. */
 export function missingMapping(part: MappingPart, found: MappingFound | undefined): string {

@@ -12,8 +12,8 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, readDrafts, removeConnection, saveChosenMe, saveAdoConnection, saveDrafts, saveJiraConnection, saveAiSettings, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
-import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { duplicateCandidates, readDrafts, removeNamedSecret, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb, testSettings } from "@planner/db/test-support";
 import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
@@ -25,14 +25,17 @@ const TOKEN = "test-agent-token-0123456789abcdef";
 let db: Db;
 let close: () => Promise<void>;
 let app: ReturnType<typeof createInternalApp>;
+/** The settings in use, as the api hands them to this port: to read, never to change. */
+let settings: ReturnType<typeof testSettings>;
+/** The internal port on those settings, with whatever else a test gives it. */
+const internal = (more: Partial<Parameters<typeof createInternalApp>[0]> = {}) => createInternalApp({ db, token: TOKEN, log: () => {}, values: settings.values, ...more });
 
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
-  await setDuplicates(db, true);
-  // Who's asking: Sanne, as the settings page would name her.
-  await saveChosenMe(db, "jira", "sanne@example.com", new Date());
-  app = createInternalApp({ db, token: TOKEN, log: () => {} });
+  // Who's asking: Sanne, as the settings name her.
+  settings = testSettings({ "duplicates.enabled": true, "jira.me": "sanne@example.com" }, db);
+  app = internal();
 });
 
 afterAll(async () => {
@@ -73,28 +76,86 @@ describe("the internal port's route table", () => {
   it("hands the agent the chat model from the settings, and nothing of Jira or Azure DevOps", async () => {
     const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
     const now = new Date();
-    await saveJiraConnection(db, keys, { baseUrl: "https://example.atlassian.net", email: "sanne@example.com", projects: ["SHOP"], readTokenExpiresAt: null, writeTokenExpiresAt: null, readToken: "jira-read-token", writeToken: "jira-write-token" }, now);
-    await saveAdoConnection(db, keys, { org: "example", projects: ["Phoenix"], readTokenExpiresAt: null, writeTokenExpiresAt: null, readToken: "ado-read-token", writeToken: "ado-write-token" }, now);
-    await saveAiSettings(db, keys, { enabled: true, chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", judgeEffort: "off", apiKey: "llama-key" }, embeddings: null, duplicates: true }, now);
+    const secrets = { "jira.read": "jira-read-token", "jira.write": "jira-write-token", "azure-devops.read": "ado-read-token", "azure-devops.write": "ado-write-token", "chat.key": "llama-key" };
+    for (const [name, value] of Object.entries(secrets)) await saveNamedSecret(db, keys, { name, use: name.endsWith(".write") ? "write" : "read", value }, now);
+    settings.set({
+      "jira.address": "https://example.atlassian.net",
+      "jira.email": "sanne@example.com",
+      "jira.projects": ["SHOP"],
+      "azureDevOps.organization": "example",
+      "azureDevOps.projects": ["Phoenix"],
+      "ai.enabled": true,
+      "ai.chat.address": "http://localhost:8080/v1",
+      "ai.chat.model": "qwen3.8-27b",
+      "ai.chat.effort": "medium",
+    });
     try {
       // The agent's port holds the key that opens the chat model's key, and not the write tokens' key.
-      const internal = createInternalApp({ db, token: TOKEN, keys: { settings: keys.settings! }, log: () => {} });
-      const response = await internal.request("/internal/settings/model", { headers: { [AGENT_TOKEN_HEADER]: TOKEN } });
+      const port = internal({ keys: { settings: keys.settings! } });
+      const model = () => port.request("/internal/settings/model", { headers: { [AGENT_TOKEN_HEADER]: TOKEN } });
+      const response = await model();
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", apiKey: "llama-key" } });
 
-      // No route of this port answers with a connection, a token or the list of secrets, whatever is asked.
+      // No route of this port answers with a setting, a connection, a token or the list of secrets, whatever is asked.
       for (const path of ["/internal/settings", "/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings", "/internal/secrets", "/internal/secrets/jira.read", "/api/secrets", "/api/secrets/jira.read"]) {
-        expect((await internal.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status).toBe(404);
+        expect((await port.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status, path).toBe(404);
       }
-      const everything = await Promise.all(["/internal/meta", "/internal/settings/model", "/internal/tags", "/internal/drafts"].map(async (path) => (await internal.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));
+      const everything = await Promise.all(["/internal/meta", "/internal/settings/model", "/internal/tags", "/internal/drafts"].map(async (path) => (await port.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));
       expect(everything.join("\n")).not.toMatch(/jira-read-token|jira-write-token|ado-read-token|ado-write-token/);
+
+      // The same port follows the settings: the key is the secret the setting names now, and there's no model once AI is off.
+      settings.set({ "ai.chat.key": "${secret:work.llm}" });
+      expect(await (await model()).json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium" } });
+      settings.set({ "ai.enabled": false });
+      expect(await (await model()).json()).toEqual({ chat: null });
     } finally {
-      await removeConnection(db, "jira", now);
-      // Removing a connection forgets who I was in it: say again who's asking, for the tests after this one.
-      await saveChosenMe(db, "jira", "sanne@example.com", now);
-      await removeConnection(db, "azure-devops", now);
-      await setDuplicates(db, true);
+      for (const name of Object.keys(secrets)) await removeNamedSecret(db, name, now);
+      settings.set({ "jira.address": undefined, "jira.email": undefined, "jira.projects": undefined, "azureDevOps.organization": undefined, "azureDevOps.projects": undefined, "ai.enabled": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
+    }
+  });
+
+  it("can't see or change a setting or a secret: none of the window's routes for them is on this port", async () => {
+    const headers = { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" };
+    const tries: [string, string, unknown?][] = [
+      ["GET", "/api/settings"],
+      ["PATCH", "/api/settings", { set: { "duplicates.enabled": false } }],
+      ["PATCH", "/internal/settings", { set: { "duplicates.enabled": false } }],
+      ["POST", "/api/settings/confirm", { lines: { "jira.address": "https://example.atlassian.net" } }],
+      ["POST", "/internal/settings/confirm", { lines: { "jira.address": "https://example.atlassian.net" } }],
+      ["POST", "/api/settings/open"],
+      ["POST", "/api/settings/ai/models", { baseUrl: "http://localhost:8080/v1", savedKey: "chat" }],
+      ["POST", "/api/settings/ai/efforts", { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", savedKey: "chat" }],
+      ["GET", "/api/secrets"],
+      ["PUT", "/api/secrets/jira.write", { value: "not-a-token", use: "write" }],
+      ["PUT", "/internal/secrets/jira.write", { value: "not-a-token", use: "write" }],
+      ["PUT", "/api/secrets/jira.write/expires", { expiresAt: "2027-03-01" }],
+      ["DELETE", "/api/secrets/jira.write"],
+      ["POST", "/api/reset", { parts: ["connections"] }],
+    ];
+    for (const [method, path, body] of tries) {
+      const response = await app.request(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
+    expect(settings.values()["duplicates.enabled"]).toBe(true);
+  });
+
+  it("says who's asking as the settings do: whom I chose in a tool, else whom its read token belongs to", async () => {
+    const me = async () => agentMetaSchema.parse(await (await call("GET", "/internal/meta")).json()).me.sort();
+    expect(await me()).toEqual(["sanne@example.com"]);
+    try {
+      // The read token's owner, found by the sync, counts where I chose nobody; where I chose, my choice does.
+      await saveDetectedMe(db, "azure-devops", "daan@example.com", new Date());
+      await saveDetectedMe(db, "jira", "daan@example.com", new Date());
+      await settings.refound();
+      expect(await me()).toEqual(["daan@example.com", "sanne@example.com"]);
+      settings.set({ "jira.me": undefined });
+      expect(await me()).toEqual(["daan@example.com"]);
+    } finally {
+      await saveDetectedMe(db, "azure-devops", null, new Date());
+      await saveDetectedMe(db, "jira", null, new Date());
+      await settings.refound();
+      settings.set({ "jira.me": "sanne@example.com" });
     }
   });
 
@@ -274,7 +335,7 @@ describe("the reads", () => {
       },
       scanStatus: async () => status,
     };
-    const scanning = createInternalApp({ db, token: TOKEN, log: () => {}, scans });
+    const scanning = internal({ scans });
     const ask = (id: string) => scanning.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id }) });
     const one = duplicatesResponseSchema.parse(await (await ask("jira:SHOP-14")).json());
     expect(asked).toEqual(["jira:SHOP-14"]);
@@ -291,23 +352,23 @@ describe("the reads", () => {
     const slow: ScanRequester = { requestScan: async () => "queued", scanStatus: async () => ({ state: "running" }) };
     const headers = { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" };
     const body = JSON.stringify({ id: "jira:SHOP-14" });
-    const failed = duplicatesResponseSchema.parse(await (await createInternalApp({ db, token: TOKEN, log: () => {}, scans: failing }).request("/internal/analyze", { method: "POST", headers, body })).json());
+    const failed = duplicatesResponseSchema.parse(await (await internal({ scans: failing }).request("/internal/analyze", { method: "POST", headers, body })).json());
     expect(failed.note).toMatch(/judge didn't answer/);
-    const waited = duplicatesResponseSchema.parse(await (await createInternalApp({ db, token: TOKEN, log: () => {}, scans: slow, scanWaitMs: 300 }).request("/internal/analyze", { method: "POST", headers, body })).json());
+    const waited = duplicatesResponseSchema.parse(await (await internal({ scans: slow, scanWaitMs: 300 }).request("/internal/analyze", { method: "POST", headers, body })).json());
     expect(waited.note).toMatch(/still running/);
-    const noWorker = await createInternalApp({ db, token: TOKEN, log: () => {} }).request("/internal/analyze", { method: "POST", headers, body });
+    const noWorker = await internal().request("/internal/analyze", { method: "POST", headers, body });
     expect(noWorker.status).toBe(503);
   });
 
   it("analyze says so while duplicate detection is off, without scanning", async () => {
-    const off = createInternalApp({ db, token: TOKEN, log: () => {} });
-    await setDuplicates(db, false);
+    const off = internal();
+    settings.set({ "duplicates.enabled": false });
     try {
       const response = await off.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id: "jira:SHOP-14" }) });
       expect(response.status).toBe(409);
       expect(((await response.json()) as { error: string }).error).toMatch(/turned off/);
     } finally {
-      await setDuplicates(db, true);
+      settings.set({ "duplicates.enabled": true });
     }
   });
 
@@ -451,7 +512,7 @@ describe("a turn that ended unseen", () => {
       return "queued";
     },
   };
-  const withQueue = () => createInternalApp({ db, token: TOKEN, log: () => {}, notifications });
+  const withQueue = () => internal({ notifications });
   const report = (body: unknown) =>
     withQueue().request("/internal/turns/unseen", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(body) });
 

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES } from "./jobs";
-import { NOTIFICATION_KINDS, notificationSettingsOf } from "./notifications";
 import { keyOfUse } from "./secrets";
-import { keyOfSecret, NO_AI, SECRET_NAMES } from "./settings";
+import { NO_AI } from "./settings";
 import { looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import { SETTINGS, type Setting } from "./settings-list";
 
@@ -41,9 +40,8 @@ describe("the list of settings", () => {
       { name: "chat.key", id: "ai.chat.key", title: "Chat model: key", use: "read" },
       { name: "embeddings.key", id: "ai.embeddings.key", title: "Embeddings model: key", use: "read" },
     ]);
-    // The names the forms have saved them under since M24, each sealed with the key its use has.
-    expect(secretsUsed(SETTINGS, defaults).map((usage) => usage.name).sort()).toEqual([...SECRET_NAMES].sort());
-    for (const usage of secretsUsed(SETTINGS, defaults)) expect(keyOfUse(usage.use), usage.name).toBe(keyOfSecret(usage.name as (typeof SECRET_NAMES)[number]));
+    // The names the forms saved them under since M24, each sealed with the key its use has: only a write token's with the one the jobs don't hold.
+    for (const usage of secretsUsed(SETTINGS, defaults)) expect(keyOfUse(usage.use), usage.name).toBe(usage.name.endsWith(".write") ? "write" : "settings");
   });
 
   it("never gives an earlier name to a setting that's still there", () => {
@@ -98,9 +96,6 @@ describe("the list of settings", () => {
       full: { on: defaults["sync.full.enabled"], at: defaults["sync.full.at"] },
       notifyDaily: { on: defaults["dailyCheck.enabled"], at: defaults["dailyCheck.at"] },
     }).toEqual(DEFAULT_JOB_SCHEDULES);
-    const notifications = notificationSettingsOf(undefined);
-    expect(defaults["notifications.commentPreview"]).toBe(notifications.commentPreview);
-    for (const kind of NOTIFICATION_KINDS) expect(defaults[`notifications.${kind}`], kind).toBe(notifications.kinds[kind]);
   });
 
   it("takes its own examples, and tidies a value to what stays the same when it's read again", () => {

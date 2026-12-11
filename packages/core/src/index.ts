@@ -41,5 +41,6 @@ export * from "./settings-list";
 export * from "./settings-layers";
 export * from "./settings-schema";
 export * from "./settings-search";
+export * from "./settings-values";
 export * from "./reset";
 export * from "./version";

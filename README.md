@@ -198,25 +198,38 @@ pnpm dev
 and open <http://localhost:5173>. A new data folder starts with nothing connected: the background jobs wait, and
 the app shows a banner "Nothing is connected yet".
 
-**c. Save your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
+**c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
 down the left side: **Connections**, **Secrets**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
-**About** (with updates: Check for updates, and Look for new versions) and **Reset**; the search field above them finds a
-setting by a word. **Connections**, which opens first, has one block per tool. (**Secrets** lists the tokens and keys you save,
-each by name, and is a second place to add, replace or remove one.) Using only one of the two tools? Leave the
-other one's block empty.
+**About** (with updates: Check for updates, and Look for new versions) and **Reset**. Above them, the search field finds a
+setting by a word, **Changed** shows only the settings you changed, and **Open settings.json** opens the file itself.
 
-- **Azure DevOps:** Organization, Projects, Read token, and the Write token (leave it empty for now: step 11
-  fills it in).
-- **Jira:** Address, Account email, Projects, Read token, and the Write token (the same).
-- Each token has an optional **Runs out on** day: the day you picked when you created it. The app warns two weeks
-  before.
+Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
+Enter (Escape puts back what was there). A row you changed is marked **Changed** and has a **Reset**, which puts it
+back to its default. What you change is written to `settings.json` in the data folder, one line per setting, and only
+what differs from the defaults is there. No token is ever in that file.
 
-Select **Connect Jira** or **Connect Azure DevOps**, and later **Save**. **Remove connection** asks first and
-removes the tokens too. A saved token is never shown again: its field says "Saved. Type a new one to replace
-it." and has a **Remove** button. The block's badge says Not connected, No read token, Read-only or Connected.
+**Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the other one's
+block as it is.
 
-Saving starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing needs a
-restart: the background jobs use the saved connection from their next run.
+- **Azure DevOps:** the organization and the projects.
+- **Jira:** the address, the account's email and the projects.
+- **The tokens** go in under **Secrets**. Each token is saved there under a name (`jira.read`, `jira.write`,
+  `azure-devops.read` and `azure-devops.write` to start with), and a connection's read token and write token rows say
+  which name they use. Open **Secrets**, select **Add** beside the name, paste the token, and set the day it runs out:
+  the day you picked when you created it. The app warns two weeks before. Leave the write tokens for now: step 11
+  adds them. A saved token is never shown again; **Replace** and **Remove** are beside its name.
+
+The block's badge says Not connected, No read token, Read-only or Connected. **Remove connection** asks first, puts
+the tool's settings and its mapping back as they were at the start, and leaves its tokens saved under Secrets.
+
+Setting a connection starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing
+needs a restart: the background jobs use the connection from their next run.
+
+You can also change `settings.json` in an editor while sluis runs: it follows the file, and `settings.schema.json`
+beside it names every setting for the editor. One thing differs from changing it in the app: a line that decides where
+a token is sent or what a change of yours writes (a tool's address, its projects, which secret is a token, the
+mapping, a model's address) isn't used until you say yes to it in Settings, which lists such lines at the top with
+**Use it** and **Put it back**. A mistake in the file is said there too, with its line.
 
 The Azure DevOps organization can't be changed while work items of another organization are stored, because
 item ids are numbers per organization. Switching needs an empty one: **Settings**, **Reset**, or a new data folder.
@@ -235,19 +248,16 @@ There is one block per connected tool:
 - **Boards to read** starts with every board switched off. Switch on the ones you want in the board view. Items are
   synced from the whole project either way.
 
-**Save** changes nothing in Jira or Azure DevOps. It starts a full sync, because every item is read differently
-with another mapping. **Look again** has the worker look in the tool once more, for a board or field made since.
+A change here changes nothing in Jira or Azure DevOps. It starts a full sync, because every item is read differently
+with another mapping. What the worker found counts until you choose something else, and **Reset** on a row goes back
+to it. **Look again** has the worker look in the tool once more, for a board or field made since.
 If the block says sluis couldn't settle the fields by itself (a site with no field named like story points, or a
 token that can't read the field list), nothing is read from that tool until you fill them in here: step 6 shows
 what the tool has.
 
 Planning dates need nothing for Azure DevOps unless you're not in the Netherlands: it stores a picked day as
-midnight where you are, so set **Time zone of the dates** (for example `Europe/London`) if dates show a day off.
-For Jira, the **Start date field** is the timeline's "Start date"; without it issues have a due date and no start.
-
-Coming from a version that kept the mapping in `config/mapping.yaml`? Keep `MAPPING_CONFIG` in `.env` pointing at
-it for one more start: the worker saves it to this page when no mapping is saved yet, and says so in its log.
-After that the file isn't read, and the line can go.
+midnight where you are, so set **Azure DevOps: time zone of dates** (for example `Europe/London`) if dates show a day off.
+For Jira, the **start date field** is the timeline's "Start date"; without it issues have a due date and no start.
 
 You enter the AI models on the same page, in steps 12 and 13.
 
@@ -257,7 +267,7 @@ tool on **Settings**, **Connections**, **This is me** shows who was found, as "Y
 It appears once the connection has been read, so give a new connection a couple of minutes, or start the sync from
 **Background jobs**. If the token isn't your own (a shared or service account), or the tool didn't say, pick
 yourself from the list: it holds the people the sync has seen in that tool. Your pick is saved at once and stays
-until you change it; to go back to the token's owner, pick the first entry of the list.
+until you change it; to go back to the token's owner, pick the first entry of the list, or select **Reset**.
 
 Azure DevOps has no call a read token may make that names its owner, so there the sync looks for the newest work
 item you are assigned, made or changed, and reads who you are from it. With no such item in the projects you
@@ -425,9 +435,10 @@ editing, moving, reordering, and deleting, which sends an item to the Recycle Bi
 ([Microsoft](https://learn.microsoft.com/en-us/azure/devops/boards/backlogs/remove-delete-work-items)). The app
 never destroys an item for good.
 
-**c. Paste them into Settings.** Open **Settings**, then **Connections**. In each tool's block, paste the token into
-**Write token**, set **Runs out on**, and select **Save**. This works the same in `pnpm dev` and in the app, and
-needs no restart: the writers follow at once. The block's badge changes from Read-only to Connected.
+**c. Paste them into Settings.** Open **Settings**, then **Secrets**. Select **Add** beside `jira.write` or
+`azure-devops.write`, paste the token, set the day it runs out, and save. This works the same in `pnpm dev` and in
+the app, and needs no restart: the writers follow at once. Under **Connections** the block's badge changes from
+Read-only to Connected.
 
 Without a tool's write token, editing an item of that tool says so, and everything else keeps working.
 
@@ -440,8 +451,9 @@ and up or down within one, create an item, link two items, then delete one. Each
 seconds, and in the app in the item's details under **Activity** (click the item to open them), where a field change
 has a **Revert** button.
 
-**To rotate a token:** create a new one the same way, paste it into the same field on the Settings page, set its new
-**Runs out on** day, save, and revoke the old one. Nothing restarts. `docs/runbook.md` has the same steps.
+**To rotate a token:** create a new one the same way, select **Replace** beside its name under **Settings**,
+**Secrets**, paste it, set the new day it runs out, save, and revoke the old one. Nothing restarts.
+`docs/runbook.md` has the same steps.
 
 ### 12. Turn on the agent
 
@@ -452,15 +464,15 @@ Its drafts wait for you in each item's details, where you apply or discard them.
 1. Reach a chat model: any server with OpenAI's API that this machine can reach, such as llama.cpp's
    `llama-server` started with `--jinja`. Without one, `pnpm --filter @planner/agent fake-llm` answers from a
    script on port 18099.
-2. Open the app, open **Settings** (the gear at the bottom of the menu), open **AI**, and turn the **AI** switch on:
-   it's off until you do, and while it's off the app shows no agent at all. Then fill in the **Chat model**:
-   **Address** (such as `http://127.0.0.1:8080/v1`, or `http://127.0.0.1:18099/v1` for the fake one), **Key** (only
-   for a server that asks for one, such as a `llama-server` started with `--api-key`), and **Model**: once the
-   address answers, with the key when it needs one, the field offers the server's own list. If the server gives no
-   list, the field says why and you type the name. **Agent effort** is one of the levels the server names for that
-   model (llama.cpp's server tells; for another server the page offers the usual ones). It stays on Low unless
-   you've measured better. Select **Save** (AI can't be saved on without a chat model). No restart: the agent asks
-   which chat model before each answer, and its sidebar appears on the right of every page.
+2. Open the app, open **Settings** (the gear at the bottom of the menu) and open **AI**. Fill in the chat model
+   first: its **address** (such as `http://127.0.0.1:8080/v1`, or `http://127.0.0.1:18099/v1` for the fake one) and
+   its **name**: once the address answers, the field offers the server's own list. If the server gives no list, the
+   field says why and you type the name. A server that asks for a key (such as a `llama-server` started with
+   `--api-key`) gets it under **Secrets**: select **Add** beside `chat.key`. **Agent effort** is one of the levels
+   the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
+   It stays on Low unless you've measured better. Then turn **Use AI** on: it's off until you do, while it's off
+   the app shows no agent at all, and it can't be turned on without a chat model. Each row saves by itself. No
+   restart: the agent asks which chat model before each answer, and its sidebar appears on the right of every page.
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
@@ -479,12 +491,12 @@ closest after about a second, and the AI judge gives them a verdict a few second
 searches in the background, and nothing changes in the tools until you decide.
 
 They're off by default, because comparing by meaning needs an embeddings model. On the Settings page, in **AI**,
-with AI on, under **Duplicate detection**, turn the switch on and fill in the **Embeddings model** (with AI off,
-duplicate detection compares words only): its **Address**, its **Key** when the server asks for one, and its
-**Model**. A `llama-server` that has several models answers for an embeddings model too, at the chat model's
+with AI on, turn **Duplicate detection** on and fill in the embeddings model (with AI off, duplicate detection
+compares words only): its **address**, its **name**, and its key under **Secrets** (`embeddings.key`) when the
+server asks for one. A `llama-server` that has several models answers for an embeddings model too, at the chat model's
 address; or run a second one with `--embedding --pooling last`. Type the address and pick the model from the list.
 The model has to make 1,024-wide vectors, as Qwen3-Embedding 0.6B does. Without an embeddings model a scan compares
-words only. Select **Save**; no restart. The background jobs then embed every open item, and after that only what
+words only. No restart. The background jobs then embed every open item, and after that only what
 each sync changed. Then:
 
 1. Open an item, then **Possible duplicates** › **Scan for duplicates**. **Settings**, **Background jobs** shows
@@ -540,7 +552,6 @@ token alone it reads. What was measured, and what's still open, is in `docs/note
    3. The first read starts when you save: sluis looks in the tool for the mapping's fields first, so there is no
       file to copy. **Settings**, **Mapping** shows what it found and has the boards to switch on, as in step 5d;
       **Settings**, **Background jobs** shows the full sync running and how it ended. Note how long it took.
-      (A `mapping.yaml` from an earlier try in the data folder is brought along once, when no mapping is saved.)
    4. To compare the counts with the tool, stop sluis (Ctrl+C) and run `pnpm --filter @planner/desktop verify`.
       It prints each type's count in the tool and in the folder, as `pnpm sync:verify` does for `pnpm dev`'s.
    5. Start it again and look around: the graph, the board, the list, Planning and the activity should each

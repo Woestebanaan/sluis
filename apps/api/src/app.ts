@@ -6,10 +6,10 @@
  * The drafts panel's routes, which change only this app's drafts, are in drafts-routes.ts, the
  * files I add before a draft sends them in attachment-routes.ts, the chat panel's stored
  * conversations in chat-routes.ts, and the settings page's background jobs (their schedules, Run now, and how each run went) in job-routes.ts,
- * its connections and models in settings-routes.ts, its secrets by name in secrets-routes.ts, which notifications show in
+ * settings.json's lines in settings-routes.ts, its secrets by name in secrets-routes.ts, a notification to try in
  * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
  */
-import { ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type TagsInUse } from "@planner/core";
+import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
   StaleRequestError,
   countView,
@@ -17,14 +17,12 @@ import {
   readActivity,
   readBoard,
   readBoardPages,
-  readConnections,
-  readAiSettings,
-  readMyIds,
   revealOnBoard,
   readList,
   readListPages,
   readDraftItemDetail,
   readItemDetail,
+  listSecrets,
   readMeta,
   readTags,
   readTreeLevel,
@@ -75,10 +73,13 @@ export interface AppDeps {
   /** Applies drafts and direct edits. The only thing here that reaches a writer. */
   applier: Applier;
   /**
-   * The settings page's connections and models (PLAN.md milestone 24): the keys tokens are sealed
-   * with, and what follows a change. Without it the page shows what's saved and can save no token.
+   * The settings page (PLAN.md milestone 28): settings.json as its store has it, the keys secrets
+   * are sealed with, and what follows a change (settings-follow.ts). Without it there are no
+   * settings routes, no secret can be saved, and every setting is at its default.
    */
-  settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "changed" | "send">;
+  settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
+  /** The settings in use, when they aren't the store's: a test's. */
+  values?: () => SettingsValues;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
   /** How often an idle event stream sends a comment, so proxies keep it open. */
@@ -105,18 +106,21 @@ export function createPublicApp(deps: AppDeps): Hono {
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireSameOrigin());
 
+  /** The settings in use: settings.json's values as its store has them now. */
+  const values = deps.values ?? (() => deps.settings?.store.state().values ?? DEFAULT_SETTINGS);
   /** Whether duplicate detection is on in Settings. */
-  const duplicatesOn = async () => (await readAiSettings(deps.db)).duplicates;
+  const duplicatesOn = async () => values()["duplicates.enabled"];
 
   app.get("/api/meta", async (c) => {
-    const [stored, connections, ai, mine] = await Promise.all([readMeta(deps.db), readConnections(deps.db), readAiSettings(deps.db), readMyIds(deps.db)]);
+    const [stored, secrets] = await Promise.all([readMeta(deps.db), listSecrets(deps.db)]);
+    const settings = values();
     const meta: Meta = {
       ...stored,
-      tokenExpiry: tokenExpiryOf(connections),
+      tokenExpiry: tokenExpiryOf(tokenDatesOf(settings, secrets)),
       writable: deps.applier.writable(),
-      duplicates: ai.duplicates,
-      ai: aiOn(ai),
-      me: peopleWhoAreMe(stored.people, mine),
+      duplicates: settings["duplicates.enabled"],
+      ai: aiOn(aiSettingsOf(settings)),
+      me: peopleWhoAreMe(stored.people, myIdsOf(settings)),
     };
     return c.json(meta);
   });
@@ -231,10 +235,13 @@ export function createPublicApp(deps: AppDeps): Hono {
     }
   });
 
-  registerJobRoutes(app, { db: deps.db, jobs: deps.jobs, timeZone: deps.env.timeZone ?? "UTC", duplicates: duplicatesOn });
-  registerSettingsRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, sampleData: deps.settings?.sampleData ?? false, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}), ...(deps.settings?.send ? { send: deps.settings.send } : {}) });
-  registerSecretRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}) });
-  registerNotificationRoutes(app, { db: deps.db, notifications: deps.notifications });
+  registerJobRoutes(app, { db: deps.db, jobs: deps.jobs, timeZone: deps.env.timeZone ?? "UTC", values });
+  if (deps.settings) {
+    const { keys, sampleData, store, followed, open, send } = deps.settings;
+    registerSettingsRoutes(app, { db: deps.db, keys, sampleData, store, ...(followed ? { followed } : {}), ...(open ? { open } : {}), ...(send ? { send } : {}) });
+  }
+  registerSecretRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, values, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}) });
+  registerNotificationRoutes(app, { notifications: deps.notifications });
   registerResetRoutes(app, deps.reset);
   registerApplyRoutes(app, deps.applier);
   registerDraftRoutes(app, { db: deps.db });

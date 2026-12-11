@@ -16,6 +16,11 @@
  * "desktop-apply-only-where-the-app-is-built"). On sample data (CONNECTORS_MODE=fixtures)
  * changes go to pretend tools in memory, as in local development.
  *
+ * The settings are lines of settings.json in the folder (milestone 28): the store that reads,
+ * watches and writes it is opened here (packages/settings), and what follows a change of it is
+ * put together here too (the api's settings-follow.ts). The public port alone gets the store to
+ * change; the jobs and the agent's port get its values to read.
+ *
  * Settings' Reset (milestone 26, "Reset") starts it again: the run that answers stops, its jobs
  * finished, and the next one clears what was picked before anything opens, then starts on the
  * same address with the same key, so the window carries on. Nothing in a reset reaches a tool.
@@ -32,8 +37,9 @@
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
-import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, type AppVersion, type ResetRequest } from "@planner/core";
-import { resetData, safeErrorText, type Db } from "@planner/db";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, type AppVersion, type ResetRequest } from "@planner/core";
+import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
+import { openSettingsStore } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { fromPglite, PgBoss } from "pg-boss";
@@ -45,7 +51,7 @@ import { createEventHub } from "../../api/src/events";
 import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
-import { bringMappingFile } from "../../worker/src/mapping-file";
+import { followSettings } from "../../api/src/settings-follow";
 import { startWorker } from "../../worker/src/worker";
 import { startAgent, type AgentProcess } from "./agent-process";
 import { openFolderDatabase } from "./database";
@@ -53,6 +59,7 @@ import type { DesktopEnv } from "./env";
 import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
+import { openInSystem } from "./open-file";
 import { PACKAGED, resources } from "./resources";
 import { agentRoutes, requireOwnHost, webRoutes } from "./web";
 import { trackWrites } from "./writes";
@@ -227,11 +234,32 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
     const { db, client } = database;
+    // Which restricted lines of settings.json I said yes to is the database's to keep.
+    const confirmed = confirmedSettings(db);
+    const warn = (message: string): void => log.warn(message);
     if (start.reset?.kind === "parts") {
-      await resetData(db, start.reset.parts, new Date());
+      const { parts } = start.reset;
+      // The settings as they are, read once: which secrets the lines that go name.
+      const before = await openSettingsStore({ folder: options.folder, watch: false, confirmed, warn });
+      const secrets = secretsResetBy(parts, before.state().values);
+      before.close();
+      // With the lines goes my yes to them: should the file not take the change below, they wait to be asked about.
+      await resetData(db, parts, new Date(), secrets, settingsResetBy(parts));
+    }
+    // settings.json, followed from here on.
+    const store = await openSettingsStore({ folder: options.folder, confirmed, warn });
+    opened.push(() => store.close());
+    if (start.reset?.kind === "parts") {
+      const { parts } = start.reset;
+      // I asked for this in the app's own window: the parts' lines go out of the file, back to their defaults.
+      await store.change({ reset: settingsResetBy(parts) }).catch((error: unknown) => {
+        log.warn(
+          `The reset couldn't take its settings out of settings.json, so those lines stay in the file. The ones that decide where a token is sent or what a change of yours writes aren't used until you say so in Settings. ${safeErrorText(error)}`,
+        );
+      });
       // Once the secrets they sealed are gone: the new keys couldn't open them.
-      if (start.reset.parts.includes("keys")) forgetKeys(options.folder);
-      log.info(`Reset: ${start.reset.parts.join(", ")}.`);
+      if (parts.includes("keys")) forgetKeys(options.folder);
+      log.info(`Reset: ${parts.join(", ")}.`);
     }
     // Two keys. The public port's settings and apply routes get both. The jobs and the agent's
     // port get the first alone, so no job and no agent can open a write token.
@@ -244,15 +272,34 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       CONNECTORS_MODE: options.env.CONNECTORS_MODE,
       SYNC_DONE_DAYS: options.env.SYNC_DONE_DAYS,
     };
-    // The mapping is the settings page's. A mapping.yaml from before that is brought along once.
-    await bringMappingFile(db, options.mappingFile);
+    const values = () => store.state().values;
 
     // The job queue on the same database: pg-boss neither opens nor closes it.
     const boss = new PgBoss({ db: fromPglite(client), backend: "pglite", schema: "pgboss" });
-    const worker = await startWorker({ db, boss, keys: readKeys, env: workerEnv, timeZone: options.timeZone, telemetry: options.telemetry, notifications: start.outbox });
-    opened.push(() => worker.stop());
-    // The api's side of the queue is the worker's queue, which runs already and isn't this side's to stop.
+    // The api's side of the queue is the worker's queue, which the worker starts and stops.
     const jobs = jobsOn(boss, { start: async () => {}, stop: async () => {} });
+
+    // The applier keeps these writers, and the tools in them change with the settings: when I
+    // change a connection or the mapping, in the window or in the file, when a secret one of them
+    // names is saved, and when a job finds a tool's fields at its first look.
+    const following = writersFromSettings({ db, keys, values, env: { CONNECTORS_MODE: options.env.CONNECTORS_MODE } });
+    // What follows a change of the settings, from this moment: what was found in the tools before
+    // this start is under the file's lines before anything reads a setting.
+    const settings = await followSettings({ db, store, writers: following.follow, jobs, timeZone: options.timeZone });
+    opened.push(() => settings.stop());
+
+    // The jobs read the settings and say when they found something in a tool. They change no setting.
+    const worker = await startWorker({
+      db,
+      boss,
+      keys: readKeys,
+      settings: { values, revision: () => store.state().revision, refound: settings.refound },
+      env: workerEnv,
+      timeZone: options.timeZone,
+      telemetry: options.telemetry,
+      notifications: start.outbox,
+    });
+    opened.push(() => worker.stop());
 
     const events = createEventHub();
     await database.listen(PLANNER_EVENTS_CHANNEL, (payload) => {
@@ -285,14 +332,8 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     });
     tidySoon(TIDY_AFTER_START_MS);
 
-    // The applier keeps these writers, and the tools in them change with the settings: when I
-    // save a connection or the mapping, and when a job fills the mapping in after its first look.
-    const following = writersFromSettings({ db, keys, env: { CONNECTORS_MODE: options.env.CONNECTORS_MODE } });
     await following.follow();
     const applier = createApplier({ db, writers: following.writers, tracer });
-    events.subscribe((event) => {
-      if (event.type === "settings.changed") void following.follow().catch((error: unknown) => log.warn(`Couldn't follow the new settings: ${safeErrorText(error)}`));
-    });
 
     const apiEnv: ApiEnv = { timeZone: options.timeZone };
     const agentToken = randomBytes(32).toString("hex");
@@ -325,14 +366,12 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         settings: {
           keys,
           sampleData,
-          // The writers first, so a change I make right after saving goes where the settings
-          // say. Then a new connection's first read starts at once, and a
-          // changed mapping has everything read again with it.
-          changed: async (what) => {
-            await following.follow();
-            if (what === "connections") await jobs.runJob("poll").catch(() => undefined);
-            if (what === "mapping") await jobs.runJob("full").catch(() => undefined);
-          },
+          // The only place the store is handed to change: the app's own window, behind this run's key.
+          store,
+          // An answer waits for the writers, so a change I make right after goes where the settings say.
+          followed: settings.followed,
+          changed: settings.changed,
+          open: openInSystem,
         },
         reset: { run: runId, request: start.onReset },
         tracer,
@@ -351,7 +390,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, notifications: jobs, scans: jobs, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, notifications: jobs, scans: jobs, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

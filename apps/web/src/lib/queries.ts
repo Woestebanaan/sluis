@@ -1,8 +1,10 @@
 /** Query keys and the hooks shared across the app. */
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import type { SettingId, SettingsView } from "@planner/core";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { api } from "./api";
 import { remember, remembered } from "./remembered";
+import { settingOf, type SettingState } from "./setting-rows";
 
 export const queryKeys = {
   meta: ["meta"] as const,
@@ -13,8 +15,7 @@ export const queryKeys = {
   chats: ["chats"] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
-  notifications: ["settings", "notifications"] as const,
-  // Under "settings": a connection's form saves a secret too, and the list follows it.
+  // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
@@ -75,19 +76,61 @@ export function useJobs() {
   });
 }
 
-/** The connections and the models, as the settings page shows them: never a token, only whether one is saved. */
+/**
+ * The settings (PLAN.md milestone 28): each one's value in use, where it's from, what's wrong in
+ * settings.json and which of its lines wait for my yes. Never a token: a setting that needs one
+ * holds a secret's name. Read again whenever the file changed, here or in an editor (live-updates.ts).
+ */
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
+}
+
+/**
+ * One setting, typed by its id: its value in use, where that's from, what counts without the
+ * file, whether its line waits for my yes and what's wrong with it there. Until the api has
+ * said, the value is the default (`loaded` is false).
+ */
+export function useSetting<Id extends SettingId>(id: Id): SettingState<Id> {
+  const view = useSettings().data;
+  return useMemo(() => settingOf(view, id), [view, id]);
+}
+
+/**
+ * Changes settings: writes lines of settings.json by id, and takes lines out. The page shows
+ * what the api answered at once, and what goes by the settings follows: what the app can
+ * change and who I am (meta), the jobs' times, and which settings use which secret. A refusal
+ * says under which setting what's wrong (`ApiError.fields`). Nothing changes in Jira or Azure DevOps.
+ */
+export function useChangeSettings() {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
+}
+
+/** The page shows the settings the api answered with, and what goes by them is read again. */
+function showSettings(client: QueryClient, view: SettingsView): void {
+  client.setQueryData(queryKeys.settings, view);
+  void client.invalidateQueries({ queryKey: queryKeys.meta });
+  void client.invalidateQueries({ queryKey: queryKeys.jobs });
+  void client.invalidateQueries({ queryKey: queryKeys.secrets });
+}
+
+/**
+ * Says yes to lines of settings.json that were changed outside sluis and wait for it: each by
+ * its id, with what the line said when the page showed it. Refused when a line says something
+ * else by now; the page then reads what it says now, so the next yes is to that.
+ */
+export function useConfirmSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.confirmSettings,
+    onSuccess: (view) => showSettings(client, view),
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
+  });
 }
 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
 export function useSecrets() {
   return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
-}
-
-/** Settings, Notifications: which kinds show, and whether a comment's first words do. */
-export function useNotificationSettings() {
-  return useQuery({ queryKey: queryKeys.notifications, queryFn: api.notificationSettings });
 }
 
 /**

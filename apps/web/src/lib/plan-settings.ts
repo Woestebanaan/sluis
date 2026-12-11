@@ -1,40 +1,20 @@
 /**
- * The Planning view's settings, kept in this browser (PLAN.md M20): whether the critical path
- * counts the room between items in calendar days or in working days. The Settings page's
- * Planning card changes it; the chart sends it with each critical path request.
+ * The Planning view's setting (PLAN.md M20, and milestone 28): whether the critical path counts
+ * the room between items in calendar days or in working days. It's the setting "planning.days",
+ * a line of settings.json like any other: the Settings page's Planning section changes it, and
+ * the chart sends it with each critical path request. Calendar days until the settings are read.
  */
 import type { DayCount } from "@planner/core";
-import { useCallback, useSyncExternalStore } from "react";
-import { remember, remembered } from "./remembered";
+import { useCallback } from "react";
+import { useChangeSettings, useSetting } from "./queries";
+import { CHOICE_LABELS } from "./setting-rows";
 
-const DAYS_KEY = "planner.plan.days";
+export const DAY_COUNT_LABELS: Record<DayCount, string> = CHOICE_LABELS["planning.days"];
 
-export const DAY_COUNT_LABELS: Record<DayCount, string> = { calendar: "Calendar days", working: "Working days" };
-
-const parse = (text: string): DayCount | undefined => (text === "calendar" || text === "working" ? text : undefined);
-
-const listeners = new Set<() => void>();
-const read = (): DayCount => remembered(DAYS_KEY, parse, "calendar");
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  // Another tab's Settings page changes it too.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === DAYS_KEY) listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-/** How room is counted, and a way to change it. Calendar days until I choose otherwise. */
+/** How room is counted, and a way to change it. */
 export function usePlanDays(): [DayCount, (days: DayCount) => void] {
-  const days = useSyncExternalStore(subscribe, read, () => "calendar" as const);
-  const set = useCallback((next: DayCount) => {
-    remember(DAYS_KEY, next);
-    for (const listener of listeners) listener();
-  }, []);
+  const days = useSetting("planning.days").value;
+  const { mutate } = useChangeSettings();
+  const set = useCallback((next: DayCount) => mutate({ set: { "planning.days": next } }), [mutate]);
   return [days, set];
 }

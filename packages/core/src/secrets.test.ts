@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyOfUse, secretInputSchema, secretNameOf, secretNameSchema, secretReference, secretReferenceSchema, secretsView, secretsViewSchema, useMismatch, useOfKey, type SavedSecret, type SecretUsage } from "./secrets";
+import { keyOfUse, secretDayInputSchema, secretInputSchema, secretNameOf, secretNameSchema, secretReference, secretReferenceSchema, secretsView, secretsViewSchema, useMismatch, useOfKey, type SavedSecret, type SecretUsage } from "./secrets";
 
 describe("a secret's name", () => {
   it("is letters, digits, dots, dashes and underscores", () => {
@@ -31,35 +31,57 @@ describe("what a secret is for", () => {
   });
 
   it("is said when it's saved, with a value that isn't empty", () => {
-    expect(secretInputSchema.parse({ value: " abc ", use: "write" })).toEqual({ value: "abc", use: "write" });
+    expect(secretInputSchema.parse({ value: " abc ", use: "write" })).toEqual({ value: "abc", use: "write", expiresAt: null });
     expect(secretInputSchema.safeParse({ value: "  ", use: "read" }).error?.issues[0]?.message).toBe("A secret can't be empty.");
     expect(secretInputSchema.safeParse({ value: "abc" }).success).toBe(false);
     expect(secretInputSchema.safeParse({ value: "abc", use: "read", name: "x" }).success).toBe(false);
   });
 });
 
+describe("the day a secret runs out", () => {
+  it("comes with the secret when I know it, and is none when left out or empty", () => {
+    expect(secretInputSchema.parse({ value: "abc", use: "read", expiresAt: "2027-03-01" }).expiresAt).toBe("2027-03-01");
+    for (const none of [undefined, "", null]) expect(secretInputSchema.parse({ value: "abc", use: "read", expiresAt: none }).expiresAt, String(none)).toBeNull();
+    expect(secretInputSchema.safeParse({ value: "abc", use: "read", expiresAt: "1 March" }).error?.issues[0]?.message).toBe("Give the day it runs out as 2027-03-01, or leave it empty.");
+  });
+
+  it("can be changed on its own, to a day or to none", () => {
+    expect(secretDayInputSchema.parse({ expiresAt: "2027-03-01" })).toEqual({ expiresAt: "2027-03-01" });
+    expect(secretDayInputSchema.parse({ expiresAt: "" })).toEqual({ expiresAt: null });
+    expect(secretDayInputSchema.parse({})).toEqual({ expiresAt: null });
+    expect(secretDayInputSchema.safeParse({ expiresAt: "2027-02-30" }).success).toBe(false);
+    // Only the day: a value doesn't come along here.
+    expect(secretDayInputSchema.safeParse({ expiresAt: "2027-03-01", value: "abc" }).success).toBe(false);
+  });
+});
+
 describe("the page's list of secrets", () => {
   const saved: SavedSecret[] = [
-    { name: "spare", use: "read", savedAt: "2026-12-01T10:00:00.000Z" },
-    { name: "jira.read", use: "read", savedAt: "2026-12-02T10:00:00.000Z" },
+    { name: "spare", use: "read", savedAt: "2026-12-01T10:00:00.000Z", expiresAt: null },
+    { name: "jira.read", use: "read", savedAt: "2026-12-02T10:00:00.000Z", expiresAt: "2027-03-01" },
   ];
   const usages: SecretUsage[] = [
     { name: "jira.read", id: "jira.readToken", title: "Jira: read token", use: "read" },
     { name: "jira.write", id: "jira.writeToken", title: "Jira: write token", use: "write" },
   ];
 
-  it("has what settings use first, saved or not, then what's saved and not used", () => {
+  it("has what settings use first, saved or not, then what's saved and not used, each with the day it runs out", () => {
     const view = secretsView(saved, usages);
     expect(view).toEqual([
-      { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-02T10:00:00.000Z", usedBy: [{ id: "jira.readToken", title: "Jira: read token" }] },
-      { name: "jira.write", use: "write", saved: false, savedAt: null, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }] },
-      { name: "spare", use: "read", saved: true, savedAt: "2026-12-01T10:00:00.000Z", usedBy: [] },
+      { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-02T10:00:00.000Z", expiresAt: "2027-03-01", usedBy: [{ id: "jira.readToken", title: "Jira: read token" }] },
+      { name: "jira.write", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }] },
+      { name: "spare", use: "read", saved: true, savedAt: "2026-12-01T10:00:00.000Z", expiresAt: null, usedBy: [] },
     ]);
-    expect(secretsViewSchema.parse({ canSave: { read: true, write: false }, secrets: view }).secrets).toHaveLength(3);
+    expect(secretsViewSchema.parse({ canSave: { read: true, write: false }, secrets: view }).secrets).toEqual(view);
+  });
+
+  it("reads a list from before a secret had a day as one without days", () => {
+    const [first] = secretsViewSchema.parse({ canSave: { read: true, write: true }, secrets: [{ name: "one", use: "read", saved: true, savedAt: "2026-12-02T10:00:00.000Z", usedBy: [] }] }).secrets;
+    expect(first?.expiresAt).toBeNull();
   });
 
   it("says when a secret isn't of the use the setting that names it needs", () => {
-    const [readable] = secretsView([{ name: "one", use: "read", savedAt: "2026-12-02T10:00:00.000Z" }], [{ name: "one", id: "jira.writeToken", title: "Jira: write token", use: "write" }]);
+    const [readable] = secretsView([{ name: "one", use: "read", savedAt: "2026-12-02T10:00:00.000Z", expiresAt: null }], [{ name: "one", id: "jira.writeToken", title: "Jira: write token", use: "write" }]);
     expect(readable?.problem).toBe(
       "Jira: write token needs a secret saved for changing, and one is saved for reading, which the background jobs can open. Save it again for changing, or give it another secret.",
     );
@@ -79,6 +101,7 @@ describe("the page's list of secrets", () => {
         use: "read",
         saved: false,
         savedAt: null,
+        expiresAt: null,
         usedBy: [
           { id: "jira.readToken", title: "Jira: read token" },
           { id: "jira.writeToken", title: "Jira: write token" },

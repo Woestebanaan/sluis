@@ -10,6 +10,9 @@
  * jobs are never handed (hard rule 2). A setting takes only a secret of the use it needs.
  *
  * `${kind:name}` leaves room for other kinds of variable; "secret" is the only one there is.
+ *
+ * A token runs out on a day, and that day is the secret's own: Secrets shows and sets it, and
+ * the banner and the daily check warn about the tokens the connections name (settings-values.ts).
  */
 import { z } from "zod";
 import type { SettingsKeyName } from "./settings";
@@ -52,12 +55,23 @@ export const secretReferenceSchema = z
 // The page
 // ---------------------------------------------------------------------------
 
-/** What the page sends to save a secret: its value, which goes in and never comes back, and what it's for. */
+/** The day a secret runs out, such as 2027-03-01. Empty or left out: I didn't say. */
+const secretDaySchema = z.preprocess(
+  (value) => (value === "" || value === undefined ? null : value),
+  z.iso.date({ error: "Give the day it runs out as 2027-03-01, or leave it empty." }).nullable(),
+);
+
+/** What the page sends to save a secret: its value, which goes in and never comes back, what it's for, and the day it runs out when I know it. */
 export const secretInputSchema = z.strictObject({
   value: z.string().trim().min(1, { error: "A secret can't be empty." }),
   use: secretUseSchema,
+  expiresAt: secretDaySchema,
 });
-export type SecretInput = z.infer<typeof secretInputSchema>;
+export type SecretInput = z.input<typeof secretInputSchema>;
+
+/** What the page sends to change only the day a saved secret runs out. */
+export const secretDayInputSchema = z.strictObject({ expiresAt: secretDaySchema });
+export type SecretDayInput = z.input<typeof secretDayInputSchema>;
 
 /** A secret as the page shows it. Never its value: only that there is one. */
 const secretViewSchema = z.object({
@@ -67,6 +81,8 @@ const secretViewSchema = z.object({
   saved: z.boolean(),
   /** When it was saved last. */
   savedAt: z.string().nullable(),
+  /** The day it runs out, as I gave it. Null: I gave none. */
+  expiresAt: z.string().nullable().default(null),
   /** The settings that name it, by id, each with its title. */
   usedBy: z.array(z.object({ id: z.string(), title: z.string() })),
   /** What's wrong between it and a setting that names it, with what to do. */
@@ -86,6 +102,8 @@ export interface SavedSecret {
   name: string;
   use: SecretUse;
   savedAt: string;
+  /** The day it runs out, such as 2027-03-01. Null: I gave none. */
+  expiresAt: string | null;
 }
 
 /** A setting that names a secret, and the use it needs of it. */
@@ -122,6 +140,7 @@ export function secretsView(saved: readonly SavedSecret[], usages: readonly Secr
       use,
       saved: secret !== undefined,
       savedAt: secret?.savedAt ?? null,
+      expiresAt: secret?.expiresAt ?? null,
       usedBy: mine.map(({ id, title }) => ({ id, title })),
       ...(wrong && secret
         ? { problem: useMismatch(name, secret.use, wrong) }

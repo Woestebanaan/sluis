@@ -1,6 +1,6 @@
-/** Settings, Notifications (PLAN.md M27, step 8): which kinds show, a comment's first words, and the test. */
+/** Settings, Notifications (PLAN.md M27, step 8): the test. Which kinds show are settings (settings-routes.test.ts). */
 import type { NotifyJob } from "@planner/core";
-import { readNotificationSettings, type Db } from "@planner/db";
+import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
@@ -44,31 +44,10 @@ function app(options: { withQueue?: boolean } = {}) {
 const send = (target: ReturnType<typeof app>, method: string, path: string, body?: unknown) =>
   target.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
-const all = { assigned: true, comment: true, agent: true, sync: true };
-
 describe("/api/settings/notifications", () => {
-  it("says every kind is on and a comment's words aren't, until I save", async () => {
-    const response = await send(app(), "GET", "/api/settings/notifications");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ kinds: all, commentPreview: false });
-  });
-
-  it("saves what I chose, once for the app, and says it back", async () => {
-    const mine = { kinds: { ...all, sync: false }, commentPreview: true };
-    const response = await send(app(), "PUT", "/api/settings/notifications", mine);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(mine);
-    expect(await readNotificationSettings(db)).toEqual(mine);
-    expect(await (await send(app(), "GET", "/api/settings/notifications")).json()).toEqual(mine);
-  });
-
-  it("refuses a setting that leaves a kind out or adds something, and keeps the one before", async () => {
-    for (const body of [{ kinds: { assigned: false }, commentPreview: false }, { kinds: all, commentPreview: false, devices: ["phone"] }, { kinds: { ...all, sync: "off" }, commentPreview: false }, "on"]) {
-      const response = await send(app(), "PUT", "/api/settings/notifications", body);
-      expect(response.status, JSON.stringify(body)).toBe(400);
-      expect(((await response.json()) as { error: string }).error).toBeTruthy();
-    }
-    expect(await readNotificationSettings(db)).toEqual({ kinds: all, commentPreview: false });
+  it("is no route of its own any more: which kinds show are settings, changed like any other", async () => {
+    expect((await send(app(), "GET", "/api/settings/notifications")).status).toBe(404);
+    expect((await send(app(), "PUT", "/api/settings/notifications", { kinds: { assigned: true, comment: true, agent: true, sync: false }, commentPreview: true })).status).toBe(404);
   });
 });
 

@@ -44,6 +44,29 @@ module.exports = {
       to: { path: "^@planner/settings($|/)" },
     },
     {
+      name: "jobs-no-settings-store",
+      comment:
+        "Hard rule 1 and PLAN.md milestone 28: only a change I make in the app's own window writes settings.json. The worker's jobs are handed the settings' values to read; they may not depend on packages/settings, where the store that writes the file is, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^packages/settings/", reachable: true },
+    },
+    {
+      name: "jobs-no-settings-store-by-name",
+      comment: "The same, for a package name that doesn't resolve because the worker doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^@planner/settings($|/)" },
+    },
+    {
+      name: "internal-port-no-settings-store",
+      comment:
+        "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.json or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
+      severity: "error",
+      from: { path: "^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/settings/|apps/api/src/(settings-routes|settings-follow|secrets-routes)\\.ts$)", reachable: true },
+    },
+    {
       name: "writers-only-from-apply-routes",
       comment:
         "Hard rule 2: only apps/api/src/apply/** may import packages/connectors/src/*/writer.ts. Each writer's own test sits next to it.",

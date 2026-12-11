@@ -17,10 +17,10 @@ import { openDataFolder } from "./data-folder";
 const SYSTEM_NAMES: Record<ToolReader["system"], string> = { jira: "Jira", "azure-devops": "Azure DevOps" };
 
 async function main(): Promise<boolean> {
-  const { db, keys, close } = await openDataFolder();
+  const { db, keys, values, close } = await openDataFolder();
   let connected: Readers;
   try {
-    const access = await readToolAccess(db, keys, "read");
+    const access = await readToolAccess(db, keys, values, "read");
     const missing = missingParts(access);
     if (missing.length > 0) {
       console.log(`The mapping has no part for ${missing.map((part) => (part === "jira" ? "Jira" : "Azure DevOps")).join(" and ")} yet, so this looks with the example's values. It prints the right ones below.\n`);

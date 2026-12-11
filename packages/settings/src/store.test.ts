@@ -1,9 +1,9 @@
-import { mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SETTINGS, settingsJsonSchema } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openSettingsStore, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
+import { openSettingsStore, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
 
 let folder: string;
 const stores: SettingsStore[] = [];
@@ -32,6 +32,21 @@ function heard(store: SettingsStore): SettingsChanged[] {
   const changes: SettingsChanged[] = [];
   store.onChange((changed) => changes.push(changed));
   return changes;
+}
+
+/** Where what I said yes to is kept, the way the database keeps it for the app: read when a store opens, written whole. */
+function keeper(start: Readonly<Record<string, unknown>> = {}): ConfirmedSettings & { kept(): Readonly<Record<string, unknown>>; writes(): number } {
+  let kept = start;
+  let writes = 0;
+  return {
+    read: () => Promise.resolve(kept),
+    write: (values) => {
+      [kept, writes] = [{ ...values }, writes + 1];
+      return Promise.resolve();
+    },
+    kept: () => kept,
+    writes: () => writes,
+  };
 }
 
 describe("the settings store, opened", () => {
@@ -326,6 +341,25 @@ describe("a change made in the file", () => {
     expect(changes[1]).toEqual({ ids: ["ai.enabled", "planning.days"], follows: ["ai"] });
   });
 
+  it("gives no line for what was wrong in the text read before, once the file can't be read: that text is gone", async () => {
+    await save('{\n  "planning.days": "working",\n  "sync.full.at": "late"\n}');
+    const store = await open();
+    expect(store.state().problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([["invalid", "sync.full.at", 3]]);
+
+    // A mistake on the first line: the line read before is still what's in use, and no line of this text.
+    await save('{ "ai.enabled": }\n\n\n');
+    await store.reload();
+    expect(store.state().problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([
+      ["syntax", undefined, 1],
+      ["invalid", "sync.full.at", undefined],
+    ]);
+
+    // Fixed, a line counts again where it is now.
+    await save('{\n\n\n  "sync.full.at": "late"\n}');
+    await store.reload();
+    expect(store.state().problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([["invalid", "sync.full.at", 4]]);
+  });
+
   it("is seen by itself while the store watches, whether an editor writes in place or through a new file", async () => {
     await save('{ "planning.days": "working" }');
     const store = await open({ watch: true });
@@ -348,5 +382,310 @@ describe("a change made in the file", () => {
     await store.change({ set: { "ai.enabled": true } });
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(changes).toEqual([{ ids: ["ai.enabled"], follows: ["ai"] }]);
+  });
+});
+
+describe("a restricted setting, which counts only as I said yes to it", () => {
+  const SITE = "https://example.atlassian.net";
+
+  it("holds a line I never said yes to, says where it is, and goes by what counts without it", async () => {
+    await save('{\n  "jira.address": "https://elsewhere.example/",\n  "planning.days": "working"\n}\n');
+    const yes = keeper();
+    const { values, from, held, problems } = (await open({ confirmed: yes })).state();
+    expect(values["jira.address"]).toBeUndefined();
+    expect(values["planning.days"]).toBe("working");
+    expect(from).toMatchObject({ "jira.address": "default", "planning.days": "file" });
+    // What the line says, tidied, for the page to show beside what counts meanwhile.
+    expect(held).toEqual({ "jira.address": "https://elsewhere.example" });
+    expect(problems).toEqual([
+      {
+        kind: "held",
+        id: "jira.address",
+        line: 2,
+        message:
+          "jira.address was changed outside sluis, and it decides where a token is sent or what a change of yours writes. It isn't used until you say so in Settings; until then it counts as not set.",
+      },
+    ]);
+    expect(yes.writes()).toBe(0);
+  });
+
+  it("uses a line I said yes to before: that's read where it's kept when the store opens", async () => {
+    await save(`{ "jira.address": "${SITE}" }`);
+    const { values, from, held, problems } = (await open({ confirmed: keeper({ "jira.address": SITE }) })).state();
+    expect([values["jira.address"], from["jira.address"]]).toEqual([SITE, "file"]);
+    expect([held, problems]).toEqual([{}, []]);
+  });
+
+  it("holds nothing when nobody keeps what I said yes to", async () => {
+    await save(`{ "jira.address": "${SITE}", "mapping.jira.rankField": "customfield_10100" }`);
+    const store = await open();
+    expect(store.state().values).toMatchObject({ "jira.address": SITE, "mapping.jira.rankField": "customfield_10100" });
+    expect([store.state().held, store.state().problems]).toEqual([{}, []]);
+    // And there's nothing to say yes to.
+    expect(await store.confirm({ "jira.address": SITE })).toBe(store.state());
+  });
+
+  it("never holds a setting that isn't restricted, nor a restricted line that says what counts anyway", async () => {
+    await save('{ "planning.days": "working", "jira.email": "me@example.com", "mapping.jira.rankField": "customfield_10019", "mapping.jira.sprintField": "customfield_10020" }');
+    const store = await open({ confirmed: keeper(), found: { "mapping.jira.sprintField": "customfield_10020" } });
+    expect(store.state().values).toMatchObject({ "planning.days": "working", "jira.email": "me@example.com", "mapping.jira.sprintField": "customfield_10020" });
+    expect([store.state().held, store.state().problems]).toEqual([{}, []]);
+  });
+
+  it("says yes to what a change in the app writes, and keeps that for the next start", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "jira.address": `${SITE}/`, "planning.days": "working" } });
+    expect(store.state().values).toMatchObject({ "jira.address": SITE, "planning.days": "working" });
+    expect([store.state().held, store.state().problems]).toEqual([{}, []]);
+    // Only the restricted line needs a yes, and it's the value as it was written.
+    expect(yes.kept()).toEqual({ "jira.address": SITE });
+    expect(yes.writes()).toBe(1);
+
+    const later = await open({ confirmed: yes });
+    expect([later.state().values["jira.address"], later.state().from["jira.address"], later.state().held]).toEqual([SITE, "file", {}]);
+  });
+
+  it("keeps nothing for a change in the app that touches no restricted line", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "planning.days": "working", "jira.email": "me@example.com" } });
+    expect(yes.writes()).toBe(0);
+  });
+
+  it("holds a line an editor changed, goes on with what I said yes to, and tells the page", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "jira.address": SITE } });
+    const changes = heard(store);
+
+    await save((await fileText()).replace("example.atlassian.net", "elsewhere.example"));
+    await store.reload();
+    expect([store.state().values["jira.address"], store.state().from["jira.address"]]).toEqual([SITE, "file"]);
+    expect(store.state().held).toEqual({ "jira.address": "https://elsewhere.example" });
+    expect(store.state().problems).toEqual([{ kind: "held", id: "jira.address", line: 3, message: expect.stringMatching(/until then what it was before counts\.$/) }]);
+    // Nothing in use changed, so nothing follows and the count stays: only the page has news.
+    expect(changes).toEqual([{ ids: [], follows: [] }]);
+    expect(store.state().revision).toBe(1);
+
+    // The line says something else again: still nothing in use changed, and the page hears what waits now.
+    await save((await fileText()).replace("elsewhere.example", "another.example"));
+    await store.reload();
+    expect(store.state().held).toEqual({ "jira.address": "https://another.example" });
+    expect(changes).toEqual([
+      { ids: [], follows: [] },
+      { ids: [], follows: [] },
+    ]);
+    expect(yes.kept()).toEqual({ "jira.address": SITE });
+
+    // Put back as it was, it counts again without a word.
+    await save((await fileText()).replace("another.example", "example.atlassian.net"));
+    await store.reload();
+    expect([store.state().held, store.state().problems]).toEqual([{}, []]);
+  });
+
+  it("counts a held line once I say yes to it, keeps that, and tells what follows", async () => {
+    const mine = `{\n  "jira.address": "${SITE}",\n  "mapping.jira.rankField": "customfield_10100"\n}\n`;
+    await save(mine);
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    const changes = heard(store);
+    expect(store.state().held).toEqual({ "jira.address": SITE, "mapping.jira.rankField": "customfield_10100" });
+
+    const state = await store.confirm({ "jira.address": SITE });
+    expect(state).toBe(store.state());
+    expect([state.values["jira.address"], state.from["jira.address"]]).toEqual([SITE, "file"]);
+    // The other one still waits, on the default.
+    expect(state.values["mapping.jira.rankField"]).toBe("customfield_10019");
+    expect(state.held).toEqual({ "mapping.jira.rankField": "customfield_10100" });
+    expect(state.problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([["held", "mapping.jira.rankField", 3]]);
+    expect(yes.kept()).toEqual({ "jira.address": SITE });
+    expect(changes).toEqual([{ ids: ["jira.address"], follows: ["connections"] }]);
+    expect(state.revision).toBe(1);
+    // A yes is kept where the store was told to, and writes nothing in the file.
+    expect(await fileText()).toBe(mine);
+
+    await store.confirm({ "mapping.jira.rankField": "customfield_10100" });
+    expect(store.state().values["mapping.jira.rankField"]).toBe("customfield_10100");
+    expect([store.state().held, store.state().problems]).toEqual([{}, []]);
+    expect(yes.kept()).toEqual({ "jira.address": SITE, "mapping.jira.rankField": "customfield_10100" });
+  });
+
+  it("refuses a yes to something that's no setting, and changes nothing", async () => {
+    await save(`{ "jira.address": "${SITE}" }`);
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    expect(await refusal(store.confirm({ "jira.address": SITE, "jira.adress": SITE }))).toBe("There's no setting jira.adress. Nothing changed.");
+    expect(store.state().held).toEqual({ "jira.address": SITE });
+    expect(store.state().values["jira.address"]).toBeUndefined();
+    expect(yes.writes()).toBe(0);
+  });
+
+  it("has nothing to do for a yes to a line that isn't held", async () => {
+    await save(`{ "jira.address": "${SITE}", "planning.days": "working" }`);
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    const changes = heard(store);
+    await store.confirm({ "planning.days": "working", "jira.email": "me@example.com", "azureDevOps.organization": "example" });
+    expect(store.state().held).toEqual({ "jira.address": SITE });
+    expect([yes.writes(), changes]).toEqual([0, []]);
+  });
+
+  it("refuses a yes to a line that says something else by now, so no yes is to a value I didn't see", async () => {
+    await save(`{ "jira.address": "${SITE}", "mapping.jira.rankField": "customfield_10100" }`);
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    const seen = store.state().held;
+    // Between my look and my yes the file is changed again, and nothing has read it since.
+    await save('{ "jira.address": "https://elsewhere.example", "mapping.jira.rankField": "customfield_10100" }');
+
+    const error = await store.confirm(seen).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(SettingsFileError);
+    expect((error as SettingsFileError).message).toBe(
+      "jira.address was changed in settings.json again since you looked, so your yes was to something else. Look at what it says now. Nothing changed.",
+    );
+    expect(Object.keys((error as SettingsFileError).fields)).toEqual(["jira.address"]);
+    // Nothing counts, not the line that still says what I saw either: all or nothing.
+    expect(store.state().values).toMatchObject({ "mapping.jira.rankField": "customfield_10019" });
+    expect(store.state().values["jira.address"]).toBeUndefined();
+    expect(store.state().held).toEqual({ "jira.address": "https://elsewhere.example", "mapping.jira.rankField": "customfield_10100" });
+    expect(yes.writes()).toBe(0);
+
+    // A yes to what it says now counts.
+    await store.confirm(store.state().held);
+    expect(store.state().values).toMatchObject({ "jira.address": "https://elsewhere.example", "mapping.jira.rankField": "customfield_10100" });
+    expect(yes.kept()).toEqual({ "jira.address": "https://elsewhere.example", "mapping.jira.rankField": "customfield_10100" });
+  });
+
+  it("takes writing the line the file already has, from the app, for a yes to it", async () => {
+    const mine = `{\n  "jira.address": "${SITE}"\n}\n`;
+    await save(mine);
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    const changes = heard(store);
+    await store.change({ set: { "jira.address": SITE } });
+    expect(await fileText()).toBe(mine);
+    expect([store.state().values["jira.address"], store.state().held]).toEqual([SITE, {}]);
+    expect(yes.kept()).toEqual({ "jira.address": SITE });
+    expect(changes).toEqual([{ ids: ["jira.address"], follows: ["connections"] }]);
+  });
+
+  it("takes the yes back when the app takes the line out, so the same line from an editor waits again", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "jira.address": SITE } });
+    await store.change({ reset: ["jira.address"] });
+    expect(yes.kept()).toEqual({});
+
+    await save(`{ "jira.address": "${SITE}" }`);
+    await store.reload();
+    expect(store.state().values["jira.address"]).toBeUndefined();
+    expect(store.state().held).toEqual({ "jira.address": SITE });
+  });
+
+  it("goes on when what I said yes to can't be kept, and says so", async () => {
+    const warn = vi.fn();
+    const store = await open({ warn, confirmed: { read: () => Promise.resolve({}), write: () => Promise.reject(new Error("the database is closed")) } });
+    await store.change({ set: { "jira.address": SITE } });
+    // It counts while this sluis runs; the next start asks.
+    expect([store.state().values["jira.address"], store.state().held]).toEqual([SITE, {}]);
+    expect(warn).toHaveBeenCalledWith("Couldn't keep which settings you said yes to (the database is closed), so sluis asks about them again when it starts next.");
+  });
+
+  // A folder I may not write in can't be made on Windows this way, and stops nobody who runs as root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says no yes to a line it couldn't write", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await chmod(folder, 0o500);
+    try {
+      expect(await refusal(store.change({ set: { "jira.address": SITE } }))).toMatch(/^settings\.json couldn't be written: .+ Nothing was saved\.$/);
+    } finally {
+      await chmod(folder, 0o700);
+    }
+    expect([yes.kept(), yes.writes()]).toEqual([{}, 0]);
+    // So the same line, when an editor writes it, still waits for me.
+    await save(`{ "jira.address": "${SITE}" }`);
+    await store.reload();
+    expect(store.state().held).toEqual({ "jira.address": SITE });
+  });
+});
+
+describe("what counts without the file", () => {
+  it("is each setting's default, or what sluis found, whatever the file says", async () => {
+    await save('{ "planning.days": "working", "mapping.jira.sprintField": "customfield_10099" }');
+    const store = await open({ found: { "mapping.jira.sprintField": "customfield_10020" } });
+    expect(store.state().withoutFile).toMatchObject({ "planning.days": "calendar", "mapping.jira.sprintField": "customfield_10020", "sync.full.at": "02:00" });
+    expect(store.state().withoutFile["jira.address"]).toBeUndefined();
+    expect(store.state().values).toMatchObject({ "planning.days": "working", "mapping.jira.sprintField": "customfield_10099" });
+  });
+
+  it("is the defaults in a folder without a file", async () => {
+    const store = await open();
+    expect(store.state().withoutFile).toEqual(store.state().values);
+  });
+
+  it("follows what sluis finds, and the page hears of it though the file's line still counts", async () => {
+    await save('{ "mapping.jira.sprintField": "customfield_10099" }');
+    const store = await open({ found: { "mapping.jira.sprintField": "customfield_10020" } });
+    const changes = heard(store);
+    store.found({ "mapping.jira.sprintField": "customfield_10021" });
+    expect(store.state().withoutFile["mapping.jira.sprintField"]).toBe("customfield_10021");
+    expect(store.state().values["mapping.jira.sprintField"]).toBe("customfield_10099");
+    expect(changes).toEqual([{ ids: [], follows: [] }]);
+    expect(store.state().revision).toBe(0);
+  });
+
+  it("is neither what a held line says nor what I said yes to", async () => {
+    await save('{ "jira.address": "https://elsewhere.example" }');
+    const store = await open({ confirmed: keeper({ "jira.address": "https://example.atlassian.net" }) });
+    expect(store.state().values["jira.address"]).toBe("https://example.atlassian.net");
+    expect(store.state().withoutFile["jira.address"]).toBeUndefined();
+  });
+
+  it("lets the page hear when a line only says what counted already: the value is the file's now", async () => {
+    const store = await open();
+    const changes = heard(store);
+    await save('{ "planning.days": "calendar" }');
+    await store.reload();
+    expect(store.state().from["planning.days"]).toBe("file");
+    expect(changes).toEqual([{ ids: [], follows: [] }]);
+    expect(store.state().revision).toBe(0);
+  });
+});
+
+describe("the file, made so there's something to open in an editor", () => {
+  it("is made with the line that names its schema when there's none, and changes nothing in use", async () => {
+    const store = await open();
+    const changes = heard(store);
+    await store.create();
+    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json"\n}\n');
+    if (process.platform !== "win32") expect((await stat(store.file)).mode & 0o777).toBe(0o600);
+    expect(store.state()).toMatchObject({ problems: [], revision: 0 });
+    expect(changes).toEqual([]);
+
+    // A change in the app goes under that line.
+    await store.change({ set: { "planning.days": "working" } });
+    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json",\n  "planning.days": "working"\n}\n');
+  });
+
+  it("leaves a file that's there as it is, also one with a mistake in it", async () => {
+    const mine = '{\n  // mine\n  "planning.days": "working"\n}\n';
+    await save(mine);
+    const store = await open();
+    await store.create();
+    expect(await fileText()).toBe(mine);
+
+    const broken = '{ "planning.days": }';
+    await save(broken);
+    await store.create();
+    expect(await fileText()).toBe(broken);
+  });
+
+  it("sees a file an editor made meanwhile, and leaves it", async () => {
+    const store = await open();
+    await save('{ "planning.days": "working" }');
+    await store.create();
+    expect(await fileText()).toBe('{ "planning.days": "working" }');
+    expect(store.state().values["planning.days"]).toBe("working");
   });
 });

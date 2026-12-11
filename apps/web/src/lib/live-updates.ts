@@ -29,7 +29,8 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.drafts });
     return;
   }
-  // A connection or a model saved, here or in another tab: the settings page, what the app can change and the jobs follow.
+  // A setting or a secret changed, in the window or in settings.json itself: the settings page (its settings and its
+  // secrets, which share the key's start), what the app can change and the jobs follow.
   if (event.type === "settings.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.settings });
     void client.invalidateQueries({ queryKey: queryKeys.meta });

@@ -1,35 +1,15 @@
 /**
- * The worker's jobs as the settings page shows them (PLAN.md section 12): when the scheduled ones
- * run (app_settings, key "job-schedules"), each run's start, end and outcome (job_runs), and the
- * pg-boss schedules that follow from them. The worker records the runs; the api saves the
- * schedules; both put them in pg-boss with scheduleJobs, the worker when it starts and the api
- * when I change them.
+ * The worker's jobs as the settings page shows them (PLAN.md section 12): each run's start, end
+ * and outcome (job_runs), and the pg-boss schedules that follow from when the scheduled ones
+ * run. Those times are settings, lines of settings.json (milestone 28; core's jobSchedulesOf
+ * puts them together): the worker records the runs and puts the schedules in pg-boss with
+ * scheduleJobs when it starts, and whoever follows the settings does when one changes.
  */
 import { randomUUID } from "node:crypto";
-import { jobCrons, jobSchedulesOf, type JobOutcome, type JobRun, type JobSchedules } from "@planner/core";
+import { jobCrons, type JobOutcome, type JobRun, type JobSchedules } from "@planner/core";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { appSettings, jobRuns } from "./schema";
-
-const SCHEDULES_KEY = "job-schedules";
-
-/** The schedules I set, or the defaults where I set none. */
-export async function readJobSchedules(db: Db): Promise<JobSchedules> {
-  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SCHEDULES_KEY));
-  return jobSchedulesOf(row?.value);
-}
-
-export async function saveJobSchedules(db: Db, schedules: JobSchedules, now: Date): Promise<void> {
-  await db
-    .insert(appSettings)
-    .values({ key: SCHEDULES_KEY, value: schedules, updatedAt: now })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value: schedules, updatedAt: now } });
-}
-
-/** Reset's part (reset.ts): every job back on its usual schedule. The worker puts them in pg-boss when it starts. */
-export async function forgetJobSchedules(db: Db): Promise<void> {
-  await db.delete(appSettings).where(eq(appSettings.key, SCHEDULES_KEY));
-}
+import { jobRuns } from "./schema";
 
 /** The part of pg-boss scheduleJobs uses, so this package needn't depend on it. */
 export interface JobScheduler {

@@ -4,11 +4,10 @@
  * and whether it stops with that shell. No tool, token or model: those are the settings
  * page's. It reads no .env file itself: `pnpm dev` hands it what the repository's .env says.
  */
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { isTimeZone } from "@planner/core";
 import { z } from "zod";
-import { dataFolder, MAPPING_FILE } from "./folder";
+import { dataFolder } from "./folder";
 import { checkedKey } from "./key";
 import { resources } from "./resources";
 
@@ -32,7 +31,6 @@ const envSchema = z.object({
   SLUIS_STOP_WITH_STDIN: optional,
   /** The web build to serve, when it isn't the one that comes with the code (resources.ts). */
   SLUIS_WEB_DIR: optional,
-  MAPPING_CONFIG: optional,
 });
 
 export interface DesktopEnv {
@@ -49,11 +47,6 @@ export interface DesktopEnv {
   webRoot: string;
   /** The time zone the jobs' schedules are in: this machine's (Node reads it from the system, or from TZ). */
   timeZone: string;
-  /**
-   * A mapping.yaml from before the mapping was on the settings page: MAPPING_CONFIG, or the one
-   * in the data folder when it's there. It's saved to the settings once, and not read after.
-   */
-  mappingFile?: string;
 }
 
 export function loadDesktopEnv(env: Record<string, string | undefined>): DesktopEnv {
@@ -66,11 +59,8 @@ export function loadDesktopEnv(env: Record<string, string | undefined>): Desktop
   const machine = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const timeZone = machine && isTimeZone(machine) ? machine : "UTC";
 
-  const folder = dataFolder(env);
-  const inFolder = path.join(folder, MAPPING_FILE);
-  const mappingFile = values.MAPPING_CONFIG ? path.resolve(values.MAPPING_CONFIG) : existsSync(inFolder) ? inFolder : undefined;
   return {
-    folder,
+    folder: dataFolder(env),
     port: values.PORT,
     internalPort: values.INTERNAL_PORT,
     ...(values.SLUIS_AGENT === "on" ? { agent: { port: values.AGENT_PORT } } : {}),
@@ -79,6 +69,5 @@ export function loadDesktopEnv(env: Record<string, string | undefined>): Desktop
     ...(values.SLUIS_STOP_WITH_STDIN === "true" ? { stopWithStdin: true } : {}),
     webRoot: values.SLUIS_WEB_DIR ? path.resolve(values.SLUIS_WEB_DIR) : resources.web,
     timeZone,
-    ...(mappingFile ? { mappingFile } : {}),
   };
 }

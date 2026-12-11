@@ -1106,7 +1106,7 @@ test.describe("the command menu", () => {
     await expect(page).toHaveURL(/\/views\/board/);
   });
 
-  test("finds a setting by a word, below the items, and opens the section it's set in", async ({ page }) => {
+  test("finds a setting by a word, below the items, and opens its section at its row", async ({ page }) => {
     await page.goto("/views/list");
     await expect(rows(page).first()).toBeVisible();
     const menu = await openCommandMenu(page);
@@ -1119,8 +1119,10 @@ test.describe("the command menu", () => {
     await expect(menu.locator("[cmdk-group-heading]").first()).toHaveText("Search");
     await expect(menu.locator("[cmdk-group-heading]").last()).toHaveText("In Settings");
     await setting.click();
-    await expect(page).toHaveURL(/\/settings\?section=mapping$/);
+    await expect(page).toHaveURL(/\/settings\?section=mapping&setting=mapping\.jira\.sprintField$/);
     await expect(page.getByRole("region", { name: "Mapping", exact: true })).toBeVisible();
+    // The setting's own row, marked for a moment.
+    await expect(page.locator('[data-setting="mapping.jira.sprintField"]')).toHaveAttribute("data-marked", "true");
   });
 
   test("filtering from a page that isn't a view opens the list", async ({ page }) => {

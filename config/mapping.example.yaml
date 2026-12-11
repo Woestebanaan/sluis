@@ -1,9 +1,7 @@
-# The shape of the mapping, with every setting. The mapping itself is on the settings page, under
-# Mapping: sluis looks in your tools and fills it in, and you change it there. Nothing reads a
-# mapping file while the app runs.
-# A mapping.yaml of this shape from an earlier installation is brought along once: name it in
-# MAPPING_CONFIG (.env.example), or put it in the desktop app's data folder. `pnpm sync:check`
-# looks with the values below for a tool whose part isn't saved yet.
+# The shape of the mapping as the readers take it. The mapping itself is on the settings page,
+# under Mapping, and in the data folder's settings.json (PLAN.md milestone 28): sluis looks in
+# your tools, and you change what it found there. Nothing reads a mapping file while the app runs.
+# `pnpm sync:check` looks with the values below for a tool whose fields weren't found yet.
 # Using only one of the tools? Leave out the other one's section.
 jira:
   storyPointsField: customfield_10016     # Differs per site.

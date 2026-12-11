@@ -1,0 +1,254 @@
+/**
+ * What the Settings page's rows are made from (PLAN.md milestone 28): the list of settings
+ * (core's settings-list.ts) and what the api says of settings.json (GET /api/settings). One
+ * setting as a row shows it, which control a setting gets by what it is, a value in words, what
+ * Reset goes back to, what "Put it back" sends, and what the page lists as changed, as waiting
+ * for my yes, and as wrong in the file. Pure: the hooks are in queries.ts, the rows in
+ * components/setting-row.tsx.
+ */
+import {
+  DEFAULT_SETTINGS,
+  sameValue,
+  secretNameOf,
+  SETTINGS,
+  settingsJsonSchema,
+  SYNC_EVERY_MINUTES,
+  type DayCount,
+  type SecretUse,
+  type Setting,
+  type SettingId,
+  type SettingsChange,
+  type SettingsValues,
+  type SettingsView,
+} from "@planner/core";
+import { scheduleWords } from "./jobs";
+
+export const SETTING_IDS = Object.keys(SETTINGS) as SettingId[];
+
+/** The list's declaration of a setting, as the plain shape every setting has. */
+export const settingOfId = (id: SettingId): Setting => SETTINGS[id];
+
+/** A value as its setting's check takes it, or the default when it isn't one: the api may be newer than this page. */
+function typed<Id extends SettingId>(id: Id, raw: unknown): SettingsValues[Id] {
+  const parsed = settingOfId(id).schema.safeParse(raw);
+  return (parsed.success ? parsed.data : DEFAULT_SETTINGS[id]) as SettingsValues[Id];
+}
+
+const typedValues = new WeakMap<SettingsView, { values: SettingsValues; withoutFile: SettingsValues }>();
+
+function typedOf(view: SettingsView): { values: SettingsValues; withoutFile: SettingsValues } {
+  let kept = typedValues.get(view);
+  if (!kept) {
+    const all = (from: Record<string, unknown>) => Object.fromEntries(SETTING_IDS.map((id) => [id, typed(id, from[id])])) as SettingsValues;
+    kept = { values: all(view.values), withoutFile: all(view.withoutFile) };
+    typedValues.set(view, kept);
+  }
+  return kept;
+}
+
+/** Every setting's value in use, typed by its id. The defaults until the api has said. */
+export const valuesOf = (view: SettingsView | undefined): SettingsValues => (view ? typedOf(view).values : DEFAULT_SETTINGS);
+
+/** One setting as a row shows it. */
+export interface SettingState<Id extends SettingId = SettingId> {
+  /** False until the api has said: the value is the default until then. */
+  loaded: boolean;
+  /** The value in use. */
+  value: SettingsValues[Id];
+  /** Where it's from: its default, what sluis found in a tool, or settings.json. */
+  from: "default" | "found" | "file";
+  /** What counts without its line in the file: what Reset goes back to. */
+  withoutFile: SettingsValues[Id];
+  /** Its line was changed outside sluis and waits for my yes; `heldValue` is what the line says. */
+  held: boolean;
+  heldValue: unknown;
+  /** What's wrong with its line in the file. */
+  problem: string | undefined;
+}
+
+/** A problem of the file that is about this setting, under its id of today or an earlier one. */
+const isAbout = (id: SettingId, problemId: string | undefined): boolean => problemId === id || (problemId !== undefined && (settingOfId(id).was ?? []).includes(problemId));
+
+export function settingOf<Id extends SettingId>(view: SettingsView | undefined, id: Id): SettingState<Id> {
+  if (!view) return { loaded: false, value: DEFAULT_SETTINGS[id], from: "default", withoutFile: DEFAULT_SETTINGS[id], held: false, heldValue: undefined, problem: undefined };
+  const { values, withoutFile } = typedOf(view);
+  const held = Object.hasOwn(view.held, id);
+  return {
+    loaded: true,
+    value: values[id],
+    from: view.from[id] ?? "default",
+    withoutFile: withoutFile[id],
+    held,
+    heldValue: held ? view.held[id] : undefined,
+    problem: view.problems.find((problem) => problem.kind !== "held" && isAbout(id, problem.id))?.message,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Which control a setting gets
+// ---------------------------------------------------------------------------
+
+export interface Choice {
+  value: string | number;
+  label: string;
+  /** What choosing it means, when the list says. */
+  meaning?: string;
+}
+
+/**
+ * The control a setting gets by what it is. "other" is a setting that's a list of its own kind
+ * (the kinds by type name, the boards): its section hands the row a control, and without one
+ * the row says to change it in the file.
+ */
+export type SettingControl =
+  | { kind: "secret"; use: SecretUse }
+  | { kind: "switch" }
+  | { kind: "choice"; choices: Choice[] }
+  | { kind: "time" }
+  | { kind: "text" }
+  | { kind: "list" }
+  | { kind: "other" };
+
+/** The words for a choice's values where the list has only what each means. */
+export const CHOICE_LABELS = {
+  "planning.days": { calendar: "Calendar days", working: "Working days" } satisfies Record<DayCount, string>,
+  "mapping.azureDevOps.resolvedStatus": { in_progress: "Still in progress", done: "Done" },
+  "sync.changes.everyMinutes": Object.fromEntries(
+    SYNC_EVERY_MINUTES.map((minutes) => [String(minutes), scheduleWords("poll", { poll: { on: true, everyMinutes: minutes }, full: { on: true, at: "00:00" }, notifyDaily: { on: true, at: "00:00" } })]),
+  ),
+} as const satisfies Partial<Record<SettingId, Record<string, string>>>;
+
+const choiceLabel = (id: SettingId, value: unknown): string | undefined => (CHOICE_LABELS as Partial<Record<SettingId, Record<string, string>>>)[id]?.[String(value)];
+
+interface Shape {
+  type?: string;
+  enum?: unknown[];
+  items?: Shape;
+  anyOf?: Shape[];
+}
+
+/** Each setting's value as a JSON Schema, the one settings.json's own schema has. */
+const SHAPES = (settingsJsonSchema(SETTINGS).properties ?? {}) as Record<string, Shape>;
+
+const TIME = /^\d\d:\d\d$/;
+
+export function controlOf(id: SettingId): SettingControl {
+  const setting = settingOfId(id);
+  if (setting.secret) return { kind: "secret", use: setting.secret };
+  const shape = SHAPES[id] ?? {};
+  // A value that may also be null, or one thing or a list of them, is several shapes.
+  const shapes = (shape.anyOf ?? [shape]).filter((one) => one.type !== "null");
+  const [only] = shapes.length === 1 ? shapes : [];
+  if (only?.type === "boolean") return { kind: "switch" };
+  if (only && Array.isArray(only.enum)) {
+    const choices = only.enum.flatMap((value): Choice[] => {
+      if (typeof value !== "string" && typeof value !== "number") return [];
+      const meaning = setting.choices?.[String(value)];
+      return [{ value, label: choiceLabel(id, value) ?? String(value), ...(meaning ? { meaning } : {}) }];
+    });
+    return { kind: "choice", choices };
+  }
+  if (shapes.some((one) => one.type === "array" && one.items?.type === "string")) return { kind: "list" };
+  if (only?.type === "string") return { kind: typeof DEFAULT_SETTINGS[id] === "string" && TIME.test(DEFAULT_SETTINGS[id]) ? "time" : "text" };
+  return { kind: "other" };
+}
+
+// ---------------------------------------------------------------------------
+// Values as text
+// ---------------------------------------------------------------------------
+
+/** What a text field holds for a value: a text as it is, a list with commas between, nothing for none. */
+export function textOf(value: unknown): string {
+  if (Array.isArray(value)) return value.join(", ");
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** A list as typed: several separated by commas. */
+export const listOfText = (text: string): string[] =>
+  text
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** A value in words, for a sentence: what's in use, what the file says, what Reset goes back to. */
+export function valueWords(id: SettingId, value: unknown): string {
+  if (value === undefined) return "not set";
+  if (value === null) return "none";
+  const secret = settingOfId(id).secret ? secretNameOf(value) : undefined;
+  if (secret !== undefined) return `the secret ${secret}`;
+  if (typeof value === "boolean") return value ? "on" : "off";
+  const label = choiceLabel(id, value);
+  if (label !== undefined) return label;
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  const plain = (one: unknown): one is string | number => typeof one === "string" || typeof one === "number";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "none";
+    if (value.every(plain)) return value.join(", ");
+  } else if (typeof value === "object") {
+    const lines = Object.entries(value);
+    if (lines.length === 0) return "none";
+    if (lines.every(([, one]) => plain(one))) return lines.map(([name, one]) => `${name}: ${String(one)}`).join(", ");
+  }
+  return JSON.stringify(value);
+}
+
+/** What Reset does, for its tooltip: back to the default, or to what sluis found in the tool. */
+export function resetWords(id: SettingId, withoutFile: unknown): string {
+  const back = sameValue(withoutFile, DEFAULT_SETTINGS[id]) ? "the default" : "what sluis found";
+  return `Takes it out of settings.json, so it goes back to ${back}: ${valueWords(id, withoutFile)}.`;
+}
+
+// ---------------------------------------------------------------------------
+// What the page lists
+// ---------------------------------------------------------------------------
+
+export type SettingSection = Setting["section"];
+
+/** The settings whose value is from the file, by the section they're set in, in the list's order. Sections with none are left out. */
+export function changedBySection(view: SettingsView): { section: SettingSection; ids: SettingId[] }[] {
+  const groups = new Map<SettingSection, SettingId[]>();
+  for (const id of SETTING_IDS) {
+    if (view.from[id] !== "file") continue;
+    const section = settingOfId(id).section;
+    groups.set(section, [...(groups.get(section) ?? []), id]);
+  }
+  return [...groups].map(([section, ids]) => ({ section, ids }));
+}
+
+/** A setting whose line was changed outside sluis and isn't used until I say so. */
+export interface WaitingSetting {
+  id: SettingId;
+  title: string;
+  /** What counts meanwhile, and what the line says, in words. */
+  inUse: string;
+  fileSays: string;
+}
+
+export function waitingSettings(view: SettingsView): WaitingSetting[] {
+  const values = valuesOf(view);
+  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => ({ id, title: settingOfId(id).title, inUse: valueWords(id, values[id]), fileSays: valueWords(id, view.held[id]) }));
+}
+
+/**
+ * What "Put it back" sends for a line that waits: the file gets what's in use again. When that
+ * is what counts without the file anyway (also when both are not set), the line is taken out:
+ * a value that isn't set can't be written.
+ */
+export function putBack(view: SettingsView, id: SettingId): SettingsChange {
+  const inUse = view.values[id];
+  return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
+}
+
+/** What's wrong in settings.json, besides the lines that wait for my yes, which have a notice of their own. */
+export function fileProblems(view: SettingsView): { line?: number; message: string }[] {
+  return view.problems.filter((problem) => problem.kind !== "held").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
+}
+
+/** A tool's connection settings: its rows under Connections. */
+export const connectionSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => settingOfId(id).section === "connections" && id.startsWith(`${tool}.`));
+
+/**
+ * A tool's part of the mapping: its rows under Mapping. "Remove connection" takes these out of
+ * the file with the connection's own, since field ids chosen for one site are wrong for another.
+ */
+export const mappingSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`mapping.${tool}.`));

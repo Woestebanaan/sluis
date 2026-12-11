@@ -1,60 +1,61 @@
 /**
- * The connections and AI on the settings page (PLAN.md milestone 24). GET /api/settings shows
- * what's saved; PUT /api/settings/jira and /api/settings/azure-devops save a connection, with
- * whichever tokens come along; DELETE /api/settings/jira or /azure-devops takes one away;
- * PUT /api/settings/ai saves whether AI is on, the chat model, the embeddings model and whether
- * duplicate detection runs; POST /api/settings/ai/models asks a model server for its own list of
- * models and POST /api/settings/ai/efforts for the effort levels a model has (model-list.ts);
- * they save no setting, only the levels a server named, for when it can't say;
- * PUT /api/settings/me says who I am in a tool, when that isn't the read token's
- * owner; PUT /api/settings/mapping/jira and /mapping/azure-devops save a tool's part of the
- * mapping (core's mapping.ts): which of its fields mean what, and which boards are read.
+ * The settings, for the settings page (PLAN.md milestone 28). They are lines of settings.json in
+ * the data folder, which the settings store reads, watches and writes (packages/settings); these
+ * routes are the window's way to it. GET /api/settings says each setting's value in use, where
+ * it's from (its default, what sluis found in a tool, or the file), what counts without the
+ * file, what's wrong in the file, and which lines wait for my yes. PATCH /api/settings writes
+ * lines, by id, and takes lines out; all or nothing. POST /api/settings/confirm says yes to
+ * restricted lines that were changed outside the app, which aren't used before that: each with
+ * what the page showed for it, so a yes is never to a value I didn't see. POST
+ * /api/settings/open opens the file itself in this computer's editor.
  *
- * A token or key goes in and never comes out: every answer is the page's view, which only says
- * whether one is saved (CLAUDE.md, hard rule 7). Saving a connection changes nothing in Jira or
- * Azure DevOps, and starts nothing but a read. The internal port has none of these routes: the
- * agent can't see or change a connection.
+ * POST /api/settings/ai/models asks a model server for its own list of models and POST
+ * /api/settings/ai/efforts for the effort levels a model has (model-list.ts); they save no
+ * setting, only the levels a server named, for when it can't say.
+ *
+ * No token passes here in either direction: none is in the file, and a setting that needs one
+ * holds a secret's name (secrets-routes.ts; CLAUDE.md, hard rule 7). Changing a setting changes
+ * nothing in Jira or Azure DevOps, and starts nothing but a read. The public port only: the
+ * internal port has none of these routes, so the agent can't see or change a setting, and the
+ * file is written for nobody but the app's own window (hard rule 1).
  */
-import { adoConnectionInputSchema, adoMappingInputSchema, jiraConnectionInputSchema, jiraMappingInputSchema, meInputSchema, modelEffortsInputSchema, modelListInputSchema, aiSettingsInputSchema, sourceSchema, type ModelEfforts, type SettingsView } from "@planner/core";
 import {
-  isKnownPerson,
-  notifyEvent,
-  readModelAccess,
-  readModelEfforts,
-  readSettingsView,
-  removeConnection,
-  safeErrorText,
-  saveAdoConnection,
-  saveAdoMapping,
-  saveChosenMe,
-  saveJiraConnection,
-  saveJiraMapping,
-  saveModelEfforts,
-  saveAiSettings,
-  SettingsError,
-  type Db,
-  type SettingsKeys,
-} from "@planner/db";
+  checkSetting,
+  isSettingId,
+  modelEffortsInputSchema,
+  modelListInputSchema,
+  SETTINGS,
+  settingsChangeSchema,
+  settingsConfirmSchema,
+  settingsTogether,
+  type ModelEfforts,
+  type SettingId,
+  type SettingsValues,
+  type SettingsView,
+} from "@planner/core";
+import { isKnownPerson, readMappingFound, readModelAccess, readModelEfforts, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
+import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import { listModels, modelEfforts } from "./model-list";
 
-/** What was saved, for whatever follows it. */
-export type SettingsChange = "connections" | "ai" | "mapping";
-
 export interface SettingsRouteDeps {
   db: Db;
-  /** What this api can seal with. Without a key, the token it's for can't be saved, and the page says so. */
+  /** What this api can open a model's saved key with, to ask its server which models it has. */
   keys: SettingsKeys;
   /** CONNECTORS_MODE=fixtures: the app runs on sample data, so the page says the connections aren't used. */
   sampleData: boolean;
+  /** settings.json, as the store has it. */
+  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "create">;
+  /** Opens a file in whatever this computer opens it with: the desktop app's (open-file.ts). Without it, the page shows where the file is. */
+  open?: (file: string) => Promise<void>;
   /**
-   * Runs after a change is saved and before the answer: the api's writers follow the new
-   * connections and mapping, a new connection's first read starts, and a changed mapping has
-   * everything read again with it. A failure here doesn't undo the save.
+   * Waits until whatever follows the settings has followed the last change (settings-follow.ts):
+   * the writers go by the new connections and mapping before the answer, so a change I make
+   * right after goes where the settings say.
    */
-  changed?: (what: SettingsChange) => Promise<void>;
+  followed?: () => Promise<void>;
   /** How a model server is asked for its models. The tests give their own. */
   send?: typeof fetch;
   now?: () => Date;
@@ -78,77 +79,129 @@ async function formBody<T extends z.ZodType>(c: Context, schema: T): Promise<{ v
   return { response: c.json({ error: [...new Set(Object.values(fields))].join(" "), fields }, 400) };
 }
 
-export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void {
-  const { db, keys } = deps;
-  const now = deps.now ?? (() => new Date());
-  const view = (): Promise<SettingsView> => readSettingsView(db, keys, { sampleData: deps.sampleData });
+/** The settings that say who I am in a tool: a person the sync has seen there. */
+const ME: readonly SettingId[] = ["jira.me", "azureDevOps.me"];
 
-  /** Saves, then lets everything that depends on the settings follow. Answers with the page's new view. */
-  const save = async (c: Context, what: SettingsChange, change: () => Promise<void>): Promise<Response> => {
-    try {
-      await change();
-    } catch (error) {
-      if (error instanceof SettingsError) return c.json({ error: error.message }, 409);
-      throw error;
-    }
-    const saved = { connections: "connections were", ai: "AI settings were", mapping: "mapping was" }[what];
-    await deps.changed?.(what).catch((error: unknown) => log.warn(`The ${saved} saved, but not everything follows yet: ${safeErrorText(error)}`));
-    await notifyEvent(db, { type: "settings.changed" }).catch((error: unknown) => log.warn(`Couldn't announce the new settings: ${safeErrorText(error)}`));
+export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void {
+  const { db, keys, store } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  const view = async (): Promise<SettingsView> => {
+    const state = store.state();
+    return {
+      file: store.file,
+      canOpen: deps.open !== undefined,
+      sampleData: deps.sampleData,
+      values: state.values,
+      from: state.from,
+      withoutFile: state.withoutFile,
+      problems: state.problems,
+      held: state.held,
+      mappingFound: await readMappingFound(db),
+    };
+  };
+
+  /** A refusal the page shows under the settings it's about. */
+  const refused = (c: Context, fields: Partial<Record<string, string>>, status: 400 | 409) =>
+    c.json({ error: `${[...new Set(Object.values(fields))].join(" ")} Nothing was saved.`, fields }, status);
+
+  /**
+   * What a change is refused for besides each value's own check: Azure DevOps numbers work items
+   * per organization, so another organization's items would take the place of the ones stored,
+   * and a draft waiting for one would be applied to the other.
+   */
+  const otherOrganization = async (before: SettingsValues, after: string | undefined): Promise<string | undefined> => {
+    const was = before["azureDevOps.organization"];
+    if (!was || !after || was.toLowerCase() === after.toLowerCase()) return undefined;
+    const items = await storedItemsOf(db, "azure-devops");
+    if (items === 0) return undefined;
+    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under Reset.`;
+  };
+
+  const answer = async (c: Context): Promise<Response> => {
+    await deps.followed?.().catch((error: unknown) => log.warn(`The settings were saved, but not everything follows yet: ${safeErrorText(error)}`));
     return c.json(await view());
   };
 
   app.get("/api/settings", async (c) => c.json(await view()));
 
-  app.put("/api/settings/jira", async (c) => {
-    const body = await formBody(c, jiraConnectionInputSchema);
+  app.patch("/api/settings", async (c) => {
+    const body = await formBody(c, settingsChangeSchema);
     if ("response" in body) return body.response;
-    return save(c, "connections", () => saveJiraConnection(db, keys, body.value, now()));
-  });
+    const { set, reset } = body.value;
+    const state = store.state();
 
-  app.put("/api/settings/azure-devops", async (c) => {
-    const body = await formBody(c, adoConnectionInputSchema);
-    if ("response" in body) return body.response;
-    return save(c, "connections", () => saveAdoConnection(db, keys, body.value, now()));
-  });
-
-  app.delete("/api/settings/:tool", async (c) => {
-    const tool = sourceSchema.safeParse(c.req.param("tool"));
-    if (!tool.success) return c.json({ error: `There's no connection "${c.req.param("tool")}" to remove. The settings page has Jira and Azure DevOps.` }, 404);
-    return save(c, "connections", () => removeConnection(db, tool.data, now()));
-  });
-
-  // Who I am in a tool: a person the sync has seen there, or null to go by the read token's owner
-  // again. It decides the Mine list, the agent's "me" and what I'm notified about; nothing in a tool.
-  app.put("/api/settings/me", async (c) => {
-    const body = await formBody(c, meInputSchema);
-    if ("response" in body) return body.response;
-    const { tool, personId } = body.value;
-    if (personId !== null && !(await isKnownPerson(db, personId))) {
-      return c.json({ error: "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read." }, 400);
+    // Each value by its own check first, so the page can say under which setting what is wrong.
+    const fields: Record<string, string> = {};
+    const after: Record<string, unknown> = { ...state.values };
+    for (const id of reset) {
+      if (!isSettingId(id)) fields[id] = `There's no setting ${id}.`;
+      else after[id] = state.withoutFile[id];
     }
-    await saveChosenMe(db, tool, personId, now());
-    await notifyEvent(db, { type: "settings.changed" }).catch((error: unknown) => log.warn(`Couldn't announce the new settings: ${safeErrorText(error)}`));
-    return c.json(await view());
+    for (const [id, value] of Object.entries(set)) {
+      const checked = checkSetting(SETTINGS, id, value);
+      if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
+      else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);
+    }
+    if (Object.keys(fields).length > 0) return refused(c, fields, 400);
+
+    // Then what only two settings together, or the database, can say.
+    const candidate = after as SettingsValues;
+    for (const id of ME) {
+      const person = Object.hasOwn(set, id) ? candidate[id] : undefined;
+      if (typeof person === "string" && !(await isKnownPerson(db, person))) {
+        fields[id] = "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read.";
+      }
+    }
+    if (Object.keys(fields).length > 0) return refused(c, fields, 400);
+    const together = settingsTogether(candidate);
+    const organization = await otherOrganization(state.values, candidate["azureDevOps.organization"]);
+    if (organization) together["azureDevOps.organization"] = organization;
+    if (Object.keys(together).length > 0) return refused(c, together, 409);
+
+    try {
+      await store.change({ set, reset });
+    } catch (error) {
+      if (error instanceof SettingsFileError) return c.json({ error: error.message }, 409);
+      throw error;
+    }
+    return answer(c);
   });
 
-  // A tool's part of the mapping: field ids and board names as I typed or picked them. They're
-  // checked for their shape only; whether a field exists is the tool's to say, at the next read.
-  app.put("/api/settings/mapping/jira", async (c) => {
-    const body = await formBody(c, jiraMappingInputSchema);
+  // Yes to lines of the file that were changed outside the app and decide where a token is sent
+  // or what a change of mine writes. Each comes with what the page showed for it, and the store
+  // takes only a line that still says that; one that isn't held (any more) is left as it is.
+  app.post("/api/settings/confirm", async (c) => {
+    const body = await formBody(c, settingsConfirmSchema);
     if ("response" in body) return body.response;
-    return save(c, "mapping", () => saveJiraMapping(db, body.value, now()));
+    const { lines } = body.value;
+    try {
+      // What the file says is in use only after the yes: checked as a change in the window would be.
+      // The value checked is the one the yes is to: the store refuses the yes when the line says another.
+      const waiting = lines["azureDevOps.organization"];
+      if (typeof waiting === "string") {
+        const organization = await otherOrganization(store.state().values, waiting);
+        if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "azureDevOps.organization": organization } }, 409);
+      }
+      await store.confirm(lines);
+    } catch (error) {
+      if (error instanceof SettingsFileError) return c.json({ error: error.message, ...(Object.keys(error.fields).length > 0 ? { fields: error.fields } : {}) }, 409);
+      throw error;
+    }
+    return answer(c);
   });
 
-  app.put("/api/settings/mapping/azure-devops", async (c) => {
-    const body = await formBody(c, adoMappingInputSchema);
-    if ("response" in body) return body.response;
-    return save(c, "mapping", () => saveAdoMapping(db, body.value, now()));
-  });
-
-  app.put("/api/settings/ai", async (c) => {
-    const body = await formBody(c, aiSettingsInputSchema);
-    if ("response" in body) return body.response;
-    return save(c, "ai", () => saveAiSettings(db, keys, body.value, now()));
+  // Open settings.json: the file itself, in this computer's editor, made first when there's none
+  // yet. Which file is the store's to say; nothing in the request names one.
+  app.post("/api/settings/open", async (c) => {
+    if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.json is at ${store.file}.` }, 404);
+    try {
+      await store.create();
+      await deps.open(store.file);
+    } catch (error) {
+      return c.json({ error: `settings.json couldn't be opened: ${safeErrorText(error)} It's at ${store.file}.` }, 500);
+    }
+    return c.json({ file: store.file });
   });
 
   /**
@@ -157,12 +210,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
    */
   const savedKeyFor = async (which: "chat" | "embeddings" | undefined, baseUrl: string): Promise<string | undefined> => {
     if (!which) return undefined;
-    const models = await readModelAccess(db, keys);
+    const models = await readModelAccess(db, keys, store.state().values);
     if (which === "chat") return models.chat?.baseUrl === baseUrl ? models.chatKey : undefined;
     return models.embeddings?.baseUrl === baseUrl ? models.embeddingsKey : undefined;
   };
 
-  // A model server's own list, for the form to pick from. Saves nothing; a server that has no list is a 200 with why.
+  // A model server's own list, for the page to pick from. Saves nothing; a server that has no list is a 200 with why.
   app.post("/api/settings/ai/models", async (c) => {
     const body = await formBody(c, modelListInputSchema);
     if ("response" in body) return body.response;

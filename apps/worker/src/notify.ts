@@ -6,8 +6,7 @@
  * to the desktop app, whose shell shows them as the system's own notifications. A notification
  * only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
  */
-import { notificationOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
-import { readNotificationSettings, type Db } from "@planner/db";
+import { notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
 import { z } from "zod";
 import type { SyncSummary } from "./jobs";
 
@@ -25,9 +24,9 @@ export interface NotificationShower {
  * The notify job: one notification, shown if Settings wants its kind. Says what it did, for the
  * job's run on the settings page: its kind, never its words.
  */
-export async function showNotification(deps: { db: Db; shower?: NotificationShower | undefined }, job: NotifyJob): Promise<string> {
+export function showNotification(deps: { settings: SettingsValues; shower?: NotificationShower | undefined }, job: NotifyJob): string {
   const what = job.kind === "sync" ? `sync (${job.reason})` : job.kind;
-  const settings = await readNotificationSettings(deps.db);
+  const settings = notificationSettingsOf(deps.settings);
   if (!notificationWanted(job, settings)) return `Found one (${what}), a kind that's off in Settings, Notifications.`;
   if (!deps.shower) return `Found one (${what}). Only the desktop app shows notifications, and this isn't it.`;
   const { title, body, open } = notificationOf(job, { commentPreview: settings.commentPreview });

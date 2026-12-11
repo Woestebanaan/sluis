@@ -8,7 +8,7 @@
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
 import { writerConfig, writerEnvSchema } from "@planner/connectors";
-import type { ToolAccess } from "@planner/core";
+import type { SettingsValues, ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
 import { readToolAccess, type Db, type SettingsKeys } from "@planner/db";
@@ -54,10 +54,11 @@ export interface FollowingWriters {
 }
 
 /**
- * The writers for whatever the settings page holds, now and after every change. `keys` has to
- * hold the write tokens' key: without it no write token opens, and no tool can be changed.
+ * The writers for whatever the settings hold (`values`: settings.json's, as its store has them),
+ * now and after every change. `keys` has to hold the write tokens' key: without it no write
+ * token opens, and no tool can be changed.
  */
-export function writersFromSettings(options: { db: Db; keys: SettingsKeys; env: Record<string, string | undefined>; say?: (line: string) => void }): FollowingWriters {
+export function writersFromSettings(options: { db: Db; keys: SettingsKeys; values: () => SettingsValues; env: Record<string, string | undefined>; say?: (line: string) => void }): FollowingWriters {
   const { db, keys, env } = options;
   const say = options.say ?? ((line: string) => log.info(line));
   const writers: Writers = {};
@@ -67,7 +68,7 @@ export function writersFromSettings(options: { db: Db; keys: SettingsKeys; env: 
 
   const build = async (): Promise<void> => {
     if (built && sampleData) return;
-    const setup = createWriters(await readToolAccess(db, keys, "write"), env, db);
+    const setup = createWriters(await readToolAccess(db, keys, options.values(), "write"), env, db);
     for (const tool of ["jira", "azure-devops"] as const) {
       const writer = setup.writers[tool];
       if (writer) writers[tool] = writer;

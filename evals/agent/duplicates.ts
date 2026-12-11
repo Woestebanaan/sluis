@@ -66,7 +66,7 @@ const { db, close } = await createTestDb();
 if (values.data === "live") {
   // The connections and their read tokens, from the app's own data folder.
   const app = await openDataFolder();
-  const access = await readToolAccess(app.db, app.keys, "read").finally(() => app.close());
+  const access = await readToolAccess(app.db, app.keys, app.values, "read").finally(() => app.close());
   const { readers, mode, problems } = createReaders(access, process.env);
   if (mode !== "live" || readers.length === 0) throw new Error(`--data live reads the tools connected on the settings page, with CONNECTORS_MODE=live. ${problems.join(" ")}`);
   const summary = await syncFull({ db, readers, log: () => {} });

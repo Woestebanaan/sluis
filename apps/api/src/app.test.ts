@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { activityPageSchema, createDraftsResponseSchema, metaSchema, resolvedViewSchema, itemDetailSchema } from "@planner/core";
-import { saveBoards, saveChosenMe, saveDetectedMe, saveJiraConnection, saveSprintsAndTypes, saveSyncState, seedSampleData, upsertPeople, type Db } from "@planner/db";
-import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { saveBoards, saveDetectedMe, saveNamedSecret, saveSprintsAndTypes, saveSyncState, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
@@ -10,20 +11,28 @@ import { scanOf, SyncUnavailableError, type ScanRequester, type SyncRequester } 
 
 const env: ApiEnv = {};
 
+/** Keys for this test only: they seal the pretend tokens below in its in-memory database. */
+const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
+
 let db: Db;
 let close: () => Promise<void>;
+let settings: ReturnType<typeof testSettings>;
 
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
-  // What the settings page holds: Jira connected, its read token running out on a day, and duplicate detection on.
-  await saveJiraConnection(db, {}, { baseUrl: "https://example.atlassian.net", email: "sanne@example.com", projects: ["SHOP"], readTokenExpiresAt: "2027-03-01", writeTokenExpiresAt: "2027-06-01" }, new Date());
-  await setDuplicates(db, true);
-  // Who I am: Sanne, whom Jira's read token belongs to, as the sync would have found. In Azure
-  // DevOps the token's owner is the guest, but there I chose Sanne.
+  // What the settings hold: Jira connected, and duplicate detection on. Who I am: in Azure DevOps
+  // the token's owner is the guest, but there I chose Sanne.
+  settings = testSettings(
+    { "jira.address": "https://example.atlassian.net", "jira.email": "sanne@example.com", "jira.projects": ["SHOP"], "duplicates.enabled": true, "azureDevOps.me": "sanne@example.com" },
+    db,
+  );
+  // The secrets Jira's tokens are taken from, each with the day it runs out.
+  await saveNamedSecret(db, keys, { name: "jira.read", use: "read", value: "not-a-token", expiresAt: "2027-03-01" }, new Date());
+  await saveNamedSecret(db, keys, { name: "jira.write", use: "write", value: "not-a-token", expiresAt: "2027-06-01" }, new Date());
+  // Whom each read token belongs to, as the sync would have found: Sanne in Jira, the guest in Azure DevOps.
   await saveDetectedMe(db, "jira", "sanne@example.com", new Date());
   await saveDetectedMe(db, "azure-devops", "ado-user:live.com#x@y.com", new Date());
-  await saveChosenMe(db, "azure-devops", "sanne@example.com", new Date());
-
+  await settings.refound();
 });
 
 afterAll(async () => {
@@ -31,7 +40,7 @@ afterAll(async () => {
 });
 
 const sync: SyncRequester = { requestSync: async () => "queued", stop: async () => {} };
-const deps = () => ({ db, env, events: createEventHub(), sync, applier: createApplier({ db, writers: {}, log: () => {} }) });
+const deps = () => ({ db, env, events: createEventHub(), sync, applier: createApplier({ db, writers: {}, log: () => {} }), values: () => settings.values() });
 
 const request = (path = "/api/meta") => createPublicApp(deps()).request(path);
 
@@ -94,7 +103,7 @@ describe("GET /api/meta", () => {
     expect(meta.projects).toContainEqual(expect.objectContaining({ key: "Phoenix", types: [], lastError: "ADO rejected the token" }));
   });
 
-  it("says which people are me, from MY_EMAILS", async () => {
+  it("says which people are me: whom I chose in a tool, else whom its read token belongs to", async () => {
     const meta = metaSchema.parse(await (await request()).json());
     expect(meta.me).toEqual(["sanne@example.com"]);
   });
@@ -274,7 +283,7 @@ describe("scanning one item for duplicates", () => {
     const asked: string[] = [];
     const scans: ScanRequester = { requestScan: async (id) => (asked.push(id), "queued"), scanStatus: async () => ({ state: "running" }) };
     const off = createPublicApp({ ...deps(), scans });
-    await setDuplicates(db, false);
+    settings.set({ "duplicates.enabled": false });
     try {
       const response = await post(off, "jira:SHOP-14");
       expect(response.status).toBe(409);
@@ -284,8 +293,8 @@ describe("scanning one item for duplicates", () => {
       const meta = (await (await off.request("/api/meta", {})).json()) as { duplicates: boolean };
       expect(meta.duplicates).toBe(false);
     } finally {
-      // The same app follows the page: turned on there, it scans again.
-      await setDuplicates(db, true);
+      // The same app follows the settings: turned on there, it scans again.
+      settings.set({ "duplicates.enabled": true });
     }
     expect((await post(off, "jira:SHOP-14")).status).toBe(202);
     expect(asked).toEqual(["jira:SHOP-14"]);

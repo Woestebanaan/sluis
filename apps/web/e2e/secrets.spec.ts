@@ -1,8 +1,8 @@
 /**
  * Settings › Secrets, and the search above Settings' sections (PLAN.md milestone 28): the tokens
- * and keys by name with which settings use them, adding, replacing and removing one, a value
- * that goes in and is never anywhere on the page or in what the page was sent, and finding a
- * setting by a word. The e2e api saves for real into its in-memory database
+ * and keys by name with which settings use them, adding, replacing and removing one, the day
+ * one runs out, a value that goes in and is never anywhere on the page or in what the page was
+ * sent, and finding a setting by a word. The e2e api saves for real into its in-memory database
  * (apps/api/src/e2e-server.ts), where Jira has both tokens and Azure DevOps only a read token.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -25,6 +25,27 @@ const secrets = (page: Page) => page.getByRole("region", { name: "Secrets", exac
 const secret = (page: Page, name: string) => secrets(page).getByRole("listitem", { name, exact: true });
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search settings" });
 const results = (page: Page) => page.getByRole("region", { name: "Search results" });
+/** A setting's row, by its id. */
+const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
+/** The day each secret runs out, as the api says it. */
+const days = async (page: Page) => Object.fromEntries(((await (await page.request.get("/api/secrets")).json()) as { secrets: { name: string; expiresAt: string | null }[] }).secrets.map((one) => [one.name, one.expiresAt]));
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** The 14th of next month, as a day and as the calendar names it. */
+function nextMonths14th() {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth() + 1, 14);
+  const month = MONTHS[date.getMonth()]!;
+  return { day: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-14`, grid: `${month} ${date.getFullYear()}`, button: new RegExp(`, ${month} 14th, ${date.getFullYear()}`) };
+}
+/** Picks that day in the calendar a "runs out" button opened: it opens on this month when there's no day yet. */
+async function pickNextMonths14th(page: Page, label: string) {
+  const { grid, button } = nextMonths14th();
+  const calendar = page.getByRole("dialog", { name: label });
+  await calendar.getByRole("button", { name: "Go to the Next Month" }).click();
+  await calendar.getByRole("grid", { name: grid }).getByRole("button", { name: button }).click();
+  await expect(calendar).toBeHidden();
+}
 
 test.describe("Settings, Secrets", () => {
   test("lists each token and key by name: whether it's saved, what it's for and which setting uses it, and never its value", async ({ page }) => {
@@ -52,7 +73,7 @@ test.describe("Settings, Secrets", () => {
     expect(await page.content()).not.toContain("not-a-token");
   });
 
-  test("adds a missing one for what its setting needs, and the connection's form shows it saved", async ({ page }) => {
+  test("adds a missing one for what its setting needs, and the connection's row has it", async ({ page }) => {
     await page.goto("/settings?section=secrets");
     const adoWrite = secret(page, "azure-devops.write");
     await adoWrite.getByRole("button", { name: "Add azure-devops.write" }).click();
@@ -68,10 +89,12 @@ test.describe("Settings, Secrets", () => {
     expect(await page.content()).not.toContain("a-write-token-for-the-test");
     expect(await (await page.request.get("/api/secrets")).text()).not.toContain("a-write-token-for-the-test");
 
-    // The same secret the connection's own form saves: it says a write token is saved now.
+    // The secret the connection's write token names: it's there now, and the app can change Azure DevOps's items.
     await sections(page).getByRole("link", { name: "Connections" }).click();
-    const ado = page.getByRole("region", { name: "Connections" }).getByRole("region", { name: "Azure DevOps", exact: true });
-    await expect(ado.getByLabel("Write token", { exact: true })).toHaveAttribute("placeholder", "Saved. Type a new one to replace it.");
+    const ado = page.getByRole("region", { name: "Connections", exact: true }).getByRole("region", { name: "Azure DevOps", exact: true });
+    await expect(ado.getByRole("combobox", { name: "Azure DevOps: write token", exact: true })).toHaveText("azure-devops.write");
+    await expect(row(page, "azureDevOps.writeToken")).not.toContainText("Nothing is saved under");
+    await expect(ado).toContainText("Read by the sync, and changed when you save, drag, create, delete or apply.");
 
     // And it's still saved after a reload.
     await page.goto("/settings?section=secrets");
@@ -111,7 +134,65 @@ test.describe("Settings, Secrets", () => {
 
     // Without its write token Jira is read-only, and its connection says so.
     await sections(page).getByRole("link", { name: "Connections" }).click();
-    await expect(page.getByRole("region", { name: "Connections" }).getByRole("region", { name: "Jira", exact: true })).toContainText("Read-only");
+    await expect(page.getByRole("region", { name: "Connections", exact: true }).getByRole("region", { name: "Jira", exact: true })).toContainText("Read-only");
+  });
+
+  test("shows the day a secret runs out, and changes it by itself; the banner about it follows", async ({ page }) => {
+    await page.goto("/settings?section=secrets");
+    // The e2e api saved Jira's read token with a day, ten days from now: the banner warns about it.
+    const banner = page.getByRole("alert").filter({ hasText: "The Jira token expires" });
+    await expect(banner).toBeVisible();
+    const read = secret(page, "jira.read");
+    await expect(read.getByRole("button", { name: /^jira\.read runs out: (?!no day given).+/ })).toContainText("Runs out");
+
+    // One without a day gets one from the calendar. Only the day changes: the secret stays saved.
+    const write = secret(page, "jira.write");
+    await write.getByRole("button", { name: "jira.write runs out: no day given" }).click();
+    await pickNextMonths14th(page, "jira.write runs out on");
+    await expect(write.getByRole("button", { name: /^jira\.write runs out: (?!no day given).+/ })).toBeVisible();
+    await expect.poll(async () => (await days(page))["jira.write"]).toBe(nextMonths14th().day);
+    await expect(write).toContainText("Saved");
+    await expect(write.getByRole("button", { name: "Replace jira.write" })).toBeVisible();
+
+    // Clear takes a day away, and the banner about it goes.
+    await read.getByRole("button", { name: /^jira\.read runs out: / }).click();
+    await page.getByRole("dialog", { name: "jira.read runs out on" }).getByRole("button", { name: "Clear" }).click();
+    await expect(read.getByRole("button", { name: "jira.read runs out: no day given" })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    expect((await days(page))["jira.read"]).toBeNull();
+
+    // Still there after a reload, and no value was ever part of it.
+    await page.reload();
+    await expect(secret(page, "jira.write").getByRole("button", { name: /^jira\.write runs out: (?!no day given).+/ })).toBeVisible();
+    await expect(secret(page, "jira.read").getByRole("button", { name: "jira.read runs out: no day given" })).toBeVisible();
+    // One that isn't saved has no day to give.
+    await expect(secret(page, "azure-devops.write").getByRole("button", { name: /runs out/ })).toHaveCount(0);
+  });
+
+  test("a replaced secret keeps its day unless I pick another, and a new one takes a day with it", async ({ page }) => {
+    await page.goto("/settings?section=secrets");
+    const before = (await days(page))["jira.read"];
+    expect(before).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const read = secret(page, "jira.read");
+    await read.getByRole("button", { name: "Replace jira.read" }).click();
+    // The day it has shows beside the new value, to keep or to change.
+    await expect(read.getByRole("button", { name: /^jira\.read runs out: (?!no day given).+/ })).toBeVisible();
+    await read.getByLabel("The value of jira.read").fill("a-new-read-token");
+    await read.getByLabel("The value of jira.read").press("Enter");
+    await expect(read.getByRole("button", { name: "Replace jira.read" })).toBeVisible();
+    expect((await days(page))["jira.read"]).toBe(before);
+
+    const form = secrets(page).getByRole("region", { name: "A new secret" });
+    await form.getByLabel("Name").fill("work.jira");
+    await form.getByLabel("Value").fill("a-value-of-my-own");
+    await form.getByRole("button", { name: "The new secret runs out: no day given" }).click();
+    await pickNextMonths14th(page, "The new secret runs out on");
+    await form.getByRole("button", { name: "Add secret" }).click();
+    await expect(secret(page, "work.jira").getByRole("button", { name: /^work\.jira runs out: (?!no day given).+/ })).toBeVisible();
+    expect((await days(page))["work.jira"]).toBe(nextMonths14th().day);
+    // The form is empty again, its day too.
+    await expect(form.getByRole("button", { name: "The new secret runs out: no day given" })).toBeVisible();
+    expect(await page.content()).not.toContain("a-value-of-my-own");
   });
 
   test("adds a secret under a name of my own, which no setting uses yet, and removes it again", async ({ page }) => {
@@ -150,7 +231,7 @@ test.describe("Settings, Secrets", () => {
 });
 
 test.describe("the search above Settings' sections", () => {
-  test("finds settings by a word, each with the section it's set in, and opens that section", async ({ page }) => {
+  test("finds settings by a word, each with the section it's set in, and opens that section at the setting's row", async ({ page }) => {
     await page.goto("/settings");
     await search(page).fill("sprint");
     await expect(results(page)).toBeVisible();
@@ -162,19 +243,29 @@ test.describe("the search above Settings' sections", () => {
     await expect(found.first()).toContainText("mapping.jira.sprintField");
 
     await found.first().getByRole("link").click();
-    await expect(page).toHaveURL(/\/settings\?section=mapping$/);
+    await expect(page).toHaveURL(/\/settings\?section=mapping&setting=mapping\.jira\.sprintField$/);
     await expect(page.getByRole("region", { name: "Mapping", exact: true })).toBeVisible();
+    await expect(row(page, "mapping.jira.sprintField")).toHaveAttribute("data-marked", "true");
+    await expect(row(page, "mapping.jira.sprintField")).toBeInViewport();
     await expect(search(page)).toHaveValue("");
   });
 
-  test("finds a section by what it holds, and a token under Secrets", async ({ page }) => {
+  test("finds a section by what it holds, and a token's setting where it names its secret, with Secrets beside it", async ({ page }) => {
     await page.goto("/settings");
     await search(page).fill("version");
     await expect(results(page).getByRole("listitem").first()).toContainText("About");
+    await search(page).fill("token");
+    // Secrets itself, where a token is saved, comes first: sections before settings.
+    await expect(results(page).getByRole("listitem").first()).toContainText("Secrets");
     await search(page).fill("write token");
     const jira = results(page).getByRole("listitem").filter({ hasText: "jira.writeToken" });
-    await expect(jira).toContainText("in Secrets");
+    await expect(jira).toContainText("in Connections");
     await jira.getByRole("link").click();
+    await expect(page).toHaveURL(/\/settings\?setting=jira\.writeToken$/);
+    await expect(row(page, "jira.writeToken")).toHaveAttribute("data-marked", "true");
+    await expect(row(page, "jira.writeToken").getByRole("combobox", { name: "Jira: write token", exact: true })).toHaveText("jira.write");
+    // From the row, Secrets is one click away.
+    await row(page, "jira.writeToken").getByRole("link", { name: "Open Secrets" }).click();
     await expect(page).toHaveURL(/\/settings\?section=secrets$/);
     await expect(secret(page, "jira.write")).toBeVisible();
   });

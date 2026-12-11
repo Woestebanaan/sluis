@@ -3,13 +3,12 @@ import {
   firstWords,
   itemRef,
   notificationOf,
-  notificationSettingsOf,
-  notificationSettingsSchema,
   notificationTargetSchema,
   notificationWanted,
   notifyJobSchema,
   spotNotifications,
   tokenWarnings,
+  type NotificationSettings,
   type NotifyJob,
   type SyncObservation,
 } from "./notifications";
@@ -136,32 +135,12 @@ describe("what a notification shows", () => {
 describe("Settings, Notifications", () => {
   const all = { assigned: true, comment: true, agent: true, sync: true };
 
-  it("starts with every kind on and no comment's words", () => {
-    expect(notificationSettingsOf(undefined)).toEqual({ kinds: all, commentPreview: false });
-    expect(notificationSettingsOf(null)).toEqual({ kinds: all, commentPreview: false });
-  });
-
-  it("keeps what was saved, and fills in what it doesn't say or can't be read", () => {
-    expect(notificationSettingsOf({ kinds: { comment: false }, commentPreview: true })).toEqual({ kinds: { ...all, comment: false }, commentPreview: true });
-    // A kind that isn't one any more, a value that isn't on or off, and a shape from somewhere else.
-    expect(notificationSettingsOf({ kinds: { agent: "no", gone: false, sync: false }, commentPreview: "yes" })).toEqual({ kinds: { ...all, sync: false }, commentPreview: false });
-    expect(notificationSettingsOf("all of them")).toEqual({ kinds: all, commentPreview: false });
-    expect(notificationSettingsOf({ kinds: ["assigned"] })).toEqual({ kinds: all, commentPreview: false });
-  });
-
-  it("takes a save only with every kind said and nothing else", () => {
-    expect(notificationSettingsSchema.safeParse({ kinds: all, commentPreview: false }).success).toBe(true);
-    expect(notificationSettingsSchema.safeParse({ kinds: { assigned: true }, commentPreview: false }).success).toBe(false);
-    expect(notificationSettingsSchema.safeParse({ kinds: { ...all, push: true }, commentPreview: false }).success).toBe(false);
-    expect(notificationSettingsSchema.safeParse({ kinds: all, commentPreview: false, devices: [] }).success).toBe(false);
-  });
-
   it("lets a kind that's off stay quiet, and a test always show", () => {
-    const off = notificationSettingsOf({ kinds: { assigned: false, comment: false, agent: false, sync: false } });
+    const off: NotificationSettings = { kinds: { assigned: false, comment: false, agent: false, sync: false }, commentPreview: false };
     expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, off)).toBe(false);
     expect(notificationWanted({ kind: "sync", reason: "failing", tool: "jira", project: "SHOP", polls: 3 }, off)).toBe(false);
     expect(notificationWanted({ kind: "test" }, off)).toBe(true);
-    expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, notificationSettingsOf(undefined))).toBe(true);
+    expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, { kinds: all, commentPreview: false })).toBe(true);
   });
 
   it("has a test that says what it is and opens the app", () => {

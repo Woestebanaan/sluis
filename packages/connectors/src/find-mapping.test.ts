@@ -1,5 +1,5 @@
-import type { ToolAccess } from "@planner/core";
-import { adoMappingFrom, jiraMappingFrom } from "@planner/core";
+import type { Mapping, MappingFound, ToolAccess } from "@planner/core";
+import { foundSettings, mappingOf, resolveSettings, SETTINGS } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { findMapping } from "./find-mapping";
 import { createReplayFetch, loadFixtureFile } from "./fixtures";
@@ -11,6 +11,8 @@ const adoFixture = loadFixtureFile("azure-devops.json");
 const ADO_BASE = `https://dev.azure.com/${FIXTURE_ADO_ORG}`;
 const replayJira = createReplayFetch(jiraFixture.exchanges, FIXTURE_JIRA_BASE_URL);
 const replayAdo = createReplayFetch(adoFixture.exchanges, ADO_BASE);
+/** The mapping the readers take with nothing chosen in settings.json: what was found is the layer under the file. */
+const mappingFrom = (found: MappingFound): Mapping => mappingOf(resolveSettings(SETTINGS, { found: foundSettings({ mapping: found, me: {} }) }).values);
 /** The recorded sites, each at its own address. */
 const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : replayAdo(url, init));
 
@@ -38,7 +40,8 @@ describe("looking in the tools for the mapping", () => {
     expect(found.azureDevOps?.boards).toContainEqual({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" });
 
     // Enough for a first mapping of both, with no board picked: that's mine to say.
-    expect(jiraMappingFrom(found.jira!)).toEqual({
+    const mapping = mappingFrom(found);
+    expect(mapping.jira).toEqual({
       storyPointsField: "customfield_10016",
       sprintField: "customfield_10020",
       rankField: "customfield_10019",
@@ -46,7 +49,8 @@ describe("looking in the tools for the mapping", () => {
       kinds: { Bug: "bug" },
       priorities: {},
     });
-    expect(adoMappingFrom(found.azureDevOps!)).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
+    expect(mapping.azureDevOps).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
+    expect(mapping.jiraBoards ?? []).toEqual([]);
   });
 
   it("looks only in a tool that has a read token", async () => {
@@ -62,13 +66,13 @@ describe("looking in the tools for the mapping", () => {
     const found = await findMapping(access, {}, { now: NOW, fetch: refused });
     expect(found.jira?.storyPoints).toEqual([]);
     expect(found.jira?.problems.join(" ")).toMatch(/Read the field list: .*the read token/);
-    expect(jiraMappingFrom(found.jira!)).toBeUndefined();
+    expect(mappingFrom(found).jira).toBeUndefined();
     // The other tool is found all the same.
     expect(found.azureDevOps?.problems).toEqual([]);
   });
 
   it("doesn't count a stand-in's own values as a problem, and does count a saved part's", async () => {
-    const saved = jiraMappingFrom((await findMapping(access, {}, { now: NOW, fetch })).jira!)!;
+    const saved = mappingFrom(await findMapping(access, {}, { now: NOW, fetch })).jira!;
     const found = await findMapping({ ...access, mapping: { jira: { ...saved, sprintField: "customfield_99999" }, jiraBoards: [] } }, {}, { now: NOW, fetch });
     expect(found.jira?.problems).toEqual([expect.stringMatching(/Jira's sprint field in the mapping: customfield_99999 doesn't exist on this site\. Pick the right one on Settings, under Mapping\./)]);
   });

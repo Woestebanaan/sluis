@@ -1,8 +1,6 @@
 /** The api, with every response validated (CLAUDE.md: zod at every boundary). */
 import {
   attachmentFileSchema,
-  notificationSettingsSchema,
-  type NotificationSettings,
   type AttachmentFile,
   boardPagesSchema,
   boardRevealSchema,
@@ -74,9 +72,7 @@ import {
   type Query,
   type ViewCount,
   jobRunResponseSchema,
-  jobSchedulesSchema,
   jobsOverviewSchema,
-  type JobSchedules,
   type JobsOverview,
   type RunnableJob,
   secretsViewSchema,
@@ -86,22 +82,17 @@ import {
   type ResetStatus,
   appVersionSchema,
   type AppVersion,
-  type AdoConnectionInput,
-  type AdoMappingInput,
-  type AiSettingsInput,
-  type JiraConnectionInput,
-  type JiraMappingInput,
-  type MeInput,
   modelEffortsSchema,
   modelListSchema,
   type ModelEfforts,
   type ModelEffortsInput,
   type ModelList,
   type ModelListInput,
-  type SecretInput,
   type SecretsView,
+  type SecretDayInput,
+  type SecretInput,
+  type SettingsChange,
   type SettingsView,
-  type Source,
 } from "@planner/core";
 import { z } from "zod";
 
@@ -113,7 +104,7 @@ export class ApiError extends Error {
     message: string,
     /** 0 when the request never got an answer. */
     readonly status: number,
-    /** Which fields of a form the api refused, and why, when it says (the settings page's forms). */
+    /** Which settings the api refused, by id, and why, when it says (the settings page's rows). */
     readonly fields: Record<string, string> = {},
   ) {
     super(message);
@@ -185,34 +176,34 @@ export const api = {
     return request(params ? `/api/activity?${params}` : "/api/activity", activityPageSchema);
   },
   jobs: (): Promise<JobsOverview> => request("/api/jobs", jobsOverviewSchema),
-  saveJobSchedules: (schedules: JobSchedules): Promise<{ schedules: JobSchedules }> =>
-    request("/api/jobs/schedules", z.object({ schedules: jobSchedulesSchema }), postJson(schedules, "PUT")),
   runJob: (key: RunnableJob) => request(`/api/jobs/${key}/run`, jobRunResponseSchema, { method: "POST" }),
-  // The settings page's connections and AI. A token goes up and never comes back: every answer only says whether one is saved.
+  /**
+   * The settings (M28): each one's value in use, where it's from, what's wrong in settings.json and which lines wait for
+   * my yes. No token is in it: a setting that needs one holds a secret's name.
+   */
   settings: (): Promise<SettingsView> => request("/api/settings", settingsViewSchema),
-  saveJiraConnection: (connection: JiraConnectionInput): Promise<SettingsView> => request("/api/settings/jira", settingsViewSchema, postJson(connection, "PUT")),
-  saveAdoConnection: (connection: AdoConnectionInput): Promise<SettingsView> => request("/api/settings/azure-devops", settingsViewSchema, postJson(connection, "PUT")),
-  removeConnection: (tool: Source): Promise<SettingsView> => request(`/api/settings/${tool}`, settingsViewSchema, { method: "DELETE" }),
-  saveAiSettings: (ai: AiSettingsInput): Promise<SettingsView> => request("/api/settings/ai", settingsViewSchema, postJson(ai, "PUT")),
-  /** Asks a model server for its own list of models, for the form to pick from. Saves nothing; `problem` says why there's no list. */
+  /** Writes lines of settings.json, by id, and takes lines out: all or nothing. A refusal says under which setting what's wrong (`ApiError.fields`). */
+  changeSettings: (change: SettingsChange): Promise<SettingsView> => request("/api/settings", settingsViewSchema, postJson(change, "PATCH")),
+  /**
+   * Yes to lines of the file that were changed outside the app and aren't used before that: each by its id, with what
+   * the line said when the page showed it. Refused when a line says something else by now, so a yes never lands on a value I didn't see.
+   */
+  confirmSettings: (lines: Readonly<Record<string, unknown>>): Promise<SettingsView> => request("/api/settings/confirm", settingsViewSchema, postJson({ lines })),
+  /** Opens settings.json in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
+  openSettingsFile: (): Promise<{ file: string }> => request("/api/settings/open", z.object({ file: z.string() }), { method: "POST" }),
+  /** Asks a model server for its own list of models, for the page to pick from. Saves nothing; `problem` says why there's no list. */
   listModels: (server: ModelListInput, signal?: AbortSignal): Promise<ModelList> => request("/api/settings/ai/models", modelListSchema, { ...postJson(server), ...(signal ? { signal } : {}) }),
   modelEfforts: (question: ModelEffortsInput, signal?: AbortSignal): Promise<ModelEfforts> =>
     request("/api/settings/ai/efforts", modelEffortsSchema, { ...postJson(question), ...(signal ? { signal } : {}) }),
-  saveJiraMapping: (mapping: JiraMappingInput): Promise<SettingsView> => request("/api/settings/mapping/jira", settingsViewSchema, postJson(mapping, "PUT")),
-  saveAdoMapping: (mapping: AdoMappingInput): Promise<SettingsView> => request("/api/settings/mapping/azure-devops", settingsViewSchema, postJson(mapping, "PUT")),
-  // Who I am in a tool: a person the sync has seen, or null to go by the read token's owner.
-  saveMe: (me: MeInput): Promise<SettingsView> => request("/api/settings/me", settingsViewSchema, postJson(me, "PUT")),
   /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
   secrets: (): Promise<SecretsView> => request("/api/secrets", secretsViewSchema),
-  saveSecret: ({ name, ...secret }: SecretInput & { name: string }): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(secret, "PUT")),
+  saveSecret: ({ name, ...input }: { name: string } & SecretInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(input, "PUT")),
+  /** Only the day a saved secret runs out; null for none. */
+  saveSecretDay: (name: string, input: SecretDayInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}/expires`, secretsViewSchema, postJson(input, "PUT")),
   removeSecret: (name: string): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, { method: "DELETE" }),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
-  /** Settings, Notifications (M27, step 8): which kinds show, and a comment's first words. Once for the app. */
-  notificationSettings: (): Promise<NotificationSettings> => request("/api/settings/notifications", notificationSettingsSchema),
-  saveNotificationSettings: (settings: NotificationSettings): Promise<NotificationSettings> =>
-    request("/api/settings/notifications", notificationSettingsSchema, postJson(settings, "PUT")),
-  /** A test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
+  /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
   testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),

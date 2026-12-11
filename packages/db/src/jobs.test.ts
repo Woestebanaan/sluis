@@ -1,9 +1,9 @@
-import { DEFAULT_JOB_SCHEDULES, JOB_QUEUES, type JobSchedules } from "@planner/core";
+import { DEFAULT_JOB_SCHEDULES, JOB_QUEUES, jobSchedulesOf } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Connection } from "./client";
-import { finishJobRun, interruptJobRuns, readJobRuns, readJobSchedules, saveJobSchedules, scheduleJobs, startJobRun } from "./jobs";
-import { appSettings, jobRuns } from "./schema";
-import { createTestDb } from "./test-support";
+import { finishJobRun, interruptJobRuns, readJobRuns, scheduleJobs, startJobRun } from "./jobs";
+import { jobRuns } from "./schema";
+import { createTestDb, testSettings } from "./test-support";
 
 let connection: Connection & { migrate(): Promise<void> };
 const db = () => connection.db;
@@ -19,17 +19,17 @@ afterEach(async () => {
 const at = (minute: number) => new Date(Date.UTC(2030, 0, 1, 0, minute));
 
 describe("the jobs' schedules", () => {
-  it("are the defaults until I save some, then mine", async () => {
-    expect(await readJobSchedules(db())).toEqual(DEFAULT_JOB_SCHEDULES);
-    const mine: JobSchedules = { poll: { on: true, everyMinutes: 5 }, full: { on: false, at: "02:30" }, notifyDaily: { on: true, at: "08:15" } };
-    await saveJobSchedules(db(), mine, at(0));
-    await saveJobSchedules(db(), mine, at(1));
-    expect(await readJobSchedules(db())).toEqual(mine);
-  });
-
-  it("falls back to the default for a part stored in a shape it no longer reads", async () => {
-    await db().insert(appSettings).values({ key: "job-schedules", value: { poll: { on: true, everyMinutes: 7 }, full: { on: true, at: "04:00" } } });
-    expect(await readJobSchedules(db())).toEqual({ poll: DEFAULT_JOB_SCHEDULES.poll, full: { on: true, at: "04:00" }, notifyDaily: DEFAULT_JOB_SCHEDULES.notifyDaily });
+  it("are the settings' own now, and go into pg-boss as the lines of settings.json say", async () => {
+    const calls: string[] = [];
+    const boss = {
+      schedule: async (name: string, cron: string) => void calls.push(`schedule ${name} "${cron}"`),
+      unschedule: async (name: string) => void calls.push(`unschedule ${name}`),
+    };
+    const settings = testSettings();
+    expect(jobSchedulesOf(settings.values())).toEqual(DEFAULT_JOB_SCHEDULES);
+    settings.set({ "sync.changes.everyMinutes": 5, "sync.full.enabled": false, "dailyCheck.at": "08:15" });
+    await scheduleJobs(boss, jobSchedulesOf(settings.values()), "Europe/Amsterdam");
+    expect(calls).toEqual([`schedule ${JOB_QUEUES.poll} "*/5 * * * *"`, `unschedule ${JOB_QUEUES.full}`, `schedule ${JOB_QUEUES.notifyDaily} "15 8 * * *"`]);
   });
 
   it("go into pg-boss in the time zone, and a job that's off loses its schedule", async () => {

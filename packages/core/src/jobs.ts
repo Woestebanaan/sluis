@@ -1,8 +1,9 @@
 /**
  * The worker's jobs as the settings page shows them (PLAN.md section 12): which run on a clock and
- * when, which I can start by hand, and how each one is doing. The schedules are mine to change;
- * the worker and the api turn them into pg-boss schedules (packages/db/src/jobs.ts), in this
- * machine's time zone. Every job only reads from the tools: none of them writes to Jira or
+ * when, which I can start by hand, and how each one is doing. The schedules are mine to change:
+ * each is a setting (settings-list.ts, put together by settings-values.ts), and the worker turns
+ * them into pg-boss schedules (packages/db/src/jobs.ts), in this machine's time zone, at its
+ * start and whenever one changes. Every job only reads from the tools: none of them writes to Jira or
  * Azure DevOps (CLAUDE.md, hard rule 1).
  */
 import { z } from "zod";
@@ -23,7 +24,6 @@ export const isRunnableJob = (key: string): key is RunnableJob => (RUNNABLE_JOBS
 
 /** How often the sync reads what changed, in minutes. Each divides an hour, so the reads stay evenly spaced. */
 export const SYNC_EVERY_MINUTES = [1, 2, 5, 10, 15, 30, 60] as const;
-export type SyncEveryMinutes = (typeof SYNC_EVERY_MINUTES)[number];
 
 const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { error: "Give a time as HH:MM, such as 03:17." });
 
@@ -47,16 +47,6 @@ export const DEFAULT_JOB_SCHEDULES: JobSchedules = {
   full: { on: true, at: "02:00" },
   notifyDaily: { on: true, at: "09:00" },
 };
-
-/** Stored schedules, or the defaults for any part that's missing or no longer valid. */
-export function jobSchedulesOf(stored: unknown): JobSchedules {
-  const value = typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
-  const part = <K extends ScheduledJob>(key: K): JobSchedules[K] => {
-    const parsed = jobSchedulesSchema.shape[key].safeParse(value[key]);
-    return parsed.success ? (parsed.data as JobSchedules[K]) : DEFAULT_JOB_SCHEDULES[key];
-  };
-  return { poll: part("poll"), full: part("full"), notifyDaily: part("notifyDaily") };
-}
 
 const dailyCron = (at: string) => {
   const [hours = "0", minutes = "0"] = at.split(":");

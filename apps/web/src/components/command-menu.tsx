@@ -300,7 +300,7 @@ export function CommandMenu() {
                   {settings.map((id) => {
                     const section = sectionOf(id);
                     return (
-                      <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section) }))}>
+                      <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section, id) }))}>
                         <SlidersHorizontal />
                         <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
                         <CommandShortcut className="tracking-normal">{sectionLabel(section)}</CommandShortcut>

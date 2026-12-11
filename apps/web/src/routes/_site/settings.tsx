@@ -7,6 +7,8 @@ const searchSchema = z.object({
   focus: z.string().min(1).optional().catch(undefined),
   /** Which section shows. Left out, it's the first: Connections. */
   section: z.enum(SETTINGS_SECTIONS).optional().catch(undefined),
+  /** A setting, by its id, whose row comes into view and is marked for a moment: where a search result leads. */
+  setting: z.string().min(1).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_site/settings")({

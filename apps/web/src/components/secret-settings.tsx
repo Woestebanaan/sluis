@@ -7,20 +7,26 @@
  * The page never has a saved value: it knows only that there is one, what it's for and which
  * settings use it. A secret is for reading (the sync and the models may open it) or for changing
  * (only a change I make myself does); one that a setting names is saved for what that setting
- * needs. The connections' and AI's own forms save the same secrets, under the names listed here.
+ * needs. Which secret a connection's token or a model's key is, is a setting of its own, on
+ * Connections and on AI, that picks among the names listed here.
+ *
+ * A token runs out on a day, and that day is the secret's own: it's given when the secret is
+ * saved and changed here by itself, and the banner and the daily check warn before it comes.
  */
 import { SECRET_USE_WORDS, secretNameSchema, secretReference, type SecretsView, type SecretUse, type SecretView } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
+import { CalendarDays } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { DatePicker } from "@/components/date-picker";
 import { Problem } from "@/components/item-actions";
-import { Field, TextField } from "@/components/settings-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
-import { dateTime, errorMessage } from "@/lib/format";
+import { dateTime, dayDate, errorMessage } from "@/lib/format";
 import { queryKeys, useSecrets } from "@/lib/queries";
 
 const NO_KEY = "Can't be saved here: sluis has no key to seal it with. Start sluis again.";
@@ -29,7 +35,7 @@ const USES: readonly SecretUse[] = ["read", "write"];
 /** "Jira: read token" and "Chat model: key" as one phrase. */
 const titles = (secret: SecretView): string => new Intl.ListFormat("en", { type: "conjunction" }).format(secret.usedBy.map((by) => by.title));
 
-/** Shows the list the api answered with, and lets what depends on a secret follow: the forms that show whether a token is saved, and what the app can change. */
+/** Shows the list the api answered with, and lets what depends on a secret follow: the settings that name one, what the app can change, and the banner about a token's day. */
 function useShowSecrets(): (view: SecretsView) => void {
   const client = useQueryClient();
   return (view) => {
@@ -85,15 +91,33 @@ function ValueInput({
   );
 }
 
+/**
+ * The day a secret runs out, to see and to pick from a calendar. `name`: whose day it is, for
+ * the button's name. Clear in the calendar takes the day away.
+ */
+function RunsOut({ name, day, onChange, disabled }: { name: string; day: string | null; onChange: (day: string | null) => void; disabled?: boolean }) {
+  return (
+    <DatePicker label={`${name} runs out on`} value={day ?? ""} onChange={(next) => onChange(next || null)}>
+      <Button type="button" variant="outline" size="sm" className="font-normal" disabled={disabled} aria-label={`${name} runs out: ${day ? dayDate(day) : "no day given"}`}>
+        <CalendarDays className="text-muted-foreground" />
+        {day ? `Runs out ${dayDate(day)}` : "Runs out on…"}
+      </Button>
+    </DatePicker>
+  );
+}
+
 function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsView["canSave"] }) {
   const show = useShowSecrets();
   const [mode, setMode] = useState<"shown" | "typing" | "removing">("shown");
   const [text, setText] = useState("");
+  // The day that goes with a value I'm typing: the one it has, until I pick another.
+  const [day, setDay] = useState(secret.expiresAt);
   const inputId = useId();
   const back = () => {
     setMode("shown");
     setText("");
   };
+  const saveDay = useMutation({ mutationFn: (expiresAt: string | null) => api.saveSecretDay(secret.name, { expiresAt }), onSuccess: show });
   const save = useMutation({
     mutationFn: api.saveSecret,
     onSuccess: (view) => {
@@ -111,7 +135,7 @@ function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsVi
   const locked = canSave[secret.use] ? undefined : NO_KEY;
   const use = SECRET_USE_WORDS[secret.use];
   const submit = () => {
-    if (text.trim() && !save.isPending) save.mutate({ name: secret.name, use: secret.use, value: text.trim() });
+    if (text.trim() && !save.isPending) save.mutate({ name: secret.name, use: secret.use, value: text.trim(), expiresAt: day });
   };
 
   return (
@@ -134,8 +158,20 @@ function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsVi
           </p>
         </div>
         {mode === "shown" && (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button type="button" size="sm" variant="outline" disabled={locked !== undefined} title={locked} aria-label={`${secret.saved ? "Replace" : "Add"} ${secret.name}`} onClick={() => setMode("typing")}>
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {secret.saved && <RunsOut name={secret.name} day={secret.expiresAt} disabled={saveDay.isPending} onChange={(next) => saveDay.mutate(next)} />}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={locked !== undefined}
+              title={locked}
+              aria-label={`${secret.saved ? "Replace" : "Add"} ${secret.name}`}
+              onClick={() => {
+                setDay(secret.expiresAt);
+                setMode("typing");
+              }}
+            >
               {secret.saved ? "Replace" : "Add"}
             </Button>
             {secret.saved && (
@@ -147,6 +183,7 @@ function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsVi
         )}
       </div>
       <Problem text={secret.problem ?? null} />
+      <Problem text={saveDay.isError ? errorMessage(saveDay.error) : null} />
       {locked && mode === "shown" && <p className="text-xs text-destructive">{locked}</p>}
       {mode === "typing" && (
         <div role="group" aria-label={`${secret.saved ? "Replace" : "Add"} ${secret.name}`} className="flex flex-col gap-2">
@@ -155,6 +192,7 @@ function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsVi
               {`The value of ${secret.name}`}
             </label>
             <ValueInput id={inputId} value={text} onChange={setText} onEnter={submit} placeholder={secret.saved ? "Type a new one to replace it" : "Paste it here"} focus className="min-w-48 flex-1" />
+            <RunsOut name={secret.name} day={day} onChange={setDay} />
             <Button type="button" size="sm" disabled={!text.trim() || save.isPending} onClick={submit}>
               {save.isPending ? "Saving…" : "Save"}
             </Button>
@@ -171,7 +209,7 @@ function SecretRow({ secret, canSave }: { secret: SecretView; canSave: SecretsVi
               Cancel
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">Kept encrypted, and never shown again. {use.description}</p>
+          <p className="text-xs text-muted-foreground">Kept encrypted, and never shown again. {use.description} Give the day it runs out when you know it: sluis warns you before.</p>
           <Problem text={save.isError ? errorMessage(save.error) : null} />
         </div>
       )}
@@ -208,7 +246,10 @@ function NewSecret({ view }: { view: SecretsView }) {
   const [name, setName] = useState("");
   const [use, setUse] = useState<SecretUse>("read");
   const [value, setValue] = useState("");
+  const [day, setDay] = useState<string | null>(null);
   const forId = useId();
+  const nameId = useId();
+  const valueId = useId();
   const save = useMutation({
     mutationFn: api.saveSecret,
     onSuccess: (saved) => {
@@ -216,6 +257,7 @@ function NewSecret({ view }: { view: SecretsView }) {
       setName("");
       setValue("");
       setUse("read");
+      setDay(null);
     },
   });
   const typed = name.trim();
@@ -233,7 +275,7 @@ function NewSecret({ view }: { view: SecretsView }) {
   const locked = view.canSave[use] ? undefined : NO_KEY;
   const ready = typed !== "" && invalid === undefined && value.trim() !== "" && locked === undefined && !save.isPending;
   const submit = () => {
-    if (ready) save.mutate({ name: typed, use, value: value.trim() });
+    if (ready) save.mutate({ name: typed, use, value: value.trim(), expiresAt: day });
   };
   const change = <T,>(set: (next: T) => void) => (next: T) => {
     save.reset();
@@ -246,7 +288,23 @@ function NewSecret({ view }: { view: SecretsView }) {
         <h3 className="text-sm font-medium">A new secret</h3>
         <p className="text-sm text-muted-foreground">Under a name of your own, for a setting to name. Nothing uses it until a setting does.</p>
       </div>
-      <TextField label="Name" value={name} onChange={change(setName)} placeholder="work.jira" invalid={invalid} hint={`Letters, digits, dots, dashes and underscores. A setting names it as ${secretReference(typed && checked.success ? typed : "name")}.`} />
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={nameId}>Name</Label>
+        <Input
+          id={nameId}
+          value={name}
+          placeholder="work.jira"
+          aria-describedby={`${nameId}-hint`}
+          aria-invalid={invalid ? true : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          className="md:text-sm"
+          onChange={(event) => change(setName)(event.target.value)}
+        />
+        <p id={`${nameId}-hint`} className={cn("text-xs", invalid ? "text-destructive" : "text-muted-foreground")}>
+          {invalid ?? `Letters, digits, dots, dashes and underscores. A setting names it as ${secretReference(typed && checked.success ? typed : "name")}.`}
+        </p>
+      </div>
       <div className="flex flex-col gap-1.5">
         <span id={forId} className="text-sm leading-none font-medium">
           What it's for
@@ -270,9 +328,20 @@ function NewSecret({ view }: { view: SecretsView }) {
         </ToggleGroup>
         <p className={locked ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{locked ?? SECRET_USE_WORDS[use].description}</p>
       </div>
-      <Field label="Value" hint="Kept encrypted, and never shown again.">
-        {({ id, hintId }) => <ValueInput id={id} value={value} onChange={change(setValue)} onEnter={submit} placeholder="Paste it here" describedBy={hintId} />}
-      </Field>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={valueId}>Value</Label>
+        <ValueInput id={valueId} value={value} onChange={change(setValue)} onEnter={submit} placeholder="Paste it here" describedBy={`${valueId}-hint`} />
+        <p id={`${valueId}-hint`} className="text-xs text-muted-foreground">
+          Kept encrypted, and never shown again.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm leading-none font-medium">The day it runs out</span>
+        <div>
+          <RunsOut name="The new secret" day={day} onChange={change(setDay)} />
+        </div>
+        <p className="text-xs text-muted-foreground">For a token that runs out: sluis warns you before the day comes. Leave it when it doesn't, or you don't know.</p>
+      </div>
       <div className="flex flex-col gap-2">
         <Problem text={save.isError ? errorMessage(save.error) : null} />
         <div className="flex items-center justify-end gap-2">

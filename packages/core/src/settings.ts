@@ -1,28 +1,21 @@
 /**
- * What the Settings page holds besides the jobs (PLAN.md milestone 24): the connections to Jira
- * and Azure DevOps with their tokens, the mapping (mapping.ts), and AI: whether it's on, and the
- * models it asks. Settings are the only place these come from: the api, the worker and the agent
- * read them from the database (packages/db/src/settings.ts), never from the environment.
+ * The shapes the parts of sluis take their settings in (PLAN.md milestone 24): a connection to
+ * Jira or to Azure DevOps, AI (whether it's on, and the models it asks), and each of those with
+ * its tokens opened, for the sync, the apply path and the models. The settings themselves are
+ * lines of settings.json since milestone 28 (settings-list.ts); settings-values.ts makes these
+ * shapes from them, so what a reader or a model client is built from didn't change with the file.
  *
- * A token is never part of what the api sends back. The page learns whether one is saved, and
- * sends a new one to replace it (CLAUDE.md, hard rule 7).
+ * A token is never part of what the api sends back (CLAUDE.md, hard rule 7): it's a secret with
+ * a name (secrets.ts), and the page learns only whether one is saved.
  */
 import { z } from "zod";
-import { mappingFoundSchema, mappingSchema, type Mapping, type MappingFound } from "./mapping";
-import type { Source } from "./schemas";
-import { earliestDate } from "./sync";
+import type { Mapping, MappingFound } from "./mapping";
 
 // ---------------------------------------------------------------------------
 // The connections
 // ---------------------------------------------------------------------------
 
 const text = z.string().trim();
-
-/** A day a token runs out, such as 2027-03-01. Empty means I didn't say. */
-const expiresAtSchema = z.preprocess(
-  (value) => (value === "" || value === undefined ? null : value),
-  z.iso.date({ error: "Give the day the token runs out as 2027-03-01, or leave it empty." }).nullable(),
-);
 
 /** Project keys go into JQL, so only what Jira allows in a key gets through. */
 const JIRA_PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -39,8 +32,6 @@ export const jiraConnectionSchema = z.object({
     .array(text.regex(JIRA_PROJECT_KEY, { error: "A Jira project is named by its key, such as SHOP: letters, digits and _ only." }))
     .min(1, { error: "Name at least one Jira project, by its key, such as SHOP." })
     .transform(unique),
-  readTokenExpiresAt: expiresAtSchema,
-  writeTokenExpiresAt: expiresAtSchema,
 });
 export type JiraConnection = z.infer<typeof jiraConnectionSchema>;
 
@@ -51,56 +42,8 @@ export const adoConnectionSchema = z.object({
     .array(text.min(1, { error: "A project's name can't be empty." }))
     .min(1, { error: "Name at least one Azure DevOps project." })
     .transform(unique),
-  readTokenExpiresAt: expiresAtSchema,
-  writeTokenExpiresAt: expiresAtSchema,
 });
 export type AdoConnection = z.infer<typeof adoConnectionSchema>;
-
-/**
- * A token as the page sends it: text replaces the saved one, null removes it, and leaving it out
- * keeps what's saved.
- */
-const tokenInputSchema = z.union([text.min(1, { error: "A token can't be empty. Leave the field alone to keep the saved one." }), z.null()]).optional();
-export type TokenInput = z.infer<typeof tokenInputSchema>;
-
-export const jiraConnectionInputSchema = jiraConnectionSchema.extend({ readToken: tokenInputSchema, writeToken: tokenInputSchema });
-export type JiraConnectionInput = z.input<typeof jiraConnectionInputSchema>;
-export const adoConnectionInputSchema = adoConnectionSchema.extend({ readToken: tokenInputSchema, writeToken: tokenInputSchema });
-export type AdoConnectionInput = z.input<typeof adoConnectionInputSchema>;
-
-// ---------------------------------------------------------------------------
-// Who I am in each tool
-// ---------------------------------------------------------------------------
-
-/**
- * Which person I am in one tool, by the id the sync gives people (their email when the tool
- * shows it). `detected` is the read token's owner, as the tool says when the sync asks it:
- * undefined until it was asked, null when it didn't say. `chosen` is whom I picked on the
- * settings page instead, for a token that isn't my own; null means go by what was detected.
- */
-export const meSchema = z.object({
-  chosen: z.string().min(1).nullable().default(null),
-  detected: z.string().min(1).nullable().optional(),
-});
-export type Me = z.infer<typeof meSchema>;
-
-export interface MeByTool {
-  jira: Me;
-  azureDevOps: Me;
-}
-export const NOBODY: Me = { chosen: null };
-
-/** My person ids across the tools: for each, whom I chose, else whom its token belongs to. */
-export function myIds(me: MeByTool): string[] {
-  return unique([me.jira, me.azureDevOps].flatMap((one) => one.chosen ?? one.detected ?? []));
-}
-
-/** What the page sends to say who I am in a tool: a person's id, or null to go by the token's owner. */
-export const meInputSchema = z.object({
-  tool: z.enum(["jira", "azure-devops"]),
-  personId: z.string().trim().min(1, { error: "Pick a person, or let it follow the read token." }).nullable(),
-});
-export type MeInput = z.infer<typeof meInputSchema>;
 
 // ---------------------------------------------------------------------------
 // AI: whether it's on, and the models
@@ -168,18 +111,6 @@ export const aiOn = (ai: Pick<AiSettings, "enabled" | "chat">): boolean => ai.en
 export const AI_NEEDS_CHAT_MODEL = "AI needs a chat model: give its server's address and the model's name, or turn AI off.";
 
 /**
- * AI as the page saves it: each model with its server's key, as a token (text replaces, null
- * removes, left out keeps). Turned on, it needs a chat model.
- */
-export const aiSettingsInputSchema = aiSettingsSchema
-  .extend({
-    chat: chatModelSchema.extend({ apiKey: tokenInputSchema }).nullable(),
-    embeddings: embeddingsModelSchema.extend({ apiKey: tokenInputSchema }).nullable(),
-  })
-  .refine((ai) => !ai.enabled || ai.chat !== null, { error: AI_NEEDS_CHAT_MODEL, path: ["chat", "baseUrl"] });
-export type AiSettingsInput = z.input<typeof aiSettingsInputSchema>;
-
-/**
  * What the settings page sends to ask a model server which models it has, before anything is
  * saved: the address as typed, and the key as typed. `savedKey` asks for a saved key to be tried
  * when none was typed, the chat model's or the embeddings model's, which the api does at the
@@ -242,53 +173,16 @@ export const llamaPropsSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
-// What's secret
+// What the services take
 // ---------------------------------------------------------------------------
-
-/** Every secret Settings keeps. The database holds each sealed, never as it is (packages/db/src/secrets.ts). */
-export const SECRET_NAMES = ["jira.read", "jira.write", "azure-devops.read", "azure-devops.write", "chat.key", "embeddings.key"] as const;
-export type SecretName = (typeof SECRET_NAMES)[number];
 
 /**
  * The two keys secrets are sealed with, files in the desktop app's data folder. Every part holds
  * "settings"; only the public port's settings and apply routes hold "write", so the jobs, which
- * run in the same process, can't open a write token (milestone 26).
+ * run in the same process, can't open a write token (milestone 26). Which one seals a secret
+ * goes by what the secret is for (secrets.ts, keyOfUse).
  */
 export type SettingsKeyName = "settings" | "write";
-export const keyOfSecret = (name: SecretName): SettingsKeyName => (name.endsWith(".write") ? "write" : "settings");
-
-export const tokenSecret = (tool: Source, token: "read" | "write"): SecretName => `${tool}.${token}`;
-
-// ---------------------------------------------------------------------------
-// What the page shows, and what the services take
-// ---------------------------------------------------------------------------
-
-/** Everything on the page. Of a token or key, only whether one is saved. */
-export const settingsViewSchema = z.object({
-  /**
-   * Whether this api can seal a token: false when it has no key for it ("settings", and "write"
-   * for the write tokens). The page says so instead of offering the field.
-   */
-  canSave: z.object({ tokens: z.boolean(), writeTokens: z.boolean() }),
-  /** CONNECTORS_MODE=fixtures: the app runs on sample data, and the connections aren't used. */
-  sampleData: z.boolean(),
-  jira: jiraConnectionSchema.extend({ readToken: z.boolean(), writeToken: z.boolean() }).nullable(),
-  azureDevOps: adoConnectionSchema.extend({ readToken: z.boolean(), writeToken: z.boolean() }).nullable(),
-  ai: aiSettingsSchema.extend({
-    chat: chatModelSchema.extend({ apiKey: z.boolean() }).nullable(),
-    embeddings: embeddingsModelSchema.extend({ apiKey: z.boolean() }).nullable(),
-  }),
-  /** The mapping in use (mapping.ts). An api from before it says nothing, which is none. */
-  mapping: mappingSchema.default({ jiraBoards: [] }),
-  /** What the worker found in each connected tool to pick from, and when it last looked. */
-  mappingFound: mappingFoundSchema.default({}),
-  /** Who I am in each tool: whom its read token belongs to, as far as the sync found out, and whom I chose instead. */
-  me: z.object({
-    jira: z.object({ chosen: z.string().nullable(), detected: z.string().nullable() }),
-    azureDevOps: z.object({ chosen: z.string().nullable(), detected: z.string().nullable() }),
-  }),
-});
-export type SettingsView = z.infer<typeof settingsViewSchema>;
 
 /**
  * The connections with one kind of token opened: the read tokens for the worker, the write
@@ -326,18 +220,4 @@ export type AgentModel = z.infer<typeof agentModelSchema>;
 /** Where to add what's missing, as every message about a missing connection or model ends. */
 export const SETTINGS_CONNECTIONS = "Settings, under Connections";
 export const SETTINGS_AI = "Settings, under AI";
-
-/** The banner warns about whichever of a tool's two tokens runs out first. */
-export function tokenExpiryOf(connections: { jira: JiraConnection | null; azureDevOps: AdoConnection | null }): { jira: string | null; azureDevOps: string | null } {
-  const earliest = (connection: JiraConnection | AdoConnection | null) => earliestDate(connection?.readTokenExpiresAt, connection?.writeTokenExpiresAt);
-  return { jira: earliest(connections.jira), azureDevOps: earliest(connections.azureDevOps) };
-}
-
-/** Each token with the day it runs out, for the daily check's warnings. Tokens without a day are left out. */
-export function tokenDates(connections: { jira: JiraConnection | null; azureDevOps: AdoConnection | null }): { tool: Source; token: "read" | "write"; date: string }[] {
-  const of = (tool: Source, connection: JiraConnection | AdoConnection | null) => [
-    { tool, token: "read" as const, date: connection?.readTokenExpiresAt },
-    { tool, token: "write" as const, date: connection?.writeTokenExpiresAt },
-  ];
-  return [...of("jira", connections.jira), ...of("azure-devops", connections.azureDevOps)].flatMap((token) => (token.date ? [{ ...token, date: token.date }] : []));
-}
+export const SETTINGS_SECRETS = "Settings, under Secrets";
