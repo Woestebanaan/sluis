@@ -48,13 +48,12 @@ async fn ask(window: &WebviewWindow, take: fn(PlatformWebview, mpsc::Sender<Take
 #[cfg(target_os = "macos")]
 fn take_window(webview: PlatformWebview, send: mpsc::Sender<Taken>) {
     use block2::RcBlock;
-    use objc2::{sel, ClassType};
     use objc2_app_kit::NSWindow;
     use objc2_core_graphics::CGImage;
     use objc2_foundation::NSError;
     use objc2_screen_capture_kit::{SCScreenshotManager, SCShareableContent};
 
-    if !SCShareableContent::class().responds_to(sel!(getCurrentProcessShareableContentWithCompletionHandler:)) {
+    if !mac_can_capture_own_window() {
         let _ = send.send(Err("this macOS can't capture an app's own window without asking (14.4 can).".into()));
         return;
     }
@@ -80,6 +79,15 @@ fn take_window(webview: PlatformWebview, send: mpsc::Sender<Taken>) {
     });
     // SAFETY: the block is retained by ScreenCaptureKit until it has answered, once.
     unsafe { SCShareableContent::getCurrentProcessShareableContentWithCompletionHandler(&found) };
+}
+
+/// Whether this macOS lets an app capture its own windows without asking: 14.4 does. The method
+/// is the class's own, so it's the metaclass that answers for it; the class answers for its
+/// instances, and said no on every macOS, so this capture never ran (2026-12-11).
+#[cfg(target_os = "macos")]
+fn mac_can_capture_own_window() -> bool {
+    use objc2::{sel, ClassType};
+    objc2_screen_capture_kit::SCShareableContent::class().metaclass().responds_to(sel!(getCurrentProcessShareableContentWithCompletionHandler:))
 }
 
 /// What to capture: the window with this number, alone, at the screen's own pixels.
@@ -249,4 +257,19 @@ fn linux_png(surface: cairo::Surface) -> Taken {
     let mut png = Vec::new();
     image.write_to_png(&mut png).map_err(|e| format!("The screenshot couldn't be written as a PNG: {e}"))?;
     Ok(png)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// A Mac from 14.4 on captures the window itself, and an older one says it can't. The check
+    /// once asked the wrong thing and said no everywhere, which nothing showed: WebKit's
+    /// snapshot took over, without the window buttons or a page that moved.
+    #[test]
+    fn a_mac_from_14_4_captures_its_own_window() {
+        let answer = std::process::Command::new("sw_vers").arg("-productVersion").output().expect("sw_vers is on every Mac");
+        let version = String::from_utf8_lossy(&answer.stdout).trim().to_string();
+        let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+        let at_least_14_4 = (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (14, 4);
+        assert_eq!(super::mac_can_capture_own_window(), at_least_14_4, "macOS {version}");
+    }
 }

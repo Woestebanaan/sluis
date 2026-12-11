@@ -55,7 +55,12 @@ view has one, and none records the screen, so the system asks no permission:
 
 - **Mac, the window itself, first**: ScreenCaptureKit. `SCShareableContent`'s
   `getCurrentProcessShareableContentWithCompletionHandler:` lists this app's own windows (macOS
-  14.4; the shell asks whether the class answers it first, and an older macOS goes on to WebKit's),
+  14.4; the shell asks first whether the class answers it, and an older macOS goes on to WebKit's;
+  it's a class method, so in objc2 that's `class().metaclass().responds_to(…)`: `responds_to` on
+  the class itself is `class_respondsToSelector`, which asks about instances, said no on macOS
+  27.2.1, and kept the capture from ever running, until 2026-12-11's fix; `replayd`'s log, `log
+  show --predicate 'process == "replayd"'`, shows a capture's client PID and `TCC Allow`, and
+  showed no sluis among them),
   `SCContentFilter`'s `initWithDesktopIndependentWindow:` takes the one whose `windowID` is the
   NSWindow's `windowNumber`, and `SCScreenshotManager`'s
   `captureImageWithFilter:configuration:completionHandler:` (macOS 14) captures it at
