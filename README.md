@@ -760,6 +760,13 @@ an installed `.deb` gets its public half, and dnf asks to trust it once (PLAN.md
 GitHub Pages from this repository, at `https://woestebanaan.github.io/sluis/`. **If the key is lost**, a new one
 means every `.deb` installed so far needs the new key by hand, so keep a copy as with the update key.
 
+**It's made** (2026-12-11, key id `A72DFD21E9196FFF`, fingerprint `C2B6 98B7 8D67 35AF 4C79 8CFF A72D FD21 E919
+6FFF`), and steps 1, 3, 4 and 5 are done: its public half in the repository, its private half in Actions' secrets,
+and Pages on, with Actions as its source. GnuPG wasn't on the Mac, so it was made with OpenPGP.js 6.3.3 instead,
+run once from a scratch folder and not part of sluis: the same key the command below makes, RSA 4096, one key that
+signs, no subkeys, no expiry, no password, user ID `sluis repository`. No GnuPG keyring on the Mac holds it: only
+Actions signs with it. Don't make another one: the steps below are what to do again only if the key is lost.
+
 1. **Make it**, on the Mac (GnuPG: `brew install gnupg`), without a password: it's kept in Actions' secrets, where
    a password beside it would add nothing:
 
@@ -778,6 +785,11 @@ means every `.deb` installed so far needs the new key by hand, so keep a copy as
 5. **Pages**: on GitHub, the repository's **Settings**, **Pages**, **Source**: **GitHub Actions**. The site appears with
    the first published release (step 18), or by hand: **Actions**, **apt and dnf repositories**, **Run workflow**. Pages
    serves a public repository on GitHub's free plan.
+   Pages' environment, `github-pages`, lets only `main` deploy at first, and a published release's run is on its
+   tag, so it would build the repositories and then be refused. Let the version tags deploy too: **Settings**,
+   **Environments**, **github-pages**, **Deployment branches and tags**, **Add deployment branch or tag rule**,
+   type **Tag**, `v*`. Or from the clone:
+   `gh api -X POST repos/Woestebanaan/sluis/environments/github-pages/deployment-branch-policies -f name='v*' -f type=tag`
 
 ### 18. Releasing a version
 

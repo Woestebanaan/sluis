@@ -2834,9 +2834,13 @@ puts right the docs it makes untrue, and stops for my review.
       and address; this checkout's `main` moved to it, its old tags and branches deleted. The
       Mac's checkout has to be cloned again.
     The update key (step 16) was made on 2026-12-09: its public half in `tauri.conf.json`, both
-    halves in Actions' secrets; a copy kept apart is mine.
-    Open, mine: the repository key and Pages (README step 17), making the new repository public, deleting `sluis-old`, and taking the cluster's runner set for
-    sluis out of the cluster's repository.
+    halves in Actions' secrets; a copy kept apart is mine. The repository key (README step 17)
+    was made on 2026-12-11, with OpenPGP.js as GnuPG wasn't on the Mac: its public half in
+    `apps/desktop/shell/linux/repository.asc`, its private half in Actions' secrets, and Pages
+    on, with Actions as its source. The new repository is public.
+    Open, mine: the repository key's copy kept apart; a tag rule `v*` on Pages' environment, so a
+    published release's run may deploy (README step 17.5); deleting `sluis-old`; and taking the
+    cluster's runner set for sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
 
