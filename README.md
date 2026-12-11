@@ -198,28 +198,34 @@ pnpm dev
 and open <http://localhost:5173>. A new data folder starts with nothing connected: the background jobs wait, and
 the app shows a banner "Nothing is connected yet".
 
-**c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
-down the left side: **Connections**, **Secrets**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
-**About** (with updates: Check for updates, and Look for new versions) and **Reset**. Above them, the search field finds a
-setting by a word, **Changed** shows only the settings you changed, and **Open settings.jsonc** opens the file itself.
+**c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. The settings are one
+list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
+down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
+isn't a setting, each on a page of its own: **Secrets**, **About** (with updates: Check for updates, and Look for new
+versions) and **Reset**. Above the list, the search field finds a setting by a word, **Changed** shows only the
+settings you changed, and **Open settings.jsonc**, at the top right, opens the file itself.
 
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
-Enter (Escape puts back what was there). A row you changed is marked **Changed** and has a **Reset**, which puts it
-back to its default. What you change is written to `settings.jsonc` in the data folder, one line per setting, and only
+Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
+**Reset setting**, which puts it back to its default, **Copy setting ID**, **Copy as JSON** and **Show in
+settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting, and only
 what differs from the defaults is there. No token is ever in that file.
 
-**Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the other one's
-block as it is.
+**Connections**, which is first, has one part per tool. Using only one of the two tools? Leave the other one's
+part as it is.
 
 - **Azure DevOps:** the organization and the projects.
 - **Jira:** the address, the account's email and the projects.
-- **The tokens** go in under **Secrets**. Each token is saved there under a name (`jira.read`, `jira.write`,
-  `azure-devops.read` and `azure-devops.write` to start with), and a connection's read token and write token rows say
-  which name they use. Open **Secrets**, select **Add** beside the name, paste the token, and set the day it runs out:
-  the day you picked when you created it. The app warns two weeks before. Leave the write tokens for now: step 11
-  adds them. A saved token is never shown again; **Replace** and **Remove** are beside its name.
+- **The tokens** aren't settings: sluis keeps them in **Secrets**, each under a name (`jira.read`, `jira.write`,
+  `azure-devops.read` and `azure-devops.write` to start with). A connection's read token and write token rows are a
+  frame marked **Kept in Secrets**, which shows the secret's name and whether a token is saved under it. Select
+  **Add the token** in the read token's frame, paste the token, pick the day it runs out (the day you picked when you
+  created it) and select **Save in Secrets**. The app warns two weeks before that day. Leave the write tokens for
+  now: step 11 adds them. A saved token is never shown again. **Secrets**, in the menu, lists them all in a table,
+  with **Replace** and Remove beside each and which settings use it, and carries a warning mark in the menu when one
+  is missing or runs out soon.
 
-The block's badge says Not connected, No read token, Read-only or Connected. **Remove connection** asks first, puts
+A part's badge says Not connected, No read token, Read-only or Connected. **Remove connection** asks first, puts
 the tool's settings and its mapping back as they were at the start, and leaves its tokens saved under Secrets.
 
 Setting a connection starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing
@@ -382,8 +388,8 @@ background jobs keep the read-only token, and the agent (milestone 6) never gets
 **Try it on a test project first**: an Azure DevOps organization and a Jira site of your own, with nothing in them that matters, are
 fine for this. A delete in Jira is permanent.
 
-You paste each token into the **Write token** field of its tool on the Settings page, with the day it runs out
-(the app warns two weeks before). Never in chat or `.env`. The write tokens are sealed with `write.key` (step 5a),
+You add each token in its tool's **write token** row on Settings, under Connections: select **Add the token** in
+the row's frame, paste it, pick the day it runs out (the app warns two weeks before) and select **Save in Secrets**. Never in chat or `.env`. The write tokens are sealed with `write.key` (step 5a),
 so the background jobs can't open them.
 
 **a. Create the Jira write token**

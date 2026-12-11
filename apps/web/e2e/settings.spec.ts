@@ -1,10 +1,13 @@
 /**
  * The Settings page on settings.jsonc (PLAN.md milestone 28; milestone 24 for the connections and
  * AI, 25 for the mapping): every setting a row that saves by itself into the file, which holds
- * only what differs from the defaults; Reset, which takes a line out; the file changed outside
- * the app showing without a reload, a restricted line of it waiting for my yes, and a mistake in
- * it said with its line; the Changed filter, a search result opening its row, and the sections.
- * A token is never here: its setting names a secret. The e2e api keeps a real settings.jsonc in
+ * only what differs from the defaults; a row's gear, with Reset setting, which takes a line out,
+ * and what it copies; the file changed outside the app showing without a reload, a restricted
+ * line of it waiting for my yes, and a mistake in it said with its line; the Changed filter, a
+ * search result opening its row, and the sections: the settings as one list to scroll with the
+ * menu following it, and what isn't a setting on its own.
+ * A token is never here: its setting names a secret, and its row is a window on that secret,
+ * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
  * (apps/api/src/e2e-server.ts); its tools stay pretend, so nothing leaves the machine.
  */
@@ -34,7 +37,19 @@ const sections = (page: Page) => page.getByRole("navigation", { name: "Settings"
 const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
 const control = (page: Page, title: string) => page.getByRole("main").getByLabel(title, { exact: true }).and(page.locator("input, button"));
 const saved = (page: Page, id: string) => row(page, id).getByRole("status");
-const reset = (page: Page, title: string) => page.getByRole("button", { name: `Reset ${title}`, exact: true });
+/** A row's gear, which opens its menu: Reset setting is in it, with what resetting does as its title. */
+const gear = (page: Page, title: string) => page.getByRole("button", { name: `More for ${title}`, exact: true });
+const resetItem = (page: Page) => page.getByRole("menuitem", { name: "Reset setting" });
+async function openMenu(page: Page, title: string) {
+  await gear(page, title).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+}
+async function reset(page: Page, title: string) {
+  await openMenu(page, title);
+  await resetItem(page).click();
+}
+/** A secret in Secrets' table. */
+const secretRow = (page: Page, name: string) => page.getByRole("region", { name: "Secrets", exact: true }).getByRole("rowgroup", { name, exact: true });
 
 /** settings.jsonc as it is on disk, and written the way an editor outside the app would. */
 const fileNow = async (request: APIRequestContext) => (await (await request.get(`${API}/__test/settings-file`)).json()) as { text: string; lines: Record<string, unknown> };
@@ -66,15 +81,22 @@ test.describe("the connections on the Settings page", () => {
     // A row has what the setting does, its id as the file has it, and says when its value is from the file.
     await expect(row(page, "jira.projects")).toContainText("jira.projects");
     await expect(row(page, "jira.projects")).toContainText("Changed");
+    await expect(row(page, "jira.projects")).toHaveAttribute("data-changed", "true");
     await expect(row(page, "jira.readToken")).not.toContainText("Changed");
-    // A token's row names the secret that holds it: the page never has the token.
+    await expect(row(page, "jira.readToken")).toHaveAttribute("data-changed", "false");
+    // A token's row names the secret that holds it, and shows it as Secrets has it: the page never has the token.
     await expect(control(page, "Jira: read token")).toHaveText("jira.read");
+    await expect(row(page, "jira.readToken")).toContainText("Kept in Secrets");
+    await expect(row(page, "jira.readToken")).toContainText("Reading");
+    await expect(row(page, "jira.readToken")).toContainText(/Runs out .+, in 10 days/);
     await expect(control(page, "Jira: write token")).toHaveText("jira.write");
+    await expect(row(page, "jira.writeToken")).toContainText("Changing");
 
     const ado = tool(page, "Azure DevOps");
     await expect(ado).toContainText("Read-only");
     await expect(control(page, "Azure DevOps organization")).toHaveValue("example");
-    await expect(control(page, "Azure DevOps: write token")).toHaveText("azure-devops.write (not saved yet)");
+    await expect(control(page, "Azure DevOps: write token")).toHaveText("azure-devops.write");
+    await expect(row(page, "azureDevOps.writeToken")).toContainText("Not saved");
     await expect(row(page, "azureDevOps.writeToken")).toContainText("Nothing is saved under azure-devops.write yet, so there's none to use.");
 
     // What the e2e api saved as tokens is nowhere in the page, nor in what it was sent.
@@ -158,19 +180,63 @@ test.describe("the connections on the Settings page", () => {
     expect(await fileText(request)).not.toContain("not-a-token");
 
     // Reset goes back to the name it has by default.
-    await expect(reset(page, "Jira: read token")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: the secret jira.read.");
-    await reset(page, "Jira: read token").click();
+    await openMenu(page, "Jira: read token");
+    await expect(resetItem(page)).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: the secret jira.read.");
+    await resetItem(page).click();
     await expect(read).toHaveText("jira.read");
-    expect(await fileLines(request)).not.toHaveProperty(["jira.readToken"]);
+    await expect.poll(async () => fileLines(request)).not.toHaveProperty(["jira.readToken"]);
 
-    // One that isn't saved yet says so, with Secrets one click away.
+    // One that isn't saved yet says so where it's picked, with Secrets one click away.
     const write = control(page, "Azure DevOps: write token");
+    await expect(write).toHaveText("azure-devops.write");
     await write.click();
     expect(await page.getByRole("option").allTextContents()).toEqual(["azure-devops.write (not saved yet)", "jira.write"]);
     await page.keyboard.press("Escape");
-    await row(page, "azureDevOps.writeToken").getByRole("link", { name: "Add it under Secrets" }).click();
+    await row(page, "azureDevOps.writeToken").getByRole("link", { name: "In Secrets" }).click();
     await expect(page).toHaveURL(/\/settings\?section=secrets$/);
-    await expect(page.getByRole("region", { name: "Secrets", exact: true }).getByRole("listitem", { name: "azure-devops.write", exact: true })).toContainText("Not saved");
+    await expect(secretRow(page, "azure-devops.write")).toContainText("Not saved");
+  });
+
+  test("a token is added right in its setting's row, which saves it in Secrets and nowhere else", async ({ page, request }) => {
+    await page.goto("/settings");
+    const slot = row(page, "azureDevOps.writeToken");
+    await expect(slot).toContainText("Not saved");
+    await expect(tool(page, "Azure DevOps")).toContainText("Read-only");
+    await slot.getByRole("button", { name: "Add azure-devops.write" }).click();
+    const typing = slot.getByRole("group", { name: "Add azure-devops.write" });
+    const value = typing.getByLabel("The value of azure-devops.write");
+    await expect(value).toBeFocused();
+    await expect(value).toHaveAttribute("type", "password");
+    await expect(typing).toContainText("Goes to Secrets: kept encrypted, never shown again, and never written in settings.jsonc.");
+    await expect(typing).toContainText("Only a change you make yourself uses it. The background jobs can't open it.");
+    await expect(typing.getByRole("button", { name: "Save in Secrets" })).toBeDisabled();
+
+    // Cancel drops what was typed.
+    await value.fill("typed-and-dropped");
+    await typing.getByRole("button", { name: "Cancel" }).click();
+    await expect(typing).toHaveCount(0);
+    await slot.getByRole("button", { name: "Add azure-devops.write" }).click();
+    await expect(value).toHaveValue("");
+
+    await value.fill("a-write-token-for-the-test");
+    await typing.getByRole("button", { name: "Save in Secrets" }).click();
+    await expect(typing).toHaveCount(0);
+    await expect(slot.getByRole("button", { name: "Replace azure-devops.write" })).toBeVisible();
+    await expect(slot).not.toContainText("Not saved");
+    // With its write token the app can change Azure DevOps's items, and the connection says so.
+    await expect(tool(page, "Azure DevOps")).toContainText("Read by the sync, and changed when you save, drag, create, delete or apply.");
+
+    // The value is in Secrets and nowhere else: not on the page, not in what the page is sent, and not in the file, which has no line for a setting that names the secret it names by default.
+    expect(await page.content()).not.toContain("a-write-token-for-the-test");
+    expect(await (await page.request.get("/api/settings")).text()).not.toContain("a-write-token-for-the-test");
+    expect(await (await page.request.get("/api/secrets")).text()).not.toContain("a-write-token-for-the-test");
+    expect(await fileText(request)).not.toContain("a-write-token-for-the-test");
+    expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.writeToken"]);
+
+    // Secrets has it, one click from the row.
+    await slot.getByRole("link", { name: "In Secrets" }).click();
+    await expect(page).toHaveURL(/\/settings\?section=secrets$/);
+    await expect(secretRow(page, "azure-devops.write").getByRole("button", { name: "Replace azure-devops.write" })).toBeVisible();
   });
 
   test("remove a connection only after asking: its lines and its mapping's go out of the file, and its tokens stay saved", async ({ page, request }) => {
@@ -206,9 +272,8 @@ test.describe("the connections on the Settings page", () => {
 
     // Its secrets are still there, for me to take away.
     await sections(page).getByRole("link", { name: "Secrets" }).click();
-    const secret = page.getByRole("region", { name: "Secrets", exact: true }).getByRole("listitem", { name: "jira.read", exact: true });
-    await expect(secret).toContainText("Saved");
-    await expect(secret).not.toContainText("Not saved");
+    await expect(secretRow(page, "jira.read").getByRole("button", { name: "Replace jira.read" })).toBeVisible();
+    await expect(secretRow(page, "jira.read")).not.toContainText("Not saved");
   });
 });
 
@@ -263,7 +328,9 @@ test.describe("the mapping on the Settings page", () => {
     await expect(row(page, "mapping.jira.storyPointsField")).toContainText("“Story point estimate” in Jira.");
     // Found by sluis, not set by me: nothing to reset.
     await expect(row(page, "mapping.jira.storyPointsField")).not.toContainText("Changed");
-    await expect(reset(page, "Jira: story points field")).toHaveCount(0);
+    await openMenu(page, "Jira: story points field");
+    await expect(resetItem(page)).toBeDisabled();
+    await page.keyboard.press("Escape");
     await expect(control(page, "Jira: sprint field")).toHaveValue("customfield_10020");
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
     await expect(control(page, "Jira: start date field")).toHaveValue("customfield_10015");
@@ -305,10 +372,11 @@ test.describe("the mapping on the Settings page", () => {
     expect(Object.keys(lines).filter((id) => id.startsWith("mapping."))).toEqual(["mapping.jira.storyPointsField", "mapping.jira.boards"]);
 
     // Reset goes back to what sluis found, and says so.
-    await expect(reset(page, "Jira: story points field")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to what sluis found: customfield_10016.");
-    await reset(page, "Jira: story points field").click();
+    await openMenu(page, "Jira: story points field");
+    await expect(resetItem(page)).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to what sluis found: customfield_10016.");
+    await resetItem(page).click();
     await expect(control(page, "Jira: story points field")).toHaveValue("customfield_10016");
-    expect(await fileLines(request)).not.toHaveProperty(["mapping.jira.storyPointsField"]);
+    await expect.poll(async () => fileLines(request)).not.toHaveProperty(["mapping.jira.storyPointsField"]);
   });
 
   test("saves Azure DevOps's boards, another type's kind, and what Resolved counts as", async ({ page, request }) => {
@@ -427,6 +495,7 @@ test.describe("settings.jsonc and the page", () => {
     await planning(page).getByRole("radio", { name: "Working days" }).click();
     await expect(saved(page, "planning.days")).toHaveText("Saved.");
     await expect(row(page, "planning.days")).toContainText("Changed");
+    await expect(row(page, "planning.days")).toHaveAttribute("data-changed", "true");
     expect(await fileLines(request)).toEqual({ ...before, "planning.days": "working" });
 
     // Back at the default by hand: there's nothing to say about it, so the line is gone.
@@ -435,10 +504,15 @@ test.describe("settings.jsonc and the page", () => {
     expect(await fileLines(request)).toEqual(before);
 
     await planning(page).getByRole("radio", { name: "Working days" }).click();
-    await expect(reset(page, "Count the critical path in")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: Calendar days.");
-    await reset(page, "Count the critical path in").click();
+    await openMenu(page, "Count the critical path in");
+    await expect(resetItem(page)).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: Calendar days.");
+    await resetItem(page).click();
     await expect(planning(page).getByRole("radio", { name: "Calendar days" })).toBeChecked();
-    await expect(reset(page, "Count the critical path in")).toHaveCount(0);
+    await expect(row(page, "planning.days")).toHaveAttribute("data-changed", "false");
+    // Nothing is left to reset.
+    await openMenu(page, "Count the critical path in");
+    await expect(resetItem(page)).toBeDisabled();
+    await page.keyboard.press("Escape");
     expect(await fileLines(request)).toEqual(before);
   });
 
@@ -572,9 +646,12 @@ test.describe("settings.jsonc and the page", () => {
     await expect(changedFilter(page)).toHaveAttribute("aria-pressed", "false");
     await changedFilter(page).click();
     await expect(changedFilter(page)).toHaveAttribute("aria-pressed", "true");
-    // In place of the section.
+    // In place of the list.
     await expect(ai(page)).toHaveCount(0);
     const count = Object.keys(await fileLines(request)).length;
+    // The button says how many there are, pressed or not.
+    await expect(changedFilter(page)).toContainText(String(count));
+    await expect(changedFilter(page)).toHaveAccessibleDescription(`${count} settings are changed`);
     await expect(changed(page)).toContainText(`${count} settings have a line in settings.jsonc.`);
     await expect(changed(page).locator("[data-setting]")).toHaveCount(count);
     await expect(changed(page).getByRole("region", { name: "Changed in Connections" }).locator("[data-setting]")).toHaveCount(6);
@@ -582,9 +659,10 @@ test.describe("settings.jsonc and the page", () => {
     await expect(changed(page).getByRole("region", { name: "Changed in Planning" })).toHaveCount(0);
 
     // Reset takes one out of the file, and out of the list.
-    await reset(page, "This is me, in Azure DevOps").click();
+    await reset(page, "This is me, in Azure DevOps");
     await expect(changed(page).locator('[data-setting="azureDevOps.me"]')).toHaveCount(0);
     await expect(changed(page)).toContainText(`${count - 1} settings have a line in settings.jsonc.`);
+    await expect(changedFilter(page)).toContainText(String(count - 1));
     expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.me"]);
 
     // With words in the search, only the changed settings that have them.
@@ -594,7 +672,7 @@ test.describe("settings.jsonc and the page", () => {
     await expect(changed(page)).toContainText('No changed setting has "sprint".');
     await page.getByRole("searchbox", { name: "Search settings" }).fill("");
 
-    // Off again, the section is back; a section picked from the list ends it too.
+    // Off again, the list is back; a section picked from the menu ends it too.
     await changedFilter(page).click();
     await expect(ai(page)).toBeVisible();
     await changedFilter(page).click();
@@ -645,7 +723,25 @@ test.describe("settings.jsonc and the page", () => {
     await expect(page).toHaveURL(/\/settings\?section=about$/);
   });
 
-  test("says where settings.jsonc is, and opens it where sluis can open a file", async ({ page }) => {
+  test("a row's gear copies the setting's id, and its line as settings.jsonc has it", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/settings");
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await openMenu(page, "Jira projects");
+    await expect(page.getByRole("menuitem")).toHaveText(["Reset setting", "Copy setting ID", "Copy as JSON"]);
+    await page.getByRole("menuitem", { name: "Copy setting ID" }).click();
+    await expect(row(page, "jira.projects").getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+    await expect.poll(copied).toBe("jira.projects");
+    await openMenu(page, "Jira projects");
+    await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
+    await expect.poll(copied).toBe('"jira.projects": ["SHOP"]');
+    // A token's setting copies the name of its secret, which is all it has.
+    await openMenu(page, "Jira: read token");
+    await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
+    await expect.poll(copied).toBe('"jira.readToken": "${secret:jira.read}"');
+  });
+
+  test("says where settings.jsonc is, and opens it where sluis can open a file", async ({ page, request }) => {
     // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy.
     await page.goto("/settings");
     await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.jsonc, which holds only what you changed.");
@@ -661,7 +757,7 @@ test.describe("settings.jsonc and the page", () => {
     let opened = 0;
     await page.route("**/api/settings/open", async (route) => {
       opened += 1;
-      if (opened === 1) await route.fulfill({ json: { file: "/somewhere/settings.jsonc" } });
+      if (opened <= 2) await route.fulfill({ json: { file: "/somewhere/settings.jsonc" } });
       else await route.fulfill({ status: 500, json: { error: "settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc." } });
     });
     await page.reload();
@@ -669,41 +765,114 @@ test.describe("settings.jsonc and the page", () => {
     await open.click();
     await expect.poll(() => opened).toBe(1);
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    // The path isn't spelled out where the file opens at a click.
+    await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toHaveCount(0);
+
+    // A row's gear opens the file too, and says which line is the setting's own.
+    const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"jira.projects"')) + 1;
+    expect(line).toBeGreaterThan(1);
+    await openMenu(page, "Jira projects");
+    const show = page.getByRole("menuitem", { name: /^Show in settings\.jsonc/ });
+    await expect(show).toContainText(`line ${line}`);
+    await show.click();
+    await expect.poll(() => opened).toBe(2);
+    // A setting the file has no line for has none to say.
+    await openMenu(page, "Jira: read token");
+    await expect(show).toHaveText("Show in settings.jsonc");
+    await page.keyboard.press("Escape");
+
     await open.click();
     await expect(page.getByRole("main")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
   });
 });
 
 test.describe("the Settings page's sections", () => {
-  test("are listed beside the page, one showing at a time, Connections first, with the section in the address", async ({ page }) => {
+  test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
-    await expect(sections(page).getByRole("link")).toHaveText(["Connections", "Secrets", "Mapping", "AI", "Planning", "Notifications", "Background jobs", "About"]);
+    // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
+    // Every section of the settings is on the page at once, and nothing of what isn't a setting.
+    const title = (name: string) => page.getByRole("main").getByRole("heading", { name, exact: true, level: 2 });
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Connections", "Mapping", "AI", "Planning", "Notifications", "Background jobs"]);
 
-    for (const [link, region, address] of [
-      ["Secrets", "Secrets", /\/settings\?section=secrets$/],
-      ["Mapping", "Mapping", /\/settings\?section=mapping$/],
-      ["AI", "AI", /\/settings\?section=ai$/],
-      ["Planning", "Planning", /\/settings\?section=planning$/],
-      ["Background jobs", "Background jobs", /\/settings\?section=jobs$/],
-      ["About", "About sluis", /\/settings\?section=about$/],
-      ["Connections", "Connections", /\/settings$/],
+    // A section picked in the menu comes to the top of the list, and is in the address.
+    for (const [link, address] of [
+      ["Mapping", /\/settings\?section=mapping$/],
+      ["AI", /\/settings\?section=ai$/],
+      ["Planning", /\/settings\?section=planning$/],
+      ["Notifications", /\/settings\?section=notifications$/],
+      ["Background jobs", /\/settings\?section=jobs$/],
+      ["Connections", /\/settings$/],
     ] as const) {
       await sections(page).getByRole("link", { name: link }).click();
       await expect(page).toHaveURL(address);
       await expect(sections(page).getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
       await expect(sections(page).locator('[aria-current="page"]')).toHaveCount(1);
-      await expect(page.getByRole("main").getByRole("region", { name: region, exact: true })).toBeVisible();
-      // One section at a time: the others aren't on the page.
-      await expect(page.getByRole("main").locator('[data-slot="card"]')).toHaveCount(1);
+      await expect(title(link)).toBeInViewport();
+      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(6);
     }
+
+    // What isn't a setting shows on its own, in place of the list.
+    for (const [link, region, address] of [
+      ["Secrets", "Secrets", /\/settings\?section=secrets$/],
+      ["About", "About sluis", /\/settings\?section=about$/],
+    ] as const) {
+      await sections(page).getByRole("link", { name: link }).click();
+      await expect(page).toHaveURL(address);
+      await expect(sections(page).getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
+      await expect(sections(page).locator('[aria-current="page"]')).toHaveCount(1);
+      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText([region]);
+      await expect(title(region)).toBeInViewport();
+    }
+    // And back to the list, at the section picked.
+    await sections(page).getByRole("link", { name: "Planning" }).click();
+    await expect(title("Planning")).toBeInViewport();
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(6);
+  });
+
+  test("the menu follows the list as it scrolls, and the address stays as it was", async ({ page }) => {
+    await page.goto("/settings");
+    await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
+    // The list scrolled to where Planning starts.
+    await page.getByRole("main").getByRole("heading", { name: "Planning", exact: true, level: 2 }).evaluate((title) => title.scrollIntoView({ block: "start" }));
+    await expect(sections(page).getByRole("link", { name: "Planning" })).toHaveAttribute("aria-current", "page");
+    await expect(sections(page).locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(page).toHaveURL(/\/settings$/);
+    // The menu stays in sight beside it.
+    await expect(sections(page).getByRole("link", { name: "Connections" })).toBeInViewport();
+    // The window itself didn't move: only the page's list did.
+    expect(await page.evaluate(() => [window.scrollY, document.body.scrollTop])).toEqual([0, 0]);
+  });
+
+  test("a section's parts are listed under it while it's in view, and a part comes into view at a click", async ({ page }) => {
+    await page.goto("/settings");
+    const parts = (section: string) => sections(page).getByRole("list", { name: `In ${section}` });
+    await expect(parts("Connections").getByRole("link")).toHaveText(["Azure DevOps", "Jira"]);
+    await parts("Connections").getByRole("link", { name: "Jira" }).click();
+    await expect(parts("Connections").getByRole("link", { name: "Jira" })).toHaveAttribute("aria-current", "location");
+    await expect(tool(page, "Jira").getByRole("heading", { name: "Jira", exact: true })).toBeInViewport();
+    // A part isn't in the address: its section is, and Connections is where the page starts.
+    await expect(page).toHaveURL(/\/settings$/);
+
+    // Another section's parts take their place when it's the one in view.
+    await sections(page).getByRole("link", { name: "AI" }).click();
+    await expect(parts("Connections")).toHaveCount(0);
+    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Duplicate detection"]);
+    await parts("AI").getByRole("link", { name: "Duplicate detection" }).click();
+    await expect(ai(page).getByRole("heading", { name: "Duplicate detection", exact: true })).toBeInViewport();
+    await expect(page).toHaveURL(/\/settings\?section=ai$/);
+    // A tool's mapping shows once it's connected, and both are here.
+    await sections(page).getByRole("link", { name: "Mapping" }).click();
+    await expect(parts("Mapping").getByRole("link")).toHaveText(["Azure DevOps", "Jira"]);
   });
 
   test("open on the section the address names, and on Connections when it names none that exists", async ({ page }) => {
     await page.goto("/settings?section=jobs");
     await expect(sections(page).getByRole("link", { name: "Background jobs" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("region", { name: "Background jobs" })).toBeVisible();
+    // The list is scrolled to it.
+    await expect(page.getByRole("main").getByRole("heading", { name: "Background jobs", exact: true, level: 2 })).toBeInViewport();
     await page.goto("/settings?section=nonsense");
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
   });
@@ -780,7 +949,7 @@ test.describe("AI on the Settings page", () => {
     await expect(duplicates(page).getByRole("combobox", { name: "Judge effort", exact: true })).toHaveText("Off (quickest)");
     await expect(chat(page).getByRole("combobox", { name: "Judge effort", exact: true })).toHaveCount(0);
     // The key is a secret, by name: none is saved, and the page says so.
-    await expect(control(page, "Chat model: key")).toHaveText("chat.key (not saved yet)");
+    await expect(control(page, "Chat model: key")).toHaveText("chat.key");
 
     // A name the server takes but doesn't list is typed.
     await chat(page).getByRole("button", { name: "Type a name instead" }).click();
@@ -902,7 +1071,7 @@ test.describe("AI on the Settings page", () => {
     await expect(embeddings(page).locator("[data-setting]")).toHaveCount(3);
     expect(await embeddings(page).locator("[data-setting] label").allTextContents()).toEqual(["Embeddings model: address", "Embeddings model: key", "Embeddings model: name"]);
     await expect(row(page, "ai.embeddings.model")).toContainText("Give the server's address first: its models are listed here then.");
-    await expect(control(page, "Embeddings model: key")).toHaveText("embeddings.key (not saved yet)");
+    await expect(control(page, "Embeddings model: key")).toHaveText("embeddings.key");
 
     // The chat model's server will do.
     const address = control(page, "Embeddings model: address");

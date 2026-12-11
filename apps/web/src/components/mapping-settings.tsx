@@ -17,6 +17,7 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
+import { SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -67,13 +68,9 @@ function Looked({ tool, at, problems, missing }: { tool: Source; at: string | un
 /** A tool's rows in its box, as the connections have theirs. */
 function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; children: ReactNode }) {
   return (
-    <section aria-label={`${SOURCE_LABELS[tool]} mapping`} className="flex flex-col gap-5 rounded-lg border p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{SOURCE_LABELS[tool]}</h3>
-        <Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>
-      </header>
+    <SettingsPart section="mapping" part={tool} title={SOURCE_LABELS[tool]} name={`${SOURCE_LABELS[tool]} mapping`} badge={<Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>}>
       {children}
-    </section>
+    </SettingsPart>
   );
 }
 
@@ -93,7 +90,7 @@ export function MappingSettings() {
   const mapping = mappingOf(values);
   const found = view.mappingFound;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-8">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
       {!connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira or Azure DevOps under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
       {connected.azureDevOps && (

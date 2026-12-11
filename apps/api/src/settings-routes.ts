@@ -97,6 +97,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       withoutFile: state.withoutFile,
       problems: state.problems,
       held: state.held,
+      lineNumbers: state.lineNumbers,
       mappingFound: await readMappingFound(db),
     };
   };

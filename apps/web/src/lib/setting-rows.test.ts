@@ -1,10 +1,10 @@
 import { DEFAULT_SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { changedBySection, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
+import { changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
 
 /** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
-  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, mappingFound: {}, ...part };
+  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, lineNumbers: {}, mappingFound: {}, ...part };
 }
 
 describe("controlOf", () => {
@@ -212,5 +212,26 @@ describe("what the page lists", () => {
     ]);
     // Neither has the other's, and every mapping setting is one tool's.
     expect([...mappingSettings("jira"), ...mappingSettings("azureDevOps")]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
+  });
+});
+
+describe("what a row's gear copies, and how its title is shown", () => {
+  it("gives a setting as the line the file has for it, or would have", () => {
+    expect(jsonLineOf("jira.address", "https://example.atlassian.net")).toBe('"jira.address": "https://example.atlassian.net"');
+    expect(jsonLineOf("jira.projects", ["SHOP", "OPS"])).toBe('"jira.projects": ["SHOP","OPS"]');
+    expect(jsonLineOf("ai.enabled", false)).toBe('"ai.enabled": false');
+    expect(jsonLineOf("jira.readToken", "${secret:jira.read}")).toBe('"jira.readToken": "${secret:jira.read}"');
+    // One that isn't set: its example, to fill in.
+    expect(jsonLineOf("jira.address", undefined)).toBe('"jira.address": "https://your-site.atlassian.net"');
+  });
+
+  it("splits a title at its colon, and leaves one without", () => {
+    expect(titleParts("Jira: read token")).toEqual({ of: "Jira", what: "read token" });
+    expect(titleParts("Jira's address")).toEqual({ what: "Jira's address" });
+  });
+
+  it("counts the settings that have a line in the file", () => {
+    expect(changedCount(viewOf({ from: { "jira.address": "file", "ai.enabled": "file", "planning.days": "default", "jira.me": "found" } }))).toBe(2);
+    expect(changedCount(viewOf())).toBe(0);
   });
 });

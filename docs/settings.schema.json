@@ -433,7 +433,7 @@
     },
     "ai.embeddings.model": {
       "title": "Embeddings model: name",
-      "description": "The embeddings model, as its server names it.",
+      "description": "The embeddings model, as its server names it. On llama.cpp, one it starts with --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for that, as Qwen3-Embedding is.",
       "type": "string",
       "minLength": 1
     },

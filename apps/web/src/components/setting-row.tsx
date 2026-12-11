@@ -1,8 +1,11 @@
 /**
  * One setting as a row of the Settings page (PLAN.md milestone 28), made from the list of
- * settings (core's settings-list.ts): its title as the control's label, what it does, its id as
- * settings.jsonc has it, a "Changed" mark while its value is from the file, and Reset then, which
- * takes its line out so it goes back to the default or to what sluis found.
+ * settings (core's settings-list.ts): its title as the control's label, what it does and its id
+ * as settings.jsonc has it. While its value is from the file a coloured bar runs down its left
+ * side, as in VS Code's settings. A gear beside the title opens what else there is to do with
+ * it: Reset setting, which takes its line out so it goes back to the default or to what sluis
+ * found; Copy setting ID; Copy as JSON, the line the file has for it or would have; and, where
+ * sluis can open the file, Show in settings.jsonc with the line it's on.
  *
  * A row saves by itself, as VS Code's do: a switch or a choice at once, a text field when I
  * leave it or press Enter (Escape puts back what was there; emptied, its line is taken out),
@@ -11,26 +14,29 @@
  * DevOps.
  *
  * The control follows from what the setting is (lib/setting-rows.ts): a switch, a choice, a
- * text, a list with commas between, a time, or one of the saved secrets, by name, for a setting
- * that takes a token or a key. A setting that needs more gets its own control handed in
- * (setting.tsx), built from the pieces here.
+ * text, a list with commas between, or a time. A setting that takes a token or a key is no
+ * field at all: it shows the secret it names, as a window on Secrets (secret-slot.tsx). A
+ * setting that needs more gets its own control handed in (setting.tsx), built from the pieces here.
  */
-import { SECRET_USE_WORDS, secretNameOf, secretReference, sameValue, useMismatch, type SettingId, type SettingsView } from "@planner/core";
+import { sameValue, type SettingId, type SettingsView } from "@planner/core";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { RotateCcw } from "lucide-react";
+import { Braces, Copy, FileJson, RotateCcw, Settings } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { SecretSlot } from "@/components/secret-slot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useChangeSettings, useSecrets, useSetting } from "@/lib/queries";
-import { controlOf, listOfText, resetWords, settingOfId, textOf, valueWords, type Choice } from "@/lib/setting-rows";
+import { useChangeSettings, useSetting, useSettings } from "@/lib/queries";
+import { controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, type Choice } from "@/lib/setting-rows";
 
 // ---------------------------------------------------------------------------
 // The setting the address names: its row comes into view, marked for a moment
@@ -110,7 +116,7 @@ export interface SettingControlProps {
 export type SettingControl = ComponentType<SettingControlProps>;
 
 const DEFAULT_CONTROLS: Record<ReturnType<typeof controlOf>["kind"], SettingControl> = {
-  secret: SecretControl,
+  secret: SecretSlot,
   switch: SwitchControl,
   choice: ChoiceControl,
   time: TextControl,
@@ -153,15 +159,31 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
     touched: () => change.reset(),
   };
 
+  const { of, what } = titleParts(setting.title);
+
   return (
-    <div ref={ref} role="group" aria-labelledby={labelId} data-setting={id} data-marked={marked} className={cn("flex scroll-mt-4 flex-col gap-2", MARK)}>
+    <div
+      ref={ref}
+      role="group"
+      aria-labelledby={labelId}
+      data-setting={id}
+      data-marked={marked}
+      data-changed={changed}
+      // Every row keeps the bar's room, so nothing moves when one changes.
+      className={cn("relative flex scroll-mt-4 flex-col gap-2 pl-4", MARK)}
+    >
+      {/* The bar of a changed setting, as VS Code's settings have it. A box of its own, not the row's border: a border follows the row's rounded corners, and WebKit draws it round them. */}
+      {changed && <span aria-hidden title="Changed: settings.jsonc has a line for it" className="absolute inset-y-0 left-0 w-2 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-sky-500" />}
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Label id={labelId} htmlFor={controlId} className="text-sm font-medium">
-              {setting.title}
+            <Label id={labelId} htmlFor={controlId} className="gap-1 text-sm font-medium">
+              {/* The space is for the label's name as it's read out; the gap is what shows. */}
+              {of && <span className="font-normal text-muted-foreground">{`${of}: `}</span>}
+              {what}
             </Label>
-            {changed && <Badge variant="secondary">Changed</Badge>}
+            {/* The bar says it to the eye; this says it to a screen reader. */}
+            {changed && <span className="sr-only">Changed</span>}
             {state.held && <Badge variant="outline">Waits for your yes</Badge>}
           </div>
           <p id={describedBy} className="text-sm text-muted-foreground">
@@ -169,13 +191,8 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {changed && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 text-muted-foreground" disabled={change.isPending} aria-label={`Reset ${setting.title}`} title={resetWords(id, state.withoutFile)} onClick={() => props.reset()}>
-              <RotateCcw />
-              Reset
-            </Button>
-          )}
           {beside && <Control {...props} />}
+          <RowMenu id={id} title={setting.title} value={state.value} changed={changed} withoutFile={state.withoutFile} busy={change.isPending} onReset={() => props.reset()} />
         </div>
       </div>
       {!beside && <Control {...props} />}
@@ -191,6 +208,72 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
         <code className="font-mono">{id}</code>
         {change.isSuccess && <span role="status">Saved.</span>}
       </p>
+    </div>
+  );
+}
+
+/**
+ * The gear beside a setting's title: what else there is to do with it. Copying says "Copied" in
+ * the gear's place for a moment; a file that didn't open says why under the gear.
+ */
+function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id: SettingId; title: string; value: unknown; changed: boolean; withoutFile: unknown; busy: boolean; onReset: () => void }) {
+  const view = useSettings().data;
+  const open = useMutation({ mutationFn: api.openSettingsFile });
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (said === null) return;
+    const timer = setTimeout(() => setSaid(null), 2_000);
+    return () => clearTimeout(timer);
+  }, [said]);
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => setSaid("Copied"),
+      () => setSaid("Couldn't copy"),
+    );
+  };
+  const line = view?.lineNumbers[id];
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center gap-2">
+        {said && (
+          <span role="status" className="text-xs text-muted-foreground">
+            {said}
+          </span>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`More for ${title}`} title="More">
+              <Settings />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-64">
+            <DropdownMenuItem disabled={!changed || busy} title={changed ? resetWords(id, withoutFile) : "Nothing to reset: it has no line in settings.jsonc"} onSelect={onReset}>
+              <RotateCcw />
+              Reset setting
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copy(id)}>
+              <Copy />
+              Copy setting ID
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copy(jsonLineOf(id, value))}>
+              <Braces />
+              Copy as JSON
+            </DropdownMenuItem>
+            {view?.canOpen && (
+              <DropdownMenuItem disabled={open.isPending} onSelect={() => open.mutate()}>
+                <FileJson />
+                Show in settings.jsonc
+                {line !== undefined && <DropdownMenuShortcut className="tracking-normal">line {line}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {open.isError && (
+        <p role="alert" className="max-w-64 text-right text-xs text-destructive">
+          {errorMessage(open.error)}
+        </p>
+      )}
     </div>
   );
 }
@@ -341,65 +424,6 @@ export function SecretsLink({ children }: { children: ReactNode }) {
     <Link to="/settings" search={{ section: "secrets" }} className={linkClass}>
       {children}
     </Link>
-  );
-}
-
-/**
- * A setting that takes a token or a key: it names one of the saved secrets, and never holds the
- * value itself. The choice is among the secrets saved for the use it needs; the one it names
- * now stays listed when it isn't saved yet, or is saved for the other use, and says so.
- */
-function SecretControl({ id, value, pending, controlId, describedBy, invalid, save }: SettingControlProps) {
-  const secrets = useSecrets().data?.secrets;
-  const control = controlOf(id);
-  const use = control.kind === "secret" ? control.use : "read";
-  const title = settingOfId(id).title;
-  const named = secretNameOf(pending ? pending.value : value) ?? "";
-  const fitting = (secrets ?? []).filter((secret) => secret.saved && secret.use === use);
-  const current = secrets?.find((secret) => secret.name === named);
-  const wrong = !secrets || !named ? null : !current?.saved ? "not saved yet" : current.use !== use ? `saved for ${SECRET_USE_WORDS[current.use].label.toLowerCase()}` : null;
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Select
-        value={named}
-        onValueChange={(name) => {
-          if (name !== named) save(secretReference(name));
-        }}
-      >
-        <SelectTrigger id={controlId} aria-describedby={describedBy} aria-invalid={invalid || wrong ? true : undefined} className="w-full font-mono sm:w-80">
-          <SelectValue placeholder="Choose a secret" />
-        </SelectTrigger>
-        <SelectContent>
-          {named && !fitting.some((secret) => secret.name === named) && (
-            <SelectItem value={named} className="font-mono">
-              {named}
-              {wrong ? ` (${wrong})` : ""}
-            </SelectItem>
-          )}
-          {fitting.map((secret) => (
-            <SelectItem key={secret.name} value={secret.name} className="font-mono">
-              {secret.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <p className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
-        {wrong === "not saved yet" ? (
-          <>
-            Nothing is saved under {named} yet, so there's none to use. <SecretsLink>Add it under Secrets</SecretsLink>
-          </>
-        ) : wrong && current ? (
-          <>
-            {useMismatch(named, current.use, { title, use })} <SecretsLink>Open Secrets</SecretsLink>
-          </>
-        ) : (
-          <>
-            One of the secrets saved for {SECRET_USE_WORDS[use].label.toLowerCase()}, by its name. The value itself is kept encrypted, and never shown. <SecretsLink>Open Secrets</SecretsLink>
-          </>
-        )}
-      </p>
-    </div>
   );
 }
 

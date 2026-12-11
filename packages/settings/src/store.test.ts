@@ -88,6 +88,25 @@ describe("the settings store, opened", () => {
     expect([problems, revision]).toEqual([[], 0]);
   });
 
+  it("says which line of the file each setting is on, and tells the page when a line moved", async () => {
+    await save('{\n  // mine\n  "ai.enabled": true,\n\n  "planning.days": "working"\n}\n');
+    const store = await open();
+    expect(store.state().lineNumbers).toEqual({ "ai.enabled": 3, "planning.days": 5 });
+    const changes = heard(store);
+
+    // A comment added above: no value changed, and the lines did.
+    await save('{\n  // mine\n  // and more of mine\n  "ai.enabled": true,\n\n  "planning.days": "working"\n}\n');
+    await store.reload();
+    expect(store.state().lineNumbers).toEqual({ "ai.enabled": 4, "planning.days": 6 });
+    expect(changes).toEqual([{ ids: [], follows: [] }]);
+    expect(store.state().revision).toBe(0);
+
+    // A file that can't be read has no lines to point at.
+    await save('{ "ai.enabled": true,, }');
+    await store.reload();
+    expect(store.state().lineNumbers).toEqual({});
+  });
+
   it("puts what sluis found between the defaults and the file", async () => {
     await save('{ "mapping.jira.sprintField": "customfield_10099" }');
     const store = await open({ found: { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10020" } });

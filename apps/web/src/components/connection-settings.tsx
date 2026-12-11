@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SecretsLink } from "@/components/setting-row";
+import { SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -59,14 +60,7 @@ function Tool({ tool, values, changed }: { tool: Source; values: SettingsValues;
   const removable = all.some(changed);
 
   return (
-    <section aria-label={name} className="flex flex-col gap-5 rounded-lg border p-4">
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">{name}</h3>
-          <Badge variant={state.connected ? "secondary" : "outline"}>{state.label}</Badge>
-        </div>
-        <p className="text-sm text-muted-foreground">{state.detail}</p>
-      </header>
+    <SettingsPart section="connections" part={tool} title={name} badge={<Badge variant={state.connected ? "secondary" : "outline"}>{state.label}</Badge>} detail={state.detail}>
       {ids.map((id) => (
         <Setting key={id} id={id} />
       ))}
@@ -94,7 +88,7 @@ function Tool({ tool, values, changed }: { tool: Source; values: SettingsValues;
         </div>
       )}
       <Problem text={remove.isError ? errorMessage(remove.error) : null} />
-    </section>
+    </SettingsPart>
   );
 }
 
@@ -113,7 +107,7 @@ export function ConnectionSettings() {
   const connected = connectedTools(values);
   const changed = (id: string) => view.from[id] === "file";
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-8">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
       {!view.sampleData && !connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or both, and the first read starts by itself.</Note>}
       <Tool tool="azure-devops" values={values} changed={changed} />

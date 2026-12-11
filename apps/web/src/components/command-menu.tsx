@@ -29,7 +29,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
 import { NewItemDialog } from "@/components/new-item-dialog";
-import { sectionLabel, sectionOf, SETTINGS_SECTION_LIST, settingsSearch } from "@/components/settings-page";
+import { sectionLabel, SETTINGS_SECTION_LIST } from "@/components/settings-page";
 import { toast } from "@/components/ui/toast";
 import { startBugReport } from "@/components/bug-report";
 import { showWhatsNew } from "@/components/whats-new";
@@ -47,6 +47,7 @@ import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
+import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 

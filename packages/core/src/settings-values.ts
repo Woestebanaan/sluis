@@ -298,6 +298,8 @@ export const settingsViewSchema = z.object({
    * `values` has what counts meanwhile.
    */
   held: z.record(z.string(), z.unknown()),
+  /** The line each setting is on in the file, by id, counted from 1: only the ones that have a line there. */
+  lineNumbers: z.record(z.string(), z.number()).default({}),
   /** What the worker found in each connected tool to pick from, and when it last looked. */
   mappingFound: mappingFoundSchema,
 });

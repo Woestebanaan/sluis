@@ -78,6 +78,8 @@ interface SettingsState {
   held: Partial<Record<SettingId, unknown>>;
   /** What counts for each setting without the file: its default, or what sluis found. */
   withoutFile: SettingsValues;
+  /** The line each setting is on in the file, counted from 1, for the ones that have a line there. None while the file can't be read. */
+  lineNumbers: Partial<Record<SettingId, number>>;
   /** Counts up each time a value in use changed, so what was built from the settings knows it's old. */
   revision: number;
 }
@@ -179,7 +181,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? await options.confirmed.read() : undefined;
   const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, ...(confirmed ? { confirmed } : {}) });
   const first = resolveSettings(SETTINGS, layers({}));
-  let current: SettingsState = { ...first, withoutFile: first.values, revision: 0 };
+  let current: SettingsState = { ...first, withoutFile: first.values, lineNumbers: {}, revision: 0 };
 
   /** Works the layers out again, and tells the listeners when anything differs from before. */
   const settle = (): void => {
@@ -193,14 +195,21 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     ];
     const ids = changedSettings(SETTINGS, current.values, resolved.values);
     const withoutFile = resolveSettings(SETTINGS, { found }).values;
+    const lineNumbers: Partial<Record<SettingId, number>> = {};
+    for (const id of Object.keys(lines)) {
+      const line = isSettingId(id) ? lineOf(id) : undefined;
+      if (isSettingId(id) && line !== undefined) lineNumbers[id] = line;
+    }
     // Also when no value in use changed: a line that waits for my yes and says something else now is news to the page.
     const told =
       ids.length > 0 ||
       !sameValue(current.problems, problems) ||
       !sameValue(current.from, resolved.from) ||
       !sameValue(current.held, resolved.held) ||
-      !sameValue(current.withoutFile, withoutFile);
-    current = { values: resolved.values, from: resolved.from, problems, held: resolved.held, withoutFile, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+      !sameValue(current.withoutFile, withoutFile) ||
+      // A line that moved is news to the page too: it says where each setting is in the file.
+      !sameValue(current.lineNumbers, lineNumbers);
+    current = { values: resolved.values, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
     if (!told) return;
     const changed: SettingsChanged = { ids, follows: effectsOf(SETTINGS, ids) };
     for (const listener of listeners) {

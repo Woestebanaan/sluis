@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateOfDay, dayKey, dayLabel, dayOfDate, safeUrl, timeAgo } from "./format";
+import { dateOfDay, dayKey, dayLabel, dayOfDate, safeUrl, shortDay, timeAgo } from "./format";
 
 describe("timeAgo", () => {
   const now = Date.parse("2026-11-06T12:00:00.000Z");
@@ -60,6 +60,17 @@ describe("dayKey", () => {
   it("groups by the local calendar day", () => {
     expect(dayKey(new Date(2026, 10, 8, 0, 1).toISOString())).toBe("2026-11-08");
     expect(dayKey(new Date(2026, 10, 8, 23, 59).getTime())).toBe("2026-11-08");
+  });
+});
+
+describe("shortDay", () => {
+  it("leaves the year out of a day in this year, and says it for another", () => {
+    const now = new Date(2026, 11, 11).getTime();
+    const words = (day: string, year?: boolean) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8))).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+    expect(shortDay("2026-12-21", now)).toBe(words("2026-12-21"));
+    expect(shortDay("2026-12-21", now)).not.toContain("2026");
+    expect(shortDay("2027-03-12", now)).toBe(words("2027-03-12", true));
+    expect(shortDay("2027-03-12", now)).toContain("2027");
   });
 });
 

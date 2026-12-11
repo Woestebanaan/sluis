@@ -511,7 +511,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /api/activity?before=&search=` | What happened to every item, newest first, a page at a time: changes made from here, versions the sync stored (with the job that stored each and who changed it in the tool), drafts that went nowhere; drafts waiting for me on the first page. `search` keeps the entries about items whose id starts with it or whose title has all its words, and new items' drafts by their title |
 | `GET /api/jobs` | The worker's jobs for Settings: the schedules and their time zone (this machine's), and per job whether it runs now, how many runs wait, its last finished run and when its schedule starts it next |
 | `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
-| `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.jsonc`), what counts without the file, what's wrong in the file with the line, and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
+| `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.jsonc`), what counts without the file, what's wrong in the file with the line, which line of the file each setting is on (`lineNumbers`), and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
 | `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.jsonc` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
 | `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
 | `POST /api/settings/open` | Opens `settings.jsonc` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
@@ -1433,14 +1433,21 @@ clipboard as text, to send later. Closing the dialog keeps what's written and th
 the work items on screen.
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
-  the bottom of the menu or Settings in the command menu. Its sections are a list down the left
-  side, one showing at a time, with the section in the address (`?section=ai`): Connections,
-  Secrets (M28: the tokens and keys by name), Mapping and AI (M24) come first, then Planning,
-  Background jobs and About, and Reset last (M26). Every setting is a row that saves by itself
-  and a line of `settings.jsonc` in the data folder (M28): marked Changed while the file has
-  its line, with a Reset. A search above the sections finds a setting by a word of its title,
-  id or description and opens its row; Changed beside it shows only what the file holds; Open
-  settings.jsonc opens the file. A line of the file that decides where a token is sent or what
+  the bottom of the menu or Settings in the command menu. The settings are one list to scroll
+  (M28, as VS Code's are): Connections, Mapping, AI (M24), Planning, Notifications and
+  Background jobs, section under section, with the page's menu down the left side. The menu
+  brings a section into view, or a part of the one in view (a tool, a model), follows the list
+  as it scrolls, and puts the section in the address (`?section=ai`). Under a line in the menu
+  is what isn't a setting, each showing on its own: Secrets (M28: the tokens and keys by name,
+  in a table, with a mark in the menu when one wants looking at), About, and Reset last (M26).
+  Every setting is a row that saves by itself and a line of `settings.jsonc` in the data
+  folder (M28): it has a bar at its left while the file has its line, and a gear with Reset
+  setting, Copy setting ID, Copy as JSON and Show in settings.jsonc. A setting that takes a
+  token or a key only names a secret, and its row is a frame marked "Kept in Secrets" that
+  shows the secret as Secrets has it and takes the token. A search above the list finds a
+  setting by a word of its title, id or description and opens its row; Changed beside it shows
+  only what the file holds, and how many that is; Open settings.jsonc, at the top right, opens
+  the file. A line of the file that decides where a token is sent or what
   a change of mine writes, changed outside the app, is listed at the top and isn't used until
   I say so there. Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
@@ -3327,32 +3334,49 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
   the app the Mac opens a `.json` file with, asked for the schema file beside it, and failing
   that in the text editor. Windows asks which app the first time; Linux goes by what's in the
   file.
-- [ ] **Settings and Secrets apart on the page** (asked 2026-12-11: "separate the secrets from
+- [x] **Settings and Secrets apart on the page** (asked 2026-12-11: "separate the secrets from
   the rest of the settings in the UI. Do research how vscode integrated the settings ui. And
   think of a clever way how to integrate the secrets while keeping them separate"). What VS
-  Code does is in `docs/notes/vscode-settings-editor.md`. **Proposed, as still pictures for me
-  to look at first** ("create a screenshot of a new UI prototype", 2026-12-11), and not built:
-  - **Secrets is in the page's menu, apart from the settings' sections** (my answer to the
-    first pictures, 2026-12-11: "remove the tab bar on top with settings and secrets and put
-    the secrets in the settings menu in the section above about"; the first pictures had a
-    switch at the top between two stores). The menu lists the settings' sections, then under a
-    line what isn't a setting: **Secrets**, About and Reset. Secrets carries a mark there with
-    how many are missing or run out soon, so it shows from any section.
-  - **Settings is one list to scroll**, as VS Code's is: the contents beside it (Connections
-    with Jira, Azure DevOps and Who I am under it, Mapping, AI, Planning, Notifications,
-    Background jobs), a coloured bar
-    left of a setting I changed in place of the "Changed" badge, and a gear on each row: Reset
-    setting, Copy setting ID, Copy as JSON, Show in settings.jsonc.
-  - **A setting that names a secret is a window on Secrets**, not a field: a framed slot marked
-    "Kept in Secrets" with the secret's name (to pick another), whether it's saved, what it's
-    opened for (reading or changing), the day it runs out, Replace or Add the token, and a way
-    to it in Secrets. Adding a token there saves it in Secrets ("Save in Secrets"), and says
-    under the field that it's kept encrypted, never shown again and never written in
-    settings.jsonc. So a connection is still set up in one place, and nothing about the row
-    suggests the token is a setting's value.
-  - **The Secrets section is a table**, not rows like the settings': name, opened for, saved
-    when, runs out, used by (each a way back to the setting that names it), Replace and
-    Remove, New secret, and at the top what keeps it apart.
+  Code does is in `docs/notes/vscode-settings-editor.md`. Proposed as still pictures first
+  ("create a screenshot of a new UI prototype"), changed once ("remove the tab bar on top with
+  settings and secrets and put the secrets in the settings menu in the section above about";
+  the first pictures had a switch at the top between two stores), and built as the second
+  pictures show (2026-12-11: "Perfect implement this"):
+  - **Secrets is in the page's menu, apart from the settings' sections**
+    (`components/settings-page.tsx`). The menu lists the settings' sections, then under a line
+    what isn't a setting: **Secrets**, About and Reset, each showing on its own. Secrets
+    carries a mark there with how many want looking at (`secretsToMind` in
+    `lib/secret-rows.ts`): a connected tool's read token that isn't saved, a secret that's
+    saved for the wrong use, and one whose day is within two weeks or past. A write token or a
+    model's key that isn't saved is a choice, and isn't counted.
+  - **Settings is one list to scroll**, as VS Code's is: Connections, Mapping, AI, Planning,
+    Notifications and Background jobs, section under section. The menu brings a section into
+    view and follows the list as it scrolls (`usePlaces`); under the section in view it lists
+    that section's parts (the tools under Connections and Mapping, Chat model and Duplicate
+    detection under AI; `components/settings-part.tsx`). Only the page's own list scrolls,
+    never the window. The section is in the address when it's picked; scrolling doesn't
+    change the address. The menu's links are the page's own (`MenuLink`), since the router's
+    link calls the link to the address the current page, and here that's what's in view.
+  - **A changed setting has a bar at its left** in place of the "Changed" badge, which a
+    screen reader still hears, **and each row has a gear** (`RowMenu` in `setting-row.tsx`):
+    Reset setting, which says what resetting goes back to, Copy setting ID, Copy as JSON (the
+    line as the file has it or would), and, where sluis can open a file, Show in
+    settings.jsonc with the line the setting is on (`lineNumbers` from the store, through
+    `GET /api/settings`). Changed, above the list, says how many settings are changed.
+  - **A setting that names a secret is a window on Secrets**, not a field
+    (`components/secret-slot.tsx`): a frame marked "Kept in Secrets" with the secret's name (to
+    pick another saved for the same use), whether it's saved, what it's opened for (reading or
+    changing), the day it runs out and how near that is, Replace or Add the token, and a way
+    to it in Secrets. A token typed there is saved in Secrets ("Save in Secrets") and nowhere
+    else, and the frame says under the field that it's kept encrypted, never shown again and
+    never written in settings.jsonc. So a connection is still set up in one place, and nothing
+    about the row suggests the token is a setting's value.
+  - **The Secrets section is a table** (`components/secret-settings.tsx`), not rows like the
+    settings': name, opened for, saved when, runs out (a calendar at a click), used by (each a
+    way back to the setting's row), Replace and Remove, with what's being typed or asked under
+    the secret's own row. New secret, beside the title, opens the form in a dialog. At the top
+    is what keeps secrets apart. The table's last column stays in sight when the window is
+    narrower than the table.
 
 ## 20. Questions to ask me along the way
 

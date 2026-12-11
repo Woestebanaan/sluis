@@ -21,6 +21,7 @@ import type { SettingsValues } from "@planner/core";
 import { ArrowRight } from "lucide-react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
+import { SettingsPart } from "@/components/settings-part";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { useSettings } from "@/lib/queries";
@@ -114,24 +115,23 @@ export function AiSettings() {
   const [chat, embeddings] = [named(values, "chat"), named(values, "embeddings")];
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-lg border p-4">
-        <Setting id="ai.enabled" />
-      </div>
+    <div className="flex flex-col gap-8">
+      <Setting id="ai.enabled" />
 
       <Suggestion />
-      <section aria-label="Chat model" className="flex flex-col gap-5 rounded-lg border p-4">
-        <header className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Chat model</h3>
-          <p className="text-sm text-muted-foreground">{chat ? "Answers the agent's questions, writes for you, and judges possible duplicates." : "AI needs one: give its server's address and the model's name."}</p>
-        </header>
+      <SettingsPart
+        section="ai"
+        part="chat"
+        title="Chat model"
+        detail={chat ? "Answers the agent's questions, writes for you, and judges possible duplicates." : "AI needs one: give its server's address and the model's name."}
+      >
         <Setting id="ai.chat.address" />
         <Setting id="ai.chat.key" />
         <Setting id="ai.chat.model" />
         <Setting id="ai.chat.effort" />
-      </section>
+      </SettingsPart>
 
-      <section aria-label="Duplicate detection" className="flex flex-col gap-5 rounded-lg border p-4">
+      <SettingsPart section="ai" part="duplicates" title="Duplicate detection">
         <Setting id="duplicates.enabled" />
         <ScanSteps embeddings={embeddings} chat={chat} ai={values["ai.enabled"]} />
         <section aria-label="Embeddings model" className="flex flex-col gap-5">
@@ -150,7 +150,7 @@ export function AiSettings() {
           </header>
           <Setting id="duplicates.judgeEffort" />
         </section>
-      </section>
+      </SettingsPart>
     </div>
   );
 }

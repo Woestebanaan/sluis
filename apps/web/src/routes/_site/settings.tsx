@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { SETTINGS_SECTIONS, SettingsPage } from "@/components/settings-page";
+import { SettingsPage } from "@/components/settings-page";
+import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
 
 const searchSchema = z.object({
   /** An item opened while on this page, from the command menu or the agent. Going to Settings leaves the selected item behind. */

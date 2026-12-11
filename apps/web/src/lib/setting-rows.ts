@@ -198,6 +198,20 @@ export function resetWords(id: SettingId, withoutFile: unknown): string {
   return `Takes it out of settings.jsonc, so it goes back to ${back}: ${valueWords(id, withoutFile)}.`;
 }
 
+/**
+ * A setting as the line settings.jsonc has for it, or would have: what "Copy as JSON" copies. One
+ * that isn't set is given with its example, or empty, so there's a line to fill in.
+ */
+export function jsonLineOf(id: SettingId, value: unknown): string {
+  return `${JSON.stringify(id)}: ${JSON.stringify(value ?? settingOfId(id).examples?.[0] ?? "")}`;
+}
+
+/** A title such as "Jira: read token" in two: whose it is, and what it is. A title without a colon is all the second. */
+export function titleParts(title: string): { of?: string; what: string } {
+  const at = title.indexOf(": ");
+  return at > 0 ? { of: title.slice(0, at), what: title.slice(at + 2) } : { what: title };
+}
+
 // ---------------------------------------------------------------------------
 // What the page lists
 // ---------------------------------------------------------------------------
@@ -214,6 +228,9 @@ export function changedBySection(view: SettingsView): { section: SettingSection;
   }
   return [...groups].map(([section, ids]) => ({ section, ids }));
 }
+
+/** How many settings have a line in the file: the number on the Changed filter. */
+export const changedCount = (view: SettingsView): number => SETTING_IDS.filter((id) => view.from[id] === "file").length;
 
 /** A setting whose line was changed outside sluis and isn't used until I say so. */
 export interface WaitingSetting {

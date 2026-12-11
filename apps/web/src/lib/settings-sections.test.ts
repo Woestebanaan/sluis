@@ -1,0 +1,33 @@
+import { SETTINGS } from "@planner/core";
+import { describe, expect, it } from "vitest";
+import { isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
+import { SETTING_IDS } from "./setting-rows";
+
+describe("the Settings page's sections", () => {
+  it("has the settings' sections first, in the menu's order, and then what isn't a setting", () => {
+    expect(SETTINGS_SECTIONS.slice(0, LIST_SECTIONS.length)).toEqual([...LIST_SECTIONS]);
+    expect(SETTINGS_SECTIONS.filter((key) => !isListSection(key))).toEqual(["secrets", "about", "reset"]);
+  });
+
+  it("has every setting in a section of the list, so its row is on the page that scrolls", () => {
+    for (const id of SETTING_IDS) expect(isListSection(sectionOf(id)), id).toBe(true);
+    // And each section of the list has a setting: none is an empty heading.
+    const used = new Set(Object.values(SETTINGS).map((setting) => setting.section));
+    expect(LIST_SECTIONS.filter((key) => !used.has(key))).toEqual([]);
+  });
+
+  it("names a section and a setting's row in the address, and nothing for the first section", () => {
+    expect(settingsSearch("connections")).toEqual({});
+    expect(settingsSearch("ai")).toEqual({ section: "ai" });
+    expect(settingsSearch("connections", "jira.projects")).toEqual({ setting: "jira.projects" });
+    expect(settingsSearch(sectionOf("ai.chat.model"), "ai.chat.model")).toEqual({ section: "ai", setting: "ai.chat.model" });
+  });
+
+  it("gives a part's place a name that starts with its section's, which is how the menu knows the section a part is in", () => {
+    expect(sectionAnchor("connections")).toBe("settings-connections");
+    expect(partAnchor("connections", "azure-devops")).toBe("settings-connections-azure-devops");
+    expect(partAnchor("ai", "chat").startsWith(`${sectionAnchor("ai")}-`)).toBe(true);
+    // No section's name starts another's, or a place of one would be taken for the other's.
+    for (const one of LIST_SECTIONS) for (const other of LIST_SECTIONS) if (one !== other) expect(sectionAnchor(other).startsWith(`${sectionAnchor(one)}-`), `${one} in ${other}`).toBe(false);
+  });
+});

@@ -10,6 +10,24 @@ shown beside it.
 
 ## Unreleased
 
+- **Your settings are a file now: `settings.jsonc`.** Every setting is one line in it, in sluis's
+  own folder, and it holds only what you changed. **Open settings.jsonc** in Settings opens it.
+  Change it in an editor while sluis runs and sluis follows; your comments in it are kept. A line
+  that decides where a token is sent, changed outside the app, waits in Settings for your yes.
+  **After this update, set your connections, AI, mapping choices, schedules and notifications
+  again in Settings: they aren't carried over.** Your saved tokens are kept, without the day each
+  runs out.
+- **Settings is one page to scroll**, with its menu beside it following along. A setting you
+  changed has a blue bar beside it, and the gear on each row has Reset setting, Copy setting ID,
+  Copy as JSON and Show in settings.jsonc. The search finds a setting by a word, and Changed shows
+  only what you changed, with how many that is.
+- **Secrets have a place of their own**, in Settings' menu above About: every token and key in a
+  table, under a name, with what it's opened for, the day it runs out and which settings use it.
+  A mark on Secrets in the menu says when one is missing or runs out soon. A token is never a
+  setting: its row under Connections or AI is a frame marked "Kept in Secrets", where you add or
+  replace it without leaving the row, and no token is ever written in settings.jsonc.
+- **The command menu opens short**: only Go to and Create until you type, and typing finds every
+  command.
 - **Duplicate detection takes more embeddings models.** A model whose vectors aren't 1,024 wide,
   such as Qwen3-Embedding 8B, now works, and so does a llama.cpp address without `/v1`. When the
   server won't make embeddings with the model you picked, Background jobs says so and what to do,
