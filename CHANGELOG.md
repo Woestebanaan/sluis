@@ -11,7 +11,8 @@ shown beside it.
 ## Unreleased
 
 - **The app's icon is in the window's title bar** on Windows and Linux, at the bar's left end, as
-  Windows' and Linux's own title bars carry it.
+  Windows' own title bar has it. Clicking it does nothing; dragging it moves the window, as the
+  rest of the bar does.
 
 ## 0.57.0 — 2026-12-10
 

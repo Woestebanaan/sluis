@@ -90,9 +90,9 @@ export function TopBar() {
         // Room for the window's three buttons, which the shell places (main.rs): they end 73 points from the left.
         <div data-slot="window-buttons" aria-hidden className="h-full w-19 shrink-0" />
       ) : buttons ? (
-        // The app's icon at the bar's left end, where Windows' and Linux's own title bars carry
-        // it; the column's rest stays empty, so the middle column keeps the middle. It moves the
-        // window like the rest of the bar.
+        // The app's icon at the bar's left end, where Windows' own title bar has it; the column's
+        // rest stays empty, so the middle column keeps the middle. A click on it does nothing, and
+        // a drag moves the window like the rest of the bar.
         <TitleBarMark />
       ) : (
         <Link

@@ -2,9 +2,8 @@
  * Writes the mark's files from one drawing: public/favicon.svg and docs/logo.svg. Run it after
  * changing the mark. It also writes the desktop app's icon (apps/desktop/shell/src-tauri/icons/icon.png;
  * milestone 25), which since 2026-12-05 isn't the mark but a drawing of its own beside it,
- * icon.svg: run it after changing that one too. From that same file it writes
- * src/components/app-icon-drawing.json, the copy components/app-icon.tsx draws in the title bar
- * on Windows and Linux (the icon the window's title bar carries).
+ * icon.svg: run it after changing that one too. It copies that same file to public/app-icon.svg,
+ * the icon the title bar shows at its left end on Windows and Linux (components/window-buttons.tsx).
  *
  *   pnpm --filter @planner/web exec node scripts/render-icons.mjs
  *
@@ -51,19 +50,13 @@ const mac =
   `<defs><clipPath id="tile"><rect x="${macEdge}" y="${macEdge}" width="${MAC.tile}" height="${MAC.tile}" rx="${MAC.corner * MAC.tile}"/></clipPath></defs>` +
   `<g clip-path="url(#tile)">${macDrawing.replace("<svg ", `<svg x="${macEdge}" y="${macEdge}" `).replace(/width="1024" height="1024"/, `width="${MAC.tile}" height="${MAC.tile}"`)}</g></svg>`;
 
-/** The desktop app's icon as the web draws it: the one copy is icon.svg (macDrawing above); this
- * holds what components/app-icon.tsx needs of it, and throws on a shape it doesn't know. */
-const attr = (tag, name) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1];
-const rect = macDrawing.match(/<rect\s[^>]*\/>/)?.[0];
-const paths = [...macDrawing.matchAll(/<path\s[^>]*\/>/g)].map((match) => match[0]);
-const [wave, line] = paths.map((path) => attr(path, "d"));
-const strokeColor = attr(paths[0] ?? "", "stroke");
-const strokeWidth = Number(attr(paths[0] ?? "", "stroke-width"));
-if (!rect || paths.length !== 2 || !wave || !line || !strokeColor || !Number.isFinite(strokeWidth) || !attr(rect, "fill") || attr(paths[1], "stroke") !== strokeColor)
-  throw new Error("icon.svg should be one <rect> and two <path> with the same stroke: the drawing app-icon-drawing.json holds.");
-writeFileSync(resolve(web, "src/components/app-icon-drawing.json"), `${JSON.stringify({ box: 1024, background: attr(rect, "fill"), stroke: strokeColor, strokeWidth, wave, line }, null, 2)}\n`);
+/** The desktop app's icon for the title bar on Windows and Linux (components/window-buttons.tsx,
+ * TitleBarMark): icon.svg as it is, with a line that says where it comes from. The web may not
+ * import the desktop's files (dependency-cruiser's desktop-is-a-leaf), so it gets a copy. */
+const appIcon = `${macDrawing.replace(/^<svg[^>]*>/, (open) => `${open}\n  <!-- The desktop app's icon, a copy of apps/desktop/shell/src-tauri/icons/icon.svg for the title bar on Windows and Linux. Written by scripts/render-icons.mjs. -->`)}\n`;
 
 writeFileSync(resolve(web, "public/favicon.svg"), tile(1 / 4, "\n  <!-- The app's mark, as in src/components/logo.tsx. Written by scripts/render-icons.mjs. -->\n  "));
+writeFileSync(resolve(web, "public/app-icon.svg"), appIcon);
 writeFileSync(resolve(web, "../../docs/logo.svg"), tile(15 / 64, "\n  <!-- sluis's mark: a wave in one stroke, navy fading to white, on a coral sky. Written by apps/web/scripts/render-icons.mjs. -->\n  "));
 
 const browser = await chromium.launch();
@@ -76,4 +69,4 @@ const png = async (name, size, svg) => {
 };
 await png(resolve(web, "../desktop/shell/src-tauri/icons/icon.png"), 1024, mac);
 await browser.close();
-console.log("Wrote favicon.svg, docs/logo.svg, src/components/app-icon-drawing.json and the desktop app's icon.png.");
+console.log("Wrote favicon.svg, app-icon.svg, docs/logo.svg and the desktop app's icon.png.");

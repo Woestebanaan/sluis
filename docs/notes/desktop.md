@@ -1009,7 +1009,7 @@ in `~/repos/sluis-tauri-try/app`, and `pnpm desktop:app` builds the app from it 
 | `src-tauri/tauri.conf.json` | `sluis`, `cloud.smeding.sluis` ("The identifier"), the version read from the repository's `package.json`, Node as `externalBin`, `apps/desktop/dist` as the resource `backend/` (no copy of it is kept) |
 | `src-tauri/*.entitlements`, `Entitlements.plist`, `sign.sh` | the two signatures of "What the try found": the store's and the cask's |
 | `page/index.html` | the shell's own page, for when the backend didn't start. It was `dist/`, which git ignores here |
-| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The mark in the web app (the browser's tab, the top bar there, the installed web app) is still the coral one; the title bar on Windows and Linux draws this icon too, from the copy `render-icons.mjs` writes beside it (`components/app-icon.tsx`, since 2026-12-11, "The app's icon in the title bar" below). The try's icon was a blue square |
+| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The mark in the web app (the browser's tab, the top bar there, the installed web app) is still the coral one; the title bar on Windows and Linux shows this icon too, from the copy `render-icons.mjs` makes of it (`apps/web/public/app-icon.svg`, since 2026-12-11, "The app's icon in the title bar" below). The try's icon was a blue square |
 | `build.mjs` | `pnpm desktop:app [store\|cask]`: the web build and the backend, Node, `cargo tauri build --bundles app`, `sign.sh` |
 
 Not in git: `src-tauri/target/` (Rust's output, 1.2 GB), `src-tauri/gen/`, and
@@ -1318,29 +1318,53 @@ didn't start keeps the system's title bar, on all three systems.
 
 2026-12-11, asked for as "in windows (and linux) its normal to show the application icon in the
 top right corner in the window title bar", then "sorry I mixed up left and right. The icon should
-be in the left corner." and "and its still the old logo. Can you update that too?".
+be in the left corner." and "and its still the old logo. Can you update that too?". After the
+review, "The icon in the windows should not be clickable, but it should be dragable. Behaviour
+should be similar in linux and windows."
+
+**Why the page draws it.** Tauri 2.12 can't keep the system's title bar and put the page in it on
+Windows or Linux ("On Windows and Linux too" above), so the window has no decorations there, and
+with the title bar its icon is gone. The window's icon (`bundle.icon`) still shows in the taskbar
+and in Alt+Tab, but nothing of Tauri's draws it inside the window. Tauri's own guide to a custom
+title bar draws the bar in HTML too, without an icon
+([window customization](https://v2.tauri.app/learn/window-customization/)). Its one way to hand
+the page the icon is `defaultWindowIcon()` in `@tauri-apps/api/app` (since 2.0.0, behind
+`core:app:allow-default-window-icon`), which answers with the icon's pixels: they'd have to be
+painted on a canvas, from a small bitmap, with a new permission for the page. Not used.
 
 **The icon** is the desktop app's own (`src-tauri/icons/icon.svg`, the red stamp given
-2026-12-05), not the web's mark: a title bar carries the app's icon, as Windows' and Linux's own
-title bars do. The web may not import the desktop's files (dependency-cruiser's
+2026-12-05), not the web's mark. The web may not import the desktop's files (dependency-cruiser's
 `desktop-is-a-leaf`), so `apps/web/scripts/render-icons.mjs`, which already reads that file for
-the Mac's `icon.png`, writes a copy of it, `src/components/app-icon-drawing.json`, and
-`components/app-icon.tsx` draws it: a flat red square with the wave and the line in cream, three
-shapes, the same colours in the light and the dark theme. Run the script after changing
-`icon.svg`.
+the Mac's `icon.png`, copies it as it is to `apps/web/public/app-icon.svg`, beside the favicon,
+with one comment line saying where it comes from. Run the script after changing `icon.svg`. The
+first try took the drawing apart into a JSON file and drew its three shapes again in React; that
+broke on any drawing but one rectangle and two lines, and set some of the stroke's attributes by
+itself.
 
-**The page** (`components/window-buttons.tsx`, `top-bar.tsx`): `TitleBarMark` draws the icon at
-the bar's left end, 8 points in (the bar's `pl-2`) and centred in it, 20 points wide, rounded,
-aria-hidden and not a link, so a drag on it moves the window as the rest of the bar does; the
-first column's rest stays empty, so the search keeps the middle. In the bare bar of the not-found
-and error pages it sits at the bar's left end, the buttons at its right. A Mac is unchanged (the
+**The page** (`components/window-buttons.tsx`, `TitleBarMark`; `top-bar.tsx`): an `<img>` of
+that file at the bar's left end, 8 points in (the bar's `pl-2`) and centred in it, 20 points,
+rounded, with an empty `alt`. The bare bar of the not-found and error pages has it at its left
+end too, the buttons at its right. Windows and Linux are the same. A Mac is unchanged (the
 system's buttons lie over the bar's left end, and no icon is drawn), and a browser keeps the
 mark as the bar's own link there.
 
-**Checked:** `e2e/title-bar.spec.ts` covers the icon's place at the bar's left end, its size and
-centre, on `windows` and on `linux`, its fitting at 520 wide, its place in the bare bar, and its
-absence on a Mac and in a browser. The bar and a full window are in `docs/screenshots/`,
-`title-bar-mark-bar.png`, `title-bar-mark-windows.png` and `title-bar-mark-linux.png`.
+**Clicks and drags.** The shell's drag script (`tauri-2.12.7/src/window/scripts/drag.js`) moves
+the window on a press inside `data-tauri-drag-region="deep"` unless a link, a button, a field,
+something in the tab order or something with a control's role lies between it and the region; it
+asks `internal_toggle_maximize` on the second press of a double click. A plain picture is none of
+those, so a press on the icon moves the window and a double click maximizes it, as on the rest of
+the bar, and a click alone does nothing. That differs from Windows' own icon, whose click opens
+the window's menu and whose double click closes the window. `draggable={false}` keeps the
+browser from dragging the picture itself; the script's `preventDefault` would stop that too.
+Linux's own title bars differ by desktop: KDE's carry the icon, GNOME's don't. The page draws it
+the same on both, as asked.
+
+**Checked:** `e2e/title-bar.spec.ts`, on `windows` and on `linux`: the icon's place, size and
+centre, and that it loads; its fitting at 520 wide; its place in the bare bar; its absence on a
+Mac and in a browser. Its stand-in shell follows the drag script's rule, so a click on the icon
+asks `start_dragging` and nothing else (the address stays, no dialog or menu opens, and it
+doesn't take the focus), a double click `internal_toggle_maximize`, and Minimize still only
+minimizes. No screenshots in the repository: they're for the conversation, not the code.
 
 **Not seen by me:** either window itself. Mine to look at.
 

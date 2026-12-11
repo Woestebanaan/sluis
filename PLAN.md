@@ -915,11 +915,14 @@ that drawing. On every route the layout has:
   mac version", then "do the same for the linux build"): 38 points tall with smaller parts (the
   `title-bar:` variant in `index.css`), and dragging it moves the window. On a Mac the window's
   three buttons sit where the mark was, and the mark isn't drawn; on Windows and Linux the page
-  draws the app's own icon, the red stamp (`components/app-icon.tsx`), at the bar's left end, and
-  Minimize, Maximize or Restore, and Close at its right, as Windows' title bar has them (the
-  icon's return asked for 2026-12-11: "in windows (and linux) its normal to show the application
-  icon in the top right corner in the window title bar", then "sorry I mixed up left and right.
-  The icon should be in the left corner"; `components/window-buttons.tsx`). The not-found and
+  draws the app's own icon, the red stamp (`public/app-icon.svg`, a copy of the shell's
+  `icon.svg`), at the bar's left end, and Minimize, Maximize or Restore, and Close at its right,
+  as Windows' title bar has them (the icon's return asked for 2026-12-11: "in windows (and linux)
+  its normal to show the application icon in the top right corner in the window title bar", then
+  "sorry I mixed up left and right. The icon should be in the left corner"; and "The icon in the
+  windows should not be clickable, but it should be dragable. Behaviour should be similar in
+  linux and windows": a click on it does nothing, a drag moves the window;
+  `components/window-buttons.tsx`). The not-found and
   error pages, which have no top bar, get a
   bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
   `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
