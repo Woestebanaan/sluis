@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.59.0 — 2026-12-11
+
 - **Your settings are a file now: `settings.jsonc`.** Every setting is one line in it, in sluis's
   own folder, and it holds only what you changed. **Open settings.jsonc** in Settings opens it.
   Change it in an editor while sluis runs and sluis follows; your comments in it are kept. A line
