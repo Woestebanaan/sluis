@@ -1482,7 +1482,9 @@ Still open:
       installed web app and Web Push go, with every piece of code nothing uses; Linux and Windows
       builds; the system's own notifications; and updates, the way VS Code does them (step 9,
       planned 2026-12-09; 9a, the data folder across versions, built that day, and its choices
-      answered that day).
+      answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
+      Open: my look at Linux's window and both title bars (step 7), and the update tried on the
+      Mac and Linux (9f).
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -2598,10 +2600,10 @@ puts right the docs it makes untrue, and stops for my review.
   Open, mine: trying it on each system, with 9f.
 - [ ] **9. Updates, the way VS Code does them.** Asked for on 2026-12-09: "Can you create a plan to
   process/function to upgrade the sluis application when a new version is available? take vscode
-  as an example", then "make it step 9 of M27". Planned that day; nothing is built. What VS Code
-  and Tauri's updater do, from their docs, is in `docs/notes/updates.md`. Today a new version is a
-  tag that builds Windows' and Linux's files, kept with the run for 30 days, and installing it is
-  mine, by hand. Each of 9a to 9f below is a commit of its own and stops for my review.
+  as an example", then "make it step 9 of M27". Planned that day; 9a to 9e are built since, and
+  on 2026-12-11 Windows' copy took v0.57.0 by itself (9f). What VS Code and Tauri's updater do,
+  from their docs, is in `docs/notes/updates.md`. Each of 9a to 9f below is a commit of its own
+  and stops for my review.
 
   **What I see** (VS Code's way, for sluis):
 
@@ -2710,7 +2712,7 @@ puts right the docs it makes untrue, and stops for my review.
     one, which copied in 97 ms and migrated; the older one refused, and opened the copy once it
     was put back. The 20,000 generated items (353 MB) copy in about 180 ms on this machine's
     ext4, far inside the shell's 60 seconds.
-  - [ ] **9b. The plugin and the key.** The license check first. Then the plugin behind a Cargo
+  - [x] **9b. The plugin and the key.** The license check first. Then the plugin behind a Cargo
     feature the store's shape leaves off, `createUpdaterArtifacts`, and the public key; every
     build gives its `.sig`. The key itself is made by me.
     Built on 2026-12-09, all but the key. The license check first, on a scratch copy: the
@@ -2733,9 +2735,10 @@ puts right the docs it makes untrue, and stops for my review.
     plugin's own verifier and carrying the version, and a changed file refused; `build.mjs`'s own
     code for the Mac's archive on a stand-in app, with the key as a file and as text, and a `._`
     file refused; both refusals. Not tried: Windows' and the Mac's builds, and an app's start with
-    the plugin in it, which needs the key. Open: the key (mine, README step 16), then a run of
-    each workflow and a cask build on my Mac that each give their `.sig`.
-  - [ ] **9c. The shell looks, downloads and restarts.** The mode and its file, the state, the
+    the plugin in it, which needs the key. Since done: the key, made by me (README step 16), and
+    v0.57.0's run of each workflow and its cask build on my Mac, which each gave their `.sig`
+    (2026-12-11); Windows' copy took that update, its signature checked (9f).
+  - [x] **9c. The shell looks, downloads and restarts.** The mode and its file, the state, the
     four commands, the stop before a restart on each system, the AppImage against the `.deb` and
     `.rpm` (an AppImage's start sets `APPIMAGE`).
     Built on 2026-12-09, all but a start with the key. **The stop first**, since every restart
@@ -2771,7 +2774,8 @@ puts right the docs it makes untrue, and stops for my review.
     clippy on both; `writes.test.ts`, and the agent's port mounted behind it, which caught that
     Hono's copy of a request fails on @hono/node-server's. Not tried: a start with the updater,
     which needs the key (9b), and the restart itself, which needs a display this machine hasn't
-    got. Open: one start of a build with the key, which 9f does on each system anyway.
+    got. Since done on Windows: a build with the key looked, downloaded v0.57.0 and restarted
+    into it (2026-12-11, 9f). The Mac's and Linux's are 9f's.
   - [x] **9d. The page.** The top bar's button, Settings' Updates and About, the command menu,
     What's new; only in the app's window, since a browser has no shell. Playwright, with a
     stand-in for the shell.
@@ -2856,6 +2860,10 @@ puts right the docs it makes untrue, and stops for my review.
     cluster's runner set for sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
+    Windows: done on 2026-12-11, once v0.57.0 was published (a draft has no `latest.json`):
+    the copy there took it by itself, "I can confirm that it works now". Open: the Mac's cask
+    (whether an update signed ad hoc opens), Linux's AppImage taking an update, and the `.deb`
+    and `.rpm` through apt and dnf on a Linux machine.
 
   **Mine to say**, answered on 2026-12-09 in a questionnaire (each answer under its question):
 
