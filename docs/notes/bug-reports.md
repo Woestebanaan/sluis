@@ -73,13 +73,19 @@ view has one, and none records the screen, so the system asks no permission:
     snapshot showed the page where it belongs. WebKit's snapshot paints the page again from its
     layout; whatever moved it was between the page and the screen. A capture of the window is
     what the system composes, as ⌘⇧4's.
-  - **The permission, not settled**: Apple's pages for `SCShareableContent` and
+  - **The permission: none is asked** (seen 2026-12-11 on macOS 27.2.1, with the cask's build:
+    no request came up, and the screenshot had the window's three buttons). `replayd`'s log for
+    sluis's capture shows the connection, `hasEntitlementToSkipTCC`, `captureScreenshot` and
+    `complete` within 6 ms, and no TCC request at all; another app's capture of the whole screen
+    the same day went through `tcc_send_request_authorization` and `TCC Allow`. What was known
+    before:
+    Apple's pages for `SCShareableContent` and
     `getCurrentProcessShareableContent` say nothing about it. WWDC 2019 said "Apps can freely
     record the contents of their own windows"; in a forum thread on macOS 27 another of
     `SCShareableContent`'s methods (`excludingDesktopWindows`) brought up the Screen Recording
     request, and Apple's answer named that request and the picker as the two ways to consent
     (<https://developer.apple.com/forums/thread/849969>). Whether listing the app's own windows
-    asks too is to be seen on a Mac; if it does, this way is wrong for a bug report.
+    asks too was to be seen on a Mac, and it doesn't.
 - **Mac, WKWebView, where the window's can't be**: `takeSnapshotWithConfiguration:completionHandler:`, with
   `afterScreenUpdates` on, so what the page just changed (the tooltip hidden) is drawn first.
   <https://developer.apple.com/documentation/webkit/wkwebview/takesnapshot(with:completionhandler:)>.
