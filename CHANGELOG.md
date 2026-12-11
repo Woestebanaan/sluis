@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+## 0.58.0 — 2026-12-11
+
+- **Report a bug**, from the small bug beside Sync now in the top bar. It takes a screenshot of the
+  page and asks what happened; Open GitHub issue form opens sluis's issue form in your browser with
+  your report filled in, and copies the screenshot for you to paste there. Reports on GitHub are
+  public: the screenshot shows your work items, so attach it only if all of it can be shared. Copy
+  report keeps the text to send later.
 - **Settings, About** now holds updates: what's going on, Check for updates, and Look for new
   versions (automatically, at start, or only when you ask). The Updates section is gone.
 - **The app's icon is in the window's title bar** on Windows and Linux, at the bar's left end, as
