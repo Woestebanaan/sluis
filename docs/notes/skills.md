@@ -209,3 +209,74 @@ The shape proposed:
 Mine to decide: the two rules' wording; whether a write asks first; whether `/agent/mcp` gets
 the file tools (proposed: no); how many model calls a question gets; and whether the working
 folder waits for the Mac App Store's shape to be tried.
+
+## Handing a task to another harness (asked 2026-12-11)
+
+Asked next: skills with which sluis hands a task to another harness, such as Qwen Code or
+Claude Code. It can work. Nothing is built.
+
+What was checked, on the machine sluis is developed on:
+
+- **Both run without a person**, and both are installed here: `claude` 2.1.346 and `qwen`
+  0.29.9 (their `--help`). Claude Code: `claude -p "<task>" --output-format json`, with
+  `--permission-mode` (`plan`, `acceptEdits`, `manual`, …), `--tools`, `--allowedTools`,
+  `--disallowedTools`, `--add-dir`, `--mcp-config`, `--strict-mcp-config`, `--max-budget-usd`.
+  Qwen Code: `qwen "<task>" -o json`, with `--approval-mode` (`plan`: analyze only, no file
+  changed and no command run; `default`; `auto-edit`; `yolo`), `--sandbox` (docker, podman,
+  `sandbox-exec`), `--exclude-tools`, `--add-dir`, `--max-session-turns`, and
+  `--auth-type openai` with `--openai-base-url` and `-m`, so it can use the model Settings
+  names. Its headless page: <https://qwenlm.github.io/qwen-code-docs/en/users/features/headless>.
+- **Tried once**: `qwen "Reply with the single word OK." -o json --approval-mode plan
+  --max-session-turns 2` in an empty folder, started with `PATH` and `HOME` and nothing else of
+  the environment, the way `agent-process.ts` starts the agent. Exit 0 after 24 s; four JSON
+  entries (`system`, two `assistant`, `result`), the last with `result: "OK"`, `is_error`,
+  `num_turns`, `duration_ms`, `usage` and `permission_denials`. Claude Code was not run.
+- **One protocol for both exists**, the Agent Client Protocol (JSON-RPC over the harness's
+  standard input and output, <https://agentclientprotocol.com/protocol/overview.md>): the
+  harness asks its client before a tool runs (`session/request_permission`) and can ask the
+  client to read and write files (`fs/read_text_file`, `fs/write_text_file`, when the client
+  says it offers them). Qwen Code speaks it (`--acp`); Claude Code through an adapter,
+  `@zed-industries/claude-agent-acp`. A harness's own shell doesn't go through the client's
+  file methods, so they're no boundary. `@agentclientprotocol/sdk` 2.15.0 is Apache-2.0.
+- **Licenses.** `@anthropic-ai/claude-code` and `@anthropic-ai/claude-agent-sdk` are "SEE
+  LICENSE IN README.md" on npm: not open source, so by rule 5 neither can be a dependency of
+  sluis, nor the adapter that brings the SDK. A program I installed myself that sluis starts
+  is not a dependency. `@qwen-code/sdk` is Apache-2.0; npm names no license for the `qwen`
+  package itself.
+
+What it means:
+
+- **A skill can't start anything.** It's text. Handing a task over takes a tool, and a narrow
+  one: a harness from a list in Settings (its name, its program, the mode it runs in, the
+  folder), never a command line the model writes. The skill then says when to hand over and
+  how to write the task.
+- **A harness is a program with my rights, and its own shell.** What the explorer allows binds
+  sluis's file tools, not a harness: what it may do is set by its own mode and sandbox, which
+  sluis passes. It can read the data folder's keys unless its sandbox keeps it out.
+- **Rule 1 can't be enforced inside it.** A harness that finds a signed-in `az`, a token in a
+  file or a git remote can change Azure DevOps or Jira because sluis's agent asked, which is
+  what rule 1 forbids. sluis sees only what the harness reports. It holds as far as the
+  harness's mode holds and no such sign-in is within its reach.
+- **A work item's text reaches a shell.** The task is written from what the agent read, and
+  that text is other people's. So a hand-over shows me the task, the harness, the folder and
+  the mode, and starts on my click in the app's window, every time; read-only (`plan`) unless
+  I chose otherwise for that harness.
+- **Not the agent's process, and not a turn.** The agent's process has a token that reads and
+  drafts and nothing else, and a turn nobody watches stops after 10 minutes (`turns.ts`); a
+  harness works for minutes or longer. So the api's side starts it after my click, as a run of
+  its own with a state, an end and a result the conversation and a notification can show:
+  a table for the runs, an additive migration.
+- **Its way back in is `/agent/mcp`.** Handed the agent's own port and token, which read and
+  draft, a harness answers with drafts I review. Never the run's key (`sluis_key`), which
+  opens the public port and with it Apply.
+- **Not in the Mac App Store's shape**: a child of a sandboxed app is sandboxed too, away from
+  the harness's own sign-in and from my repositories. Untried, like the working folder there.
+
+Mine to decide: whether sluis may start a program at all, and with it a sentence for rule 1
+and a rule 9; whether a non-open program I installed may be called; which modes a harness may
+run in; and whether this waits until skills and files are in.
+
+Sources: the two programs' `--help`; <https://qwenlm.github.io/qwen-code-docs/en/users/features/headless>;
+<https://agentclientprotocol.com/protocol/overview.md>;
+<https://agentclientprotocol.com/protocol/v1/file-system.md>; npm's registry for the versions
+and licenses.
