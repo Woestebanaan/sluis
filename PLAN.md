@@ -2856,8 +2856,9 @@ puts right the docs it makes untrue, and stops for my review.
     Pages' environment lets the version tags deploy (`v*`, README step 17.5), and v0.57.0, the
     first release of the new repository, was published on 2026-12-11 with all three systems in
     its `latest.json` and its `.deb` and `.rpm` in the apt and dnf repositories.
-    Open, mine: the repository key's copy kept apart; deleting `sluis-old`; and taking the
-    cluster's runner set for sluis out of the cluster's repository.
+    `sluis-old` was deleted by me on 2026-12-11 (checked with `gh`: GitHub no longer finds it).
+    Open, mine: the repository key's copy kept apart; and taking the cluster's runner set for
+    sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
     Windows: done on 2026-12-11, once v0.57.0 was published (a draft has no `latest.json`):
