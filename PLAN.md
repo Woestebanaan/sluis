@@ -905,7 +905,8 @@ that drawing. On every route the layout has:
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
   at its end of the trail; Alt+Left and Alt+Right, and Cmd+[ and Cmd+] on a Mac, the keys kept out
-  of text fields), the **command menu**'s search field beside them, and one small **Sync now**
+  of text fields), the **command menu**'s search field beside them, a small bug that opens
+  **Report a bug** (below, "Reporting a bug"), and one small **Sync now**
   button (the icon alone on a narrow window, with the last sync time beside it from `lg` up; its
   tooltip and name say both). Under it, the token expiry banner when a token expires within
   14 days. In the desktop app's window the top bar is the window's title bar, on a Mac
@@ -1320,6 +1321,35 @@ words only when I turn that on. Settings, Notifications has the four kinds, the 
 test, saved once for the app (app_settings, key `notifications`); Web Push's section was per
 device. What the plugin does on each system is in `docs/notes/notifications.md`, "The system's
 own".
+
+### Reporting a bug
+
+Asked for on 2026-12-11 ("can you add in the titlebar a tiny bug button next to the sync button
+it should start a bugreport dialog similar to this dialog (screenshot functionality)", with
+another app's dialog as the example). The bug sits just before Sync now in the top bar, in the
+window's title bar and in a browser (`components/bug-report.tsx`). Its dialog takes a screenshot
+of the page as it was when it opened, without the dialog (`lib/screenshot.ts`, drawn by the page
+itself with modern-screenshot, so no permission to record the screen and nothing in the shell),
+and asks for a summary, what happened, the steps and the expected result; the last two may stay
+empty. Below that the screenshot, with Retake, Remove and Copy screenshot, and the technical
+details, folded: the version, commit and build, the window (the app's own on which system, or a
+browser), the engine, the size, the page's path without its filters, the time zone, how many
+projects each tool reads and whether it has a write token, AI and duplicate detection, the last
+sync, the sync's last errors, and the last five errors this window met (requests the api refused
+or didn't answer, and what the page threw; `lib/recent-errors.ts`, in memory only). No project,
+person or item is named in them.
+
+sluis sends nothing itself and holds no GitHub token. **Open GitHub issue form** (or Ctrl/⌘+Enter)
+opens sluis's new-issue form on GitHub in my browser, a link the shell hands out as any other, with
+the title (the summary, or else the first line of what happened) and the body in its address
+(`lib/bug-report.ts`; only those two: GitHub answers 404 to a parameter such as `labels` from
+someone who may not use it, `docs/notes/bug-reports.md`), and copies the screenshot, with a note
+in the body where to paste it. Then the report is GitHub's: the dialog closes and the next one
+starts empty. When the screenshot couldn't be copied, or the body was too long for the address and
+was cut, the dialog stays open and says what to do. **Copy report** puts the whole report on the
+clipboard as text, to send later. Closing the dialog keeps what's written and the screenshot until
+**Discard**. Reports are public, and the dialog says so, above all about the screenshot, which shows
+the work items on screen.
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
   the bottom of the menu or Settings in the command menu. Its sections are a list down the left

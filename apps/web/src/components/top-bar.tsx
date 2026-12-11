@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { BugReport } from "@/components/bug-report";
 import { CommandMenu } from "@/components/command-menu";
 import { NavHistory } from "@/components/nav-history";
 import { UpdateButton } from "@/components/update-button";
@@ -58,8 +59,9 @@ function SyncStatus() {
 /**
  * The app's mark, the command menu's search field in the middle (command-menu.tsx: items,
  * views, New item and the agent), and Sync now; before it, in the app's own window, Restart to
- * update once a new version is downloaded (update-button.tsx), and after it, in that window on
- * Windows and Linux, the window's own buttons. Beside the search field, the two arrows back and
+ * update once a new version is downloaded (update-button.tsx), then the small bug that opens
+ * Report a bug (bug-report.tsx), and after it, in that window on Windows and Linux, the
+ * window's own buttons. Beside the search field, the two arrows back and
  * forward through the trail behind (nav-history.tsx), as VS Code's command center has them. The
  * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above
  * it. The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
@@ -109,9 +111,10 @@ export function TopBar() {
         <NavHistory />
         <CommandMenu />
       </div>
-      {/* One row at every width: Update, Sync now and the window's buttons at the bar's end. */}
+      {/* One row at every width: Update, Report a bug, Sync now and the window's buttons at the bar's end. */}
       <div className={cn("flex shrink-0 items-center justify-end gap-1", buttons && "self-stretch")}>
         <UpdateButton />
+        <BugReport />
         <SyncStatus />
         <WindowButtons />
       </div>

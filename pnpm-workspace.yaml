@@ -66,6 +66,8 @@ catalog:
   knip: 6.53.0
   lucide-react: 1.69.0
   marked: 18.1.3
+  # MIT, no dependencies of its own. The bug report's screenshot: draws the page as it is into a PNG, in the page itself (apps/web/src/lib/screenshot.ts).
+  modern-screenshot: 4.7.0
   # 12.38.1 was published on 2026-11-05, inside pnpm's minimumReleaseAge window. Don't exclude it; move up once it's old enough.
   pg-boss: 12.38.0
   # 4.x is newer than this drizzle-orm release, which was only tested against 3.x.
