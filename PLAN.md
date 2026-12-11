@@ -2605,7 +2605,8 @@ puts right the docs it makes untrue, and stops for my review.
 
   **What I see** (VS Code's way, for sluis):
 
-  - **Settings, Updates** has the mode, as VS Code's `update.mode`: *automatically* (the default:
+  - **Settings, About** has the mode, as Look for new versions (VS Code's `update.mode`; there was a
+    Settings, Updates for it until 2026-12-11): *automatically* (the default:
     a look at start and every 6 hours, the download in the background), *at start only*, and
     *only when I ask* (no request at all until I press Check for updates). VS Code's fourth,
     `none`, is for companies that update for their people. The shell keeps the mode in a file of
@@ -2779,11 +2780,12 @@ puts right the docs it makes untrue, and stops for my review.
     `sluis:update` event with zod, and keeps one state for the whole page (`lib/updates.ts`); in
     a browser there's no `invoke`, and nothing about updates shows. **The top bar**: Restart to
     update once a version is ready (Restarting… after the click), and for a `.deb` or `.rpm` "sluis
-    0.57.0 is out", which opens About; nothing otherwise. **Settings, Updates**, listed in the
-    app's window only: the three modes, with what each does, and for a `.deb` or `.rpm` that apt
-    or dnf installs; a copy that doesn't update itself says why instead. **About**: what's going on
-    in a sentence (looking, downloading and how far, ready, out, or why the last look failed;
-    no network not in red), Check for updates, or Restart to update once a version is ready.
+    0.57.0 is out", which opens About; nothing otherwise. **About**, in the app's window: what's
+    going on in a sentence (looking, downloading and how far, ready, out, or why the last look
+    failed; no network not in red), Check for updates, or Restart to update once a version is
+    ready; below it **Look for new versions**, the three modes with what each does, and for a
+    `.deb` or `.rpm` that apt or dnf installs; a copy that doesn't update itself says why and
+    offers neither. (Until 2026-12-11 the modes had a section of their own, Settings, Updates.)
     **The command menu**: an Updates group with Check for updates (it opens About, which says how
     it goes), Restart to update once a version is ready, and What's new, which is also in a
     browser. **What's new**: `CHANGELOG.md` at the root, an entry per version under `## 0.57.0`

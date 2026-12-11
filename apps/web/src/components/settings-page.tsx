@@ -15,17 +15,16 @@
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
- * - Updates: when sluis looks for a new version (update-settings.tsx; M27, step 9d). Listed only
- *   in the app's own window, whose shell does the updating (lib/updates.ts).
  * - About: which version of sluis this page is: the release, its commit and when it was built
- *   (vite.config.ts); in the app's window also how updates are going, Check for updates and
- *   Restart to update.
+ *   (vite.config.ts); in the app's own window, whose shell does the updating, also how updates
+ *   are going, Check for updates, Restart to update, and when sluis looks for a new version
+ *   (update-settings.tsx; M27, step 9d).
  * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
  *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
  */
 import { Link, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, CircleFadingArrowUp, Info, Plug, RotateCcw, Shuffle, Timer, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, Plug, RotateCcw, Shuffle, Timer, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -33,16 +32,15 @@ import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
-import { UpdateSettings, UpdateStatus } from "@/components/update-settings";
+import { AboutUpdates } from "@/components/update-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DAY_COUNT_LABELS, usePlanDays } from "@/lib/plan-settings";
 import { dateTime } from "@/lib/format";
 import { useResetStatus } from "@/lib/queries";
-import { useUpdates } from "@/lib/updates";
 
 /** The sections, in the order of the list. The first shows when the address names none. */
-export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "updates", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "about", "reset"] as const;
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 const SECTIONS: Record<SettingsSection, { label: string; icon: LucideIcon; title: string; description?: string; content: () => ReactNode }> = {
@@ -88,13 +86,6 @@ const SECTIONS: Record<SettingsSection, { label: string; icon: LucideIcon; title
     description: "What the worker does on its own, and when. Every job only reads from Jira and Azure DevOps: none of them changes anything there.",
     content: () => <JobSettings />,
   },
-  updates: {
-    label: "Updates",
-    icon: CircleFadingArrowUp,
-    title: "Updates",
-    description: "When sluis looks for a new version. It downloads one in the background and checks that it's sluis's own; restarting to update is always your click.",
-    content: () => <UpdateSettings />,
-  },
   about: { label: "About", icon: Info, title: "About sluis", content: () => <About /> },
   reset: {
     label: "Reset",
@@ -111,9 +102,7 @@ export function SettingsPage() {
   const section = SECTIONS[current];
   // Only the desktop app answers the reset route; elsewhere the section isn't listed, though its address still says why.
   const resetOffered = useResetStatus().isSuccess;
-  // Only the app's own window has a shell that updates it.
-  const updatesOffered = useUpdates() !== undefined;
-  const listed = SETTINGS_SECTIONS.filter((key) => (key !== "reset" || resetOffered || current === "reset") && (key !== "updates" || updatesOffered || current === "updates"));
+  const listed = SETTINGS_SECTIONS.filter((key) => key !== "reset" || resetOffered || current === "reset");
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
@@ -232,7 +221,7 @@ function About() {
         <dt className="text-muted-foreground">Built</dt>
         <dd>{dateTime(builtAt)}</dd>
       </dl>
-      <UpdateStatus />
+      <AboutUpdates />
     </div>
   );
 }
