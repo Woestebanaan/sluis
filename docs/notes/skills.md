@@ -5,9 +5,10 @@ TanStack AI ships for it, and what a prototype on the scripted model showed. Rea
 2026-12-11, with `@tanstack/ai` 1.13.1. Nothing of this is built: it's the research for a
 decision.
 
-The last section, "With files", holds what I asked for after reading it. It replaces where the
-skills are kept (a folder, not the database) and adds files for the agent; what was measured
-stands.
+The last three sections hold what I asked for after reading it: "With files" replaces where
+the skills are kept (a folder, not the database) and adds files for the agent, "Handing a task
+to another harness" asks whether a skill can start Qwen Code or Claude Code, and "On the
+Settings page" says where all of it goes on the page M28 built. What was measured stands.
 
 ## What a skill is
 
@@ -159,8 +160,9 @@ What the code says:
   Settings allows and does the reading and writing. `apps/agent` and `packages/tools` then
   still import no `node:fs`, which a new dependency rule can hold. The skills come over the same
   routes: a `SkillSource` of two calls, as above.
-- **`app_settings` is a key with JSON** (`packages/db/src/schema.ts`): the working folder and
-  its access need no table and no migration.
+- **A setting is a line of `settings.jsonc`, declared once in a list** (`PLAN.md` M28, merged
+  into this branch on 2026-12-11; before it this said `app_settings`): the working folder and
+  its access need no table and no migration. "On the Settings page" below has where they go.
 - **The shell has no folder dialog**: Tauri, the updater and notifications
   (`src-tauri/Cargo.toml`). An explorer the public port serves can choose the folder too, and
   works under `pnpm dev` and Playwright.
@@ -280,3 +282,66 @@ Sources: the two programs' `--help`; <https://qwenlm.github.io/qwen-code-docs/en
 <https://agentclientprotocol.com/protocol/overview.md>;
 <https://agentclientprotocol.com/protocol/v1/file-system.md>; npm's registry for the versions
 and licenses.
+
+## On the Settings page (studied 2026-12-11, after M28 was merged in)
+
+Asked last: how skills fit the new Settings page. Main's M28 (sluis 0.59.0) changed what the
+sections above assumed: every setting that isn't a secret is a line of `settings.jsonc` in the
+data folder, declared once in `packages/core/src/settings-list.ts`, and the page's rows, the
+file's schema, the search and the reset all come from that list. What isn't a setting, Secrets,
+has a section of its own under a line in the page's menu. Nothing is built.
+
+The page already has a place for each part:
+
+| What | Where on the page | How, in M28's terms |
+|---|---|---|
+| The skills themselves | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/`. A table as Secrets has: name, description, what it holds besides `SKILL.md` (scripts, which never run), whether it passes the format's check, who changed it last (me or the agent) and when, with Open, Show folder and Remove. `SETTINGS_SECTIONS` gets `"skills"`; `LIST_SECTIONS` doesn't |
+| Whether the agent uses skills, and which are off | Rows under **AI**, a part "Skills" beside "Chat model" and "Duplicate detection" | `ai.skills.enabled` (a switch) and `ai.skills.off` (a list of names): `controlOf` gives both their control. A skill is switched off in the table, which writes the list, the way a setting names a secret |
+| The working folder | A row under **AI**, a part "Files" | `ai.files.folder`, a text, `restricted`. A text field by itself; a control of its own (`OWN_CONTROLS` in `setting.tsx`) adds Choose |
+| The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`, the nearest one above a file counting. An object is one setting where it's one thing, as the kinds and the boards are. The control is the tree; the file keeps what I set, readable and comparable |
+| A write asks first | A row in the same part | `ai.files.askBeforeWriting`, a switch, on by default, `restricted` |
+| Harnesses, if they come | A part "Harnesses" under AI | `ai.harnesses`, `restricted`: a name to its program and mode |
+
+What M28 already gives it:
+
+- **`restricted` is the lock the access needs.** A restricted line counts only as I said yes to
+  it in the app's window, and my yes is kept in the database, not in the folder
+  (`settings-confirmed`). So a line that widens what the agent may reach, written by an editor,
+  a copied file or a harness sluis started, is held until I say yes on the page ("Use it" or
+  "Put it back"). Today the word means "decides where a token is sent or what an Apply writes"
+  (22 settings); it would also mean "or what the agent may read and write".
+- **Nothing to follow.** The agent's port is handed the settings' values to read
+  (`values()` in `apps/api/src/internal.ts`), so the file routes there read the access at each
+  call and a change counts from the next one. No new `SettingEffect`.
+- **The row's gear, the search, the schema and Changed** come with the declaration: Reset
+  setting, Copy as JSON, Show in settings.jsonc, a result in the search and in the command
+  menu, and the line documented in `settings.schema.json`.
+- **A reset of AI** takes the section's lines (`settingsResetBy`), so the access goes with it;
+  a factory reset removes by name (`emptyFolder`), so `skills/` stays unless it's named there.
+- **A mark in the menu.** Secrets carries how many want looking at (`secretsToMind`). Skills
+  can carry the same for a skill the agent wrote or changed since I looked, and one that
+  doesn't pass the check: the place where what the agent wrote into its own instructions is
+  seen.
+- **The store's watch** is on the data folder but only acts on `settings.jsonc` by name
+  (`packages/settings/src/store.ts`), so writes under `skills/` don't make it read again.
+
+What it asks for that isn't there:
+
+- **Routes.** On the public port: the skills (list, remove, open) and the tree of a folder for
+  the explorer. On the internal port: the skills' list and one skill's text, and the file
+  tools' list, read, search and write. `internal.ts` may not reach `packages/settings`
+  (`internal-port-no-settings-store`), and needn't.
+- **Opening a skill** goes the way Open settings.jsonc does (`apps/desktop/src/open-file.ts`),
+  which today opens only the one file the store names "so nothing a request sends decides what
+  is opened". A skill is opened by a name from the list the api itself read, never by a path
+  from the request.
+- **The data folder is closed for one more reason**: `settings.jsonc` is in it, and M28's rule
+  is that nothing the agent calls can change it or see it (`agent-no-settings-file`). So
+  `ai.files.folder` is refused in the route when it is the data folder, holds it or is inside
+  it, apart from `skills/` (what a value's own check can't say is checked in the route, as M28
+  does for "AI on needs a chat model").
+- **A path is this machine's.** The file is meant to be copied to another machine; a folder's
+  path there doesn't exist. The row says so instead of failing: "This folder isn't on this
+  computer."
+
+The milestone would be M29: M28 is the settings file.
