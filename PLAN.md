@@ -1619,7 +1619,8 @@ Still open:
       answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
-- [ ] M28: settings in a `settings.jsonc` (below; issue #8), on the branch `settings-json`: the
+- [ ] M28: settings in a `settings.jsonc` (below; issue #8), in `main` and released in v0.59.0
+      (2026-12-11; built on the branch `settings-json`, which is merged and gone): the
       list of settings, the file's schema and the store that reads, watches and writes it, and,
       since 2026-12-11, the file in use: sluis reads every setting from it, the window writes
       it, what depends on a setting follows a change while the app runs, a restricted line
@@ -1627,8 +1628,8 @@ Still open:
       M24 kept in the database was dropped, not moved. Settings has a Secrets section, where
       every token and key has a name that a setting names as `${secret:name}`, a search
       over the list of settings, and every setting as a row made from that list, saved as
-      it's changed. Every box below is ticked. Open: my look at it, the built app tried with
-      a real connection, and the branch merged into `main`.
+      it's changed. The page is one list to scroll with Secrets apart in its menu. Every box
+      below is ticked. Open: my look at it, and the built app tried with a real connection.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3095,7 +3096,8 @@ I've moved to the app.
 Proposed in issue #8 on 2026-12-11 ("improve and rewrite the settingspage (and architecture) like
 a settings.json (except the secrets ofcourse) similar to vscode"), and started the same day ("can
 you start a new branch and start implementing it? Think about a good json schema that is
-extensible for future features"). On the branch `settings-json`. **The file is in use** since
+extensible for future features"). Built on the branch `settings-json`, merged into `main` and
+released in v0.59.0 on 2026-12-11. **The file is in use** since
 2026-12-11 ("finish all the other steps"): sluis reads every setting from it, the window writes
 it, and what depends on a setting follows a change while the app runs. What M24 kept in the
 database wasn't moved over ("remove the existing data its ok to lose it (at this stage)").
