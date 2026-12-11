@@ -33,7 +33,7 @@ import {
   type SettingsValues,
   type SettingsView,
 } from "@planner/core";
-import { isKnownPerson, readMappingFound, readModelAccess, readModelEfforts, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
+import { isKnownPerson, readMappingFound, readModelEfforts, readModelKeyFor, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
 import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -206,15 +206,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
   });
 
   /**
-   * A model's saved key, for the address it was saved with and no other: an address I'm only
-   * trying out gets the key I type for it, or none.
+   * A model's saved key, for the address the settings have for that model and no other: any
+   * other address gets the key I type for it, or none. The model's name needn't be set yet,
+   * since the list asked for here is what it's picked from.
    */
-  const savedKeyFor = async (which: "chat" | "embeddings" | undefined, baseUrl: string): Promise<string | undefined> => {
-    if (!which) return undefined;
-    const models = await readModelAccess(db, keys, store.state().values);
-    if (which === "chat") return models.chat?.baseUrl === baseUrl ? models.chatKey : undefined;
-    return models.embeddings?.baseUrl === baseUrl ? models.embeddingsKey : undefined;
-  };
+  const savedKeyFor = async (which: "chat" | "embeddings" | undefined, baseUrl: string): Promise<string | undefined> =>
+    which ? readModelKeyFor(db, keys, store.state().values, which, baseUrl) : undefined;
 
   // A model server's own list, for the page to pick from. Saves nothing; a server that has no list is a 200 with why.
   app.post("/api/settings/ai/models", async (c) => {

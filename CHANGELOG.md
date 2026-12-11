@@ -10,6 +10,9 @@ shown beside it.
 
 ## Unreleased
 
+- **A model server that wants a key shows its models.** With its address and key set but no
+  model picked yet, sluis asked the server for its list without the key, so the row kept saying
+  the server asks for a key. Now the saved key goes along, and you pick the model from the list.
 - **A tool given only its tokens says what it still needs.** With a token saved but no
   organization or project (or, for Jira, no address, email or project), Connections said only
   "Not connected". Now the tool's part and the token's own row say what's missing and where to

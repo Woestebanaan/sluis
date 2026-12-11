@@ -539,6 +539,33 @@ describe("asking a model server for its models", () => {
     expect(without[0]?.authorization).toBeNull();
   });
 
+  it("tries the saved key before the model has a name: the list is what the name is picked from", async () => {
+    // As someone sets a server up that wants a key: the address, then the key, and no name yet.
+    await change({ set: { "ai.chat.address": "https://llm.example.com/v1" } });
+    await saveNamedSecret(db, keys, { name: "chat.key", use: "read", value: "saved-key" }, new Date());
+    const { asked, send: ask } = server();
+    const target = app({ send: ask });
+    const response = await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "chat" });
+    expect(await response.json()).toEqual({ models: ["qwen3.8-27b", "qwen3-embedding-0.6b"] });
+    // Still at that address alone, and only when the page names the key.
+    await list(target, { baseUrl: "https://elsewhere.example.com/v1", savedKey: "chat" });
+    await list(target, { baseUrl: "https://llm.example.com/v1" });
+    await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "embeddings" });
+    expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer saved-key", null, null, null]);
+    // The embeddings model's server the same, with its own key.
+    await change({ set: { "ai.embeddings.address": "https://embed.example.com/v1" } });
+    await saveNamedSecret(db, keys, { name: "embeddings.key", use: "read", value: "embeddings-key" }, new Date());
+    asked.length = 0;
+    await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "embeddings" });
+    await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "chat" });
+    expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer embeddings-key", null]);
+    // No address set: nothing to send a key to.
+    await change({ reset: ["ai.chat.address"] });
+    asked.length = 0;
+    await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "chat" });
+    expect(asked.map((ask) => ask.authorization)).toEqual([null]);
+  });
+
   it("takes the saved key from the secret the setting names", async () => {
     await saveChat();
     await saveNamedSecret(db, keys, { name: "work.llm", use: "read", value: "named-key" }, new Date());

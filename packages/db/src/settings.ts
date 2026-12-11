@@ -325,6 +325,21 @@ export async function readModelAccess(db: Db, keys: SettingsKeys, values: Settin
   };
 }
 
+/**
+ * A model server's saved key, for the settings page asking that server what it has: the key of
+ * the secret the model's setting names, when `baseUrl` is the address the settings have for
+ * that model, and none for any other address. The model's name needn't be set yet: the
+ * server's own list is what the name is picked from, and a server that wants a key gives no
+ * list without it. (`readModelAccess` has a key only for a model with its name, which is what
+ * the jobs use; asked through that, the page never got the list to pick a name from.)
+ */
+export async function readModelKeyFor(db: Db, keys: SettingsKeys, values: SettingsValues, model: "chat" | "embeddings", baseUrl: string): Promise<string | undefined> {
+  const address = values[model === "chat" ? "ai.chat.address" : "ai.embeddings.address"];
+  if (!address || address !== baseUrl) return undefined;
+  const key = (await modelKeys(db, keys, values, [model]))[model];
+  return key && "value" in key ? key.value : undefined;
+}
+
 /** The chat model for the agent, which has no database and no settings file: the api's internal port hands it this. None while AI is off. */
 export async function readAgentModel(db: Db, keys: SettingsKeys, values: SettingsValues): Promise<AgentModel> {
   const ai = aiSettingsOf(values);
