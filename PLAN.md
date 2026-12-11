@@ -3332,13 +3332,15 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
   think of a clever way how to integrate the secrets while keeping them separate"). What VS
   Code does is in `docs/notes/vscode-settings-editor.md`. **Proposed, as still pictures for me
   to look at first** ("create a screenshot of a new UI prototype", 2026-12-11), and not built:
-  - **One page, two stores, said at the top.** A switch with two sides: **Settings** ("Lines in
-    settings.jsonc", with how many I changed) and **Secrets** ("Encrypted in sluis, never in a
-    file", with how many are missing or run out soon, so what's wrong on the other side shows
-    from this one). Secrets is no longer a section among the settings' sections.
+  - **Secrets is in the page's menu, apart from the settings' sections** (my answer to the
+    first pictures, 2026-12-11: "remove the tab bar on top with settings and secrets and put
+    the secrets in the settings menu in the section above about"; the first pictures had a
+    switch at the top between two stores). The menu lists the settings' sections, then under a
+    line what isn't a setting: **Secrets**, About and Reset. Secrets carries a mark there with
+    how many are missing or run out soon, so it shows from any section.
   - **Settings is one list to scroll**, as VS Code's is: the contents beside it (Connections
     with Jira, Azure DevOps and Who I am under it, Mapping, AI, Planning, Notifications,
-    Background jobs; About and Reset under a line, as they aren't settings), a coloured bar
+    Background jobs), a coloured bar
     left of a setting I changed in place of the "Changed" badge, and a gear on each row: Reset
     setting, Copy setting ID, Copy as JSON, Show in settings.jsonc.
   - **A setting that names a secret is a window on Secrets**, not a field: a framed slot marked
@@ -3348,9 +3350,9 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     under the field that it's kept encrypted, never shown again and never written in
     settings.jsonc. So a connection is still set up in one place, and nothing about the row
     suggests the token is a setting's value.
-  - **Secrets is a table**, not rows like the settings': name, opened for, saved when, runs
-    out, used by (each a way back to the setting that names it), Replace and Remove, New
-    secret, and at the top what keeps it apart.
+  - **The Secrets section is a table**, not rows like the settings': name, opened for, saved
+    when, runs out, used by (each a way back to the setting that names it), Replace and
+    Remove, New secret, and at the top what keeps it apart.
 
 ## 20. Questions to ask me along the way
 
