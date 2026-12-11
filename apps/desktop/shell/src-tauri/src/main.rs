@@ -58,11 +58,11 @@ const START_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_TIMEOUT: Duration = Duration::from_secs(75);
 
 /// Tells the page, before it loads, that its top bar is this window's title bar, and on which
-/// system (`SYSTEM`, which `title_bar` fills in). The page then leaves the mark out, keeps room
-/// for the Mac's three buttons or draws the window's own at the bar's right end on Windows and
-/// Linux, and marks the bar as the part that moves the window (apps/web/src/lib/title-bar.ts,
-/// top-bar.tsx, window-buttons.tsx, index.css). It doesn't count on the root element being there
-/// when it runs: where it isn't yet, it waits for it.
+/// system (`SYSTEM`, which `title_bar` fills in). The page then keeps room for the Mac's three
+/// buttons at the bar's left end, or on Windows and Linux draws the app's mark and the window's
+/// own three buttons at the bar's right end, and marks the bar as the part that moves the window
+/// (apps/web/src/lib/title-bar.ts, top-bar.tsx, window-buttons.tsx, index.css). It doesn't count
+/// on the root element being there when it runs: where it isn't yet, it waits for it.
 const TITLE_BAR: &str = r#"(function () {
   const mark = () => { document.documentElement.dataset.titleBar = "SYSTEM"; };
   if (document.documentElement) return mark();
@@ -321,9 +321,10 @@ fn open_when_ready(app: AppHandle, key: String) {
     let builder = WebviewWindowBuilder::new(&app, "main", WebviewUrl::External(url)).title("sluis").inner_size(1280.0, 820.0);
     // The page's top bar is the title bar. On a Mac the window's own lies over it with no title in
     // it. On Windows and Linux the window has none at all, and the page draws the window's three
-    // buttons in its top bar; Tauri gives a window without decorations edges to resize it by. On
-    // Windows the shadow is what keeps it looking like a window: the system's shadow, and rounded
-    // corners on Windows 11. Linux has no shadow to ask for.
+    // buttons in its top bar, with the app's mark beside them; Tauri gives a window without
+    // decorations edges to resize it by. On Windows the shadow is what keeps it looking like a
+    // window: the system's shadow, and rounded corners on Windows 11. Linux has no shadow to ask
+    // for.
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(TitleBarStyle::Overlay)

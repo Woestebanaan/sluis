@@ -10,6 +10,9 @@ shown beside it.
 
 ## Unreleased
 
+- **The app's mark is in the window's title bar** on Windows and Linux, at the bar's right end
+  beside the window's buttons.
+
 ## 0.57.0 — 2026-12-10
 
 - **sluis is a desktop app** for the Mac, Windows and Linux: one window, everything on your computer,

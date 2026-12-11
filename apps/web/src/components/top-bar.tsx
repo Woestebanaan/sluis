@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CommandMenu } from "@/components/command-menu";
 import { NavHistory } from "@/components/nav-history";
 import { UpdateButton } from "@/components/update-button";
-import { WindowButtons } from "@/components/window-buttons";
+import { TitleBarMark, WindowButtons } from "@/components/window-buttons";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -59,14 +59,16 @@ function SyncStatus() {
  * The app's mark, the command menu's search field in the middle (command-menu.tsx: items,
  * views, New item and the agent), and Sync now; before it, in the app's own window, Restart to
  * update once a new version is downloaded (update-button.tsx), and after it, in that window on
- * Windows and Linux, the window's own buttons. Beside the search field, the two arrows back and
- * forward through the trail behind (nav-history.tsx), as VS Code's command center has them. The
- * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above it.
- * The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
+ * Windows and Linux, the mark and the window's own buttons. Beside the search field, the two
+ * arrows back and forward through the trail behind (nav-history.tsx), as VS Code's command center
+ * has them. The views and the activity are also in the menu on the left (nav-menu.tsx), and the
+ * mark sits above it. The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds
+ * water back.
  *
  * In the desktop app's window the bar is the window's title bar (lib/title-bar.ts), and the mark
- * isn't drawn. On a Mac the window's three buttons sit where the mark was; on Windows and Linux
- * the bar draws its own at its right end (window-buttons.tsx).
+ * isn't drawn at the bar's left end. On a Mac the window's three buttons sit where the mark was;
+ * on Windows and Linux the bar draws the mark and its own three buttons at its right end
+ * (window-buttons.tsx).
  * Dragging the bar anywhere but on the search field or a button moves the window (the shell's
  * own script reads the attribute; double-clicking it zooms or maximizes the window, as a title
  * bar does).
@@ -106,10 +108,11 @@ export function TopBar() {
         <NavHistory />
         <CommandMenu />
       </div>
-      {/* One row at every width: Update, Sync now and the window's buttons at the bar's end. */}
+      {/* One row at every width: Update, Sync now, the mark and the window's buttons at the bar's end. */}
       <div className={cn("flex shrink-0 items-center justify-end gap-1", buttons && "self-stretch")}>
         <UpdateButton />
         <SyncStatus />
+        <TitleBarMark />
         <WindowButtons />
       </div>
     </header>
