@@ -5,9 +5,10 @@
  * loads; nothing else sets it, and a browser never has it. The sizes are in index.css.
  *
  * On a Mac the window's three buttons are the system's, over the bar's left end. On Windows and
- * Linux they are the page's (components/window-buttons.tsx), and they ask the shell to minimize,
- * maximize and close the window (lib/shell.ts), which the shell allows there alone
- * (capabilities/window-buttons.json).
+ * Linux they are the page's, at the bar's right end, and they ask the shell to minimize, maximize
+ * and close the window (lib/shell.ts), which the shell allows there alone
+ * (capabilities/window-buttons.json); the app's icon is the page's too, at the bar's left end
+ * (components/window-buttons.tsx).
  */
 import { z } from "zod";
 import { shellInvoke } from "./shell";

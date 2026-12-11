@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CommandMenu } from "@/components/command-menu";
 import { NavHistory } from "@/components/nav-history";
 import { UpdateButton } from "@/components/update-button";
-import { WindowButtons } from "@/components/window-buttons";
+import { TitleBarMark, WindowButtons } from "@/components/window-buttons";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -61,12 +61,13 @@ function SyncStatus() {
  * update once a new version is downloaded (update-button.tsx), and after it, in that window on
  * Windows and Linux, the window's own buttons. Beside the search field, the two arrows back and
  * forward through the trail behind (nav-history.tsx), as VS Code's command center has them. The
- * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above it.
- * The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
+ * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above
+ * it. The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
  *
- * In the desktop app's window the bar is the window's title bar (lib/title-bar.ts), and the mark
- * isn't drawn. On a Mac the window's three buttons sit where the mark was; on Windows and Linux
- * the bar draws its own at its right end (window-buttons.tsx).
+ * In the desktop app's window the bar is the window's title bar (lib/title-bar.ts), and the
+ * browser's mark link isn't there. On a Mac the window's three buttons sit where it was; on
+ * Windows and Linux the bar draws the app's icon at its left end and its own three buttons at
+ * its right end (window-buttons.tsx).
  * Dragging the bar anywhere but on the search field or a button moves the window (the shell's
  * own script reads the attribute; double-clicking it zooms or maximizes the window, as a title
  * bar does).
@@ -89,8 +90,10 @@ export function TopBar() {
         // Room for the window's three buttons, which the shell places (main.rs): they end 73 points from the left.
         <div data-slot="window-buttons" aria-hidden className="h-full w-19 shrink-0" />
       ) : buttons ? (
-        // The first column, empty, so the middle column keeps the middle; it moves the window like the rest of the bar.
-        <div aria-hidden className="shrink-0" />
+        // The app's icon at the bar's left end, where Windows' own title bar has it; the column's
+        // rest stays empty, so the middle column keeps the middle. A click on it does nothing, and
+        // a drag moves the window like the rest of the bar.
+        <TitleBarMark />
       ) : (
         <Link
           to="/"
