@@ -786,7 +786,7 @@ Actions signs with it. Don't make another one: the steps below are what to do ag
    the first published release (step 18), or by hand: **Actions**, **apt and dnf repositories**, **Run workflow**. Pages
    serves a public repository on GitHub's free plan.
    Pages' environment, `github-pages`, lets only `main` deploy at first, and a published release's run is on its
-   tag, so it would build the repositories and then be refused. Let the version tags deploy too: **Settings**,
+   tag, so it would build the repositories and then be refused. Let the version tags deploy too (done 2026-12-11): **Settings**,
    **Environments**, **github-pages**, **Deployment branches and tags**, **Add deployment branch or tag rule**,
    type **Tag**, `v*`. Or from the clone:
    `gh api -X POST repos/Woestebanaan/sluis/environments/github-pages/deployment-branch-policies -f name='v*' -f type=tag`

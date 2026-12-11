@@ -2846,8 +2846,10 @@ puts right the docs it makes untrue, and stops for my review.
     was made on 2026-12-11, with OpenPGP.js as GnuPG wasn't on the Mac: its public half in
     `apps/desktop/shell/linux/repository.asc`, its private half in Actions' secrets, and Pages
     on, with Actions as its source. The new repository is public.
-    Open, mine: the repository key's copy kept apart; a tag rule `v*` on Pages' environment, so a
-    published release's run may deploy (README step 17.5); deleting `sluis-old`; and taking the
+    Pages' environment lets the version tags deploy (`v*`, README step 17.5), and v0.57.0, the
+    first release of the new repository, was published on 2026-12-11 with all three systems in
+    its `latest.json` and its `.deb` and `.rpm` in the apt and dnf repositories.
+    Open, mine: the repository key's copy kept apart; deleting `sluis-old`; and taking the
     cluster's runner set for sluis out of the cluster's repository.
   - [ ] **9f. Tried on each system**: a version installed, the next one published to a place for
     trying, the update taken, the data whole, What's new shown. Mine to look at.
