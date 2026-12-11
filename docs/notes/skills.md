@@ -138,8 +138,8 @@ hold before it's cut.
 
 Asked after the above: the skills in a fixed folder the agent can read and write; a working
 folder I choose, where the agent gets the access I give it; and something like a file explorer
-to give it, per file and folder, to read or to read and write. Nothing is built, and the hard
-rules are as they were: this is what was checked for it, and what's proposed.
+to give it, per file and folder, to read or to read and write. Nothing is built. This is what
+was checked for it and what was proposed; what was decided of it is at the section's end.
 
 What the code says:
 
@@ -208,9 +208,10 @@ The shape proposed:
   the rest of the data folder; it runs no command; and the agent can't change what it may
   reach.
 
-Mine to decide: the two rules' wording; whether a write asks first; whether `/agent/mcp` gets
-the file tools (proposed: no); how many model calls a question gets; and whether the working
-folder waits for the Mac App Store's shape to be tried.
+Decided 2026-12-11, my yes to all three: the two rules' wording, now in `CLAUDE.md`; a write
+asks first unless I switch that off; and the plan, `PLAN.md` M29. Still mine to confirm there:
+whether `/agent/mcp` gets the file tools (proposed: no), how many model calls a question
+gets, and whether the working folder waits for the Mac App Store's shape to be tried.
 
 ## Handing a task to another harness (asked 2026-12-11)
 
@@ -274,9 +275,10 @@ What it means:
 - **Not in the Mac App Store's shape**: a child of a sandboxed app is sandboxed too, away from
   the harness's own sign-in and from my repositories. Untried, like the working folder there.
 
-Mine to decide: whether sluis may start a program at all, and with it a sentence for rule 1
-and a rule 9; whether a non-open program I installed may be called; which modes a harness may
-run in; and whether this waits until skills and files are in.
+Decided 2026-12-11: this waits until skills and files are in, as a milestone of its own
+(`PLAN.md` M29, "Not in M29"). Mine to decide then: whether sluis may start a program at all,
+and with it a sentence for rule 1 and a rule 9; whether a non-open program I installed may be
+called; and which modes a harness may run in.
 
 Sources: the two programs' `--help`; <https://qwenlm.github.io/qwen-code-docs/en/users/features/headless>;
 <https://agentclientprotocol.com/protocol/overview.md>;
@@ -344,4 +346,4 @@ What it asks for that isn't there:
   path there doesn't exist. The row says so instead of failing: "This folder isn't on this
   computer."
 
-The milestone would be M29: M28 is the settings file.
+The milestone is M29 (`PLAN.md`): M28 is the settings file.

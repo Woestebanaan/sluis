@@ -45,10 +45,12 @@ Jira Server/Data Center, writing anything without a human click.
 
 1. Jira and Azure DevOps stay the source of truth.
 2. Only I change them, through an explicit action in the app's own window. Nothing writes in the background.
-3. The agent drafts and never writes. Drafts live locally until I apply or discard them.
-4. The setup enforces this: the agent has no tokens and no network route to anything that writes.
+3. The agent drafts and never writes to Jira or Azure DevOps. Drafts live locally until I apply or discard them.
+4. The setup enforces this: the agent has no tokens and no network route to anything that writes to them.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
+6. The agent reads and writes files only in its skills folder and where I gave it access in the
+   app's own window, and runs no command (decided 2026-12-11; M29, not built yet).
 
 ## 3. Architecture
 
@@ -1629,6 +1631,12 @@ Still open:
       over the list of settings, and every setting as a row made from that list, saved as
       it's changed. Every box below is ticked. Open: my look at it, the built app tried with
       a real connection, and the branch merged into `main`.
+- [ ] M29: skills, and files for the agent (below), asked and planned 2026-12-11 on the branch
+      `skills`; nothing built. Skills (`SKILL.md`) in a fixed folder the agent reads and
+      writes, a working folder where it reaches what I gave it in an explorer on the settings
+      page, and a write that waits for my click. Hard rule 3 reads "never writes to Jira or
+      Azure DevOps" and rule 8 bounds the files, both since that day. First box: whether the
+      model uses a skill at all, measured against the real model.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3377,6 +3385,146 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     the secret's own row. New secret, beside the title, opens the form in a dialog. At the top
     is what keeps secrets apart. The table's last column stays in sight when the window is
     narrower than the table.
+
+### M29. Skills, and files for the agent
+Asked on 2026-12-11, on the branch `skills`: "do research how sluis can support skills", then,
+of what the research proposed (skills kept in the database, as text only): "I think the rules
+need to change when using skills to make them useful. I think the skills need be saved in a
+fixed folder and the sluis agent should have read and write access to it. Then there should
+also be a configurable working path where the agent should have configurable access to. There
+should be something like a file explorer to allow the agent to access to specific files and
+folders (read/write)", and "study how you could integrate skills into the new settings page".
+What was read, tried and measured for it is in `docs/notes/skills.md`. **Planned; nothing is
+built.**
+
+What it's for: the agent takes Agent Skills, the open format (a folder with a `SKILL.md`: a
+name and a description the model always sees, and a body it reads when a task fits). They're
+in one folder of sluis's own, which the agent can read and write, so it can use a skill's
+other files and write or improve a skill. Beside that it gets a working folder of mine, where
+it reads and writes only what I gave it.
+
+**The rules, decided 2026-12-11** (my yes to the wording that day; `CLAUDE.md`):
+
+- Hard rule 3's first sentence is "The agent drafts and never writes to Jira or Azure DevOps".
+  Its body didn't change, and no rule in `.dependency-cruiser.cjs` is loosened.
+- Hard rule 8 is new: the agent reads and writes files only in its skills folder and where I
+  gave it access on the settings page, in the app's own window; never the rest of the data
+  folder; it runs no command; and it can't change what it may reach.
+- **A write waits for my click**, unless I switched that off: the agent proposes a file's new
+  text, the panel shows it, and it's written when I say so. What the agent changes I see
+  first, for files as for work items.
+
+What holds rule 8:
+
+- **The data folder is closed, apart from `skills/`.** It holds the database, the two keys
+  that seal the tokens (`settings.key`, `write.key`) and `settings.jsonc`; the copy kept before
+  an update (`data-before-<version>`, beside the folder) holds them again. A file tool that
+  reached the keys would give the agent a write token (rules 3 and 7), and one that reached
+  `settings.jsonc` would break M28's rule that nothing the agent calls can see or change it. So
+  no path in them is ever read or written, whatever the settings say; a working folder that is
+  the data folder, holds it or is inside it is refused where it's set; and a path is checked
+  after its links are followed.
+- **The file work is the api's, behind the internal port**, like every other tool's. The tools
+  in `packages/tools` call it; the api checks each path against the settings in use and does
+  the reading and writing. `apps/agent` and `packages/tools` import no `node:fs`, which a new
+  dependency rule holds. The model never sees a path of the disk: the two places have names,
+  `skills/…` and `files/…`.
+- **What the agent may reach is three `restricted` settings** (M28): a line changed outside the
+  app's window (an editor, a file copied in, any program) is held until I say yes on the page,
+  and my yes is in the database, not in the folder. `restricted` then also means "or what the
+  agent may read and write".
+- **No command runs.** A skill's scripts are files to read. There's no tool that starts a
+  program, and none may be added under this milestone.
+
+**Where it is on the Settings page** (M28's page):
+
+| What | Where | How |
+|---|---|---|
+| The skills | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/<name>/`. A table: name, description, what it holds besides `SKILL.md`, whether it passes the format's check, who changed it last (me or the agent) and when; Open, Show folder, Remove, and on or off |
+| Skills on, and which are off | Rows under AI, a part "Skills" | `ai.skills.enabled` (a switch, on) and `ai.skills.off` (a list of names, which the table's switch writes) |
+| The working folder | A row under AI, a part "Files" | `ai.files.folder`, `restricted`; not set to start with, so the agent has no files of mine until I choose |
+| The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`; the nearest one above a file counts, and nothing set is no access. The control is the folder as a tree, each row one of no access, read, or read and write |
+| A write waits for my click | A row in the same part | `ai.files.askBeforeWriting`, a switch, on, `restricted` |
+
+The menu's Skills carries a mark, as Secrets does, for what wants looking at: a skill the
+agent wrote or changed since I looked, and one that doesn't pass the check. Which those are is
+kept in the database (a row of `app_settings`, as `settings-confirmed` is), so there's no new
+table and no migration.
+
+**Taken as proposed, for me to confirm:**
+
+- `/agent/mcp` offers neither the file tools nor the skills to other clients.
+- Text files only, as UTF-8. The file tools list, read, search and write (a new file, a file's
+  whole text, or one passage replaced). They don't delete, rename or move.
+- A reset of AI takes the `ai.*` lines, and so the working folder and its access, and leaves
+  the skills. A factory reset removes `skills/` with the rest: a first start has none.
+- The package: `@tanstack/ai-skills` 1.0.7 (MIT, one package), its parts wired sluis's way
+  (the note's B) and not its `withSkills` middleware: the catalog is written by `prompt.ts`
+  before the date line, so the cached start of a request only changes when a skill does, and
+  the tool that loads a skill is in the tool list, so the last step drops it with the others.
+- The Improve button and the title suggestion (`writing.ts`) take no skill.
+
+Budgets, to set when measured: the catalog at most 2,000 tokens, cut with a note in Skills
+when it's more; one read at most 20,000 characters, with a line to read on from; one listing
+at most 200 entries; one search at most 50 matches. The context is 64,000 tokens, and a
+request is about 10,000 before any of this.
+
+- [ ] **Does the model use a skill?** First, before anything on the page: eval cases in
+  `evals/agent` with three or four made-up skills, on the package's `withSkills` as it is
+  (before `answerOnLastStep`, or the last call gets the tool back), in `evals/agent/run.ts`
+  alone. Run with `pnpm eval:agent` against the real model: it loads the skill that fits,
+  loads none for a question that needs none, and the other cases pass as often as before
+  (`docs/notes/agent-evals.md`). The package is added here, with `pnpm license:check`. If the
+  model doesn't use them, the rest waits, and this box says what was seen.
+- [ ] **The skills folder, and the agent reading it**: `skills/` in the data folder
+  (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an
+  update. The api reads it and checks each skill with the package's `parseSkill` and
+  `validateSkill`; the internal port gives the list and one skill's text; the agent writes the
+  catalog into its prompt, sorted by name, and loads a skill once a conversation (what's
+  loaded is read from the conversation, since the package remembers it per call only). The
+  panel says the step in words. `evals/agent/run.ts` gets the same.
+- [ ] **A skill I name myself**: `/name` in the message box hands the agent that skill without
+  a model call spent on loading it, the way the note on what's on screen travels.
+- [ ] **The five settings** in `packages/core/src/settings-list.ts`, with their checks and
+  sentences; the route's check on the working folder; `docs/settings.schema.json` follows.
+- [ ] **Settings › Skills**: the section, its table and its mark; the public port's routes
+  (list, remove, open). Open goes the way Open settings.jsonc does
+  (`apps/desktop/src/open-file.ts`), by a name from the list the api read, never by a path
+  from the request.
+- [ ] **The file tools**: `list_files`, `read_file`, `search_files` and `write_file`, and the
+  internal port's routes under them. One check decides every path (the two places, the access
+  in use, the data folder closed, links followed first), with its own tests: `..`, a link out
+  of the folder, a link into the data folder, a path that is the folder's own copy. A refusal
+  says in words what the agent may reach instead.
+- [ ] **A write waits for my click**: TanStack AI's `needsApproval` on `write_file` while
+  `ai.files.askBeforeWriting` is on; the panel shows the file and what changes, with Write and
+  Don't write. To try: a turn whose page went away while it waits (`turns.ts`); it waits or
+  ends, and never writes.
+- [ ] **The explorer**: the control of `ai.files.access`, and Choose for `ai.files.folder`. The
+  public port lists a folder's entries by name, and nothing of what's in a file. The shell
+  has no folder dialog, so the page's own tree chooses the folder too.
+- [ ] **How many model calls a question gets**: six today, and list, read, read, write is
+  four. Measured with the eval cases, then set.
+- [ ] **The rule and the words**: the dependency rule that keeps `node:fs` out of `apps/agent`
+  and `packages/tools`; the places that quote rule 3 as it read (`.dependency-cruiser.cjs`'s
+  comments, README step 12, `docs/runbook.md`, `apps/agent/src/app.ts` and `index.ts`,
+  `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's steps for
+  a first skill and a working folder.
+- [ ] **Tried**: the browser tests on a folder of skills and a working folder made for them;
+  my look at the page; and on a Mac, the working folder in the Mac App Store's shape, which is
+  sandboxed: a folder outside its container needs the system's own folder dialog, and whether
+  the backend can then read it isn't known.
+
+**Not in M29:**
+
+- **Handing a task to another harness** (Qwen Code, Claude Code; asked 2026-12-11: "there
+  should also be skills that sluis should have to delegate specific tasks to other harnesses
+  like qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
+  (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its
+  own after this one (my yes, 2026-12-11): a harness is a program with my rights and its own
+  shell, the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it
+  asks for a sentence in rule 1 and a rule of its own first.
+- Running a skill's scripts, and files that aren't text (PDF, Office).
 
 ## 20. Questions to ask me along the way
 
