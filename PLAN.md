@@ -1132,20 +1132,41 @@ about it, by its own name ("Improve the description of SHOP-14", "Draft the stor
 needs"), chosen by its kind, whether it's done and whether it has a description; without one, a
 question for the page that's open before the general ones.
 
-Enter sends (Shift+Enter is a new line). "Earlier conversations" is a speech bubble, not the
-activity's clock.
+Enter sends (Shift+Enter is a new line), or queues while the agent still answers. "Earlier
+conversations" is a speech bubble, not the activity's clock.
+
+A message sent while the agent still answers waits in a queue (`lib/agent-queue.ts`,
+`components/agent-queue.tsx`): Enter, or the arrow that's beside Stop while there are words in the
+box, puts it in a list above the message box, and the agent gets the queued messages one at a
+time, in order, each once the answer before it is done. Each has a pencil, which opens it to
+change where it stands (Enter saves, Escape leaves it as it was; the queue waits at a message
+that's open, so the order stays), and an × that discards it. A queued message carries what was on
+screen when I wrote it, while that's shared. After Stop, or an answer that failed, the queue waits
+for me ("Queued, not sent"): Send now lets it go on, and so does sending anything else, which goes
+behind what waits. The command menu's question queues the same way. The queue is this window's and
+isn't stored: a reload, a new conversation or another one opened drops it. It's the app's own, not
+TanStack AI's send queue, which drops what's queued on Stop and on an error and can't change a
+queued message.
+
+A message I sent has a pencil at its left, there when I point at the message or reach it with Tab,
+while the agent is free. It opens the message where it stands, and Send (or Enter) starts the
+conversation again from it: the messages from it on are replaced by the new words and their
+answer, and it keeps what it said was on screen. The earlier answers aren't kept (there are no
+branches): the save after the new answer replaces the stored conversation, as after any answer.
+Drafts the agent made in what's replaced stay in their items, which the editor says.
 
 `/clear` in the message box starts a new conversation, as the New conversation button does, and
 the cursor stays in the box. It's the app's own (`lib/agent-commands.ts`): the model never sees
 it, and it's only `/clear` by itself, in any case. It also works from the command menu's "Ask the
-agent". While the agent answers it does nothing, like the button, and in an empty conversation it
-only empties the box.
+agent". While the agent answers it does nothing, like the button (it stays in the box, and isn't
+queued), and in an empty conversation it only empties the box.
 
 Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
 the agent is done answering, and every window shows the same one: each save or
 delete is announced (`chats.changed` on `/api/events`), a device takes a newer save of the
 conversation it shows, follows to another one saved after anything it had seen (not while it's
-answering or there are words in its message box, and not back to one I just left by starting or
+answering or there are words of mine in it that aren't sent (the message box, the queue, a
+message open to change), and not back to one I just left by starting or
 opening another, whose save came in meanwhile), starts a new one when its conversation is
 deleted elsewhere, and after a reload opens the one used last on any device. It lists earlier ones under "Earlier conversations", each with an × that deletes it, and "Delete
 all conversations", which asks once more in the menu first. Sharing

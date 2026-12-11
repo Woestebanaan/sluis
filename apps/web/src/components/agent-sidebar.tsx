@@ -17,13 +17,18 @@
  * "/clear" in the message box starts a new conversation, as the button does; the model never
  * sees it (lib/agent-commands.ts).
  *
+ * A message sent while the agent still answers waits in a queue above the message box
+ * (lib/agent-queue.ts, agent-queue.tsx), where I can change or discard it; the agent gets them
+ * one at a time. A message I sent has a pencil: changed there and sent, the conversation starts
+ * again from it, and what came after it goes.
+ *
  * The agent drafts and never writes: its drafts wait in each item's details for me.
  *
  * This file is the shell: the sidebar, its header and history, the conversation and the message
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
- * and the steps a tool call shows as in agent-steps.tsx.
+ * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { QueryTextError, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { QueryTextError, screenContextSchema, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +37,7 @@ import { ArrowUp, Bot, Check, Loader2, MessageSquareMore, Square, SquarePen, Tra
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AssistantMessage, ShareScreenButton, UserMessage } from "@/components/agent-messages";
+import { QueuedMessages } from "@/components/agent-queue";
 import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
 import { Button } from "@/components/ui/button";
@@ -41,6 +47,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agentCommand } from "@/lib/agent-commands";
 import { agentExamples } from "@/lib/agent-examples";
 import { errorText, fresh, fromStored, startingConversation, THREAD_KEY, useSavedConversation, type Conversation } from "@/lib/agent-conversations";
+import { messageContent, nextToSend, withText, without, type QueuedMessage } from "@/lib/agent-queue";
 import { stopAgentTurn } from "@/lib/agent-writing";
 import { api, ApiError } from "@/lib/api";
 import { useAskAgent } from "@/lib/ask-agent";
@@ -67,6 +74,8 @@ const showViewDef = toolDefinition({
 // ---------------------------------------------------------------------------
 
 const OPEN_KEY = "planner.chat.open";
+/** How a queued message's id starts, which tells it from a message that was sent. */
+const QUEUED = "queued-";
 const SHARE_KEY = "planner.chat.shareScreen";
 const WIDTHS: SidebarWidths = { key: "planner.chat.width", usual: 400, min: 320, max: 720 };
 
@@ -86,8 +95,9 @@ const WIDTHS: SidebarWidths = { key: "planner.chat.width", usual: 400, min: 320,
  *
  * When another window saves a conversation after anything this one has seen, this one
  * follows it there (the api announces each save, and the history list refreshes). Not while
- * it's answering or there are words in its message box (`onHold`): it follows once they're
- * done. Nor to what I left by starting or opening another one here: a save from before that, or
+ * it's answering or there are words of mine in it that aren't sent (`onHold`: the message box,
+ * the queue, a message open to change): it follows once they're done. Nor to what I left by
+ * starting or opening another one here: a save from before that, or
  * one that was on its way (`onSaving`), is this window's to know already. Changes to the conversation on screen come in through ChatConversation.
  */
 function useAgentConversation() {
@@ -346,7 +356,7 @@ function ChatConversation({
   onOpen: (id: string) => void;
   /** Whether the agent is answering, for the collapsed strip. */
   onBusyChange: (busy: boolean) => void;
-  /** Whether to stay on this conversation for now: it's answering, or there are words in the message box. */
+  /** Whether to stay on this conversation for now: it's answering, or there are words of mine in it that aren't sent (the message box, the queue, a message open to change). */
   onHold: (hold: boolean) => void;
   /** A save that's on its way: it ends with the stored copy's time, or null when it failed. It may outlive this conversation on screen. */
   onSaving: (save: Promise<string | null>) => void;
@@ -373,6 +383,14 @@ function ChatConversation({
     return agentExamples(shared ? { item, page: screen?.page, duplicates: meta?.duplicates } : {});
   }, [shared, about, aboutId, screen?.page, meta?.duplicates]);
   const [input, setInput] = useState("");
+  // What I sent while the agent was still answering, in order (lib/agent-queue.ts).
+  const [queue, setQueue] = useState<QueuedMessage[]>([]);
+  const queued = useRef(0);
+  // The message that's open to change: one of the queue's, or one I sent.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // Stop holds the queue, and so does an answer that failed (`error`), until I send something: `sentPast` is the failure I sent past.
+  const [stopped, setStopped] = useState(false);
+  const [sentPast, setSentPast] = useState<Error>();
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -411,18 +429,42 @@ function ChatConversation({
     onFinish: () => void refresh(),
   });
   // Stop tells the agent: a turn goes on when its page goes away, so closing the stream alone wouldn't stop it.
+  // What's queued stays, and waits for me.
   const stop = useCallback(() => {
     stopAgentTurn(threadId);
     stopReading();
+    setStopped(true);
   }, [threadId, stopReading]);
+  /** To the agent now. A message of mine that was open to change is closed: the conversation goes on from here. */
+  const start = useCallback(
+    (text: string, screen?: ScreenContext | null) => {
+      setEditingId((id) => (id?.startsWith(QUEUED) ? id : null));
+      void sendMessage(messageContent(text, screen));
+    },
+    [sendMessage],
+  );
+
+  const editingQueued = queue.some((message) => message.id === editingId) ? editingId : null;
+  const held = stopped || (error !== undefined && error !== sentPast);
+  const next = nextToSend(queue, { answering: isLoading, held, editing: editingQueued });
+  // The queue goes on by itself: its first message, once the answer before it is done.
+  useEffect(() => {
+    if (!next) return;
+    setQueue((queue) => without(queue, next.id));
+    start(next.text, next.screen);
+  }, [next, start]);
+  /** Answering, or about to: a queued message is on its way. */
+  const busy = isLoading || next !== null;
+  // A message I sent is open to change only while the agent is free.
+  const editingSent = !busy && messages.some((message) => message.id === editingId) ? editingId : null;
   // The stored copy this conversation matches, by the api's clock: loaded, saved here, or taken from another device.
   const known = useRef(conversation.updatedAt ?? null);
   const onSaved = useCallback((updatedAt: string) => {
     if (!known.current || updatedAt > known.current) known.current = updatedAt;
   }, []);
   const { problem: saveProblem, adopted, pending } = useSavedConversation(threadId, messages, isLoading, onSaved, onSaving);
-  useEffect(() => onBusyChange(isLoading), [isLoading, onBusyChange]);
-  const holding = isLoading || input.trim() !== "";
+  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
+  const holding = busy || input.trim() !== "" || queue.length > 0 || editingSent !== null;
   useEffect(() => onHold(holding), [holding, onHold]);
 
   // Another device saved this conversation (the api announces it): show what it has, once this one
@@ -444,38 +486,71 @@ function ChatConversation({
     setMessages(next);
   }, [stored.data, stored.error, isLoading, pending, messages, adopted, setMessages, onNew]);
 
-  // A question from elsewhere on the page (the command menu), once the agent is free.
-  const { question, taken } = useAskAgent();
-  useEffect(() => {
-    if (!question || isLoading) return;
-    taken(question.id);
-    if (agentCommand(question.text) === "clear") {
-      if (messages.length > 0) onNew();
-      return;
-    }
-    void sendMessage(shared && screen ? { content: question.text, metadata: { screen } } : question.text);
-  }, [question, isLoading, taken, sendMessage, shared, screen, messages.length, onNew]);
-
   // A block, not an expression: newer browsers return a Promise from scrollIntoView, and an effect may only return a function.
+  // The queue too: it takes its height from the conversation's.
   useEffect(() => {
     void bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, isLoading]);
+  }, [messages, isLoading, queue.length]);
 
   const setSharing = (next: boolean) => {
     setSharingState(next);
     remember(SHARE_KEY, String(next));
   };
 
+  /** Sending anything lets the queue go on after it waited for me. */
+  const goOn = () => {
+    setStopped(false);
+    setSentPast(error);
+  };
+
+  /** Sends a message, or queues it behind the answer that's still coming and what waits already. It carries what's on screen now, while that's shared. */
+  const deliver = (text: string) => {
+    goOn();
+    const now = shared ? screen : null;
+    if (!isLoading && queue.length === 0) return start(text, now);
+    queued.current += 1;
+    const message: QueuedMessage = { id: `${QUEUED}${queued.current}`, text, ...(now ? { screen: now } : {}) };
+    setQueue((queue) => [...queue, message]);
+  };
+
+  /** From the message box, or an example. */
   const send = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || isLoading) return;
-    setInput("");
+    if (!trimmed) return;
     if (agentCommand(trimmed) === "clear") {
+      // While the agent answers it does nothing, like the button, and stays in the box.
+      if (busy) return;
+      setInput("");
       // An empty conversation is a new one already.
       if (messages.length > 0) onNew(true);
       return;
     }
-    void sendMessage(shared && screen ? { content: trimmed, metadata: { screen } } : trimmed);
+    setInput("");
+    deliver(trimmed);
+  };
+
+  // A question from elsewhere on the page (the command menu): sent, or queued while the agent answers.
+  // Only /clear waits for the agent to be free, as it does in the message box.
+  const { question, taken } = useAskAgent();
+  useEffect(() => {
+    if (!question) return;
+    const clear = agentCommand(question.text) === "clear";
+    if (clear && busy) return;
+    taken(question.id);
+    if (!clear) deliver(question.text);
+    else if (messages.length > 0) onNew();
+    // `deliver` is this render's: it reads the queue and the screen as they are now.
+  }, [question, busy, taken, messages.length, onNew]);
+
+  /** Starts the conversation again from a message I sent, with new words: what came after it goes. */
+  const resend = (id: string, text: string) => {
+    const index = messages.findIndex((message) => message.id === id);
+    if (index < 0 || busy) return;
+    // What it said was on screen stays with it: the words changed, not what "this" was.
+    const then = screenContextSchema.safeParse(messages[index]?.metadata?.screen);
+    goOn();
+    setMessages(messages.slice(0, index));
+    start(text, then.success ? then.data : null);
   };
 
   const deleteOne = async (id: string) => {
@@ -514,10 +589,10 @@ function ChatConversation({
     <>
       {header(
         <>
-          <Button variant="ghost" size="icon" className="size-7" title="New conversation (/clear)" aria-label="New conversation" disabled={isLoading || messages.length === 0} onClick={() => onNew()}>
+          <Button variant="ghost" size="icon" className="size-7" title="New conversation (/clear)" aria-label="New conversation" disabled={busy || messages.length === 0} onClick={() => onNew()}>
             <SquarePen />
           </Button>
-          <HistoryMenu currentId={threadId} disabled={isLoading} onOpen={onOpen} onDelete={deleteOne} onDeleteAll={deleteAll} />
+          <HistoryMenu currentId={threadId} disabled={busy} onOpen={onOpen} onDelete={deleteOne} onDeleteAll={deleteAll} />
         </>,
       )}
 
@@ -545,7 +620,14 @@ function ChatConversation({
         ) : (
           messages.map((message, index) =>
             message.role === "user" ? (
-              <UserMessage key={message.id} message={message} />
+              <UserMessage
+                key={message.id}
+                message={message}
+                editing={editingSent === message.id}
+                onEdit={busy ? undefined : () => setEditingId(message.id)}
+                onCancel={() => setEditingId(null)}
+                onResend={(text) => resend(message.id, text)}
+              />
             ) : message.role === "assistant" ? (
               <AssistantMessage key={message.id} message={message} thinking={thinking && index === messages.length - 1} />
             ) : null,
@@ -572,6 +654,18 @@ function ChatConversation({
       </SidebarContent>
 
       <SidebarFooter className="border-t p-3">
+        <QueuedMessages
+          queue={queue}
+          held={held}
+          editing={editingQueued}
+          onEdit={setEditingId}
+          onChange={(id, text) => {
+            setQueue((queue) => withText(queue, id, text));
+            setEditingId(null);
+          }}
+          onDiscard={(id) => setQueue((queue) => without(queue, id))}
+          onSendNow={goOn}
+        />
         <form
           className="flex items-end gap-2"
           onSubmit={(event) => {
@@ -586,15 +680,24 @@ function ChatConversation({
               onChange={setInput}
               onSend={() => send(input)}
               autoFocus={conversation.focus}
+              placeholder={busy ? "Queue a message for when it's done" : "Ask, or have something drafted"}
               rows={2}
               className="max-h-40 min-h-12 rounded-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
             />
             <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
               <ShareScreenButton sharing={sharing} screen={screen} onChange={setSharing} />
-              {isLoading ? (
-                <Button type="button" size="icon" variant="outline" className="size-8 rounded-full" aria-label="Stop" title="Stop" onClick={stop}>
-                  <Square />
-                </Button>
+              {busy ? (
+                <span className="flex items-center gap-1.5">
+                  {/* With words in the box, Enter and this queue them. */}
+                  {input.trim() !== "" && (
+                    <Button type="submit" size="icon" className="size-8 rounded-full" aria-label="Queue" title="Queue: sent when the agent is done">
+                      <ArrowUp />
+                    </Button>
+                  )}
+                  <Button type="button" size="icon" variant="outline" className="size-8 rounded-full" aria-label="Stop" title="Stop" onClick={stop}>
+                    <Square />
+                  </Button>
+                </span>
               ) : (
                 <Button type="submit" size="icon" className="size-8 rounded-full" aria-label="Send" title="Send" disabled={!input.trim()}>
                   <ArrowUp />
@@ -608,12 +711,13 @@ function ChatConversation({
   );
 }
 
-/** What I write to the agent. Enter sends it and Shift+Enter starts a new line. */
+/** What I write to the agent. Enter sends it, or queues it while the agent answers, and Shift+Enter starts a new line. */
 function MessageBox({
   value,
   onChange,
   onSend,
   autoFocus,
+  placeholder,
   rows,
   className,
 }: {
@@ -621,13 +725,14 @@ function MessageBox({
   onChange: (value: string) => void;
   onSend: () => void;
   autoFocus?: boolean;
+  placeholder: string;
   rows: number;
   className: string;
 }) {
   return (
     <Textarea
       aria-label="Message the agent"
-      placeholder="Ask, or have something drafted"
+      placeholder={placeholder}
       value={value}
       rows={rows}
       autoFocus={autoFocus}

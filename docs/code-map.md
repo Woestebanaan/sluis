@@ -77,7 +77,7 @@ board and a direct edit go to `apps/api/src/apply/routes.ts`, then `apply/applie
 checks for a conflict, calls the tool's writer, records the change and re-syncs the item. Nothing
 else reaches a writer.
 
-**The agent drafts** (`apps/web/src/components/agent-sidebar.tsx`, with `agent-messages.tsx`, `agent-steps.tsx`, `lib/agent-examples.ts`, `lib/agent-commands.ts` (`/clear`) and `lib/agent-conversations.ts` → `POST /agent/chat` in
+**The agent drafts** (`apps/web/src/components/agent-sidebar.tsx`, with `agent-messages.tsx`, `agent-steps.tsx`, `agent-queue.tsx`, `lib/agent-examples.ts`, `lib/agent-commands.ts` (`/clear`), `lib/agent-queue.ts` and `lib/agent-conversations.ts` → `POST /agent/chat` in
 `apps/agent/src/app.ts`). The model calls tools from `packages/tools/src/tools.ts`, which call the
 api's internal port (`packages/tools/src/internal-api.ts` → `apps/api/src/internal.ts` →
 `packages/db/src/agent-reads.ts` and `draft-store.ts`). A draft it proposes waits like any other
@@ -147,6 +147,7 @@ step 8). What gets one and its words: `packages/core/src/notifications.ts` (`not
 | The job queue from the api's side | `jobsOn` in `apps/api/src/jobs.ts`: Run now, the schedules and how each run went, through the desktop's pg-boss |
 | Settings: the background jobs (when they run, Run now, how each run went) | `apps/web/src/components/job-settings.tsx`, `job-icon.tsx` (each job's icon; the activity uses them too), `lib/jobs.ts` (their words); `GET /api/jobs`, `PUT /api/jobs/schedules`, `POST /api/jobs/:key/run` in `apps/api/src/job-routes.ts`, with pg-boss through `apps/api/src/jobs.ts`; the schedules (`app_settings`) and runs (`job_runs`) in `packages/db/src/jobs.ts`; the shapes and crons in `packages/core/src/jobs.ts`; the worker records runs and reads the schedules in `apps/worker/src/index.ts` |
 | Chat conversations kept across windows | `packages/core/src/chat.ts`, `packages/db/src/chats.ts`, `apps/api/src/chat-routes.ts` |
+| A message queued while the agent answers, and a sent one changed to start again from it | What waits and when it goes: `apps/web/src/lib/agent-queue.ts`. The list above the message box: `components/agent-queue.tsx`. The editor both use, and a sent message's pencil: `MessageEditor` and `UserMessage` in `components/agent-messages.tsx`. Kept and sent by `ChatConversation` in `components/agent-sidebar.tsx` (`deliver`, `resend`). Tests: `lib/agent-queue.test.ts`, `e2e/chat.spec.ts` |
 | Attachments and images in descriptions | `apps/api/src/attachment-routes.ts`, `packages/db/src/attachments.ts`, `apps/web/src/components/item-attachments.tsx` |
 | Live updates | `packages/db/src/events.ts`, `apps/api/src/events.ts`, `apps/web/src/lib/live-updates.ts` |
 | Who may call (no sign-in since M27: the desktop app's own window, and the agent's token) | `apps/desktop/src/key.ts` (the key made at each start), `apps/desktop/src/web.ts` (the Host check, `/agent` passed on with the agent's token), `apps/api/src/origin.ts` (same origin), `apps/agent/src/auth.ts` (only what carries the agent's token) |

@@ -1,7 +1,9 @@
 /**
  * Milestone 6's flows, with the real agent on a scripted model (apps/agent/test/fake-llm.ts)
  * and the in-memory api: ask the agent for a draft, open its item from the step, apply it
- * there; show_view opens the right view; "Thinking…" while the model reasons.
+ * there; show_view opens the right view; "Thinking…" while the model reasons. And the
+ * conversation's own: kept and shared between windows, /clear, the queue behind an answer
+ * that's still coming, and a sent message changed to start again from it.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -33,6 +35,27 @@ async function ask(page: Page, question: string) {
   await panel.getByRole("textbox", { name: "Message the agent" }).fill(question);
   await panel.getByRole("textbox", { name: "Message the agent" }).press("Enter");
   return panel;
+}
+
+/**
+ * Keeps the agent's answers back until the test lets them go, so there's time to queue behind
+ * one. With `failFirst`, the first one then comes back as a failure.
+ */
+async function holdAnswers(page: Page, { failFirst = false } = {}) {
+  let letGo!: () => void;
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let fail = failFirst;
+  await page.route("**/agent/chat", async (route) => {
+    await held;
+    if (fail) {
+      fail = false;
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "The model is away." }) });
+      return;
+    }
+    // Stopped meanwhile: there's nobody left to answer.
+    await route.continue().catch(() => undefined);
+  });
+  return letGo;
 }
 
 test("the message box holds the eye and Send inside it", async ({ page }) => {
@@ -409,6 +432,197 @@ test("/clear sent while the answer is still being saved stays in the new convers
   expect((await saved).ok()).toBe(true);
   await page.waitForTimeout(700);
   await expect(panel.locator("[data-role=user]")).toHaveCount(0);
+});
+
+test("a message sent while the agent answers waits in the queue, where I change or discard it, and goes when the answer is done", async ({ page }) => {
+  const letGo = await holdAnswers(page);
+  await page.goto("/views/list");
+  const panel = await ask(page, "Find checkout");
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  const queue = panel.getByRole("region", { name: "Queued messages" });
+  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(queue).toHaveCount(0);
+
+  // Enter queues it now, and so does the button that's beside Stop while there are words.
+  await expect(panel.getByRole("button", { name: "Queue" })).toHaveCount(0);
+  await box.fill("List my items");
+  await box.press("Enter");
+  await box.fill("What am I looking at?");
+  await panel.getByRole("button", { name: "Queue" }).click();
+  await box.fill("Think hard about the backlog");
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await expect(queue.getByRole("listitem")).toHaveText(["List my items", "What am I looking at?", "Think hard about the backlog"]);
+  await expect(queue.getByRole("status")).toHaveText("Queued, sent when the agent is done.");
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout"]);
+  // A question that's being answered isn't open to change.
+  await panel.locator("[data-role=user]").hover();
+  await expect(panel.getByRole("button", { name: "Edit this message" })).toHaveCount(0);
+
+  // One changed where it stands, with the cursor after its last word, and one discarded.
+  await queue.getByRole("listitem").filter({ hasText: "List my items" }).getByRole("button", { name: "Edit" }).click();
+  const editor = queue.getByRole("textbox", { name: "Edit your queued message" });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("List my items");
+  await editor.pressSequentially(", please");
+  await expect(editor).toHaveValue("List my items, please");
+  await editor.press("Enter");
+  await queue.getByRole("listitem").filter({ hasText: "What am I looking at?" }).getByRole("button", { name: "Discard" }).click();
+  await expect(queue.getByRole("listitem")).toHaveText(["List my items, please", "Think hard about the backlog"]);
+
+  // The agent gets them one at a time, in the order they waited in.
+  letGo();
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout", "List my items, please", "Think hard about the backlog"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Done thinking.");
+  await expect(panel.locator("[data-role=assistant]").filter({ hasText: "Two of yours" })).toHaveCount(1);
+  await expect(queue).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+});
+
+test("the queue waits at the message I'm changing, and goes on once it's saved", async ({ page }) => {
+  const letGo = await holdAnswers(page);
+  await page.goto("/views/list");
+  const panel = await ask(page, "Find checkout");
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  const queue = panel.getByRole("region", { name: "Queued messages" });
+  await box.fill("List my items");
+  await box.press("Enter");
+  await queue.getByRole("button", { name: "Edit" }).click();
+  const editor = queue.getByRole("textbox", { name: "Edit your queued message" });
+  await editor.fill("What am I looking at?");
+
+  // The answer it waited behind is done, and it's still mine to change.
+  letGo();
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+  await page.waitForTimeout(500);
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout"]);
+  // Escape leaves it as it was, and the sidebar open; then it goes.
+  await editor.press("Escape");
+  await expect(panel).toHaveAttribute("data-state", "expanded");
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout", "List my items"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+});
+
+test("Stop keeps what's queued, and it waits until I send something", async ({ page }) => {
+  const letGo = await holdAnswers(page);
+  await page.goto("/views/list");
+  const panel = await ask(page, "Think hard about the backlog");
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  const queue = panel.getByRole("region", { name: "Queued messages" });
+  await box.fill("List my items");
+  await box.press("Enter");
+  await expect(queue.getByRole("listitem")).toHaveText(["List my items"]);
+
+  await panel.getByRole("button", { name: "Stop" }).click();
+  await expect(queue.getByRole("status")).toHaveText("Queued, not sent: the last answer didn't finish.");
+  await expect(queue.getByRole("button", { name: "Send now" })).toBeVisible();
+  letGo();
+  await page.waitForTimeout(500);
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Think hard about the backlog"]);
+  await expect(queue.getByRole("listitem")).toHaveText(["List my items"]);
+
+  // A new message goes behind what waits, and both go.
+  await box.fill("What am I looking at?");
+  await box.press("Enter");
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Think hard about the backlog", "List my items", "What am I looking at?"]);
+  await expect(panel.locator("[data-role=assistant]").filter({ hasText: "Two of yours" })).toHaveCount(1);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I can't see what you have open.");
+  await expect(queue).toHaveCount(0);
+});
+
+test("an answer that fails keeps what's queued until I say Send now", async ({ page }) => {
+  const letGo = await holdAnswers(page, { failFirst: true });
+  await page.goto("/views/list");
+  const panel = await ask(page, "Find checkout");
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  const queue = panel.getByRole("region", { name: "Queued messages" });
+  await box.fill("List my items");
+  await box.press("Enter");
+  await expect(queue.getByRole("listitem")).toHaveText(["List my items"]);
+
+  letGo();
+  await expect(panel.getByRole("alert").filter({ hasText: "The agent didn't answer" })).toBeVisible();
+  await expect(queue.getByRole("status")).toHaveText("Queued, not sent: the last answer didn't finish.");
+  await page.waitForTimeout(500);
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout"]);
+
+  await queue.getByRole("button", { name: "Send now" }).click();
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout", "List my items"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(queue).toHaveCount(0);
+});
+
+test("the command menu's question queues behind an answer that's still coming", async ({ page }) => {
+  const letGo = await holdAnswers(page);
+  await page.goto("/views/list");
+  const panel = await ask(page, "Find checkout");
+  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  const menu = page.getByRole("dialog", { name: "Search or run a command" });
+  await menu.getByRole("combobox").fill("List my items");
+  await menu.getByRole("option", { name: "Ask the agent “List my items”" }).click();
+  await expect(panel.getByRole("region", { name: "Queued messages" }).getByRole("listitem")).toHaveText(["List my items"]);
+  letGo();
+  await expect(panel.locator("[data-role=user]")).toHaveText(["Find checkout", "List my items"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+});
+
+test("a message I sent can be changed, and the conversation starts again from it", async ({ page, request }) => {
+  await page.goto("/views/board?focus=jira%3ASHOP-14");
+  await expect(details(page)).toContainText("Show the delivery date on the cart page");
+  // The first question carries what's on screen.
+  const panel = await ask(page, "Hello");
+  const eye = panel.getByRole("button", { name: "Share what's on screen with the agent" });
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I can search work items");
+  await eye.click();
+  await ask(page, "Find checkout");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
+  await eye.click();
+  await ask(page, "List my items");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+  const questions = panel.locator("[data-role=user]");
+  await expect(questions).toHaveCount(3);
+
+  // Its pencil opens it where it stands. Escape leaves it as it was, and the sidebar open.
+  const second = questions.nth(1);
+  await second.hover();
+  await second.getByRole("button", { name: "Edit this message" }).click();
+  const editor = panel.getByRole("textbox", { name: "Edit your message" });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("Find checkout");
+  await expect(panel).toContainText("Sending replaces everything after this message.");
+  await editor.fill("Something else");
+  await editor.press("Escape");
+  await expect(panel).toHaveAttribute("data-state", "expanded");
+  await expect(editor).toHaveCount(0);
+  await expect(questions.nth(1)).toContainText("Find checkout");
+  await expect(questions).toHaveCount(3);
+
+  // Sent, the conversation starts again from it: what came before stays, what came after goes.
+  // It still carries what it said was on screen, though the eye is off now.
+  await questions.nth(1).hover();
+  await questions.nth(1).getByRole("button", { name: "Edit this message" }).click();
+  await editor.fill("What am I looking at?");
+  await editor.press("Enter");
+  await expect(questions).toHaveCount(2);
+  await expect(questions.first()).toContainText("Hello");
+  await expect(questions.last()).toContainText("What am I looking at?");
+  await expect(questions.last()).toContainText("Board · SHOP-14");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:SHOP-14 "Show the delivery date on the cart page"]');
+  await expect(panel).not.toContainText("Two of yours");
+
+  // The first one changed: its words name the conversation, and that's what's kept.
+  await questions.first().hover();
+  await questions.first().getByRole("button", { name: "Edit this message" }).click();
+  await editor.fill("List my items");
+  await questions.first().getByRole("button", { name: "Send" }).click();
+  await expect(questions).toHaveText(["List my items"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
+  await expect.poll(async () => ((await (await request.get(`${API}/api/chats`)).json()) as { chats: { title: string }[] }).chats.map((chat) => chat.title)).toEqual(["List my items"]);
+  await page.reload();
+  await expect(questions).toHaveText(["List my items"]);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Two of yours");
 });
 
 test("tells the agent what's on screen once the eye is on, and remembers it", async ({ page }) => {

@@ -1,14 +1,17 @@
 /**
  * One message in the agent's conversation: its answer with the steps it took and "Thinking…"
- * while it reasons, my question with what it was told was on screen, and the round eye that
- * decides whether a question carries that (PLAN.md section 15).
+ * while it reasons, my question with what it was told was on screen and the pencil that opens
+ * it to change (MessageEditor, which a queued message uses too), and the round eye that
+ * decides whether a question carries what's on screen (PLAN.md section 15).
  */
 import { screenContextSchema, type ScreenContext } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { useMemo } from "react";
+import { Eye, EyeOff, Loader2, Pencil } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StepLine, stepOf, type Part, type ToolCall } from "@/components/agent-steps";
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { questionText } from "@/lib/agent-conversations";
@@ -49,18 +52,140 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
   );
 }
 
-export function UserMessage({ message }: { message: UIMessage }) {
+/**
+ * My question. Its pencil, there once I point at the message or reach it with Tab, opens it to
+ * change: Send then starts the conversation again from it, with what it said was on screen.
+ * There's no pencil (`onEdit`) while the agent answers.
+ */
+export function UserMessage({
+  message,
+  editing,
+  onEdit,
+  onCancel,
+  onResend,
+}: {
+  message: UIMessage;
+  editing: boolean;
+  onEdit?: () => void;
+  onCancel: () => void;
+  onResend: (text: string) => void;
+}) {
   const screen = screenContextSchema.safeParse(message.metadata?.screen);
+  if (editing) {
+    return (
+      <div data-role="user" className="w-full">
+        <MessageEditor
+          label="Edit your message"
+          text={questionText(message)}
+          action="Send"
+          note="Sending replaces everything after this message. Drafts the agent made stay in their items."
+          onSave={onResend}
+          onCancel={onCancel}
+        />
+      </div>
+    );
+  }
   return (
-    <div data-role="user" className="ml-8 flex flex-col items-end gap-1 self-end">
-      <div className="max-w-full rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere">{questionText(message)}</div>
-      {screen.success && (
-        <p className="flex max-w-full items-center gap-1 text-[11px] text-muted-foreground" title="What the agent was told you had on screen">
-          <Eye className="size-3 shrink-0" />
-          <span className="truncate">{screenLabel(screen.data)}</span>
-        </p>
-      )}
+    <div data-role="user" className="group flex max-w-full items-start gap-2 self-end">
+      {/* As wide as the space a question leaves at its left, so the question stays where it is with or without it. */}
+      <span className="flex size-6 shrink-0 pt-1.5">
+        {onEdit && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label="Edit this message"
+            title="Edit, and start again from here"
+            onClick={onEdit}
+          >
+            <Pencil />
+          </Button>
+        )}
+      </span>
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <div className="max-w-full rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere">{questionText(message)}</div>
+        {screen.success && (
+          <p className="flex max-w-full items-center gap-1 text-[11px] text-muted-foreground" title="What the agent was told you had on screen">
+            <Eye className="size-3 shrink-0" />
+            <span className="truncate">{screenLabel(screen.data)}</span>
+          </p>
+        )}
+      </div>
     </div>
+  );
+}
+
+/**
+ * A message of mine, open to change where it stands: one I sent, or one still queued. Enter is
+ * its button and Shift+Enter a new line, as in the message box; Escape leaves it as it was.
+ */
+export function MessageEditor({
+  label,
+  text,
+  action,
+  note,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  text: string;
+  /** What its button says: "Send" for a message that goes to the agent again, "Save" for a queued one. */
+  action: string;
+  /** What the button does beyond the words, when that needs saying. */
+  note?: string;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(text);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The cursor after the last word, in every browser the app runs in.
+  useEffect(() => {
+    const box = field.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, []);
+  const save = () => {
+    const trimmed = value.trim();
+    if (trimmed) onSave(trimmed);
+  };
+  return (
+    <form
+      className="flex w-full flex-col gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <Textarea
+        ref={field}
+        aria-label={label}
+        value={value}
+        rows={2}
+        enterKeyHint="send"
+        className="max-h-40 min-h-12 resize-none text-sm"
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            save();
+          } else if (event.key === "Escape") {
+            // Handled here: the sidebars leave a press alone that something else used (CollapseOnEscape).
+            event.preventDefault();
+            onCancel();
+          }
+        }}
+      />
+      {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
+      <div className="flex justify-end gap-1.5">
+        <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" size="xs" disabled={!value.trim()}>
+          {action}
+        </Button>
+      </div>
+    </form>
   );
 }
 
