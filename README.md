@@ -358,7 +358,8 @@ tool inside sluis instead, which starts from what's in the database and forgets 
 restarts. That's enough to try the screens without touching Jira or Azure DevOps.
 
 Run the browser tests with `pnpm test:e2e`. They bring their own database, in memory, and need no tokens. The first
-time, install the browser with `pnpm --filter @planner/web exec playwright install --with-deps chromium`.
+time, install the browsers with `pnpm --filter @planner/web exec playwright install --with-deps chromium webkit`: WebKit,
+the desktop app's window on a Mac and Linux, runs `e2e/webkit.spec.ts`.
 
 ### 11. Let the app make changes: write tokens
 

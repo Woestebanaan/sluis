@@ -18,8 +18,8 @@ shown beside it.
   rather than the page drawing itself again, which came out close but not the same: just what a
   report about how something looks needs. Retake moves the report aside while it takes another.
 - **Hide or mark parts of the screenshot**, right in the report: drag over it to cover something in
-  black before it leaves your computer, or to draw a red frame around the problem. Undo takes the
-  last box away. The report's buttons are smaller, so more of it fits.
+  black before it leaves your computer, or to draw a red frame around the problem. ⌘Z (Ctrl+Z)
+  takes the last box away. The report's buttons are smaller, so more of it fits.
 - **Report a bug from the command menu**: type "bug" in the search field, or press ⌘K / Ctrl+K.
 - **The window no longer scrolls away.** A sideways scroll over the collapsed agent, or scrolling
   the graph in a small window, could move the whole window and leave an empty band beside it. Now

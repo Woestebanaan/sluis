@@ -1399,10 +1399,14 @@ own, then in the report itself: "can you integrate the functionality of the hide
 the screenshot inside the bugreport dialog?") is done on the screenshot where the report shows it,
 as wide as the report and at most half the window high (`components/screenshot-editor.tsx`). A
 drag on it draws a box: **Hide**, the first choice, a black box over what mustn't be shared, or
-**Mark**, a red frame around the problem, picked in a small row of tools over it. Undo (or
-Ctrl/⌘+Z while no field has the focus; in a field it's the field's own) takes the last one away,
-and Clear the lot. Retake, Copy and Remove are small icons beside the section's title, and the
-report's own buttons are small too ("also make the bugreport dialog ui (buttons) compacter"). The
+**Mark**, a red frame around the problem, picked in a small row of tools over it. Ctrl/⌘+Z,
+while no field has the focus (in a field it's the field's own), takes the last one away, as the
+text under the screenshot says; there are no Undo and Clear buttons ("you can also remove the
+clear and undo buttons"), and Retake starts again without any. Retake, Copy and Remove are small icons in the right corner of that row ("can
+you remove the text "1 marked" and put in that corner the buttons"): how many boxes there are is
+said to a screen reader alone. The press that starts a box is cancelled, so it selects nothing
+(WebKit selected the whole screenshot), and gives the screenshot the focus, so Ctrl/⌘+Z is the
+box's. The report's own buttons are small too ("also make the bugreport dialog ui (buttons) compacter"). The
 boxes are kept in the image's own pixels (`lib/screenshot-boxes.ts`), drawn over the screenshot,
 and burnt into the PNG only when it's copied (`withBoxes` in `lib/screenshot.ts`): every Hide filled
 black first, then every Mark's frame, so the pixels under a Hide are gone from what leaves the
@@ -1520,7 +1524,10 @@ PGlite only, as the app ships (M27): no Postgres server, no Docker.
   (`desktop.test.ts`); the agent answers 401 without its token, on every route.
 - **End to end (Playwright):** seeded data plus fixture connectors and the fake LLM. Flows: open
   each view from a URL; confirm a duplicate; drag a card and see it applied; trigger a conflict;
-  ask the agent for a draft, open its item from the step and apply it there.
+  ask the agent for a draft, open its item from the step and apply it there. They run in
+  Chromium; `e2e/webkit.spec.ts` alone runs in WebKit too (the `webkit` project), for what the
+  desktop app's window, WebKit on a Mac and Linux, does differently: a drag on the bug report's
+  screenshot selected all of it there, blue, and drew nothing that showed (2026-12-11).
 - **Agent evals:** `pnpm eval:agent` against the real model, run by hand or nightly. Not part of
   the CI gate, but track the pass rate.
 - **CI pipeline:** install, typecheck, lint, test, license check and the Playwright suite, as

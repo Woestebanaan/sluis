@@ -2,14 +2,14 @@
  * The bug report's screenshot, to hide and mark parts of where it shows in the report (PLAN.md
  * section 15, "Reporting a bug"; components/bug-report.tsx): a small row of tools over it, and a
  * drag on it draws a box. Hide, the first choice, is black, over what shouldn't be shared; Mark
- * is a red frame around the problem. Undo takes the last one away (Ctrl/⌘+Z too, which the
- * report's dialog passes on while no field has the focus), Clear the lot. The boxes are in the
+ * is a red frame around the problem. Ctrl/⌘+Z takes the last one away (the report's dialog
+ * does, while no field has the focus), and Retake starts again without any; the report's own
+ * buttons for the screenshot sit in the row's right corner. The boxes are in the
  * image's own pixels (lib/screenshot-boxes.ts), drawn over it here, and burnt into the PNG only
  * when it's copied (`withBoxes` in lib/screenshot.ts).
  */
-import { Square, SquareDashed, Undo2 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { Square, SquareDashed } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { boxBetween, frameOf, inDrawingOrder, MARK_COLOR, markWidth, type Box, type BoxKind, type Point, type Size } from "@/lib/screenshot-boxes";
 
@@ -37,9 +37,11 @@ interface EditorProps {
   alt: string;
   boxes: readonly Box[];
   onBoxes: (boxes: Box[]) => void;
+  /** Buttons for the screenshot as a whole, in the right corner of the row of tools. */
+  actions?: ReactNode;
 }
 
-export function ScreenshotEditor({ url, image, alt, boxes, onBoxes }: EditorProps) {
+export function ScreenshotEditor({ url, image, alt, boxes, onBoxes, actions }: EditorProps) {
   const [kind, setKind] = useState<BoxKind>("hide");
   const hides = boxes.filter((box) => box.kind === "hide").length;
   const marks = boxes.length - hides;
@@ -58,16 +60,11 @@ export function ScreenshotEditor({ url, image, alt, boxes, onBoxes }: EditorProp
             Mark
           </ToggleGroupItem>
         </ToggleGroup>
-        <Button variant="ghost" size="xs" onClick={() => onBoxes(boxes.slice(0, -1))} disabled={boxes.length === 0}>
-          <Undo2 aria-hidden />
-          Undo
-        </Button>
-        <Button variant="ghost" size="xs" onClick={() => onBoxes([])} disabled={boxes.length === 0}>
-          Clear
-        </Button>
-        <span className="ml-auto text-xs text-muted-foreground" role="status" aria-label="Boxes on the screenshot">
+        {/* How many boxes there are, for a screen reader only: the boxes themselves show it. */}
+        <span className="sr-only" role="status" aria-label="Boxes on the screenshot">
           {counted}
         </span>
+        <div className="ml-auto flex items-center gap-0.5">{actions}</div>
       </div>
       <Stage url={url} image={image} alt={alt} boxes={boxes} kind={kind} onAdd={(box) => onBoxes([...boxes, box])} />
     </div>
@@ -86,6 +83,7 @@ interface StageProps {
 /** The screenshot as wide as the report, and the drawing on it. */
 function Stage({ url, image, alt, boxes, kind, onAdd }: StageProps) {
   const room = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<Size>();
   const [drag, setDrag] = useState<{ from: Point; to: Point }>();
 
@@ -115,9 +113,11 @@ function Stage({ url, image, alt, boxes, kind, onAdd }: StageProps) {
   const stroke = markWidth(image.width);
 
   return (
-    <div ref={room} className="flex w-full justify-center">
+    // Nothing here is selected by a drag: WebKit (the app's window on a Mac and Linux) selected the whole screenshot, blue.
+    <div ref={room} className="flex w-full justify-center select-none">
       {fit && (
-        <div className="relative overflow-hidden rounded-md border" style={{ width: fit.width, height: fit.height }}>
+        // Takes the focus on a press, since the press is cancelled: Ctrl/⌘+Z then takes the last box away, not a field's text.
+        <div ref={stage} tabIndex={-1} className="relative overflow-hidden rounded-md border outline-none" style={{ width: fit.width, height: fit.height }}>
           <img src={url} alt={alt} className="absolute inset-0 size-full select-none" draggable={false} />
           <svg
             viewBox={`0 0 ${image.width} ${image.height}`}
@@ -126,6 +126,9 @@ function Stage({ url, image, alt, boxes, kind, onAdd }: StageProps) {
             aria-label={`The screenshot to draw on: drag to ${kind === "hide" ? "hide a part" : "mark a part"}`}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
+              // Cancelled, so the press starts no selection and no dragging of the image.
+              event.preventDefault();
+              stage.current?.focus({ preventScroll: true });
               event.currentTarget.setPointerCapture(event.pointerId);
               const at = pointOf(event);
               setDrag({ from: at, to: at });

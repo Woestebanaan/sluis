@@ -20,7 +20,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     viewport: { width: 1440, height: 900 },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
+  projects: [
+    { name: "chromium", testIgnore: /webkit\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // The desktop app's window is WebKit on a Mac and Linux: what it does differently from Chromium is tried there (e2e/webkit.spec.ts).
+    { name: "webkit", testMatch: /webkit\.spec\.ts$/, use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
+  ],
   webServer: [
     {
       // Real routes on an in-memory database with the sample data. See apps/api/src/e2e-server.ts.

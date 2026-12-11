@@ -277,25 +277,10 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         </div>
 
         <section aria-labelledby="bug-screenshot" className="flex flex-col gap-1.5">
-          <div className="flex min-h-6 items-center gap-2">
-            <h3 id="bug-screenshot" className="text-sm leading-none font-medium">
-              Screenshot (optional)
-            </h3>
-            {taken && (
-              <div className="ml-auto flex items-center gap-0.5">
-                <IconButton label="Retake screenshot" onClick={take}>
-                  <RefreshCw />
-                </IconButton>
-                <IconButton label="Copy screenshot" onClick={() => void copyScreenshot(taken)}>
-                  <Copy />
-                </IconButton>
-                <IconButton label="Remove screenshot" onClick={remove}>
-                  <Trash2 />
-                </IconButton>
-              </div>
-            )}
-          </div>
-          <Screenshot shot={shot} take={take} setBoxes={setBoxes} />
+          <h3 id="bug-screenshot" className="text-sm leading-none font-medium">
+            Screenshot (optional)
+          </h3>
+          <Screenshot shot={shot} take={take} remove={remove} setBoxes={setBoxes} copy={(taken) => void copyScreenshot(taken)} />
         </section>
 
         <details className="group rounded-md border">
@@ -356,10 +341,12 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 interface ScreenshotProps {
   shot: Shot;
   take: () => void;
+  remove: () => void;
   setBoxes: (boxes: Box[]) => void;
+  copy: (shot: TakenShot) => void;
 }
 
-function Screenshot({ shot, take, setBoxes }: ScreenshotProps) {
+function Screenshot({ shot, take, remove, setBoxes, copy }: ScreenshotProps) {
   if (shot.state === "new" || shot.state === "taking") {
     return (
       <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
@@ -380,8 +367,27 @@ function Screenshot({ shot, take, setBoxes }: ScreenshotProps) {
   }
   return (
     <>
-      <ScreenshotEditor url={shot.url} image={shot} alt="The window as it was when the report started" boxes={shot.boxes} onBoxes={setBoxes} />
-      <p className="text-xs text-muted-foreground">Drag over it to hide a part in black, or to mark the problem in red. It shows your work items, and stays on this computer until you copy it. Reports are public: hide what can't be shared.</p>
+      <ScreenshotEditor
+        url={shot.url}
+        image={shot}
+        alt="The window as it was when the report started"
+        boxes={shot.boxes}
+        onBoxes={setBoxes}
+        actions={
+          <>
+            <IconButton label="Retake screenshot" onClick={take}>
+              <RefreshCw />
+            </IconButton>
+            <IconButton label="Copy screenshot" onClick={() => copy(shot)}>
+              <Copy />
+            </IconButton>
+            <IconButton label="Remove screenshot" onClick={remove}>
+              <Trash2 />
+            </IconButton>
+          </>
+        }
+      />
+      <p className="text-xs text-muted-foreground">Drag over it to hide a part in black, or to mark the problem in red; {isMac() ? "⌘Z" : "Ctrl+Z"} takes the last one away. It shows your work items, and stays on this computer until you copy it. Reports are public: hide what can't be shared.</p>
       {shot.drawn && <p className="text-xs text-muted-foreground">{shot.drawn}</p>}
     </>
   );

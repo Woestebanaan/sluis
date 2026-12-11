@@ -168,17 +168,8 @@ test("Hide and Mark boxes are drawn on the screenshot, can be undone, and are in
   await happened(page).fill("Boxes");
   await happened(page).press("ControlOrMeta+z");
   await expect(counted).toHaveText("1 hidden");
-  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
-  await dialog(page).getByRole("button", { name: "Undo" }).click();
-  await expect(counted).toHaveText("1 hidden");
-  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
-  await expect(counted).toHaveText("1 hidden, 1 marked");
-  // Clear takes them all away, and they're drawn again for the copy below.
-  await dialog(page).getByRole("button", { name: "Clear" }).click();
-  await expect(counted).toHaveText("");
-  await dialog(page).getByRole("radio", { name: "Hide" }).click();
-  await drawBox(page, [0.1, 0.1], [0.5, 0.5]);
-  await dialog(page).getByRole("radio", { name: "Mark" }).click();
+  // There are no Undo or Clear buttons: Ctrl/⌘+Z is the undo.
+  await expect(dialog(page).getByRole("button", { name: /^(Undo|Clear)$/ })).toHaveCount(0);
   await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
   await expect(counted).toHaveText("1 hidden, 1 marked");
 
