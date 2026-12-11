@@ -33,6 +33,7 @@ file. Add a row here when you add a note.
 | `pgvector.md` | Creating the pgvector extension: by itself on PGlite, as a superuser on a Postgres server |
 | `llama-settings.md` | llama.cpp's settings and what TanStack AI sends it |
 | `agent-evals.md` | What `pnpm eval:agent` asks and how it scores |
+| `skills.md` | Agent Skills (`SKILL.md`) for the agent: what the format asks of a client, TanStack AI's `withSkills`, what a prototype showed in sluis's loop, and three ways to build it |
 | **Web app** | |
 | `dnd-kit.md` | Dragging on the board with @dnd-kit/react |
 | `shadcn-sidebar.md` | Two shadcn Sidebars on one page |
