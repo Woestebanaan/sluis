@@ -88,13 +88,19 @@ jobs:
             ~/.cache/tauri
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      # Side by side in one folder: an artifact keeps the folders below the paths' common one, so
+      # Tauri's deb/, rpm/ and appimage/ would come along, and release.mjs, like README step 15's
+      # download, looks for the files at the top.
+      - name: The packages in one folder
+        run: |
+          mkdir "$RUNNER_TEMP/linux-packages"
+          cd apps/desktop/shell/src-tauri/target/release/bundle
+          cp deb/*.deb rpm/*.rpm appimage/*.AppImage appimage/*.AppImage.sig "$RUNNER_TEMP/linux-packages/"
+          ls -l "$RUNNER_TEMP/linux-packages"
+
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: sluis-linux-packages
-          path: |
-            apps/desktop/shell/src-tauri/target/release/bundle/deb/*.deb
-            apps/desktop/shell/src-tauri/target/release/bundle/rpm/*.rpm
-            apps/desktop/shell/src-tauri/target/release/bundle/appimage/*.AppImage
-            apps/desktop/shell/src-tauri/target/release/bundle/appimage/*.AppImage.sig
+          path: ${{ runner.temp }}/linux-packages/*
           if-no-files-found: error
           retention-days: 30
