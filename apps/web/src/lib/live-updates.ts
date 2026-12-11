@@ -29,7 +29,7 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.drafts });
     return;
   }
-  // A setting or a secret changed, in the window or in settings.json itself: the settings page (its settings and its
+  // A setting or a secret changed, in the window or in settings.jsonc itself: the settings page (its settings and its
   // secrets, which share the key's start), what the app can change and the jobs follow.
   if (event.type === "settings.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.settings });

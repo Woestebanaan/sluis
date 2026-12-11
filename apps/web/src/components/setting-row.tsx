@@ -1,7 +1,7 @@
 /**
  * One setting as a row of the Settings page (PLAN.md milestone 28), made from the list of
  * settings (core's settings-list.ts): its title as the control's label, what it does, its id as
- * settings.json has it, a "Changed" mark while its value is from the file, and Reset then, which
+ * settings.jsonc has it, a "Changed" mark while its value is from the file, and Reset then, which
  * takes its line out so it goes back to the default or to what sluis found.
  *
  * A row saves by itself, as VS Code's do: a switch or a choice at once, a text field when I
@@ -186,7 +186,7 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
       ) : (
         state.problem && <p className="text-xs text-destructive">{state.problem}</p>
       )}
-      {state.held && <p className="text-xs text-muted-foreground">settings.json says {valueWords(id, state.heldValue)} here, which isn't used until you say so, above.</p>}
+      {state.held && <p className="text-xs text-muted-foreground">settings.jsonc says {valueWords(id, state.heldValue)} here, which isn't used until you say so, above.</p>}
       <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
         <code className="font-mono">{id}</code>
         {change.isSuccess && <span role="status">Saved.</span>}
@@ -405,5 +405,5 @@ function SecretControl({ id, value, pending, controlId, describedBy, invalid, sa
 
 /** A setting this page has no control for: what it holds, and where to change it. */
 function InTheFile({ id, value }: SettingControlProps) {
-  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value)}. This one is changed in settings.json itself.</p>;
+  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value)}. This one is changed in settings.jsonc itself.</p>;
 }

@@ -1,7 +1,7 @@
 /**
  * The desktop app's backend as one process (desktop.ts; PLAN.md milestones 25 to 28), started on
  * folders of this test's own: the app behind this run's key, the jobs in the same process, the
- * settings as lines of the folder's settings.json, changed in the window or in the file itself,
+ * settings as lines of the folder's settings.jsonc, changed in the window or in the file itself,
  * and Settings' Reset. No tool is reached: a tool is either the sample data's pretend one, or
  * connected without a read token, and every token here is a word that opens nothing.
  */
@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type Meta, type SecretsView, type SettingsView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
+import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDesktop, type DesktopOptions, type RunningDesktop } from "./desktop";
@@ -49,14 +50,14 @@ const change = (desktop: RunningDesktop, body: { set?: Record<string, unknown>; 
 const settingsOf = (desktop: RunningDesktop) => json<SettingsView>(desktop, "/api/settings");
 /** A secret saved as Settings › Secrets saves it. The value is a word that opens nothing. */
 const saveSecret = (desktop: RunningDesktop, name: string, use: "read" | "write", value = "not-a-real-token") => ask(desktop, `/api/secrets/${name}`, put({ value, use }));
-const settingsFile = (folder: string) => path.join(folder, "settings.json");
-/** The lines settings.json holds, without the one that names its schema. Nothing while there's no file. */
+const settingsFile = (folder: string) => path.join(folder, "settings.jsonc");
+/** The lines settings.jsonc holds, without the one that names its schema. Nothing while there's no file. */
 function linesIn(folder: string): Record<string, unknown> {
   if (!existsSync(settingsFile(folder))) return {};
-  const { $schema: _schema, ...lines } = JSON.parse(readFileSync(settingsFile(folder), "utf8")) as Record<string, unknown>;
+  const { $schema: _schema, ...lines } = readSettingsText(readFileSync(settingsFile(folder), "utf8")).values;
   return lines;
 }
-/** Writes settings.json as an editor would: outside the app's window, while sluis runs. */
+/** Writes settings.jsonc as an editor would: outside the app's window, while sluis runs. */
 const writeByHand = (folder: string, lines: Record<string, unknown>) => writeFileSync(settingsFile(folder), `${JSON.stringify({ $schema: "./settings.schema.json", ...lines }, null, 2)}\n`);
 const until = async (what: string, check: () => Promise<boolean>, timeoutMs = 20_000) => {
   const deadline = Date.now() + timeoutMs;
@@ -338,7 +339,7 @@ describe("sluis as one process, connected to nothing yet", () => {
   });
 });
 
-describe("the settings are lines of settings.json in the data folder", () => {
+describe("the settings are lines of settings.jsonc in the data folder", () => {
   const jobsOf = (desktop: RunningDesktop) => json<JobsOverview>(desktop, "/api/jobs");
 
   it("keeps a setting changed in the window in the folder's file, where the next start reads it", async () => {
@@ -574,7 +575,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     }
   }, 60_000);
 
-  it("takes a part's lines out of settings.json and the secrets they name out of the database, and leaves the rest", async () => {
+  it("takes a part's lines out of settings.jsonc and the secrets they name out of the database, and leaves the rest", async () => {
     const desktop = await startDesktop(options("reset-settings"));
     const folder = options("reset-settings").folder;
     try {
@@ -646,7 +647,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       await reset(desktop, { kind: "factory" });
       expect(await chats(desktop)).toBe(0);
       expect(keysIn(folder)[0]).not.toBe(before[0]);
-      // settings.json is gone with the rest: every setting is at its default, with no line waiting and no secret saved.
+      // settings.jsonc is gone with the rest: every setting is at its default, with no line waiting and no secret saved.
       expect(existsSync(settingsFile(folder))).toBe(false);
       const view = await settingsOf(desktop);
       expect([view.values["planning.days"], view.values["jira.address"], view.held]).toEqual(["calendar", undefined, {}]);

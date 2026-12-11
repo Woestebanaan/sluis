@@ -11,7 +11,7 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 | The log | the terminal | the terminal | `backend.log`, beside the data folder |
 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
-`settings.json`, every setting that differs from its default (no token is in it), with
+`settings.jsonc`, every setting that differs from its default (no token is in it), with
 `settings.schema.json` beside it for an editor to check it by; `settings.key`, which seals the
 read tokens and the models' keys; `write.key`, which seals the write tokens; `version.json`, the
 version of sluis that last opened it; and a lock while sluis has it open. Beside the folder, after a version changed its database: the copy from before, named
@@ -72,19 +72,29 @@ items, drafts and the history of applied changes aren't touched.
 A copy of the data folder holds the keys with the tokens they sealed, so keep it as safe as the
 tokens themselves.
 
-## settings.json
+## settings.jsonc
 
-Every setting is a line of `settings.json` in the data folder, and only what differs from its
-default is there. Settings writes it; you can change it in an editor too (**Open settings.json**
+Every setting is a line of `settings.jsonc` in the data folder, and only what differs from its
+default is there. Settings writes it; you can change it in an editor too (**Open settings.jsonc**
 on the Settings page), and sluis follows the file while it runs. `settings.schema.json` beside it
 names every setting, for an editor's completion and checks.
+
+It's JSON with comments, which is what the `c` in its name says: write `//` and `/* */` where you
+like, and sluis leaves every comment where it is when it changes a line. A file sluis makes
+starts with a few lines that say what it is. A `settings.json` from an earlier build is renamed
+when sluis next starts.
+
+- **Open settings.jsonc opens the wrong app, or TextEdit.** Few Macs have an app for `.jsonc`.
+  sluis then opens the file in the app your Mac opens a `.json` file with, and in the text
+  editor when there's none. To choose: select the file in Finder, **File › Get Info**, **Open
+  with**, **Change All…**.
 
 - **A line I changed in the file isn't used.** Settings that decide where a token is sent or
   what a change of yours writes (a tool's address, the projects, which secret is a token, the
   mapping, the models' addresses) count only as you said yes to them in the app. Changed
   anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
   it** makes it count, **Put it back** writes what was in use into the file again. What you said
-  yes to is kept in the database, not in the file, so a `settings.json` copied from elsewhere
+  yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
   asks again.
 - **The file has a mistake.** Settings says what and on which line. A file that isn't JSON at
   all counts for nothing until it's fixed: sluis goes by what it read before, or by its defaults
@@ -92,7 +102,7 @@ names every setting, for an editor's completion and checks.
   setting at what counts without it.
 - **A token in the file.** There is none and sluis refuses one: a setting that needs a token
   holds a secret's name, as `${secret:jira.read}`. Save the token itself under **Secrets**.
-- **Start over with the settings alone.** Stop sluis and take `settings.json` away: every
+- **Start over with the settings alone.** Stop sluis and take `settings.jsonc` away: every
   setting is at its default again, the saved secrets stay.
 
 ## Read everything again
@@ -119,13 +129,13 @@ first, with the word typed, since nothing of it comes back.
 
 | Part | What goes |
 |---|---|
-| Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.json` |
-| AI | Whether AI is on, the chat and embeddings models with the keys their settings name, and whether duplicate detection runs: their lines go out of `settings.json` |
+| Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.jsonc` |
+| AI | Whether AI is on, the chat and embeddings models with the keys their settings name, and whether duplicate detection runs: their lines go out of `settings.jsonc` |
 | Work items | Everything read from your tools; read again when sluis starts, while a tool is connected |
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
 | Chats | Your conversations with the agent |
-| Background jobs | Their times, back to the usual ones (their lines go out of `settings.json`), and how their runs went |
+| Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
 | New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
 
 All of it is the folder as on the first start, without the copy beside it. With sluis stopped, removing the data folder does
@@ -138,7 +148,7 @@ to disk one by one, so copy the folder only while sluis is stopped:
 
 1. Quit the app, or stop `pnpm desktop` with Ctrl+C: it finishes running jobs and closes the
    database.
-2. Copy the whole data folder (the table above) somewhere safe. `settings.json` alone is safe to
+2. Copy the whole data folder (the table above) somewhere safe. `settings.jsonc` alone is safe to
    copy at any time, and holds no token.
 
 To restore, stop sluis, put the copy in the data folder's place, and start sluis again. The next

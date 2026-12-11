@@ -30,7 +30,7 @@ module.exports = {
     {
       name: "agent-no-settings-file",
       comment:
-        "Hard rule 3 and PLAN.md milestone 28: the agent never reads or changes settings.json. apps/agent and packages/tools may not depend on packages/settings, where the file's store is, directly or through anything else they import.",
+        "Hard rule 3 and PLAN.md milestone 28: the agent never reads or changes settings.jsonc. apps/agent and packages/tools may not depend on packages/settings, where the file's store is, directly or through anything else they import.",
       severity: "error",
       from: { path: AGENT },
       to: { path: "^packages/settings/", reachable: true },
@@ -46,7 +46,7 @@ module.exports = {
     {
       name: "jobs-no-settings-store",
       comment:
-        "Hard rule 1 and PLAN.md milestone 28: only a change I make in the app's own window writes settings.json. The worker's jobs are handed the settings' values to read; they may not depend on packages/settings, where the store that writes the file is, directly or through anything else they import.",
+        "Hard rule 1 and PLAN.md milestone 28: only a change I make in the app's own window writes settings.jsonc. The worker's jobs are handed the settings' values to read; they may not depend on packages/settings, where the store that writes the file is, directly or through anything else they import.",
       severity: "error",
       from: { path: "^apps/worker/" },
       to: { path: "^packages/settings/", reachable: true },
@@ -61,7 +61,7 @@ module.exports = {
     {
       name: "internal-port-no-settings-store",
       comment:
-        "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.json or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
+        "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.jsonc or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
       severity: "error",
       from: { path: "^apps/api/src/internal\\.ts$" },
       to: { path: "^(packages/settings/|apps/api/src/(settings-routes|settings-follow|secrets-routes)\\.ts$)", reachable: true },

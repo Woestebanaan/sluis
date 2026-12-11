@@ -11,7 +11,7 @@ import path from "node:path";
 import { AI_NEEDS_CHAT_MODEL, DEFAULT_SETTINGS, settingsViewSchema } from "@planner/core";
 import { confirmedSettings, readFoundSettings, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
-import { openSettingsStore, type SettingsStore } from "@planner/settings";
+import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
@@ -67,10 +67,10 @@ const viewOf = async (response: Response) => settingsViewSchema.parse(await resp
 const change = (body: unknown, target = app()) => send(target, "PATCH", "/api/settings", body);
 const refusal = async (response: Response) => (await response.json()) as { error: string; fields?: Record<string, string> };
 
-/** The lines settings.json holds now, without the one that names its schema. Nothing while there's no file. */
+/** The lines settings.jsonc holds now, without the one that names its schema. Nothing while there's no file. */
 function lines(): Record<string, unknown> {
   if (!existsSync(store.file)) return {};
-  const { $schema: _schema, ...rest } = JSON.parse(readFileSync(store.file, "utf8")) as Record<string, unknown>;
+  const { $schema: _schema, ...rest } = readSettingsText(readFileSync(store.file, "utf8")).values;
   return rest;
 }
 
@@ -92,7 +92,7 @@ async function saveChat(): Promise<void> {
 describe("GET /api/settings", () => {
   it("has every setting at its default on a new installation, says where the file is, and makes none", async () => {
     const view = await viewOf(await send(app(), "GET", "/api/settings"));
-    expect(view.file).toBe(path.join(folder, "settings.json"));
+    expect(view.file).toBe(path.join(folder, "settings.jsonc"));
     expect(view).toMatchObject({ canOpen: false, sampleData: false, problems: [], held: {}, mappingFound: {} });
     // A setting that isn't set is left out, as JSON leaves it.
     expect(view.values).toEqual(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)));
@@ -145,7 +145,7 @@ describe("GET /api/settings", () => {
 });
 
 describe("PATCH /api/settings", () => {
-  it("writes the lines into settings.json, and answers with the settings as they are now", async () => {
+  it("writes the lines into settings.jsonc, and answers with the settings as they are now", async () => {
     const response = await change({ set: { ...jira, "jira.address": "https://example.atlassian.net/", "sync.changes.everyMinutes": 10 } });
     expect(response.status).toBe(200);
     const view = await viewOf(response);
@@ -155,7 +155,7 @@ describe("PATCH /api/settings", () => {
     expect(view.held).toEqual({});
     expect(lines()).toEqual({ ...jira, "sync.changes.everyMinutes": 10 });
     // The file names its schema, so an editor completes and checks it.
-    expect(JSON.parse(readFileSync(store.file, "utf8"))).toHaveProperty("$schema", "./settings.schema.json");
+    expect(readSettingsText(readFileSync(store.file, "utf8")).values).toHaveProperty("$schema", "./settings.schema.json");
     expect(await viewOf(await send(app(), "GET", "/api/settings"))).toEqual(view);
   });
 
@@ -365,7 +365,7 @@ describe("POST /api/settings/confirm", () => {
 
     const response = await confirm(shown.held);
     expect(response.status).toBe(409);
-    const moved = "jira.address was changed in settings.json again since you looked, so your yes was to something else. Look at what it says now.";
+    const moved = "jira.address was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.";
     expect(await refusal(response)).toEqual({ error: `${moved} Nothing changed.`, fields: { "jira.address": moved } });
     // Nothing changed: no address is in use, the line still waits, and the page is shown what it says now.
     expect(store.state().values["jira.address"]).toBeUndefined();
@@ -454,7 +454,7 @@ describe("POST /api/settings/open", () => {
   it("says where the file is when this sluis can't open one for me", async () => {
     const response = await send(app(), "POST", "/api/settings/open");
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: `This sluis can't open a file for you. settings.json is at ${store.file}.` });
+    expect(await response.json()).toEqual({ error: `This sluis can't open a file for you. settings.jsonc is at ${store.file}.` });
     expect(existsSync(store.file)).toBe(false);
   });
 
@@ -465,20 +465,21 @@ describe("POST /api/settings/open", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ file: store.file });
     // There was something to open by the time it was opened: the line that names the schema.
-    expect(opened).toEqual([{ file: store.file, text: '{\n  "$schema": "./settings.schema.json"\n}\n' }]);
+    // A new file: the comments that say what it is, then the line that names its schema.
+    expect(opened).toEqual([{ file: store.file, text: expect.stringMatching(/^\/\/ sluis's settings, as JSON with comments\.[\s\S]*\n\{\n {2}"\$schema": "\.\/settings\.schema\.json"\n\}\n$/) }]);
 
     // A file that's there is opened as it is.
     await change({ set: { "duplicates.enabled": true } });
     await send(app({ open }), "POST", "/api/settings/open");
     expect(opened).toHaveLength(2);
-    expect(JSON.parse(opened[1]?.text ?? "{}")).toMatchObject({ "duplicates.enabled": true });
+    expect(readSettingsText(opened[1]?.text ?? "{}").values).toMatchObject({ "duplicates.enabled": true });
   });
 
   it("says why it couldn't be opened, and where the file is", async () => {
     const open = async () => Promise.reject(new Error("No application knows how to open a .json file."));
     const response = await send(app({ open }), "POST", "/api/settings/open");
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: `settings.json couldn't be opened: No application knows how to open a .json file. It's at ${store.file}.` });
+    expect(await response.json()).toEqual({ error: `settings.jsonc couldn't be opened: No application knows how to open a .json file. It's at ${store.file}.` });
   });
 });
 

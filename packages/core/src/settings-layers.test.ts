@@ -98,7 +98,7 @@ describe("the layers of a setting", () => {
       ["secret", "ai.chat.apiKey"],
     ]);
     expect(problems[0]?.message).toBe(
-      "jira.readToken looks like a token or a key. Those are never read from settings.json: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as ${secret:name}.",
+      "jira.readToken looks like a token or a key. Those are never read from settings.jsonc: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as ${secret:name}.",
     );
     expect(JSON.stringify(problems)).not.toMatch(/abc|def|ghi/);
     for (const id of ["paint.color", "mapping.jira.kinds", "sync.full.at"]) expect(looksSecret(id), id).toBe(false);

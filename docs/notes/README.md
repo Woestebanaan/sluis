@@ -35,6 +35,8 @@ file. Add a row here when you add a note.
 | `agent-evals.md` | What `pnpm eval:agent` asks and how it scores |
 | **Web app** | |
 | `dnd-kit.md` | Dragging on the board with @dnd-kit/react |
+| `settings-json-schema.md` | What an editor does with settings.jsonc's schema, why the file has that name, and how a Mac opens it (M28) |
+| `vscode-settings-editor.md` | How VS Code's settings editor sits over its file, and where it keeps secrets: what the Settings page takes from it (M28) |
 | `shadcn-sidebar.md` | Two shadcn Sidebars on one page |
 | `notifications.md` | Which events notify, and how the worker found and sent them through Web Push until M27 |
 | **Running it** | |

@@ -13,7 +13,7 @@ const FILE = `{
 }
 `;
 
-describe("reading settings.json", () => {
+describe("reading settings.jsonc", () => {
   it("takes comments and a comma after the last line", () => {
     const read = readSettingsText(FILE);
     expect(read.readable).toBe(true);
@@ -42,7 +42,7 @@ describe("reading settings.json", () => {
     const read = readSettingsText('{\n  "ai.enabled": true\n  "planning.days": "working"\n}\n');
     expect(read.readable).toBe(false);
     expect(read.values).toEqual({});
-    expect(read.problems).toEqual([{ kind: "syntax", line: 3, message: "settings.json can't be read: near line 3, a comma is missing between two settings." }]);
+    expect(read.problems).toEqual([{ kind: "syntax", line: 3, message: "settings.jsonc can't be read: near line 3, a comma is missing between two settings." }]);
   });
 
   it("says each kind of mistake in words", () => {
@@ -57,7 +57,7 @@ describe("reading settings.json", () => {
 
   it("wants one object", () => {
     for (const text of ['["ai.enabled"]', "true", '"ai.enabled"']) {
-      expect(readSettingsText(text).problems, text).toEqual([{ kind: "syntax", line: 1, message: "settings.json can't be read: it has to be one object, its settings between { and }." }]);
+      expect(readSettingsText(text).problems, text).toEqual([{ kind: "syntax", line: 1, message: "settings.jsonc can't be read: it has to be one object, its settings between { and }." }]);
     }
   });
 
@@ -76,7 +76,7 @@ describe("reading settings.json", () => {
   });
 });
 
-describe("changing a line of settings.json", () => {
+describe("changing a line of settings.jsonc", () => {
   it("replaces a value where it is, and leaves every other line as it was", () => {
     expect(changeSettingsText(FILE, { set: { "sync.changes.everyMinutes": 10 } })).toBe(FILE.replace('"sync.changes.everyMinutes": 5,', '"sync.changes.everyMinutes": 10,'));
     expect(changeSettingsText(FILE, { set: { "jira.address": "https://other.atlassian.net" } })).toBe(FILE.replace("https://example.atlassian.net", "https://other.atlassian.net"));

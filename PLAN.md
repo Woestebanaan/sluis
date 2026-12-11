@@ -114,7 +114,7 @@ Only open-source libraries (see `CLAUDE.md`, rule 5). Pin exact versions when yo
 | Database in a folder | @electric-sql/pglite, @electric-sql/pglite-pgvector: PostgreSQL in the process, for the desktop app and the tests (M25, M27) | Apache-2.0 |
 | The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); tauri-plugin-notification 2.8.1, the system's notifications (M27, step 8); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 428 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
 | Jobs | pg-boss | MIT |
-| Settings file | jsonc-parser: reads `settings.json` with its comments, and changes a line of it (M28) | MIT |
+| Settings file | jsonc-parser: reads `settings.jsonc` with its comments, and changes a line of it (M28) | MIT |
 | Markdown conversion | turndown (HTML to Markdown), marked (Markdown to HTML), react-markdown and remark-gfm (showing descriptions, with raw HTML off) | MIT |
 | Testing | vitest, @playwright/test (writer tests use a scripted fetch instead of msw, like the reader tests) | MIT, Apache-2.0 |
 | Lint | eslint, typescript-eslint, dependency-cruiser, knip (unused code and dependencies, M27) | MIT, ISC for knip |
@@ -169,7 +169,7 @@ named like story points, a token that can't read the field list) isn't read unti
 and its jobs say so with where. Saving the mapping starts a full sync. A tool's part goes with
 its connection. `config/mapping.example.yaml` shows the shape. The model is
 `packages/core/src/mapping.ts`. Since M28 each part of the mapping is a setting, a line of
-`settings.json`: what the worker found counts for a field until I choose another (it's the layer
+`settings.jsonc`: what the worker found counts for a field until I choose another (it's the layer
 under the file, and nothing is "filled in" and saved any more), and a `mapping.yaml` from before
 M25 is no longer read at all.
 
@@ -365,7 +365,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
-| `app_settings` | what the database keeps beside `settings.json` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
+| `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
@@ -511,10 +511,10 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /api/activity?before=&search=` | What happened to every item, newest first, a page at a time: changes made from here, versions the sync stored (with the job that stored each and who changed it in the tool), drafts that went nowhere; drafts waiting for me on the first page. `search` keeps the entries about items whose id starts with it or whose title has all its words, and new items' drafts by their title |
 | `GET /api/jobs` | The worker's jobs for Settings: the schedules and their time zone (this machine's), and per job whether it runs now, how many runs wait, its last finished run and when its schedule starts it next |
 | `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
-| `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.json`), what counts without the file, what's wrong in the file with the line, and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
-| `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.json` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
+| `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.jsonc`), what counts without the file, what's wrong in the file with the line, and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
+| `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.jsonc` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
 | `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
-| `POST /api/settings/open` | Opens `settings.json` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
+| `POST /api/settings/open` | Opens `settings.jsonc` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address it was saved with only. 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
 | `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
 | `GET /api/secrets`, `PUT /api/secrets/:name`, `PUT /api/secrets/:name/expires`, `DELETE /api/secrets/:name` | The tokens and keys by name (M28): the list (never a value), save one for reading or for changing with the day it runs out, change only that day, take one away. A setting names the one it uses as `${secret:name}` |
@@ -656,7 +656,7 @@ it runs, Running or Waiting, its last run (when, how long, and what it did, such
 1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
 `notify` (about something). The three on a clock can be changed and saved: how often the sync reads
 what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
-the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.json`
+the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.jsonc`
 (M28: `sync.changes.*`, `sync.full.*`, `dailyCheck.*`); a change is put in pg-boss as what follows it,
 and the worker reads them when it starts. The worker records each run in `job_runs`, and a
 run left unfinished when a worker stopped as interrupted (pg-boss runs that job again). Each version
@@ -1437,10 +1437,10 @@ the work items on screen.
   side, one showing at a time, with the section in the address (`?section=ai`): Connections,
   Secrets (M28: the tokens and keys by name), Mapping and AI (M24) come first, then Planning,
   Background jobs and About, and Reset last (M26). Every setting is a row that saves by itself
-  and a line of `settings.json` in the data folder (M28): marked Changed while the file has
+  and a line of `settings.jsonc` in the data folder (M28): marked Changed while the file has
   its line, with a Reset. A search above the sections finds a setting by a word of its title,
   id or description and opens its row; Changed beside it shows only what the file holds; Open
-  settings.json opens the file. A line of the file that decides where a token is sent or what
+  settings.jsonc opens the file. A line of the file that decides where a token is sent or what
   a change of mine writes, changed outside the app, is listed at the top and isn't used until
   I say so there. Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
@@ -1612,7 +1612,7 @@ Still open:
       answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
-- [ ] M28: settings in a `settings.json` (below; issue #8), on the branch `settings-json`: the
+- [ ] M28: settings in a `settings.jsonc` (below; issue #8), on the branch `settings-json`: the
       list of settings, the file's schema and the store that reads, watches and writes it, and,
       since 2026-12-11, the file in use: sluis reads every setting from it, the window writes
       it, what depends on a setting follows a change while the app runs, a restricted line
@@ -1886,7 +1886,7 @@ four are built; the open boxes are things only I can try.
   and About, "Count the critical path in" **Calendar days** (at first) or **Working days** (Monday
   to Friday; an end on a weekend counts as the Friday before, a start as the Monday after;
   holidays aren't known). Kept in this browser at first (`planner.plan.days`); since M28 it's the
-  setting `planning.days` in `settings.json`, read through `lib/plan-settings.ts` and sent with each
+  setting `planning.days` in `settings.jsonc`, read through `lib/plan-settings.ts` and sent with each
   critical path request.
 - [x] No drawing library: positioned boxes, one SVG for the arrows, TanStack Virtual. (Ruled out:
   SVAR's Gantt, from memory GPL-3.0; frappe-gantt and gantt-task-react, MIT, draw every row.)
@@ -3084,7 +3084,7 @@ license (Apache-2.0) and the repository going public moved into step 9e. In the 
 paths, its sign-in application and its old address, switched off once
 I've moved to the app.
 
-### M28. Settings in a settings.json, and a page built from one list
+### M28. Settings in a settings.jsonc, and a page built from one list
 Proposed in issue #8 on 2026-12-11 ("improve and rewrite the settingspage (and architecture) like
 a settings.json (except the secrets ofcourse) similar to vscode"), and started the same day ("can
 you start a new branch and start implementing it? Think about a good json schema that is
@@ -3093,7 +3093,7 @@ extensible for future features"). On the branch `settings-json`. **The file is i
 it, and what depends on a setting follows a change while the app runs. What M24 kept in the
 database wasn't moved over ("remove the existing data its ok to lose it (at this stage)").
 
-What it's for: every setting that isn't a secret is a line in one file, `settings.json` in the
+What it's for: every setting that isn't a secret is a line in one file, `settings.jsonc` in the
 data folder, which holds only what differs from the defaults, can be read, edited, copied and
 compared, and is followed while the app runs. Each setting is declared once, and the file's
 schema, the checks, the defaults and the page come from that one list. Tokens and keys stay
@@ -3113,7 +3113,7 @@ file, so only a choice made in the window ever writes the file; the day a token 
 with the token (it's the secret's: "a secret's own day" below); a restricted setting changed
 outside the app waits for a yes in the window; the shell's `updates.json` stays as it is for now. Built without my saying, and mine to change: a
 change saves by itself, one setting at a time, as VS Code's do, with no Save button per card;
-and there's no editor for the file in the app: Open settings.json hands it to the computer's own.
+and there's no editor for the file in the app: Open settings.jsonc hands it to the computer's own.
 
 - [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 47 settings
   (41, and the six that name a secret) in six of the page's sections, each with an id, a title, a description, its check, what has
@@ -3155,7 +3155,7 @@ and there's no editor for the file in the app: Open settings.json hands it to th
   (`docs/notes/settings-json-schema.md`). The saved names can't be offered: they're in the
   database, and the schema is the same file for everyone.
 - [x] **The store** (`packages/settings`, a new package; jsonc-parser 3.3.1, MIT): reads
-  `settings.json` (JSON with comments, a comma after the last line allowed), watches it (the
+  `settings.jsonc` (JSON with comments, a comma after the last line allowed), watches it (the
   folder, and a look at the file every two seconds for what a watch misses) and tells whoever
   follows the settings which changed and what has to follow. A file with a mistake in it is
   read not at all: what was read before stays in use, the mistake is said with its line, and
@@ -3267,7 +3267,7 @@ and there's no editor for the file in the app: Open settings.json hands it to th
   `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset**: the
   parts take their settings' lines out of the file (`settingsResetBy`: Connections with the
   mapping, AI, Background jobs) and the secrets those lines name out of the database
-  (`secretsResetBy`); a factory reset takes `settings.json` and its schema with the rest.
+  (`secretsResetBy`); a factory reset takes `settings.jsonc` and its schema with the rest.
 - [x] **The page** (2026-12-11; `apps/web/src/components/setting-row.tsx`, `setting.tsx`,
   `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does,
   its id as the file has it, **Changed** while its value is from the file, and **Reset** then
@@ -3286,7 +3286,7 @@ and there's no editor for the file in the app: Open settings.json hands it to th
   - Above the sections: the search, whose results for a setting open its row
     (`?section=…&setting=<id>`: it comes into view, marked for a moment; the command menu's
     results too); **Changed**, which shows every setting with a line in the file, by section;
-    and **Open settings.json** in the desktop app, the file's path elsewhere.
+    and **Open settings.jsonc** in the desktop app, the file's path elsewhere.
   - Two notices above the section when they apply: the lines that wait for my yes, each with
     what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
     what's wrong in the file, with the line.
@@ -3306,11 +3306,51 @@ and there's no editor for the file in the app: Open settings.json hands it to th
   with what the file says, and `POST /api/settings/confirm` makes it count. A yes is to the
   value the page showed, which it sends along: the store reads the file again first and
   refuses a line that says something else by then. What I said yes to is kept in the database
-  (`settings-confirmed`), not in the folder's files, so a `settings.json` from elsewhere brings
+  (`settings-confirmed`), not in the folder's files, so a `settings.jsonc` from elsewhere brings
   no yes of its own. A line that equals what counts anyway is never held, and taking a line
   out isn't either: defaults are safe by themselves. A reset takes my yes with the settings it
   resets (`resetData`), so a line the file couldn't be rid of then waits to be asked about.
   A secret that only a held line names isn't taken by a reset: the reset goes by what's in use.
+- [x] **The file's name says it takes comments** (asked 2026-12-11: "use json with comments for
+  settings"). The store read comments from the start; the file's name didn't say so, and an
+  editor goes by the name: VS Code opens a `.jsonc` file as JSON with Comments and a plain
+  `.json` anywhere but in its own folders as JSON (`docs/notes/settings-json-schema.md`). So the
+  file is **`settings.jsonc`** (`SETTINGS_FILE`), and a file sluis makes starts with four lines
+  of comment: what it is, that sluis follows it, and that no token belongs in it, only
+  `${secret:name}`. The comments are mine from there on: the store keeps every one where it is.
+  A `settings.json` from before is taken along once, by a rename when the folder is opened and
+  there's no file by the new name; with both there the new one counts and the old one is left.
+  A factory reset removes both (`emptyFolder`), or the next start would take the old one along
+  as the settings. `settings.schema.json` keeps its name: it's plain JSON. **Open
+  settings.jsonc on a Mac** (`apps/desktop/src/open-file.ts`): a Mac goes by a name's ending
+  and few have an app for `.jsonc` (mine had none), so when `open` finds none the file opens in
+  the app the Mac opens a `.json` file with, asked for the schema file beside it, and failing
+  that in the text editor. Windows asks which app the first time; Linux goes by what's in the
+  file.
+- [ ] **Settings and Secrets apart on the page** (asked 2026-12-11: "separate the secrets from
+  the rest of the settings in the UI. Do research how vscode integrated the settings ui. And
+  think of a clever way how to integrate the secrets while keeping them separate"). What VS
+  Code does is in `docs/notes/vscode-settings-editor.md`. **Proposed, as still pictures for me
+  to look at first** ("create a screenshot of a new UI prototype", 2026-12-11), and not built:
+  - **One page, two stores, said at the top.** A switch with two sides: **Settings** ("Lines in
+    settings.jsonc", with how many I changed) and **Secrets** ("Encrypted in sluis, never in a
+    file", with how many are missing or run out soon, so what's wrong on the other side shows
+    from this one). Secrets is no longer a section among the settings' sections.
+  - **Settings is one list to scroll**, as VS Code's is: the contents beside it (Connections
+    with Jira, Azure DevOps and Who I am under it, Mapping, AI, Planning, Notifications,
+    Background jobs; About and Reset under a line, as they aren't settings), a coloured bar
+    left of a setting I changed in place of the "Changed" badge, and a gear on each row: Reset
+    setting, Copy setting ID, Copy as JSON, Show in settings.jsonc.
+  - **A setting that names a secret is a window on Secrets**, not a field: a framed slot marked
+    "Kept in Secrets" with the secret's name (to pick another), whether it's saved, what it's
+    opened for (reading or changing), the day it runs out, Replace or Add the token, and a way
+    to it in Secrets. Adding a token there saves it in Secrets ("Save in Secrets"), and says
+    under the field that it's kept encrypted, never shown again and never written in
+    settings.jsonc. So a connection is still set up in one place, and nothing about the row
+    suggests the token is a setting's value.
+  - **Secrets is a table**, not rows like the settings': name, opened for, saved when, runs
+    out, used by (each a way back to the setting that names it), Replace and Remove, New
+    secret, and at the top what keeps it apart.
 
 ## 20. Questions to ask me along the way
 

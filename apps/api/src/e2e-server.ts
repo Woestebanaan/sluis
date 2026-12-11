@@ -11,7 +11,7 @@
  * The settings page's jobs are faked the same way: Run now records a run in job_runs, as the
  * worker does, a moment later, and "Sync now" too.
  *
- * The settings are real: a settings.json in a folder made for this process and removed with it,
+ * The settings are real: a settings.jsonc in a folder made for this process and removed with it,
  * read, watched and written by the settings store as in the desktop app, with what follows a
  * change (settings-follow.ts) going to the faked jobs.
  *
@@ -20,7 +20,7 @@
  * the way a sync would (with the job that read it and who made it), one stores a verdict
  * the way the worker's duplicate judge would (for a pair the sample data lacks, too), one
  * stores a link this app keeps as an earlier "Same work" did, one takes a tool's write token
- * away until the next reset, one writes settings.json the way an editor outside the app would,
+ * away until the next reset, one writes settings.jsonc the way an editor outside the app would,
  * and one says what the file holds.
  */
 import { serve } from "@hono/node-server";
@@ -41,7 +41,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openSettingsStore } from "@planner/settings";
+import { openSettingsStore, readSettingsText } from "@planner/settings";
 import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -68,7 +68,7 @@ const settingsKeys: SettingsKeys = { settings: randomBytes(32), write: randomByt
 
 const { db, listen } = await createTestDb();
 
-// settings.json, in a folder of this process's own: followed as the desktop app follows its
+// settings.jsonc, in a folder of this process's own: followed as the desktop app follows its
 // data folder's, so a test can change it in the window or, like an editor, in the file.
 const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
 process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
@@ -319,7 +319,7 @@ app.post("/__test/synced-change", async (c) => {
 });
 app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
 app.post("/__test/settings-file", async (c) => {
-  // settings.json written as an editor outside the app would: the text as given, and the store reads it as it would any change of the file.
+  // settings.jsonc written as an editor outside the app would: the text as given, and the store reads it as it would any change of the file.
   const { text } = (await c.req.json()) as { text: string };
   writeFileSync(store.file, text);
   await store.reload();
@@ -333,7 +333,8 @@ app.get("/__test/settings-file", (c) => {
   } catch {
     // No file: nothing differs from the defaults.
   }
-  return c.json({ text });
+  // The text, and its lines as the store reads them: the file has comments, so it isn't JSON to parse.
+  return c.json({ text, lines: readSettingsText(text).values });
 });
 app.post("/__test/read-only", async (c) => {
   // A tool without a write token: the app can only draft its changes, as in production today.
@@ -356,7 +357,7 @@ app.post("/__test/local-link", async (c) => {
   const relation = relationSchema.parse(await c.req.json());
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
-// The settings page saves for real, into this process's settings.json and database. The pretend tools stay as they are.
+// The settings page saves for real, into this process's settings.jsonc and database. The pretend tools stay as they are.
 app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed } }));
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {

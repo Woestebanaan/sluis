@@ -4,7 +4,7 @@
  * every saved one, and every name a setting uses that has nothing saved yet. PUT
  * /api/secrets/:name saves one, for reading or for changing, with the day it runs out when I
  * know it; PUT /api/secrets/:name/expires changes only that day; DELETE /api/secrets/:name
- * takes the secret away. Which setting names which secret is read from settings.json's values.
+ * takes the secret away. Which setting names which secret is read from settings.jsonc's values.
  *
  * A value goes in and never comes out: every answer is the list, which says only that one is
  * saved, what it's for, when, and which settings use it (CLAUDE.md, hard rule 7). One saved for

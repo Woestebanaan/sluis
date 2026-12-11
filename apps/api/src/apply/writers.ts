@@ -54,7 +54,7 @@ export interface FollowingWriters {
 }
 
 /**
- * The writers for whatever the settings hold (`values`: settings.json's, as its store has them),
+ * The writers for whatever the settings hold (`values`: settings.jsonc's, as its store has them),
  * now and after every change. `keys` has to hold the write tokens' key: without it no write
  * token opens, and no tool can be changed.
  */

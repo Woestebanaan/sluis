@@ -19,7 +19,7 @@ afterEach(async () => {
 const at = (minute: number) => new Date(Date.UTC(2030, 0, 1, 0, minute));
 
 describe("the jobs' schedules", () => {
-  it("are the settings' own now, and go into pg-boss as the lines of settings.json say", async () => {
+  it("are the settings' own now, and go into pg-boss as the lines of settings.jsonc say", async () => {
     const calls: string[] = [];
     const boss = {
       schedule: async (name: string, cron: string) => void calls.push(`schedule ${name} "${cron}"`),

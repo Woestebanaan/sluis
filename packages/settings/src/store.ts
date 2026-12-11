@@ -1,6 +1,6 @@
 /**
  * The settings store (PLAN.md milestone 28): the one thing that reads, watches and writes
- * settings.json in the data folder. Every setting that isn't a secret is in that file once it
+ * settings.jsonc in the data folder. Every setting that isn't a secret is in that file once it
  * differs from its default; tokens and keys are never in it (CLAUDE.md, hard rule 7): a
  * setting that needs one names it, `${secret:name}` (core's secrets.ts), and a token written
  * there is refused, in the file and in a change, without being repeated.
@@ -41,11 +41,26 @@ import {
 } from "@planner/core";
 import { changeSettingsText, readSettingsText } from "./file";
 
-export const SETTINGS_FILE = "settings.json";
+export const SETTINGS_FILE = "settings.jsonc";
+/** The file's name before its name said that it takes comments: a file by that name is taken along once, when the folder is next opened (PLAN.md M28). */
+export const EARLIER_SETTINGS_FILE = "settings.json";
 export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
 
 /** A new file's first lines: where its schema is, so an editor knows the settings from the start. */
-const NEW_FILE = `{\n  "$schema": "./${SETTINGS_SCHEMA_FILE}"\n}\n`;
+/**
+ * A new file: JSON with comments, and its first lines say what it is. A comment is mine to
+ * write anywhere in it; the store keeps every one where it is when it changes a line.
+ */
+const NEW_FILE = [
+  "// sluis's settings, as JSON with comments. Only what differs from the defaults is here.",
+  "// Change them here or in sluis, under Settings: sluis follows this file while it runs.",
+  '// No token or key belongs in this file. A setting names a secret, as "${secret:name}",',
+  "// and the secret itself is saved in sluis, under Secrets.",
+  "{",
+  `  "$schema": "./${SETTINGS_SCHEMA_FILE}"`,
+  "}",
+  "",
+].join("\n");
 
 /** How long after the file changed it's read: an editor's save is often several writes. */
 const SETTLE_MS = 100;
@@ -94,7 +109,7 @@ export class SettingsFileError extends Error {
 }
 
 export interface SettingsStore {
-  /** Where settings.json is. */
+  /** Where settings.jsonc is. */
   readonly file: string;
   state(): SettingsState;
   /** Tells the listener after every change of the state. Returns what stops that. */
@@ -204,7 +219,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     } catch (error) {
       if (!isMissing(error)) {
         [unreadable, closedToMe] = [true, true];
-        fileProblems = [{ kind: "syntax", message: `settings.json can't be opened: ${words(error)} Until it can, sluis goes by ${readOnce ? "the settings it read before" : "its defaults"}.` }];
+        fileProblems = [{ kind: "syntax", message: `settings.jsonc can't be opened: ${words(error)} Until it can, sluis goes by ${readOnce ? "the settings it read before" : "its defaults"}.` }];
         settle();
         return;
       }
@@ -248,14 +263,14 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       await rename(beside, target);
     } catch (error) {
       await rm(beside, { force: true });
-      throw new SettingsFileError([`settings.json couldn't be written: ${words(error)} Nothing was saved.`]);
+      throw new SettingsFileError([`settings.jsonc couldn't be written: ${words(error)} Nothing was saved.`]);
     }
   };
 
   const change = async ({ set = {}, reset = [] }: SettingsChanges): Promise<SettingsState> => {
     await read();
     if (unreadable) {
-      throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.json can't be read."} sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away.`]);
+      throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away.`]);
     }
     const refused: string[] = [];
     const lower = resolveSettings(SETTINGS, { found }).values;
@@ -317,7 +332,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     const moved: Record<string, string> = {};
     for (const id of ids) {
       if (isSettingId(id) && Object.hasOwn(current.held, id) && !sameValue(current.held[id], seen[id])) {
-        moved[id] = `${id} was changed in settings.json again since you looked, so your yes was to something else. Look at what it says now.`;
+        moved[id] = `${id} was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.`;
       }
     }
     if (Object.keys(moved).length > 0) throw new SettingsFileError([...Object.values(moved), "Nothing changed."], moved);
@@ -334,6 +349,11 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   };
 
   await mkdir(options.folder, { recursive: true });
+  // A file from before the name said it takes comments keeps its lines under the new name.
+  const earlier = path.join(options.folder, EARLIER_SETTINGS_FILE);
+  const there = (one: string): Promise<boolean> => stat(one).then(() => true, () => false);
+  // With both there, the new one counts and the old one is left as it is.
+  if (!(await there(file)) && (await there(earlier))) await rename(earlier, file);
   const schema = `${JSON.stringify(settingsJsonSchema(SETTINGS), null, 2)}\n`;
   const schemaFile = path.join(options.folder, SETTINGS_SCHEMA_FILE);
   if ((await readFile(schemaFile, "utf8").catch(() => undefined)) !== schema) await writeFile(schemaFile, schema, { mode: 0o600 });
@@ -345,7 +365,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let settling: NodeJS.Timeout | undefined;
   const readSoon = (): void => {
     clearTimeout(settling);
-    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`settings.json changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
+    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
   };
   if (options.watch ?? true) {
     // The folder, not the file: an editor that saves through a new file and a rename leaves a watch on the old one behind.
@@ -353,7 +373,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     watcher = watch(options.folder, { persistent: false }, (_event, name) => {
       if (name === null || name === SETTINGS_FILE) readSoon();
     });
-    watcher.on("error", (error) => warn(`sluis is no longer told when settings.json changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`));
+    watcher.on("error", (error) => warn(`sluis is no longer told when settings.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`));
     // And a slower look at the file itself: a watch misses what happens while it starts, some file
     // systems tell it nothing, and a file that's a link changes somewhere else.
     watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);

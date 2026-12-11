@@ -231,7 +231,7 @@ test("the critical path: the chain without room, to the last end or the selected
   await expect(bar(page, "ado:1220")).toHaveAttribute("data-critical", "");
   await expect(bar(page, "ado:1220")).toHaveAttribute("title", /No room: any delay moves the end/);
   await expect(arrow(page, "ado:1220", "ado:1211")).toHaveAttribute("data-tone", "critical");
-  // Kept in settings.json, for the app.
+  // Kept in settings.jsonc, for the app.
   await page.reload();
   await expect(pathNote(page)).toHaveText(/counted in working days/);
 });

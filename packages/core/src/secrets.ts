@@ -2,7 +2,7 @@
  * Secrets by name (PLAN.md milestone 28): every token and key sluis keeps is a secret with a
  * name, saved on Settings › Secrets, sealed in the database and never shown again (CLAUDE.md,
  * hard rule 7). A setting that needs one says which by its name, the way VS Code's settings
- * name a variable: `"jira.readToken": "${secret:jira.read}"`. So settings.json can say which
+ * name a variable: `"jira.readToken": "${secret:jira.read}"`. So settings.jsonc can say which
  * token goes where without ever holding one.
  *
  * A secret is for one of two uses, chosen when it's saved. "read": the sync and the models may

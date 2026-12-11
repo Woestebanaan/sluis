@@ -78,7 +78,7 @@ export function useJobs() {
 
 /**
  * The settings (PLAN.md milestone 28): each one's value in use, where it's from, what's wrong in
- * settings.json and which of its lines wait for my yes. Never a token: a setting that needs one
+ * settings.jsonc and which of its lines wait for my yes. Never a token: a setting that needs one
  * holds a secret's name. Read again whenever the file changed, here or in an editor (live-updates.ts).
  */
 export function useSettings() {
@@ -96,7 +96,7 @@ export function useSetting<Id extends SettingId>(id: Id): SettingState<Id> {
 }
 
 /**
- * Changes settings: writes lines of settings.json by id, and takes lines out. The page shows
+ * Changes settings: writes lines of settings.jsonc by id, and takes lines out. The page shows
  * what the api answered at once, and what goes by the settings follows: what the app can
  * change and who I am (meta), the jobs' times, and which settings use which secret. A refusal
  * says under which setting what's wrong (`ApiError.fields`). Nothing changes in Jira or Azure DevOps.
@@ -115,7 +115,7 @@ function showSettings(client: QueryClient, view: SettingsView): void {
 }
 
 /**
- * Says yes to lines of settings.json that were changed outside sluis and wait for it: each by
+ * Says yes to lines of settings.jsonc that were changed outside sluis and wait for it: each by
  * its id, with what the line said when the page showed it. Refused when a line says something
  * else by now; the page then reads what it says now, so the next yes is to that.
  */

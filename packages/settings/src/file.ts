@@ -1,5 +1,5 @@
 /**
- * settings.json as text (PLAN.md milestone 28): JSON with comments and commas after the last
+ * settings.jsonc as text (PLAN.md milestone 28): JSON with comments and commas after the last
  * line, one object with a line per setting, `"area.name": value`. This reads it, and changes a
  * line of it while every other line stays as I wrote it, comments and blank lines included.
  *
@@ -66,10 +66,10 @@ export function readSettingsText(text: string): SettingsText {
   const [first] = errors;
   if (first) {
     const what = MISTAKES[printParseErrorCode(first.error)] ?? "something isn't JSON";
-    return unreadable({ kind: "syntax", line: lineAt(text, first.offset), message: `settings.json can't be read: near line ${lineAt(text, first.offset)}, ${what}.` });
+    return unreadable({ kind: "syntax", line: lineAt(text, first.offset), message: `settings.jsonc can't be read: near line ${lineAt(text, first.offset)}, ${what}.` });
   }
   if (root && root.type !== "object") {
-    return unreadable({ kind: "syntax", line: lineAt(text, root.offset), message: "settings.json can't be read: it has to be one object, its settings between { and }." });
+    return unreadable({ kind: "syntax", line: lineAt(text, root.offset), message: "settings.jsonc can't be read: it has to be one object, its settings between { and }." });
   }
 
   // Without a prototype, so a line named "constructor" or "__proto__" is a line like any other.

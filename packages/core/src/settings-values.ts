@@ -247,7 +247,7 @@ const RESET_SECTIONS: Partial<Record<ResetPart, readonly Setting["section"][]>> 
   jobs: ["jobs"],
 };
 
-/** The lines a reset takes out of settings.json (reset.ts): each chosen part's settings, back to their defaults. */
+/** The lines a reset takes out of settings.jsonc (reset.ts): each chosen part's settings, back to their defaults. */
 export function settingsResetBy(parts: readonly ResetPart[]): SettingId[] {
   const sections = new Set(parts.flatMap((part) => RESET_SECTIONS[part] ?? []));
   return settingIds.filter((id) => sections.has((SETTINGS[id] as Setting).section));
@@ -274,11 +274,11 @@ const settingsProblemSchema = z.object({
 });
 
 /**
- * GET /api/settings: everything the page shows of settings.json. No token is in it, since none
+ * GET /api/settings: everything the page shows of settings.jsonc. No token is in it, since none
  * is in the file: a setting that needs one holds a secret's name.
  */
 export const settingsViewSchema = z.object({
-  /** Where settings.json is on this computer. */
+  /** Where settings.jsonc is on this computer. */
   file: z.string(),
   /** Whether this sluis can open the file in the computer's own editor (the desktop app can). */
   canOpen: z.boolean().default(false),

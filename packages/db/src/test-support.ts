@@ -16,7 +16,7 @@ import * as schema from "./schema";
 import { readFoundSettings } from "./settings";
 
 /**
- * Settings for a test, in memory: `lines` are what settings.json would hold, and `set` changes
+ * Settings for a test, in memory: `lines` are what settings.jsonc would hold, and `set` changes
  * them as a change in the window would, counting the revision on. `refound` reads what the
  * database keeps as found in the tools again, as the settings store does when the worker tells it.
  */

@@ -1,6 +1,6 @@
 /**
  * What the Settings page's rows are made from (PLAN.md milestone 28): the list of settings
- * (core's settings-list.ts) and what the api says of settings.json (GET /api/settings). One
+ * (core's settings-list.ts) and what the api says of settings.jsonc (GET /api/settings). One
  * setting as a row shows it, which control a setting gets by what it is, a value in words, what
  * Reset goes back to, what "Put it back" sends, and what the page lists as changed, as waiting
  * for my yes, and as wrong in the file. Pure: the hooks are in queries.ts, the rows in
@@ -55,7 +55,7 @@ export interface SettingState<Id extends SettingId = SettingId> {
   loaded: boolean;
   /** The value in use. */
   value: SettingsValues[Id];
-  /** Where it's from: its default, what sluis found in a tool, or settings.json. */
+  /** Where it's from: its default, what sluis found in a tool, or settings.jsonc. */
   from: "default" | "found" | "file";
   /** What counts without its line in the file: what Reset goes back to. */
   withoutFile: SettingsValues[Id];
@@ -127,7 +127,7 @@ interface Shape {
   anyOf?: Shape[];
 }
 
-/** Each setting's value as a JSON Schema, the one settings.json's own schema has. */
+/** Each setting's value as a JSON Schema, the one settings.jsonc's own schema has. */
 const SHAPES = (settingsJsonSchema(SETTINGS).properties ?? {}) as Record<string, Shape>;
 
 const TIME = /^\d\d:\d\d$/;
@@ -195,7 +195,7 @@ export function valueWords(id: SettingId, value: unknown): string {
 /** What Reset does, for its tooltip: back to the default, or to what sluis found in the tool. */
 export function resetWords(id: SettingId, withoutFile: unknown): string {
   const back = sameValue(withoutFile, DEFAULT_SETTINGS[id]) ? "the default" : "what sluis found";
-  return `Takes it out of settings.json, so it goes back to ${back}: ${valueWords(id, withoutFile)}.`;
+  return `Takes it out of settings.jsonc, so it goes back to ${back}: ${valueWords(id, withoutFile)}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ export function putBack(view: SettingsView, id: SettingId): SettingsChange {
   return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
 }
 
-/** What's wrong in settings.json, besides the lines that wait for my yes, which have a notice of their own. */
+/** What's wrong in settings.jsonc, besides the lines that wait for my yes, which have a notice of their own. */
 export function fileProblems(view: SettingsView): { line?: number; message: string }[] {
   return view.problems.filter((problem) => problem.kind !== "held").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
 }

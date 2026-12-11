@@ -16,7 +16,7 @@
  * "desktop-apply-only-where-the-app-is-built"). On sample data (CONNECTORS_MODE=fixtures)
  * changes go to pretend tools in memory, as in local development.
  *
- * The settings are lines of settings.json in the folder (milestone 28): the store that reads,
+ * The settings are lines of settings.jsonc in the folder (milestone 28): the store that reads,
  * watches and writes it is opened here (packages/settings), and what follows a change of it is
  * put together here too (the api's settings-follow.ts). The public port alone gets the store to
  * change; the jobs and the agent's port get its values to read.
@@ -234,7 +234,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
     const { db, client } = database;
-    // Which restricted lines of settings.json I said yes to is the database's to keep.
+    // Which restricted lines of settings.jsonc I said yes to is the database's to keep.
     const confirmed = confirmedSettings(db);
     const warn = (message: string): void => log.warn(message);
     if (start.reset?.kind === "parts") {
@@ -246,7 +246,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       // With the lines goes my yes to them: should the file not take the change below, they wait to be asked about.
       await resetData(db, parts, new Date(), secrets, settingsResetBy(parts));
     }
-    // settings.json, followed from here on.
+    // settings.jsonc, followed from here on.
     const store = await openSettingsStore({ folder: options.folder, confirmed, warn });
     opened.push(() => store.close());
     if (start.reset?.kind === "parts") {
@@ -254,7 +254,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       // I asked for this in the app's own window: the parts' lines go out of the file, back to their defaults.
       await store.change({ reset: settingsResetBy(parts) }).catch((error: unknown) => {
         log.warn(
-          `The reset couldn't take its settings out of settings.json, so those lines stay in the file. The ones that decide where a token is sent or what a change of yours writes aren't used until you say so in Settings. ${safeErrorText(error)}`,
+          `The reset couldn't take its settings out of settings.jsonc, so those lines stay in the file. The ones that decide where a token is sent or what a change of yours writes aren't used until you say so in Settings. ${safeErrorText(error)}`,
         );
       });
       // Once the secrets they sealed are gone: the new keys couldn't open them.

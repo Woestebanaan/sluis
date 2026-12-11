@@ -1,7 +1,7 @@
 /**
  * The Planning view's setting (PLAN.md M20, and milestone 28): whether the critical path counts
  * the room between items in calendar days or in working days. It's the setting "planning.days",
- * a line of settings.json like any other: the Settings page's Planning section changes it, and
+ * a line of settings.jsonc like any other: the Settings page's Planning section changes it, and
  * the chart sends it with each critical path request. Calendar days until the settings are read.
  */
 import type { DayCount } from "@planner/core";

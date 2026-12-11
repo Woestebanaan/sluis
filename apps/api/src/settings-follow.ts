@@ -1,6 +1,6 @@
 /**
  * What follows a change of the settings while sluis runs (PLAN.md milestone 28). The settings
- * store tells whoever listens which settings changed, in the window or in settings.json itself,
+ * store tells whoever listens which settings changed, in the window or in settings.jsonc itself,
  * and what has to follow (core's settings-list.ts, `follows`). This is the one listener that
  * acts on it, for the desktop app and for the browser tests' api alike:
  *

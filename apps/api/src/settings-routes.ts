@@ -1,5 +1,5 @@
 /**
- * The settings, for the settings page (PLAN.md milestone 28). They are lines of settings.json in
+ * The settings, for the settings page (PLAN.md milestone 28). They are lines of settings.jsonc in
  * the data folder, which the settings store reads, watches and writes (packages/settings); these
  * routes are the window's way to it. GET /api/settings says each setting's value in use, where
  * it's from (its default, what sluis found in a tool, or the file), what counts without the
@@ -46,7 +46,7 @@ export interface SettingsRouteDeps {
   keys: SettingsKeys;
   /** CONNECTORS_MODE=fixtures: the app runs on sample data, so the page says the connections aren't used. */
   sampleData: boolean;
-  /** settings.json, as the store has it. */
+  /** settings.jsonc, as the store has it. */
   store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "create">;
   /** Opens a file in whatever this computer opens it with: the desktop app's (open-file.ts). Without it, the page shows where the file is. */
   open?: (file: string) => Promise<void>;
@@ -191,15 +191,15 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     return answer(c);
   });
 
-  // Open settings.json: the file itself, in this computer's editor, made first when there's none
+  // Open settings.jsonc: the file itself, in this computer's editor, made first when there's none
   // yet. Which file is the store's to say; nothing in the request names one.
   app.post("/api/settings/open", async (c) => {
-    if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.json is at ${store.file}.` }, 404);
+    if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.jsonc is at ${store.file}.` }, 404);
     try {
       await store.create();
       await deps.open(store.file);
     } catch (error) {
-      return c.json({ error: `settings.json couldn't be opened: ${safeErrorText(error)} It's at ${store.file}.` }, 500);
+      return c.json({ error: `settings.jsonc couldn't be opened: ${safeErrorText(error)} It's at ${store.file}.` }, 500);
     }
     return c.json({ file: store.file });
   });

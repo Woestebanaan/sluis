@@ -1,7 +1,7 @@
 /**
  * The worker's jobs as the settings page shows them (PLAN.md section 12): each run's start, end
  * and outcome (job_runs), and the pg-boss schedules that follow from when the scheduled ones
- * run. Those times are settings, lines of settings.json (milestone 28; core's jobSchedulesOf
+ * run. Those times are settings, lines of settings.jsonc (milestone 28; core's jobSchedulesOf
  * puts them together): the worker records the runs and puts the schedules in pg-boss with
  * scheduleJobs when it starts, and whoever follows the settings does when one changes.
  */

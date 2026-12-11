@@ -11,7 +11,7 @@ const adoFixture = loadFixtureFile("azure-devops.json");
 const ADO_BASE = `https://dev.azure.com/${FIXTURE_ADO_ORG}`;
 const replayJira = createReplayFetch(jiraFixture.exchanges, FIXTURE_JIRA_BASE_URL);
 const replayAdo = createReplayFetch(adoFixture.exchanges, ADO_BASE);
-/** The mapping the readers take with nothing chosen in settings.json: what was found is the layer under the file. */
+/** The mapping the readers take with nothing chosen in settings.jsonc: what was found is the layer under the file. */
 const mappingFrom = (found: MappingFound): Mapping => mappingOf(resolveSettings(SETTINGS, { found: foundSettings({ mapping: found, me: {} }) }).values);
 /** The recorded sites, each at its own address. */
 const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : replayAdo(url, init));

@@ -1,6 +1,6 @@
 /**
  * For the command-line tools (`pnpm sync:check`, `pnpm sync:verify`, `pnpm fixtures:record` and
- * the duplicate scan's eval): the data folder's database, its settings as settings.json and what
+ * the duplicate scan's eval): the data folder's database, its settings as settings.jsonc and what
  * sluis found in the tools give them (read once, never changed), and the key that opens its
  * read tokens, never the write tokens'. The folder is SLUIS_DATA_DIR's, else ~/.local/share/sluis as for
  * `pnpm desktop`; the root's scripts point it at `pnpm dev`'s (scripts/dev.mjs). One process has
@@ -32,7 +32,7 @@ export async function openDataFolder(env: Record<string, string | undefined> = p
     const store = await openSettingsStore({ folder, watch: false, confirmed: confirmedSettings(database.db), found: await readFoundSettings(database.db) });
     const { values, problems } = store.state();
     store.close();
-    for (const problem of problems) console.error(`settings.json${problem.line ? `, line ${problem.line}` : ""}: ${problem.message}`);
+    for (const problem of problems) console.error(`settings.jsonc${problem.line ? `, line ${problem.line}` : ""}: ${problem.message}`);
     return {
       folder,
       db: database.db,

@@ -1,6 +1,6 @@
 /**
  * The sync asks each tool whose read token it is, and keeps the answer as what was found there
- * (docs/notes/who-am-i.md): the layer under settings.json, so it's me until I choose someone
+ * (docs/notes/who-am-i.md): the layer under settings.jsonc, so it's me until I choose someone
  * (PLAN.md milestone 28).
  */
 import type { ToolReader } from "@planner/connectors";
@@ -80,7 +80,7 @@ describe("finding out who I am", () => {
   });
 
   it("leaves whom I chose alone, and never fails a sync when a tool can't be asked", async () => {
-    // Whom I chose is a line of settings.json; what the sync finds is the layer under it.
+    // Whom I chose is a line of settings.jsonc; what the sync finds is the layer under it.
     const settings = testSettings({ "azureDevOps.me": "tom@example.com" }, db());
     await detectMe({ db: db(), readers: [reader("azure-devops", { person: sanne }), reader("jira", { fails: true })] });
     expect((await readFound(db())).me).toEqual({ jira: null, azureDevOps: "sanne@example.com" });

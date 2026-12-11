@@ -1,10 +1,10 @@
 /**
- * The Settings page on settings.json (PLAN.md milestone 28; milestone 24 for the connections and
+ * The Settings page on settings.jsonc (PLAN.md milestone 28; milestone 24 for the connections and
  * AI, 25 for the mapping): every setting a row that saves by itself into the file, which holds
  * only what differs from the defaults; Reset, which takes a line out; the file changed outside
  * the app showing without a reload, a restricted line of it waiting for my yes, and a mistake in
  * it said with its line; the Changed filter, a search result opening its row, and the sections.
- * A token is never here: its setting names a secret. The e2e api keeps a real settings.json in
+ * A token is never here: its setting names a secret. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
  * (apps/api/src/e2e-server.ts); its tools stay pretend, so nothing leaves the machine.
  */
@@ -36,9 +36,11 @@ const control = (page: Page, title: string) => page.getByRole("main").getByLabel
 const saved = (page: Page, id: string) => row(page, id).getByRole("status");
 const reset = (page: Page, title: string) => page.getByRole("button", { name: `Reset ${title}`, exact: true });
 
-/** settings.json as it is on disk, and written the way an editor outside the app would. */
-const fileText = async (request: APIRequestContext) => ((await (await request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text;
-const fileLines = async (request: APIRequestContext) => JSON.parse(await fileText(request)) as Record<string, unknown>;
+/** settings.jsonc as it is on disk, and written the way an editor outside the app would. */
+const fileNow = async (request: APIRequestContext) => (await (await request.get(`${API}/__test/settings-file`)).json()) as { text: string; lines: Record<string, unknown> };
+const fileText = async (request: APIRequestContext) => (await fileNow(request)).text;
+/** The file's lines by id, as sluis reads them: the file has comments, so it isn't JSON to parse here. */
+const fileLines = async (request: APIRequestContext) => (await fileNow(request)).lines;
 async function writeFile(request: APIRequestContext, file: Record<string, unknown> | string) {
   const text = typeof file === "string" ? file : `${JSON.stringify(file, null, 2)}\n`;
   expect((await request.post(`${API}/__test/settings-file`, { data: { text } })).ok()).toBe(true);
@@ -156,7 +158,7 @@ test.describe("the connections on the Settings page", () => {
     expect(await fileText(request)).not.toContain("not-a-token");
 
     // Reset goes back to the name it has by default.
-    await expect(reset(page, "Jira: read token")).toHaveAttribute("title", "Takes it out of settings.json, so it goes back to the default: the secret jira.read.");
+    await expect(reset(page, "Jira: read token")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: the secret jira.read.");
     await reset(page, "Jira: read token").click();
     await expect(read).toHaveText("jira.read");
     expect(await fileLines(request)).not.toHaveProperty(["jira.readToken"]);
@@ -303,7 +305,7 @@ test.describe("the mapping on the Settings page", () => {
     expect(Object.keys(lines).filter((id) => id.startsWith("mapping."))).toEqual(["mapping.jira.storyPointsField", "mapping.jira.boards"]);
 
     // Reset goes back to what sluis found, and says so.
-    await expect(reset(page, "Jira: story points field")).toHaveAttribute("title", "Takes it out of settings.json, so it goes back to what sluis found: customfield_10016.");
+    await expect(reset(page, "Jira: story points field")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to what sluis found: customfield_10016.");
     await reset(page, "Jira: story points field").click();
     await expect(control(page, "Jira: story points field")).toHaveValue("customfield_10016");
     expect(await fileLines(request)).not.toHaveProperty(["mapping.jira.storyPointsField"]);
@@ -406,11 +408,11 @@ test.describe("the mapping on the Settings page", () => {
   });
 });
 
-test.describe("settings.json and the page", () => {
+test.describe("settings.jsonc and the page", () => {
   const planning = (page: Page) => page.getByRole("region", { name: "Planning", exact: true });
   const waiting = (page: Page) => page.getByRole("region", { name: "Changed outside sluis, and waiting for your yes" });
   const waitingFor = (page: Page, title: string) => waiting(page).getByRole("listitem", { name: title, exact: true });
-  const wrong = (page: Page) => page.getByRole("region", { name: "What's wrong in settings.json" });
+  const wrong = (page: Page) => page.getByRole("region", { name: "What's wrong in settings.jsonc" });
   const changedFilter = (page: Page) => page.getByRole("button", { name: "Changed", exact: true });
   const changed = (page: Page) => page.getByRole("region", { name: "Changed settings", exact: true });
 
@@ -433,7 +435,7 @@ test.describe("settings.json and the page", () => {
     expect(await fileLines(request)).toEqual(before);
 
     await planning(page).getByRole("radio", { name: "Working days" }).click();
-    await expect(reset(page, "Count the critical path in")).toHaveAttribute("title", "Takes it out of settings.json, so it goes back to the default: Calendar days.");
+    await expect(reset(page, "Count the critical path in")).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: Calendar days.");
     await reset(page, "Count the critical path in").click();
     await expect(planning(page).getByRole("radio", { name: "Calendar days" })).toBeChecked();
     await expect(reset(page, "Count the critical path in")).toHaveCount(0);
@@ -467,7 +469,7 @@ test.describe("settings.json and the page", () => {
     await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net" });
 
     // Listed, with what's in use and what the file says, and why sluis asks.
-    await expect(waiting(page)).toContainText("settings.json was changed outside sluis");
+    await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
     await expect(waiting(page)).toContainText("This setting decides where a token is sent or what a change of yours writes, so sluis asks before it uses what the file says now.");
     const address = waitingFor(page, "Jira's address");
     await expect(address).toContainText("In use nowhttps://example.atlassian.net");
@@ -501,7 +503,7 @@ test.describe("settings.json and the page", () => {
     await expect(waiting(page)).toContainText("These settings decide where a token is sent or what a change of yours writes");
     // The notice is above every section, and the row itself says it waits.
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
-    await expect(row(page, "mapping.jira.rankField")).toContainText("settings.json says customfield_1 here, which isn't used until you say so, above.");
+    await expect(row(page, "mapping.jira.rankField")).toContainText("settings.jsonc says customfield_1 here, which isn't used until you say so, above.");
     await expect(waitingFor(page, "Embeddings model: address")).toContainText("In use nownot set");
 
     // What sluis found was in use: put back, the line goes out. So does one for a setting that wasn't set.
@@ -530,7 +532,7 @@ test.describe("settings.json and the page", () => {
       await route.continue();
     });
     await waitingFor(page, "Jira's address").getByRole("button", { name: "Use it" }).click();
-    await expect(waitingFor(page, "Jira's address").getByRole("alert")).toContainText("jira.address was changed in settings.json again since you looked, so your yes was to something else.");
+    await expect(waitingFor(page, "Jira's address").getByRole("alert")).toContainText("jira.address was changed in settings.jsonc again since you looked, so your yes was to something else.");
     await expect(waitingFor(page, "Jira's address")).toContainText("The file sayshttps://third.atlassian.net");
     // Neither is in use.
     expect((await inUse(request))["jira.address"]).toBe("https://example.atlassian.net");
@@ -558,7 +560,7 @@ test.describe("settings.json and the page", () => {
 
     // A file that can't be read at all says where it stops making sense.
     await writeFile(request, `{\n  "planning.days": "working"\n  "sync.full.at": "03:00"\n}\n`);
-    await expect(wrong(page).getByRole("listitem").first()).toContainText(/Line [23]: settings\.json can't be read: near line [23]/);
+    await expect(wrong(page).getByRole("listitem").first()).toContainText(/Line [23]: settings\.jsonc can't be read: near line [23]/);
 
     // Mended, the notice is gone without a reload.
     await writeFile(request, before);
@@ -573,7 +575,7 @@ test.describe("settings.json and the page", () => {
     // In place of the section.
     await expect(ai(page)).toHaveCount(0);
     const count = Object.keys(await fileLines(request)).length;
-    await expect(changed(page)).toContainText(`${count} settings have a line in settings.json.`);
+    await expect(changed(page)).toContainText(`${count} settings have a line in settings.jsonc.`);
     await expect(changed(page).locator("[data-setting]")).toHaveCount(count);
     await expect(changed(page).getByRole("region", { name: "Changed in Connections" }).locator("[data-setting]")).toHaveCount(6);
     await expect(changed(page).getByRole("region", { name: "Changed in AI" }).locator("[data-setting]")).toHaveCount(4);
@@ -582,7 +584,7 @@ test.describe("settings.json and the page", () => {
     // Reset takes one out of the file, and out of the list.
     await reset(page, "This is me, in Azure DevOps").click();
     await expect(changed(page).locator('[data-setting="azureDevOps.me"]')).toHaveCount(0);
-    await expect(changed(page)).toContainText(`${count - 1} settings have a line in settings.json.`);
+    await expect(changed(page)).toContainText(`${count - 1} settings have a line in settings.jsonc.`);
     expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.me"]);
 
     // With words in the search, only the changed settings that have them.
@@ -643,12 +645,12 @@ test.describe("settings.json and the page", () => {
     await expect(page).toHaveURL(/\/settings\?section=about$/);
   });
 
-  test("says where settings.json is, and opens it where sluis can open a file", async ({ page }) => {
+  test("says where settings.jsonc is, and opens it where sluis can open a file", async ({ page }) => {
     // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy.
     await page.goto("/settings");
-    await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.json, which holds only what you changed.");
-    await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.json$/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open settings.json" })).toHaveCount(0);
+    await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.jsonc, which holds only what you changed.");
+    await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open settings.jsonc" })).toHaveCount(0);
 
     // The desktop app can: the button asks the api to open it, and says so when that fails.
     await page.route("**/api/settings", async (route) => {
@@ -659,16 +661,16 @@ test.describe("settings.json and the page", () => {
     let opened = 0;
     await page.route("**/api/settings/open", async (route) => {
       opened += 1;
-      if (opened === 1) await route.fulfill({ json: { file: "/somewhere/settings.json" } });
-      else await route.fulfill({ status: 500, json: { error: "settings.json couldn't be opened: no program is set to open it. It's at /somewhere/settings.json." } });
+      if (opened === 1) await route.fulfill({ json: { file: "/somewhere/settings.jsonc" } });
+      else await route.fulfill({ status: 500, json: { error: "settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc." } });
     });
     await page.reload();
-    const open = page.getByRole("button", { name: "Open settings.json" });
+    const open = page.getByRole("button", { name: "Open settings.jsonc" });
     await open.click();
     await expect.poll(() => opened).toBe(1);
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     await open.click();
-    await expect(page.getByRole("main")).toContainText("settings.json couldn't be opened: no program is set to open it. It's at /somewhere/settings.json.");
+    await expect(page.getByRole("main")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
   });
 });
 

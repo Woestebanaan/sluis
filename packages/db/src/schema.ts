@@ -519,7 +519,7 @@ export const chatThreads = pgTable(
 // ---------------------------------------------------------------------------
 
 /**
- * What the database keeps beside settings.json, by name (packages/db/src/settings.ts; PLAN.md
+ * What the database keeps beside settings.jsonc, by name (packages/db/src/settings.ts; PLAN.md
  * milestone 28): what sluis found in the tools ("mapping-found", "me-found", "model-efforts"),
  * which restricted settings I said yes to ("settings-confirmed"), and "settings-revision",
  * which counts the changes of the secrets and of what was found. The settings themselves are

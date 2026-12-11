@@ -178,18 +178,18 @@ export const api = {
   jobs: (): Promise<JobsOverview> => request("/api/jobs", jobsOverviewSchema),
   runJob: (key: RunnableJob) => request(`/api/jobs/${key}/run`, jobRunResponseSchema, { method: "POST" }),
   /**
-   * The settings (M28): each one's value in use, where it's from, what's wrong in settings.json and which lines wait for
+   * The settings (M28): each one's value in use, where it's from, what's wrong in settings.jsonc and which lines wait for
    * my yes. No token is in it: a setting that needs one holds a secret's name.
    */
   settings: (): Promise<SettingsView> => request("/api/settings", settingsViewSchema),
-  /** Writes lines of settings.json, by id, and takes lines out: all or nothing. A refusal says under which setting what's wrong (`ApiError.fields`). */
+  /** Writes lines of settings.jsonc, by id, and takes lines out: all or nothing. A refusal says under which setting what's wrong (`ApiError.fields`). */
   changeSettings: (change: SettingsChange): Promise<SettingsView> => request("/api/settings", settingsViewSchema, postJson(change, "PATCH")),
   /**
    * Yes to lines of the file that were changed outside the app and aren't used before that: each by its id, with what
    * the line said when the page showed it. Refused when a line says something else by now, so a yes never lands on a value I didn't see.
    */
   confirmSettings: (lines: Readonly<Record<string, unknown>>): Promise<SettingsView> => request("/api/settings/confirm", settingsViewSchema, postJson({ lines })),
-  /** Opens settings.json in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
+  /** Opens settings.jsonc in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
   openSettingsFile: (): Promise<{ file: string }> => request("/api/settings/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Asks a model server for its own list of models, for the page to pick from. Saves nothing; `problem` says why there's no list. */
   listModels: (server: ModelListInput, signal?: AbortSignal): Promise<ModelList> => request("/api/settings/ai/models", modelListSchema, { ...postJson(server), ...(signal ? { signal } : {}) }),

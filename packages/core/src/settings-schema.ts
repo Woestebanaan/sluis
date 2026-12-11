@@ -1,5 +1,5 @@
 /**
- * settings.json's JSON Schema, made from the list of settings (PLAN.md milestone 28), so an
+ * settings.jsonc's JSON Schema, made from the list of settings (PLAN.md milestone 28), so an
  * editor completes ids and values, shows what each setting does and underlines what's wrong.
  * sluis writes it beside the file as settings.schema.json; docs/settings.schema.json is the same,
  * held to the list by this file's test.

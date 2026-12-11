@@ -1,7 +1,7 @@
 /**
  * Where a setting's value comes from (PLAN.md milestone 28). Three layers, the highest that has
  * a value counting: the default, from the list (settings-list.ts); what sluis found in a tool,
- * such as the field story points are in or whom a read token belongs to; and settings.json, what
+ * such as the field story points are in or whom a read token belongs to; and settings.jsonc, what
  * I chose.
  *
  * A restricted setting (settings-list.ts) decides where a token is sent or what an Apply writes,
@@ -28,14 +28,14 @@ export interface SettingsProblem {
   kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice" | "held";
   /** The id as the file has it. None when it's about the file as a whole. */
   id?: string;
-  /** The line in settings.json, counted from 1, when the file's reader knows it. */
+  /** The line in settings.jsonc, counted from 1, when the file's reader knows it. */
   line?: number;
   /** What's wrong and what to do, in whole sentences. */
   message: string;
 }
 
 export interface SettingsLayers {
-  /** settings.json's lines, by id, as they were read. */
+  /** settings.jsonc's lines, by id, as they were read. */
   file?: Readonly<Record<string, unknown>>;
   /** What sluis found in the tools, by id. */
   found?: Readonly<Record<string, unknown>>;
@@ -166,7 +166,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
       problems.push({
         kind: "secret",
         id: key,
-        message: `${key} looks like a token or a key. Those are never read from settings.json: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as \${secret:name}.`,
+        message: `${key} looks like a token or a key. Those are never read from settings.jsonc: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as \${secret:name}.`,
       });
     } else {
       problems.push({ kind: "unknown", id: key, message: `${key} isn't a setting sluis knows, so it does nothing. Check its spelling, or take it out.` });

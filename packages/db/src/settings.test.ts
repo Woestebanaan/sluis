@@ -52,7 +52,7 @@ const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) }
 /** What the worker holds: no key for the write tokens. */
 const workerKeys: SettingsKeys = { settings: keys.settings! };
 
-/** The settings in use for a settings.json with these lines. */
+/** The settings in use for a settings.jsonc with these lines. */
 const valuesOf = (lines: Partial<Record<SettingId, unknown>> = {}): SettingsValues => testSettings(lines).values();
 const JIRA = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] } as const;
 const ADO = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } as const;
@@ -205,7 +205,7 @@ describe("the tools with their tokens", () => {
     expect(JSON.stringify(access)).not.toContain("sealed-with-the-jobs-key");
     expect(access.problems).toEqual(["Jira's write token is the secret jira.write, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
 
-    // Nor when a line of settings.json names the read token as the one to change with.
+    // Nor when a line of settings.jsonc names the read token as the one to change with.
     const named = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "jira.writeToken": "${secret:jira.read}" }), "write");
     expect(named.jira).not.toHaveProperty("token");
     expect(named.problems).toEqual(["Jira's write token is the secret jira.read, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
@@ -227,7 +227,7 @@ describe("the tools with their tokens", () => {
     expect(write.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(write.problems).toEqual(["Azure DevOps's write token is saved, but this part of sluis has no key to open it."]);
 
-    // A line of settings.json that names the write token as the one to read with gets the jobs nothing.
+    // A line of settings.jsonc that names the write token as the one to read with gets the jobs nothing.
     const read = await readToolAccess(db(), workerKeys, valuesOf({ ...ADO, "azureDevOps.readToken": "${secret:azure-devops.write}" }), "read");
     expect(read.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(JSON.stringify(read)).not.toContain("write-1");
@@ -408,7 +408,7 @@ describe("what sluis found in the tools", () => {
     expect(await readSettingsRevision(db())).toBe(before + 3);
   });
 
-  it("is the layer under settings.json, by setting: a line of mine counts over it", async () => {
+  it("is the layer under settings.jsonc, by setting: a line of mine counts over it", async () => {
     await saveMappingFound(db(), { jira: jiraFound, azureDevOps: adoFound }, NOW);
     await saveDetectedMe(db(), "azure-devops", "sanne@example.com", NOW);
     await saveDetectedMe(db(), "jira", null, NOW);
@@ -576,7 +576,7 @@ describe("what a reset forgets of the settings", () => {
   });
 });
 
-describe("the move to settings.json", () => {
+describe("the move to settings.jsonc", () => {
   it("drops what Settings kept in the database before, and keeps the secrets and what sluis found (0026)", async () => {
     const statements = (await readFile(join(MIGRATIONS_FOLDER, "0026_settings_file.sql"), "utf8")).split("--> statement-breakpoint");
     expect(statements[0]).toContain('ALTER TABLE "app_secrets" ADD COLUMN "expires_at" date');

@@ -165,7 +165,10 @@ describe("the data folder across versions", () => {
     expect(beside(folder)).toEqual(["data"]);
 
     mkdirSync(path.join(path.dirname(folder), "data-before-0.2.0", "db"), { recursive: true });
+    // The settings, and a file by their name from before it said the file takes comments, which the next start would take along as the settings.
+    for (const name of ["settings.jsonc", "settings.json", "settings.schema.json"]) writeFileSync(path.join(folder, name), "{}\n");
+    writeFileSync(path.join(folder, "notes-of-mine.txt"), "mine\n");
     emptyFolder(folder);
-    expect([beside(folder), readdirSync(folder).sort()]).toEqual([["data"], []]);
+    expect([beside(folder), readdirSync(folder).sort()]).toEqual([["data"], ["notes-of-mine.txt"]]);
   }, 60_000);
 });

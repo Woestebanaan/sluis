@@ -1,7 +1,7 @@
 /**
  * Settings › Secrets (secrets-routes.ts; PLAN.md milestone 28): the list, saving a secret with the
  * day it runs out, changing only that day, and removing one, with which setting names which
- * secret read from a real settings.json in a folder of this test's own. The values here are
+ * secret read from a real settings.jsonc in a folder of this test's own. The values here are
  * words that open nothing, and none may come back in an answer.
  */
 import { randomBytes } from "node:crypto";
@@ -98,7 +98,7 @@ describe("GET /api/secrets", () => {
     ]);
   });
 
-  it("lists a secret under the name a setting in settings.json gives it, in place of the name it had to start with", async () => {
+  it("lists a secret under the name a setting in settings.jsonc gives it, in place of the name it had to start with", async () => {
     await store.change({ set: { "jira.readToken": "${secret:work.jira}" } });
     const { secrets } = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(secrets.map(({ name, usedBy }) => [name, usedBy.map((by) => by.id).join()])).toEqual([

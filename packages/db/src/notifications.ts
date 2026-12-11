@@ -1,7 +1,7 @@
 /**
  * What notifications read (PLAN.md milestone 16): the items this app changed itself, so a sync
  * doesn't tell me about my own change, and an agent turn's drafts that still wait. Which kinds
- * show is a setting, in settings.json (milestone 28); the words and the kinds are core's
+ * show is a setting, in settings.jsonc (milestone 28); the words and the kinds are core's
  * (packages/core/src/notifications.ts).
  */
 import { targetItemId } from "@planner/core";

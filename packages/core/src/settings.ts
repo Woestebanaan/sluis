@@ -2,7 +2,7 @@
  * The shapes the parts of sluis take their settings in (PLAN.md milestone 24): a connection to
  * Jira or to Azure DevOps, AI (whether it's on, and the models it asks), and each of those with
  * its tokens opened, for the sync, the apply path and the models. The settings themselves are
- * lines of settings.json since milestone 28 (settings-list.ts); settings-values.ts makes these
+ * lines of settings.jsonc since milestone 28 (settings-list.ts); settings-values.ts makes these
  * shapes from them, so what a reader or a model client is built from didn't change with the file.
  *
  * A token is never part of what the api sends back (CLAUDE.md, hard rule 7): it's a secret with

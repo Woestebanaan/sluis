@@ -1,6 +1,6 @@
 /**
  * What the database keeps for the settings, now that the settings themselves are lines of
- * settings.json (PLAN.md milestone 28; packages/settings reads the file, and whoever calls here
+ * settings.jsonc (PLAN.md milestone 28; packages/settings reads the file, and whoever calls here
  * hands in its values). Three things stay in the database:
  *
  * - The secrets (app_secrets): every token and key, sealed (secrets.ts), under the name a
@@ -117,7 +117,7 @@ export async function readFound(db: Db): Promise<FoundInTools> {
   return { mapping: mapping.success ? mapping.data : {}, me: me.success ? me.data : {} };
 }
 
-/** What was found, as the layer under settings.json: by setting id (core's foundSettings). */
+/** What was found, as the layer under settings.jsonc: by setting id (core's foundSettings). */
 export async function readFoundSettings(db: Db): Promise<Partial<Record<SettingId, unknown>>> {
   return foundSettings(await readFound(db));
 }
@@ -173,7 +173,7 @@ export async function storedItemsOf(db: Db, source: Source): Promise<number> {
 /**
  * Where the settings store keeps which restricted settings I said yes to in the app's window
  * (packages/settings; core's settings-layers.ts): here and not in the data folder's files, so a
- * settings.json copied in from somewhere brings no yes along.
+ * settings.jsonc copied in from somewhere brings no yes along.
  */
 export function confirmedSettings(db: Db, now: () => Date = () => new Date()): { read(): Promise<Record<string, unknown>>; write(values: Readonly<Record<string, unknown>>): Promise<void> } {
   return {
@@ -385,7 +385,7 @@ export async function forgetModelEfforts(db: Db, now: Date): Promise<void> {
  * with the connections, what was found in the tools and whose the read tokens are; with AI, the
  * effort levels servers named; and the secrets the settings that are reset name (`secrets`:
  * core's secretsResetBy). Both together leave no secret behind, which new keys need. The lines
- * of settings.json are the store's to take out (apps/desktop/src/desktop.ts); my yes to them
+ * of settings.jsonc are the store's to take out (apps/desktop/src/desktop.ts); my yes to them
  * (`settings`: core's settingsResetBy) goes here, so a line that can't be taken out of the file
  * just now waits to be asked about, and isn't used. The revision counts on, never back, so
  * whatever was built from the settings is built again.

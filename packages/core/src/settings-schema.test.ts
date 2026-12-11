@@ -6,7 +6,7 @@ import { settingsJsonSchema } from "./settings-schema";
 type Properties = Record<string, Record<string, unknown>>;
 const propertiesOf = (list: SettingList) => settingsJsonSchema(list).properties as Properties;
 
-describe("settings.json's schema", () => {
+describe("settings.jsonc's schema", () => {
   it("is what docs/settings.schema.json shows: a change of the file's shape is one made on purpose", async () => {
     await expect(`${JSON.stringify(settingsJsonSchema(SETTINGS), null, 2)}\n`).toMatchFileSnapshot("../../../docs/settings.schema.json");
   });

@@ -2,9 +2,9 @@ import { DEFAULT_SETTINGS, type SettingId, type SettingsView } from "@planner/co
 import { describe, expect, it } from "vitest";
 import { changedBySection, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
 
-/** What the api says of settings.json, with only what a test is about filled in. */
+/** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
-  return { file: "/data/settings.json", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, mappingFound: {}, ...part };
+  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, mappingFound: {}, ...part };
 }
 
 describe("controlOf", () => {
@@ -137,9 +137,9 @@ describe("a value as text", () => {
   });
 
   it("says what Reset goes back to: the default, or what sluis found", () => {
-    expect(resetWords("sync.full.at", "02:00")).toBe("Takes it out of settings.json, so it goes back to the default: 02:00.");
-    expect(resetWords("mapping.jira.storyPointsField", "customfield_10016")).toBe("Takes it out of settings.json, so it goes back to what sluis found: customfield_10016.");
-    expect(resetWords("jira.address", undefined)).toBe("Takes it out of settings.json, so it goes back to the default: not set.");
+    expect(resetWords("sync.full.at", "02:00")).toBe("Takes it out of settings.jsonc, so it goes back to the default: 02:00.");
+    expect(resetWords("mapping.jira.storyPointsField", "customfield_10016")).toBe("Takes it out of settings.jsonc, so it goes back to what sluis found: customfield_10016.");
+    expect(resetWords("jira.address", undefined)).toBe("Takes it out of settings.jsonc, so it goes back to the default: not set.");
   });
 });
 

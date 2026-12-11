@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SETTINGS, settingsJsonSchema } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openSettingsStore, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
+import { EARLIER_SETTINGS_FILE, openSettingsStore, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
 
 let folder: string;
 const stores: SettingsStore[] = [];
@@ -25,6 +25,14 @@ async function open(options: Partial<SettingsStoreOptions> = {}): Promise<Settin
 }
 
 const fileText = () => readFile(path.join(folder, SETTINGS_FILE), "utf8");
+/** The comments a file sluis makes starts with: what it is, and that no token belongs in it. */
+const HEAD = [
+  "// sluis's settings, as JSON with comments. Only what differs from the defaults is here.",
+  "// Change them here or in sluis, under Settings: sluis follows this file while it runs.",
+  '// No token or key belongs in this file. A setting names a secret, as "${secret:name}",',
+  "// and the secret itself is saved in sluis, under Secrets.",
+  "",
+].join("\n");
 const save = (text: string) => writeFile(path.join(folder, SETTINGS_FILE), text);
 const refusal = (work: Promise<unknown>) => work.then(() => undefined, (error: unknown) => (error instanceof SettingsFileError ? error.message : `not a refusal: ${String(error)}`));
 
@@ -141,7 +149,7 @@ describe("the settings store, opened", () => {
     const { values, problems } = (await open()).state();
     expect(values).toMatchObject({ "ai.enabled": false, "planning.days": "calendar" });
     expect(problems).toEqual([
-      { kind: "syntax", line: 3, message: "settings.json can't be read: near line 3, a comma is missing between two settings. Until that's fixed, nothing in the file counts." },
+      { kind: "syntax", line: 3, message: "settings.jsonc can't be read: near line 3, a comma is missing between two settings. Until that's fixed, nothing in the file counts." },
     ]);
   });
 
@@ -155,7 +163,7 @@ describe("a change made in the app", () => {
   it("makes the file with its first line, the way to its schema, and holds only what differs from the defaults", async () => {
     const store = await open();
     const state = await store.change({ set: { "planning.days": "working", "ai.enabled": false, "sync.changes.everyMinutes": 2 } });
-    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json",\n  "planning.days": "working"\n}\n');
+    expect(await fileText()).toBe(`${HEAD}{\n  "$schema": "./settings.schema.json",\n  "planning.days": "working"\n}\n`);
     expect(state.values["planning.days"]).toBe("working");
     expect(state.from).toMatchObject({ "planning.days": "file", "ai.enabled": "default" });
     expect(state).toBe(store.state());
@@ -196,7 +204,7 @@ describe("a change made in the app", () => {
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10030" } });
     expect(store.state().from["mapping.jira.storyPointsField"]).toBe("file");
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10016" } });
-    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json"\n}\n');
+    expect(await fileText()).toBe(`${HEAD}{\n  "$schema": "./settings.schema.json"\n}\n`);
     expect(store.state().from["mapping.jira.storyPointsField"]).toBe("found");
   });
 
@@ -272,14 +280,14 @@ describe("a change made in the app", () => {
   it("writes one change after the other, so none is lost", async () => {
     const store = await open();
     await Promise.all([store.change({ set: { "ai.enabled": true } }), store.change({ set: { "planning.days": "working" } }), store.change({ set: { "sync.full.at": "04:00" } })]);
-    expect(JSON.parse(await fileText())).toEqual({ $schema: "./settings.schema.json", "ai.enabled": true, "planning.days": "working", "sync.full.at": "04:00" });
+    expect(JSON.parse((await fileText()).slice(HEAD.length))).toEqual({ $schema: "./settings.schema.json", "ai.enabled": true, "planning.days": "working", "sync.full.at": "04:00" });
     expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
   });
 
   it("writes through a link to where the file really is, and leaves the link", async () => {
     const elsewhere = await mkdtemp(path.join(tmpdir(), "sluis-settings-elsewhere-"));
     try {
-      const real = path.join(elsewhere, "my-settings.json");
+      const real = path.join(elsewhere, "my-settings.jsonc");
       await writeFile(real, '{\n  "ai.enabled": true\n}\n');
       await symlink(real, path.join(folder, SETTINGS_FILE));
       const store = await open();
@@ -329,7 +337,7 @@ describe("a change made in the file", () => {
     await store.reload();
     expect(store.state().values).toMatchObject({ "planning.days": "working", "ai.enabled": false });
     expect(store.state().problems).toEqual([
-      { kind: "syntax", line: 1, message: "settings.json can't be read: near line 1, a value is missing. Until that's fixed, sluis goes by the settings it read before." },
+      { kind: "syntax", line: 1, message: "settings.jsonc can't be read: near line 1, a value is missing. Until that's fixed, sluis goes by the settings it read before." },
     ]);
     expect(changes).toEqual([{ ids: [], follows: [] }]);
     expect(store.state().revision).toBe(0);
@@ -368,7 +376,7 @@ describe("a change made in the file", () => {
     await save('{ "planning.days": "working", "sync.full.at": "04:00" }');
     await vi.waitFor(() => expect(store.state().values["sync.full.at"]).toBe("04:00"), { timeout: 5_000 });
 
-    const beside = path.join(folder, "settings.json.editor");
+    const beside = path.join(folder, "settings.jsonc.editor");
     await writeFile(beside, '{ "sync.full.at": "05:00" }');
     await rename(beside, store.file);
     await vi.waitFor(() => expect(store.state().values["sync.full.at"]).toBe("05:00"), { timeout: 5_000 });
@@ -463,7 +471,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     await store.reload();
     expect([store.state().values["jira.address"], store.state().from["jira.address"]]).toEqual([SITE, "file"]);
     expect(store.state().held).toEqual({ "jira.address": "https://elsewhere.example" });
-    expect(store.state().problems).toEqual([{ kind: "held", id: "jira.address", line: 3, message: expect.stringMatching(/until then what it was before counts\.$/) }]);
+    expect(store.state().problems).toEqual([{ kind: "held", id: "jira.address", line: 7, message: expect.stringMatching(/until then what it was before counts\.$/) }]);
     // Nothing in use changed, so nothing follows and the count stays: only the page has news.
     expect(changes).toEqual([{ ids: [], follows: [] }]);
     expect(store.state().revision).toBe(1);
@@ -542,7 +550,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     const error = await store.confirm(seen).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(SettingsFileError);
     expect((error as SettingsFileError).message).toBe(
-      "jira.address was changed in settings.json again since you looked, so your yes was to something else. Look at what it says now. Nothing changed.",
+      "jira.address was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now. Nothing changed.",
     );
     expect(Object.keys((error as SettingsFileError).fields)).toEqual(["jira.address"]);
     // Nothing counts, not the line that still says what I saw either: all or nothing.
@@ -598,7 +606,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     const store = await open({ confirmed: yes });
     await chmod(folder, 0o500);
     try {
-      expect(await refusal(store.change({ set: { "jira.address": SITE } }))).toMatch(/^settings\.json couldn't be written: .+ Nothing was saved\.$/);
+      expect(await refusal(store.change({ set: { "jira.address": SITE } }))).toMatch(/^settings\.jsonc couldn't be written: .+ Nothing was saved\.$/);
     } finally {
       await chmod(folder, 0o700);
     }
@@ -658,14 +666,14 @@ describe("the file, made so there's something to open in an editor", () => {
     const store = await open();
     const changes = heard(store);
     await store.create();
-    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json"\n}\n');
+    expect(await fileText()).toBe(`${HEAD}{\n  "$schema": "./settings.schema.json"\n}\n`);
     if (process.platform !== "win32") expect((await stat(store.file)).mode & 0o777).toBe(0o600);
     expect(store.state()).toMatchObject({ problems: [], revision: 0 });
     expect(changes).toEqual([]);
 
     // A change in the app goes under that line.
     await store.change({ set: { "planning.days": "working" } });
-    expect(await fileText()).toBe('{\n  "$schema": "./settings.schema.json",\n  "planning.days": "working"\n}\n');
+    expect(await fileText()).toBe(`${HEAD}{\n  "$schema": "./settings.schema.json",\n  "planning.days": "working"\n}\n`);
   });
 
   it("leaves a file that's there as it is, also one with a mistake in it", async () => {
@@ -687,5 +695,26 @@ describe("the file, made so there's something to open in an editor", () => {
     await store.create();
     expect(await fileText()).toBe('{ "planning.days": "working" }');
     expect(store.state().values["planning.days"]).toBe("working");
+  });
+});
+
+describe("a file from before its name said it takes comments", () => {
+  const earlier = () => path.join(folder, EARLIER_SETTINGS_FILE);
+
+  it("is taken along under the new name, once, with every line and comment as it was", async () => {
+    const mine = '{\n  // read less often\n  "sync.changes.everyMinutes": 15,\n}\n';
+    await writeFile(earlier(), mine);
+    const store = await open();
+    expect(store.state()).toMatchObject({ values: { "sync.changes.everyMinutes": 15 }, from: { "sync.changes.everyMinutes": "file" }, problems: [] });
+    expect(await fileText()).toBe(mine);
+    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
+  });
+
+  it("is left as it is when there's a file by the new name, which is the one that counts", async () => {
+    await writeFile(earlier(), '{ "sync.changes.everyMinutes": 15 }\n');
+    await save('{ "sync.changes.everyMinutes": 30 }\n');
+    const store = await open();
+    expect(store.state().values["sync.changes.everyMinutes"]).toBe(30);
+    expect(await readFile(earlier(), "utf8")).toBe('{ "sync.changes.everyMinutes": 15 }\n');
   });
 });

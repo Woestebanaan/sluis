@@ -1,6 +1,6 @@
 /**
  * Settings (/settings), from the gear at the bottom of the menu or the command menu (PLAN.md
- * section 15, and milestone 28). Every setting is a line of settings.json in the data folder,
+ * section 15, and milestone 28). Every setting is a line of settings.jsonc in the data folder,
  * which holds only what I changed; the page is that file with words around it, and each row
  * saves by itself (setting-row.tsx). Its sections are listed down the left side, one showing at
  * a time, and the section is in the address (?section=ai), so a message that says where to set
@@ -13,7 +13,7 @@
  *   which comes into view and is marked for a moment. Escape, or the cross, brings the section back.
  * - Changed: shows, in place of the section, every setting whose value is from the file, by
  *   section, each with its Reset.
- * - Open settings.json, where sluis can open a file (the desktop app); elsewhere the file's path.
+ * - Open settings.jsonc, where sluis can open a file (the desktop app); elsewhere the file's path.
  *
  * And above the section, when they apply: the settings whose line was changed outside sluis and
  * that decide where a token is sent or what a change of mine writes, which aren't used until I
@@ -189,7 +189,7 @@ export function SettingsPage() {
               className="h-9"
               pressed={onlyChanged}
               onPressedChange={setOnlyChanged}
-              title="Shows only the settings you changed: the ones settings.json has a line for"
+              title="Shows only the settings you changed: the ones settings.jsonc has a line for"
             >
               <PencilLine />
               Changed
@@ -291,7 +291,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 function SettingsFile({ view }: { view: SettingsView | undefined }) {
   const open = useMutation({ mutationFn: api.openSettingsFile });
   if (!view) return null;
-  const words = "Every setting is a line of settings.json, which holds only what you changed.";
+  const words = "Every setting is a line of settings.jsonc, which holds only what you changed.";
   if (!view.canOpen) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -305,7 +305,7 @@ function SettingsFile({ view }: { view: SettingsView | undefined }) {
         <span>{words}</span>
         <Button type="button" variant="outline" size="sm" className="h-7" disabled={open.isPending} onClick={() => open.mutate()}>
           <FileJson />
-          Open settings.json
+          Open settings.jsonc
         </Button>
       </div>
       <Problem text={open.isError ? errorMessage(open.error) : null} />
@@ -340,7 +340,7 @@ function WaitingSettings({ view }: { view: SettingsView }) {
           Changed outside sluis, and waiting for your yes
         </h2>
         <p className="text-sm text-muted-foreground">
-          settings.json was changed outside sluis, in an editor or by another program. {several ? "These settings decide" : "This setting decides"} where a token is sent or what a change of yours
+          settings.jsonc was changed outside sluis, in an editor or by another program. {several ? "These settings decide" : "This setting decides"} where a token is sent or what a change of yours
           writes, so sluis asks before it uses what the file says now. Until you say so, what counted before stays in use.
         </p>
       </div>
@@ -366,7 +366,7 @@ function WaitingSettings({ view }: { view: SettingsView }) {
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                title="Writes what's in use now into settings.json again"
+                title="Writes what's in use now into settings.jsonc again"
                 onClick={() => {
                   confirm.reset();
                   back.mutate(putBack(view, id));
@@ -391,7 +391,7 @@ function WaitingSettings({ view }: { view: SettingsView }) {
   );
 }
 
-/** What's wrong in settings.json, each with its line when the file's reader knows it. A line with a mistake isn't used; the rest of the file is. */
+/** What's wrong in settings.jsonc, each with its line when the file's reader knows it. A line with a mistake isn't used; the rest of the file is. */
 function FileProblems({ view }: { view: SettingsView }) {
   const problems = fileProblems(view);
   const titleId = useId();
@@ -399,7 +399,7 @@ function FileProblems({ view }: { view: SettingsView }) {
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
       <h2 id={titleId} className="font-medium text-destructive">
-        What's wrong in settings.json
+        What's wrong in settings.jsonc
       </h2>
       <ul className="flex flex-col gap-1.5">
         {problems.map(({ line, message }) => (
@@ -427,10 +427,10 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
   const count = groups.reduce((sum, group) => sum + group.ids.length, 0);
   const description =
     count > 0
-      ? `${count} ${count === 1 ? "setting has" : "settings have"} a line in settings.json${query ? ` and "${query}"` : ""}. Reset takes a line out, and the setting goes back to its default, or to what sluis found.`
+      ? `${count} ${count === 1 ? "setting has" : "settings have"} a line in settings.jsonc${query ? ` and "${query}"` : ""}. Reset takes a line out, and the setting goes back to its default, or to what sluis found.`
       : query
         ? `No changed setting has "${query}". Clear the search to see every changed one.`
-        : "No setting is changed: each is at its default, or as sluis found it. settings.json holds only what you change.";
+        : "No setting is changed: each is at its default, or as sluis found it. settings.jsonc holds only what you change.";
   return (
     <SettingsCard title="Changed settings" description={description}>
       {count > 0 && (

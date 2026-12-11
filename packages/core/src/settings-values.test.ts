@@ -406,7 +406,7 @@ describe("what a reset takes out", () => {
 
 describe("what the page gets and sends", () => {
   const view = {
-    file: "/data/settings.json",
+    file: "/data/settings.jsonc",
     canOpen: true,
     sampleData: false,
     values: { "jira.address": "https://example.atlassian.net", "sync.full.at": "02:00" },

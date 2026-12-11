@@ -6,7 +6,7 @@
  * The drafts panel's routes, which change only this app's drafts, are in drafts-routes.ts, the
  * files I add before a draft sends them in attachment-routes.ts, the chat panel's stored
  * conversations in chat-routes.ts, and the settings page's background jobs (their schedules, Run now, and how each run went) in job-routes.ts,
- * settings.json's lines in settings-routes.ts, its secrets by name in secrets-routes.ts, a notification to try in
+ * settings.jsonc's lines in settings-routes.ts, its secrets by name in secrets-routes.ts, a notification to try in
  * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
  */
 import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
@@ -73,7 +73,7 @@ export interface AppDeps {
   /** Applies drafts and direct edits. The only thing here that reaches a writer. */
   applier: Applier;
   /**
-   * The settings page (PLAN.md milestone 28): settings.json as its store has it, the keys secrets
+   * The settings page (PLAN.md milestone 28): settings.jsonc as its store has it, the keys secrets
    * are sealed with, and what follows a change (settings-follow.ts). Without it there are no
    * settings routes, no secret can be saved, and every setting is at its default.
    */
@@ -106,7 +106,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireSameOrigin());
 
-  /** The settings in use: settings.json's values as its store has them now. */
+  /** The settings in use: settings.jsonc's values as its store has them now. */
   const values = deps.values ?? (() => deps.settings?.store.state().values ?? DEFAULT_SETTINGS);
   /** Whether duplicate detection is on in Settings. */
   const duplicatesOn = async () => values()["duplicates.enabled"];

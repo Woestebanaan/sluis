@@ -54,7 +54,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
 /**
  * Empties what the parts hold, in one transaction. New keys are the data folder's to make: here
  * they only take the secrets along (core's reset.ts). `secrets` names the secrets the settings
- * that are reset use (core's secretsResetBy): the settings' own lines are in settings.json,
+ * that are reset use (core's secretsResetBy): the settings' own lines are in settings.jsonc,
  * which whoever calls this takes them out of (apps/desktop/src/desktop.ts), and when the jobs
  * run is among those lines. `settings` names those settings (core's settingsResetBy): my yes
  * to a restricted one goes with it.

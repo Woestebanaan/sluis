@@ -81,7 +81,7 @@ describe("resetData", () => {
     expect([await rowsIn(drafts), await rowsIn(appliedChanges), await rowsIn(draftBatches)]).toEqual([0, 0, 0]);
   });
 
-  it("forgets the jobs' runs: when they run is a line of settings.json, which isn't the database's to put back", async () => {
+  it("forgets the jobs' runs: when they run is a line of settings.jsonc, which isn't the database's to put back", async () => {
     const before = await readSettingsRevision(db);
     await resetData(db, ["jobs"], NOW, secretsResetBy(["jobs"], DEFAULT_SETTINGS));
     expect(await rowsIn(jobRuns)).toBe(0);

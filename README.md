@@ -201,11 +201,11 @@ the app shows a banner "Nothing is connected yet".
 **c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. Its sections are listed
 down the left side: **Connections**, **Secrets**, **Mapping**, **AI**, **Planning**, **Notifications**, **Background jobs**,
 **About** (with updates: Check for updates, and Look for new versions) and **Reset**. Above them, the search field finds a
-setting by a word, **Changed** shows only the settings you changed, and **Open settings.json** opens the file itself.
+setting by a word, **Changed** shows only the settings you changed, and **Open settings.jsonc** opens the file itself.
 
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed is marked **Changed** and has a **Reset**, which puts it
-back to its default. What you change is written to `settings.json` in the data folder, one line per setting, and only
+back to its default. What you change is written to `settings.jsonc` in the data folder, one line per setting, and only
 what differs from the defaults is there. No token is ever in that file.
 
 **Connections**, which opens first, has one block per tool. Using only one of the two tools? Leave the other one's
@@ -225,7 +225,7 @@ the tool's settings and its mapping back as they were at the start, and leaves i
 Setting a connection starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing
 needs a restart: the background jobs use the connection from their next run.
 
-You can also change `settings.json` in an editor while sluis runs: it follows the file, and `settings.schema.json`
+You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
 beside it names every setting for the editor. One thing differs from changing it in the app: a line that decides where
 a token is sent or what a change of yours writes (a tool's address, its projects, which secret is a token, the
 mapping, a model's address) isn't used until you say yes to it in Settings, which lists such lines at the top with

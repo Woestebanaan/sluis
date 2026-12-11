@@ -12,7 +12,7 @@ import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, rea
 import { chmod, cp, mkdir, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { SETTINGS_FILE, SETTINGS_SCHEMA_FILE } from "@planner/settings";
+import { EARLIER_SETTINGS_FILE, SETTINGS_FILE, SETTINGS_SCHEMA_FILE } from "@planner/settings";
 import { z } from "zod";
 
 /** The database's own folder, inside the data folder. */
@@ -120,12 +120,16 @@ export function forgetKeys(folder: string): void {
 
 /**
  * A factory reset: the folder as on the app's first start. Only what sluis keeps goes, by name:
- * the database, the two keys, settings.json with its schema, an old mapping.yaml, the version that last opened it, and the copy
- * kept beside it before the last update, which holds all of those. Anything else in the folder
- * stays. Call it holding the folder's lock, with the database closed.
+ * the database, the two keys, settings.jsonc with its schema (and a settings.json from before
+ * the file had that name, which the next start would take along as the settings), an old
+ * mapping.yaml, the version that last opened it, and the copy kept beside it before the last
+ * update, which holds all of those. Anything else in the folder stays. Call it holding the
+ * folder's lock, with the database closed.
  */
 export function emptyFolder(folder: string): void {
-  for (const name of [DATABASE_DIR, SETTINGS_KEY_FILE, WRITE_KEY_FILE, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, MAPPING_FILE, VERSION_FILE]) rmSync(path.join(folder, name), { recursive: true, force: true });
+  for (const name of [DATABASE_DIR, SETTINGS_KEY_FILE, WRITE_KEY_FILE, SETTINGS_FILE, EARLIER_SETTINGS_FILE, SETTINGS_SCHEMA_FILE, MAPPING_FILE, VERSION_FILE]) {
+    rmSync(path.join(folder, name), { recursive: true, force: true });
+  }
   removeCopies(folder);
 }
 

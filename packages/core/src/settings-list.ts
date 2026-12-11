@@ -1,6 +1,6 @@
 /**
  * The list of settings (PLAN.md milestone 28): every setting that isn't a secret, declared once.
- * What's kept in settings.json in the data folder, the file's JSON Schema (settings-schema.ts),
+ * What's kept in settings.jsonc in the data folder, the file's JSON Schema (settings-schema.ts),
  * the layers a value comes from (settings-layers.ts) and, in time, the Settings page all follow
  * from this list, as VS Code's follow from its own.
  *
@@ -110,7 +110,7 @@ export const SETTINGS = {
   "jira.readToken": setting({
     section: "connections",
     title: "Jira: read token",
-    description: "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+    description: "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
     schema: secretReferenceSchema.default(secretReference("jira.read")),
     follows: "connections",
     restricted: true,
@@ -151,7 +151,7 @@ export const SETTINGS = {
   "azureDevOps.readToken": setting({
     section: "connections",
     title: "Azure DevOps: read token",
-    description: "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.json.",
+    description: "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
     schema: secretReferenceSchema.default(secretReference("azure-devops.read")),
     follows: "connections",
     restricted: true,

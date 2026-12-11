@@ -3,7 +3,7 @@
  * which boards are read (PLAN.md section 8, and milestone 25's "after it"). It differs per Jira
  * site and per Azure DevOps process, so it can't be built in.
  *
- * Each part of it is a setting, a line of settings.json (settings-list.ts; milestone 28), and
+ * Each part of it is a setting, a line of settings.jsonc (settings-list.ts; milestone 28), and
  * settings-values.ts puts the lines together into this shape for the readers and the writers.
  * The worker looks in each connected tool for what it offers (`MappingFound`: the fields that
  * look like story points, the sprint field, the boards). The first of each kind counts for a

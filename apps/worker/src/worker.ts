@@ -81,7 +81,7 @@ export interface WorkerDeps {
   boss: PgBoss;
   /** The key that opens the read tokens and the chat model's key. Never the write tokens' key. */
   keys: SettingsKeys;
-  /** The settings in use, to read: settings.json's, as its store has them. The jobs change none. */
+  /** The settings in use, to read: settings.jsonc's, as its store has them. The jobs change none. */
   settings: WorkerSettings;
   /** How the process runs: CONNECTORS_MODE, SYNC_DONE_DAYS. */
   env: Record<string, string | undefined>;

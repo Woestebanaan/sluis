@@ -7,7 +7,7 @@
  *
  * No token is here: a row names a secret, and the token itself goes in under Secrets, never to
  * be shown again. Setting a connection changes nothing in Jira or Azure DevOps; it only starts
- * a read. "Remove connection" takes the tool's lines out of settings.json, after asking: the
+ * a read. "Remove connection" takes the tool's lines out of settings.jsonc, after asking: the
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
  */

@@ -56,7 +56,7 @@ test("Settings › Notifications has every kind on and no comment's words, and s
   await expect
     .poll(() => saved(page))
     .toEqual({ "notifications.assigned": true, "notifications.comment": false, "notifications.agent": true, "notifications.sync": true, "notifications.commentPreview": true });
-  // Each is a setting, saved as it's flipped: only the two that differ from the defaults are in settings.json.
+  // Each is a setting, saved as it's flipped: only the two that differ from the defaults are in settings.jsonc.
   const file = JSON.parse(((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text) as Record<string, unknown>;
   expect(Object.fromEntries(Object.entries(file).filter(([id]) => id.startsWith("notifications.")))).toEqual({ "notifications.comment": false, "notifications.commentPreview": true });
 
