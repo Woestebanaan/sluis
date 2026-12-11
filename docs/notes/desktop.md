@@ -1009,7 +1009,7 @@ in `~/repos/sluis-tauri-try/app`, and `pnpm desktop:app` builds the app from it 
 | `src-tauri/tauri.conf.json` | `sluis`, `cloud.smeding.sluis` ("The identifier"), the version read from the repository's `package.json`, Node as `externalBin`, `apps/desktop/dist` as the resource `backend/` (no copy of it is kept) |
 | `src-tauri/*.entitlements`, `Entitlements.plist`, `sign.sh` | the two signatures of "What the try found": the store's and the cask's |
 | `page/index.html` | the shell's own page, for when the backend didn't start. It was `dist/`, which git ignores here |
-| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The mark in the web app (the browser's tab, the top bar there, the installed web app) is still the coral one. The try's icon was a blue square |
+| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The mark in the web app (the browser's tab, the top bar there, the installed web app) is still the coral one; the title bar on Windows and Linux draws this icon too, from the copy `render-icons.mjs` writes beside it (`components/app-icon.tsx`, since 2026-12-11, "The app's icon in the title bar" below). The try's icon was a blue square |
 | `build.mjs` | `pnpm desktop:app [store\|cask]`: the web build and the backend, Node, `cargo tauri build --bundles app`, `sign.sh` |
 
 Not in git: `src-tauri/target/` (Rust's output, 1.2 GB), `src-tauri/gen/`, and
@@ -1313,6 +1313,36 @@ Right-clicking the bar doesn't give the system's window menu (Alt+Space should).
 and no border, so against a background of the same colour its edge doesn't show. The backend's
 page about a missing key has no bar (Alt+F4 closes it), and the window that says the backend
 didn't start keeps the system's title bar, on all three systems.
+
+### The app's icon in the title bar
+
+2026-12-11, asked for as "in windows (and linux) its normal to show the application icon in the
+top right corner in the window title bar", then "sorry I mixed up left and right. The icon should
+be in the left corner." and "and its still the old logo. Can you update that too?".
+
+**The icon** is the desktop app's own (`src-tauri/icons/icon.svg`, the red stamp given
+2026-12-05), not the web's mark: a title bar carries the app's icon, as Windows' and Linux's own
+title bars do. The web may not import the desktop's files (dependency-cruiser's
+`desktop-is-a-leaf`), so `apps/web/scripts/render-icons.mjs`, which already reads that file for
+the Mac's `icon.png`, writes a copy of it, `src/components/app-icon-drawing.json`, and
+`components/app-icon.tsx` draws it: a flat red square with the wave and the line in cream, three
+shapes, the same colours in the light and the dark theme. Run the script after changing
+`icon.svg`.
+
+**The page** (`components/window-buttons.tsx`, `top-bar.tsx`): `TitleBarMark` draws the icon at
+the bar's left end, 8 points in (the bar's `pl-2`) and centred in it, 20 points wide, rounded,
+aria-hidden and not a link, so a drag on it moves the window as the rest of the bar does; the
+first column's rest stays empty, so the search keeps the middle. In the bare bar of the not-found
+and error pages it sits at the bar's left end, the buttons at its right. A Mac is unchanged (the
+system's buttons lie over the bar's left end, and no icon is drawn), and a browser keeps the
+mark as the bar's own link there.
+
+**Checked:** `e2e/title-bar.spec.ts` covers the icon's place at the bar's left end, its size and
+centre, on `windows` and on `linux`, its fitting at 520 wide, its place in the bare bar, and its
+absence on a Mac and in a browser. The bar and a full window are in `docs/screenshots/`,
+`title-bar-mark-bar.png`, `title-bar-mark-windows.png` and `title-bar-mark-linux.png`.
+
+**Not seen by me:** either window itself. Mine to look at.
 
 ## Windows, built on Linux
 

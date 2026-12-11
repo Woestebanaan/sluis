@@ -3,8 +3,8 @@
  * docs/notes/desktop.md, "The top bar in the title bar" and "On Windows and Linux too"). The
  * shell says on which system on the root element before the page loads; here a script does the
  * same. The window itself, the Mac's three buttons and the dragging are the shell's and aren't in
- * a browser. On Windows and Linux the page draws the window's buttons and the app's mark beside
- * them, and a stand-in for the shell's invoke records what the buttons ask.
+ * a browser. On Windows and Linux the page draws the window's buttons at its right end and the
+ * app's icon at its left, and a stand-in for the shell's invoke records what the buttons ask.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -97,7 +97,7 @@ for (const system of ["windows", "linux"]) {
       await standInShell(page);
     });
 
-    test("the top bar is the title bar, with the window's three buttons at its right end", async ({ page }) => {
+    test("the top bar is the title bar, with the app's icon at its left end and the window's three buttons at its right", async ({ page }) => {
       await page.goto("/views/list");
       await expect(bar(page)).toBeVisible();
       expect((await bar(page).boundingBox())?.height).toBe(38);
@@ -115,23 +115,23 @@ for (const system of ["windows", "linux"]) {
       expect(boxes[2]!.x + boxes[2]!.width).toBe(width);
       expect(boxes[1]!.x).toBe(boxes[0]!.x + 46);
 
-      // The app's mark at the right end, before the buttons and centred in the bar: the icon a
-      // Windows or Linux title bar carries.
+      // The app's icon at the left end, 8 points in (the bar's pl-2) and centred in the bar: the
+      // corner a Windows or Linux title bar carries it in.
       const mark = page.locator('[data-slot="title-bar-mark"]');
       await expect(mark).toBeVisible();
       const markBox = (await mark.boundingBox())!;
+      expect(markBox.x).toBe(8);
       expect(markBox.width).toBe(20);
       expect(markBox.height).toBe(20);
       expect(markBox.y).toBeGreaterThanOrEqual(7.5);
       expect(markBox.y).toBeLessThanOrEqual(9.5);
 
-      // Small, as on a Mac, and the search, the sync button and the mark before the buttons.
+      // Small, as on a Mac, and the icon, the search and the sync button before the buttons.
       const field = (await search(page).boundingBox())!;
       expect(field.height).toBe(24);
       const sync = (await bar(page).getByRole("button", { name: /Sync now/ }).boundingBox())!;
+      expect(markBox.x + markBox.width).toBeLessThanOrEqual(field.x);
       expect(field.x + field.width).toBeLessThanOrEqual(sync.x);
-      expect(sync.x + sync.width).toBeLessThanOrEqual(markBox.x);
-      expect(markBox.x + markBox.width).toBeLessThanOrEqual(boxes[0]!.x);
 
       // Each asks the shell, for the window the page is in.
       await windowButton(page, "Minimize").click();
@@ -150,7 +150,7 @@ for (const system of ["windows", "linux"]) {
       await expect(page.getByRole("dialog", { name: "Search or run a command" })).toBeVisible();
     });
 
-    test("on a narrow window the search, the sync button, the mark and the window's buttons all fit", async ({ page }) => {
+    test("on a narrow window the icon, the search, the sync button and the window's buttons all fit", async ({ page }) => {
       await page.setViewportSize({ width: 520, height: 700 });
       await page.goto("/views/list");
       const field = (await search(page).boundingBox())!;
@@ -159,19 +159,22 @@ for (const system of ["windows", "linux"]) {
       await expect(mark).toBeVisible();
       const markBox = (await mark.boundingBox())!;
       const close = (await windowButton(page, "Close").boundingBox())!;
+      expect(markBox.x + markBox.width).toBeLessThanOrEqual(field.x);
       expect(field.x).toBeGreaterThanOrEqual(0);
       expect(field.x + field.width).toBeLessThanOrEqual(sync.x);
-      expect(sync.x + sync.width).toBeLessThanOrEqual(markBox.x);
-      expect(markBox.x + markBox.width).toBeLessThanOrEqual(close.x - 2 * 46);
+      expect(sync.x + sync.width).toBeLessThanOrEqual(close.x - 2 * 46);
       expect(close.x + close.width).toBe(520);
     });
 
-    test("a page without the top bar still has a bar to move the window by, with the mark and its buttons", async ({ page }) => {
+    test("a page without the top bar still has a bar to move the window by, with the icon and its buttons", async ({ page }) => {
       await page.goto("/nowhere-at-all");
       await expect(page.getByText("There's nothing at this address.")).toBeVisible();
       const bare = page.locator('[data-slot="bare-title-bar"]');
       await expect(bare).toHaveAttribute("data-tauri-drag-region", "deep");
-      await expect(bare.locator('[data-slot="title-bar-mark"]')).toBeVisible();
+      const mark = bare.locator('[data-slot="title-bar-mark"]');
+      await expect(mark).toBeVisible();
+      // At the bare bar's left end, as in the top bar.
+      expect((await mark.boundingBox())!.x).toBe(8);
       await expect(windowButton(page, "Close")).toBeVisible();
     });
   });

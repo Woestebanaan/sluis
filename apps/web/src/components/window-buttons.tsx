@@ -3,16 +3,16 @@
  * (docs/notes/desktop.md, "On Windows and Linux too"): the window has no title bar of its own
  * there, so the top bar draws Minimize, Maximize or Restore, and Close at its right end, as
  * Windows' own title bar has them, and asks the shell to do each (lib/title-bar.ts), with the
- * app's mark beside them at the bar's right end (TitleBarMark). On a Mac the system's own buttons
- * sit over the bar and the mark isn't drawn; in a browser there are no buttons, and the mark is
- * the bar's own link at its left end.
+ * app's icon at the bar's left end (TitleBarMark), where Windows' and Linux's own title bars
+ * carry it. On a Mac the system's own buttons sit over the bar and no icon is drawn; in a browser
+ * there are no buttons, and the mark is the bar's own link at its left end.
  *
  * Also BareTitleBar: for the pages without the top bar, the bar's height to move the window by,
- * with the mark and the buttons on Windows and Linux, so no page leaves the window without a way
+ * with the icon and the buttons on Windows and Linux, so no page leaves the window without a way
  * to move or close it.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { Logo } from "@/components/logo";
+import { AppIcon } from "@/components/app-icon";
 import { drawsWindowButtons, titleBar, windowAction, windowMaximized, type WindowAction } from "@/lib/title-bar";
 import { cn } from "@/lib/utils";
 
@@ -89,29 +89,30 @@ function TheThree() {
 }
 
 /**
- * The app's mark at the title bar's right end, before the window's buttons: the icon a title bar
- * carries, at the end the page draws them on (asked for 2026-12-11). Not a link and not in the tab
- * order: the bar is the window's title bar, and a drag on it moves the window. Only in the app's
- * window on Windows and Linux.
+ * The app's icon at the title bar's left end: the corner Windows' and Linux's own title bars
+ * carry it in (asked for 2026-12-11). The drawing is the desktop app's own icon
+ * (components/app-icon.tsx), not the web's mark. Not a link and not in the tab order: the bar is
+ * the window's title bar, and a drag on it moves the window. Only in the app's window on Windows
+ * and Linux.
  */
 export function TitleBarMark() {
   if (!drawsWindowButtons(titleBar())) return null;
   return (
-    <span data-slot="title-bar-mark" aria-hidden className="ml-2 inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md">
-      <Logo className="size-full" />
+    <span data-slot="title-bar-mark" aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md">
+      <AppIcon className="size-full" />
     </span>
   );
 }
 
 /**
  * For a page without the top bar (the not-found and error pages): an empty bar of the top bar's
- * height that moves the window, with the mark and the window's buttons on Windows and Linux.
- * Nothing in a browser.
+ * height that moves the window, with the app's icon at its left end and the window's buttons at
+ * its right on Windows and Linux. Nothing in a browser.
  */
 export function BareTitleBar() {
   if (!titleBar()) return null;
   return (
-    <div data-slot="bare-title-bar" data-tauri-drag-region="deep" className="flex h-9.5 shrink-0 items-center justify-end gap-1 select-none">
+    <div data-slot="bare-title-bar" data-tauri-drag-region="deep" className="flex h-9.5 shrink-0 items-center justify-between pl-2 select-none">
       <TitleBarMark />
       <WindowButtons />
     </div>

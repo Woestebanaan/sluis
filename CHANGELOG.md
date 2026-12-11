@@ -10,8 +10,8 @@ shown beside it.
 
 ## Unreleased
 
-- **The app's mark is in the window's title bar** on Windows and Linux, at the bar's right end
-  beside the window's buttons.
+- **The app's icon is in the window's title bar** on Windows and Linux, at the bar's left end, as
+  Windows' and Linux's own title bars carry it.
 
 ## 0.57.0 — 2026-12-10
 
