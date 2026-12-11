@@ -1,8 +1,8 @@
 /**
- * Updates on the page (PLAN.md M27, step 9d): the top bar's Restart to update, Settings' Updates
- * and About, the command menu, and What's new. The shell isn't here: a stand-in takes its place
- * in the window, as the shell's `invoke` (`__TAURI_INTERNALS__`) and its `sluis:update` events,
- * and remembers what it was asked. What the shell itself does is its own tests' (updates.rs).
+ * Updates on the page (PLAN.md M27, step 9d): the top bar's Restart to update, Settings' About
+ * (how updates go, and Look for new versions), the command menu, and What's new. The shell isn't
+ * here: a stand-in takes its place in the window, as the shell's `invoke` (`__TAURI_INTERNALS__`)
+ * and its `sluis:update` events, and remembers what it was asked. What the shell itself does is its own tests' (updates.rs).
  * What's new needs the desktop app's GET /api/version, which Playwright's api hasn't got: it's
  * answered here.
  */
@@ -75,10 +75,11 @@ test.describe("in a browser, which has no shell", () => {
   test("nothing about updates shows, and What's new is still in the menu", async ({ page }) => {
     await page.goto("/settings?section=about");
     await expect(about(page)).toContainText(`Versionv${version}`);
+    await expect(about(page).getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+    await expect(about(page)).not.toContainText("Look for new versions");
+    await expect(about(page).getByRole("radio")).toHaveCount(0);
+    // There's no Updates section: About holds it all.
     await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Updates" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
-    await page.goto("/settings?section=updates");
-    await expect(page.getByRole("region", { name: "Updates" })).toContainText("This is a browser, so there's nothing to set here.");
     await openMenu(page, "update");
     await expect(menu(page).getByRole("option", { name: "Check for updates", exact: true })).toHaveCount(0);
     await menu(page).getByRole("combobox").fill("what's new");
@@ -87,18 +88,19 @@ test.describe("in a browser, which has no shell", () => {
 });
 
 test.describe("in the app's own window", () => {
-  test("Settings, Updates picks when sluis looks, and the shell keeps it", async ({ page }) => {
+  test("About's Look for new versions picks when sluis looks, and the shell keeps it", async ({ page }) => {
     await withShell(page, idle);
     await page.goto("/settings");
-    await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Updates" }).click();
-    await expect(page).toHaveURL(/\/settings\?section=updates$/);
-    const updates = page.getByRole("region", { name: "Updates" });
-    await expect(updates.getByRole("radio", { name: "Automatically" })).toBeChecked();
-    await expect(updates).toContainText("every 6 hours");
-    await expect(updates).toContainText("It never restarts by itself");
-    await updates.getByRole("radio", { name: "Only when I ask" }).click();
-    await expect(updates.getByRole("radio", { name: "Only when I ask" })).toBeChecked();
-    await expect(updates).toContainText("sluis asks nothing of the network until you press Check for updates");
+    // Updates have no section of their own: they're under About.
+    await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Updates" })).toHaveCount(0);
+    await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "About" }).click();
+    await expect(page).toHaveURL(/\/settings\?section=about$/);
+    const mode = about(page).getByRole("radiogroup", { name: "Look for new versions" });
+    await expect(mode.getByRole("radio", { name: "Automatically" })).toBeChecked();
+    await expect(about(page)).toContainText("every 6 hours");
+    await mode.getByRole("radio", { name: "Only when I ask" }).click();
+    await expect(mode.getByRole("radio", { name: "Only when I ask" })).toBeChecked();
+    await expect(about(page)).toContainText("sluis asks nothing of the network until you press Check for updates.");
     expect(await asked(page)).toEqual([["update_state"], ["update_mode", { mode: "manual" }]]);
   });
 
@@ -148,8 +150,7 @@ test.describe("in the app's own window", () => {
     await topBar(page).getByRole("link", { name: "sluis 9.9.9 is out. Open About." }).click();
     await expect(page).toHaveURL(/\/settings\?section=about$/);
     await expect(about(page).getByRole("status")).toHaveText("sluis 9.9.9 is out. Your system's own updater installs it (apt or dnf).");
-    await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Updates" }).click();
-    await expect(page.getByRole("region", { name: "Updates" })).toContainText("updated by your system's own updater (apt or dnf)");
+    await expect(about(page)).toContainText("updated by your system's own updater (apt or dnf)");
     expect((await asked(page)).filter(([command]) => command === "update_restart")).toEqual([]);
   });
 
@@ -172,12 +173,11 @@ test.describe("in the app's own window", () => {
 
   test("a copy that doesn't update itself says why, and offers nothing to do", async ({ page }) => {
     await withShell(page, { ...idle, installs: "not", state: "off", reason: "A development build of sluis doesn't update itself." });
-    await page.goto("/settings?section=updates");
-    await expect(page.getByRole("region", { name: "Updates" })).toContainText("A development build of sluis doesn't update itself.");
-    await expect(page.getByRole("radio")).toHaveCount(0);
-    await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "About" }).click();
+    await page.goto("/settings?section=about");
     await expect(about(page).getByRole("status")).toHaveText("A development build of sluis doesn't update itself.");
     await expect(about(page).getByRole("button")).toHaveCount(0);
+    await expect(about(page).getByRole("radio")).toHaveCount(0);
+    await expect(about(page)).not.toContainText("Look for new versions");
   });
 });
 

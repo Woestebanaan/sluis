@@ -40,14 +40,14 @@ const updateReportSchema = z
   .and(stateSchema);
 export type UpdateReport = z.infer<typeof updateReportSchema>;
 
-/** The mode's names and what each does, for Settings › Updates. */
+/** The mode's names and what each does, for About's Look for new versions. */
 export const UPDATE_MODES: Record<UpdateMode, { label: string; description: string }> = {
   automatic: {
     label: "Automatically",
     description: "sluis looks for a new version shortly after it starts and every 6 hours, and downloads it in the background.",
   },
   start: { label: "At start", description: "sluis looks for a new version shortly after it starts, and downloads it in the background. Not again until the next start." },
-  manual: { label: "Only when I ask", description: "sluis asks nothing of the network until you press Check for updates, under About." },
+  manual: { label: "Only when I ask", description: "sluis asks nothing of the network until you press Check for updates." },
 };
 
 export interface Updates {
@@ -131,7 +131,7 @@ export function updateLine(report: UpdateReport, now: number): string {
     case "looking":
       return "Looking for a new version…";
     case "upToDate":
-      return `sluis ${report.current} is the newest version.${looked}`;
+      return `This is the newest version.${looked}`;
     case "downloading":
       return `Downloading sluis ${report.version}: ${downloaded(report.received, report.total)}.`;
     case "ready":

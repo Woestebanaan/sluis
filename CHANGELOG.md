@@ -10,6 +10,9 @@ shown beside it.
 
 ## Unreleased
 
+- **Settings, About** now holds updates: what's going on, Check for updates, and Look for new
+  versions (automatically, at start, or only when you ask). The Updates section is gone.
+
 ## 0.57.0 — 2026-12-10
 
 - **sluis is a desktop app** for the Mac, Windows and Linux: one window, everything on your computer,
