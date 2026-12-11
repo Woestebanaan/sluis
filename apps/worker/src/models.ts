@@ -40,16 +40,27 @@ export function modelSettingsOf(access: ModelAccess): ModelSettings {
 
 export type Embed = (texts: string[]) => Promise<number[][]>;
 
-const embeddingsResponseSchema = z.object({
+const openAiEmbeddingsSchema = z.object({
   data: z.array(z.object({ index: z.number(), embedding: z.array(z.number()) })),
   usage: z.object({ prompt_tokens: z.number() }).partial().optional(),
 });
 
-/** OpenAI's /v1/embeddings, as llama.cpp's server and others answer it: the vectors in the texts' order, and the input tokens it counted. */
+/**
+ * llama.cpp's own answer, at the /embeddings beside its /v1 (so an address without the /v1, which
+ * its list of models and chat answer just the same): a list, each text with its vectors, one when
+ * the model pools a text into one (docs/notes/embeddings.md, 2026-12-11).
+ */
+const llamaEmbeddingsSchema = z.array(z.object({ index: z.number(), embedding: z.array(z.array(z.number())) }));
+
+/**
+ * OpenAI's /v1/embeddings, as llama.cpp's server and others answer it: the vectors in the texts'
+ * order, and the input tokens it counted. A refusal is said in my words, never the server's.
+ */
 export function embeddingsCall(
   settings: { baseUrl: string; model: string; apiKey?: string | undefined },
   send: typeof fetch = fetch,
 ): (texts: string[]) => Promise<{ vectors: number[][]; inputTokens?: number | undefined }> {
+  const at = `The embeddings server at ${settings.baseUrl}`;
   return async (texts) => {
     const response = await send(`${settings.baseUrl}/embeddings`, {
       method: "POST",
@@ -58,12 +69,35 @@ export function embeddingsCall(
       signal: AbortSignal.timeout(120_000),
     });
     if (response.status === 401 || response.status === 403) {
-      throw new Error(`The embeddings server at ${settings.baseUrl} ${settings.apiKey ? "refused the key" : "asks for a key"}. Give it one in ${SETTINGS_AI}.`);
+      throw new Error(`${at} ${settings.apiKey ? "refused the key" : "asks for a key"}. Give it one in ${SETTINGS_AI}.`);
     }
-    if (!response.ok) throw new Error(`The embeddings model answered ${response.status}. Check that it's running at ${settings.baseUrl}.`);
-    const parsed = embeddingsResponseSchema.parse(await response.json());
-    return { vectors: [...parsed.data].sort((a, b) => a.index - b.index).map((row) => row.embedding), inputTokens: parsed.usage?.prompt_tokens };
+    if (response.status === 501) {
+      // llama.cpp: "This server does not support embeddings. Start it with `--embeddings`". A server
+      // with several models can list one twice: by its preset, with its options, and by the name
+      // it was downloaded by, without them.
+      throw new Error(
+        `${at} doesn't make embeddings with ${settings.model}. llama.cpp makes them only with a model it starts with --embeddings: in ${SETTINGS_AI}, pick one it starts that way, or start this one so.`,
+      );
+    }
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new Error(`${at} answered ${response.status}. Check that it's running and has ${settings.model}; it may still be loading it.`);
+    }
+    if (!response.ok) throw new Error(`${at} answered ${response.status} when asked for embeddings from ${settings.model}. Its own log says why.`);
+
+    const json: unknown = await response.json();
+    const openAi = openAiEmbeddingsSchema.safeParse(json);
+    const rows = openAi.success ? openAi.data.data : ownRows(llamaEmbeddingsSchema.safeParse(json).data, at, settings.model);
+    return { vectors: [...rows].sort((a, b) => a.index - b.index).map((row) => row.embedding), inputTokens: openAi.data?.usage?.prompt_tokens };
   };
+}
+
+/** llama.cpp's own answer as OpenAI's rows: one vector a text, or what's wrong. */
+function ownRows(rows: z.infer<typeof llamaEmbeddingsSchema> | undefined, at: string, model: string): { index: number; embedding: number[] }[] {
+  if (!rows) throw new Error(`${at} answered, but not with embeddings. An address for OpenAI's API usually ends in /v1.`);
+  return rows.map((row) => {
+    if (row.embedding.length !== 1) throw new Error(`${at} gives ${model}'s vectors a word at a time, not one a text. Start it with --pooling last (or mean).`);
+    return { index: row.index, embedding: row.embedding[0]! };
+  });
 }
 
 /** The same, vectors only. */

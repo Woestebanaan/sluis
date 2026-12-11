@@ -361,7 +361,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
 | `local_links` | cross-tool links | same shape as `relations` with `source_system = 'app'` |
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
-| `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(N)` (N from the embeddings model), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
+| `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | settings every device shares (app data: the api writes it) | `key` pk (`job-schedules`: when the scheduled jobs run, section 12), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
@@ -669,7 +669,12 @@ open item has a vector when I scan. The aim: the most accurate answer in about 1
 of about 20,000 open items. Measurements: `docs/notes/duplicate-scan.md`.
 
 Off until I turn it on under Settings, AI (M24), because it wants an embeddings model: any
-server with OpenAI's embeddings API, whose address I give there. Off, the details' Links have no Possible duplicates, and scans and the
+server with OpenAI's embeddings API, whose address I give there (llama.cpp's own answer, at an
+address without its `/v1`, will do too). Its vectors are kept 1,024 wide whatever width the model
+gives: a narrower one gets zeros, a wider one keeps its first 1,024 at length 1, which suits a model
+trained for that (Qwen3-Embedding is, up to 4,096). A refusal is said in the app's words, and a 501
+means a llama.cpp server that didn't start that model with `--embeddings` (issue 9,
+`docs/notes/embeddings.md`). Off, the details' Links have no Possible duplicates, and scans and the
 agent's `analyze_item` say it's off. With AI off it still runs when it's on, by words only: neither
 the embeddings model nor the judge is asked (`modelSettingsOf` in `apps/worker/src/models.ts`).
 

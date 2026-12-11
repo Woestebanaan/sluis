@@ -129,3 +129,40 @@ the never-judged, most alike pairs first, from an index in that order
 (`duplicates.scan-item`) judges that item's 12 closest pairs at once, outside the budget.
 The embeddings server stayed at 612–620 MiB through the run (2 GiB limit), 2,420 texts in 195 s
 on 8 threads.
+
+## A model the server doesn't start for embeddings, 2026-12-11
+
+GitHub issue 9: the Duplicate search index job failed with "The embeddings model answered 501.
+Check that it's running at https://llama.smeding.cloud." The server was running. Found in its log
+(the cluster's `llama-cpp` pod, read only) and in llama.cpp's source
+(<https://github.com/ggml-org/llama.cpp/tree/master/tools/server>, read 2026-12-11):
+
+- **The request named a model twice listed.** The server is in router mode with a preset
+  `qwen3-embedding-8b` (`hf-repo = Qwen/Qwen3-Embedding-8B-GGUF:Q8_0`, `embedding = true`,
+  `pooling = last`, `ctx-size = 8192`). Its list of models also has the download itself, by the
+  name it was downloaded as, `Qwen/Qwen3-Embedding-8B-GGUF:Q8_0`, and that's the one Settings
+  named. The router started it with the `[*]` options only, no `--embedding`, and it loaded with
+  the model's own 40,960-token context.
+- **501 is llama.cpp's "not supported".** `handle_embeddings_impl` in `server-context.cpp`
+  answers "This server does not support embeddings. Start it with `--embeddings`" with
+  `ERROR_TYPE_NOT_SUPPORTED`, which `server-common.cpp` sends as 501. A chat model named as the
+  embeddings model answers the same. An unknown model's name is a 400 from the router
+  ("model '…' not found"). `embeddingsCall` in `apps/worker/src/models.ts` now says what a 501
+  means, in its own words (the server's never go to the page, as in `model-list.ts`).
+- **The address had no `/v1`.** llama.cpp answers `/models` and `/chat/completions` beside its
+  `/v1` exactly as under it, so the list of models and chat worked. `/embeddings` beside it is
+  llama.cpp's own route (`post_embeddings`, `TASK_RESPONSE_TYPE_NONE`), and answers a list,
+  `[{ "index": 0, "embedding": [[…]] }]`, a list of vectors a text: one when the model pools, one
+  a token when it doesn't (`to_json_non_oaicompat` in `server-task.cpp`). `/v1/embeddings` answers
+  OpenAI's `{ "data": [{ "index", "embedding": […] }], "usage" }`. sluis now reads both.
+- **The 8B model's vectors are 4,096 wide**, and `embeddings.vector` is `vector(1024)`: saving
+  them fails with "expected 1024 dimensions, not 4096". The model card
+  (<https://huggingface.co/Qwen/Qwen3-Embedding-8B>): "Embedding Dimension: Up to 4096, supports
+  user-defined output dimensions ranging from 32 to 4096", MRL support yes, normalized after. llama.cpp
+  ignores OpenAI's `dimensions` field (no such key in its embeddings handler), so the worker cuts
+  the vector itself: `fitEmbedding` in `packages/core/src/candidates.ts` keeps the first 1,024 and
+  scales them to length 1, and pads a narrower model's with zeros, which leaves every cosine as it
+  was. Rows are kept per model, so another model's vectors are made again in full.
+- **Not changed, and the server's to decide:** that router has `models-max 1`, so the 8B
+  embeddings model (8.1 GB) and the chat model `qwen4-35b-a3b` evict each other. The embeddings
+  job after a sync, and a scan (its item embedded, then judged), each load one over the other.

@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **Duplicate detection takes more embeddings models.** A model whose vectors aren't 1,024 wide,
+  such as Qwen3-Embedding 8B, now works, and so does a llama.cpp address without `/v1`. When the
+  server won't make embeddings with the model you picked, Background jobs says so and what to do,
+  instead of asking whether it's running.
+
 ## 0.58.0 — 2026-12-11
 
 - **Report a bug**, from the small bug beside Sync now in the top bar. It takes a screenshot of the

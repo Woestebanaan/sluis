@@ -146,6 +146,19 @@ export function embeddingText(item: WorkItem, parentTitle?: string, limit = 2_00
   return lines.join("\n");
 }
 
+/**
+ * A model's vector made `width` wide, the width the database keeps. A narrower one gets zeros
+ * at the end, which leaves its cosine similarity to every other as it was. A wider one keeps
+ * its first `width` numbers, scaled back to length 1: how a model trained for shorter vectors
+ * (Matryoshka, as Qwen3-Embedding is) is asked for them, and a rougher cut for one that isn't.
+ */
+export function fitEmbedding(vector: readonly number[], width: number): number[] {
+  if (vector.length <= width) return [...vector, ...Array.from({ length: width - vector.length }, () => 0)];
+  const kept = vector.slice(0, width);
+  const length = Math.hypot(...kept);
+  return length > 0 ? kept.map((value) => value / length) : kept;
+}
+
 // ---------------------------------------------------------------------------
 // The scan of one item
 // ---------------------------------------------------------------------------

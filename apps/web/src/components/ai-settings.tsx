@@ -477,7 +477,7 @@ function AiForm({ view }: { view: SettingsView }) {
             <ModelField
               label="Model"
               placeholder="qwen3-embedding-0.6b"
-              hint="One that makes vectors 1,024 wide, as Qwen3-Embedding 0.6B does."
+              hint="On llama.cpp, one it starts with --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for that, as Qwen3-Embedding is."
               value={draft.embeddings.model}
               invalid={refused["embeddings.model"]}
               listing={embeddingsModels}

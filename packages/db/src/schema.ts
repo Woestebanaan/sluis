@@ -41,8 +41,8 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
 });
 
 /**
- * Qwen3-Embedding 0.6B gives vectors of up to 1024 dimensions.
- * See docs/notes/embeddings.md.
+ * Qwen3-Embedding 0.6B gives vectors of up to 1024 dimensions. Another model's are fitted to
+ * this width before they're kept (`fitEmbedding` in core). See docs/notes/embeddings.md.
  */
 export const EMBEDDING_DIMENSIONS = 1024;
 

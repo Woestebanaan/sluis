@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compatibleKinds, embeddingText, fuseRanks, isAncestor, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
+import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
 import { pairKey } from "./duplicates";
 import { sampleItems, sampleRelations } from "./sample";
 import type { WorkItem } from "./schemas";
@@ -81,6 +81,27 @@ describe("the judge's input", () => {
     expect(prompt).toContain("Linked to: blocked by SHOP-15");
     expect(prompt).toMatch(/For each candidate, C1 to C2: is it the same work as the item\?$/);
     expect(embeddingText(get("jira:SHOP-14"), "Checkout redesign")).toBe("story: Show the delivery date on the cart page\nPart of: Checkout redesign");
+  });
+});
+
+describe("fitEmbedding", () => {
+  const cosine = (a: number[], b: number[]) => a.reduce((sum, value, i) => sum + value * b[i]!, 0) / (Math.hypot(...a) * Math.hypot(...b));
+
+  it("keeps a vector of the width as it is", () => {
+    expect(fitEmbedding([0.6, 0.8, 0], 3)).toEqual([0.6, 0.8, 0]);
+  });
+
+  it("pads a narrower vector with zeros, which leaves how alike two are as it was", () => {
+    expect(fitEmbedding([3, 4], 4)).toEqual([3, 4, 0, 0]);
+    expect(cosine(fitEmbedding([1, 2], 4), fitEmbedding([2, 1], 4))).toBeCloseTo(cosine([1, 2], [2, 1]));
+  });
+
+  it("keeps a wider vector's first numbers, at length 1", () => {
+    const fitted = fitEmbedding([3, 4, 12, 84], 2);
+    expect(fitted).toHaveLength(2);
+    expect(fitted[0]).toBeCloseTo(0.6);
+    expect(fitted[1]).toBeCloseTo(0.8);
+    expect(fitEmbedding([0, 0, 1], 2)).toEqual([0, 0]);
   });
 });
 

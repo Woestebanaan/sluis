@@ -52,6 +52,17 @@ describe("embeddings.update", () => {
     expect(row?.vector).toHaveLength(EMBEDDING_DIMENSIONS);
   });
 
+  it("keeps a wider or narrower model's vectors at the width the database has", async () => {
+    // Qwen3-Embedding 8B gives 4,096 numbers (issue 9), others 768.
+    for (const width of [4096, 768]) {
+      await db.delete(embeddings);
+      const embed: Embed = async (texts) => texts.map((_, index) => Array.from({ length: width }, (__, i) => (i === index % 4 ? 2 : 0.01)));
+      expect((await updateEmbeddings({ db, embed, model: `width-${width}` })).embedded).toBeGreaterThan(20);
+      const [row] = await db.select().from(embeddings).where(eq(embeddings.itemId, "jira:SHOP-14"));
+      expect(row?.vector).toHaveLength(EMBEDDING_DIMENSIONS);
+    }
+  });
+
   it("reads a page of items and sends a small batch of texts at a time, and still embeds each item once", async () => {
     await db.delete(embeddings);
     const requests: string[][] = [];
@@ -263,6 +274,28 @@ describe("the models' settings and clients", () => {
       return new Response("", { status: 404 });
     }) as typeof fetch;
     expect(await embeddingsClient({ baseUrl: "http://e/v1", model: "q" }, send)(["a", "b"])).toEqual([[1, 0], [0, 1]]);
+  });
+
+  it("read llama.cpp's own answer too, at an address without the /v1", async () => {
+    const own = (embedding: number[][]) => (async () => new Response(JSON.stringify([{ index: 1, embedding: [[0, 1]] }, { index: 0, embedding }]))) as typeof fetch;
+    expect(await embeddingsClient({ baseUrl: "http://e", model: "q" }, own([[1, 0]]))(["a", "b"])).toEqual([[1, 0], [0, 1]]);
+    await expect(embeddingsClient({ baseUrl: "http://e", model: "q" }, own([[1, 0], [0, 1]]))(["a", "b"])).rejects.toThrow(
+      "The embeddings server at http://e gives q's vectors a word at a time, not one a text. Start it with --pooling last (or mean).",
+    );
+    const other = (async () => Response.json({ something: "else" })) as typeof fetch;
+    await expect(embeddingsClient({ baseUrl: "http://e", model: "q" }, other)(["a"])).rejects.toThrow("The embeddings server at http://e answered, but not with embeddings. An address for OpenAI's API usually ends in /v1.");
+  });
+
+  it("say what a refusal means, in its own words and never the server's", async () => {
+    const answer = (status: number) => (async () => Response.json({ error: { message: "SERVER'S OWN WORDS" } }, { status })) as typeof fetch;
+    const embed = (status: number) => embeddingsClient({ baseUrl: "https://llama.example/v1", model: "Qwen/Qwen3-Embedding-8B-GGUF:Q8_0" }, answer(status))(["a"]);
+    // llama.cpp's answer for a model it didn't start with --embeddings (issue 9).
+    await expect(embed(501)).rejects.toThrow(
+      "The embeddings server at https://llama.example/v1 doesn't make embeddings with Qwen/Qwen3-Embedding-8B-GGUF:Q8_0. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.",
+    );
+    await expect(embed(503)).rejects.toThrow("The embeddings server at https://llama.example/v1 answered 503. Check that it's running and has Qwen/Qwen3-Embedding-8B-GGUF:Q8_0; it may still be loading it.");
+    await expect(embed(400)).rejects.toThrow("The embeddings server at https://llama.example/v1 answered 400 when asked for embeddings from Qwen/Qwen3-Embedding-8B-GGUF:Q8_0. Its own log says why.");
+    expect(String(await embed(500).catch((error: unknown) => error))).not.toContain("SERVER'S OWN WORDS");
   });
 
   it("send the embeddings server its key when there is one, and say so when it's refused or missing", async () => {

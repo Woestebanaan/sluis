@@ -2,13 +2,13 @@
  * embeddings.update (PLAN.md sections 12 and 13): after each sync, embeds open items that are
  * new or changed, skipping those whose text is the same, so every open item has a vector when
  * I scan one for duplicates. Done and removed items are skipped, and their vectors dropped.
+ * Every vector is kept 1,024 wide, whatever width the model gives (`fitEmbedding` in core).
  */
 import { createHash } from "node:crypto";
-import {
-  embeddingText,
-} from "@planner/core";
+import { embeddingText, fitEmbedding } from "@planner/core";
 import {
   dropFinishedEmbeddings,
+  EMBEDDING_DIMENSIONS,
   markEmbeddingsChecked,
   readStaleEmbeddingInputs,
   saveEmbeddings,
@@ -85,7 +85,7 @@ export async function updateEmbeddings(deps: {
       if (vectors.length !== batch.length) throw new Error(`The embeddings model returned ${vectors.length} vectors for ${batch.length} texts.`);
       await saveEmbeddings(
         deps.db,
-        batch.map((entry, index) => ({ itemId: entry.itemId, model: deps.model, textHash: entry.hash, vector: vectors[index]!, itemRevision: entry.itemRevision, parentTitle: entry.parentTitle })),
+        batch.map((entry, index) => ({ itemId: entry.itemId, model: deps.model, textHash: entry.hash, vector: fitEmbedding(vectors[index]!, EMBEDDING_DIMENSIONS), itemRevision: entry.itemRevision, parentTitle: entry.parentTitle })),
         now(),
       );
       embedded += batch.length;
