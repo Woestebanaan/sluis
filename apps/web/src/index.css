@@ -116,6 +116,22 @@
   #root {
     height: 100%;
   }
+  /*
+   * The window itself never scrolls, only what's in it: the page beside the menu, the lists, the
+   * sidebars. `hidden` on the root takes the wheel, the trackpad and the keys away from it, and
+   * `clip` on the body leaves nothing beyond the window for a script's scrollIntoView to reach:
+   * `relative` makes the body the box what's placed `absolute` is placed in, so that's cut off at
+   * its edge too (what's `fixed`, a dialog, a popup, a toast, is placed in the window as before).
+   * A sideways scroll over a strip with nothing to scroll in it (the collapsed agent) used to
+   * move the whole window, top bar and all, and leave an empty band at its side.
+   */
+  html {
+    overflow: hidden;
+  }
+  body {
+    position: relative;
+    overflow: clip;
+  }
   body {
     @apply bg-background text-foreground;
   }

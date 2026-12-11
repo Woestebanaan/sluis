@@ -412,7 +412,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
         <p className="p-8 text-center text-sm text-muted-foreground">No work items match these filters. Clear them, or run a sync if this is a new setup.</p>
       ) : (
         // A native table with spacer rows: only the rows on screen exist, and it's still a real table.
-        <div ref={scroller} data-testid="list-scroller" className="min-h-0 flex-1 overflow-auto rounded-md border">
+        <div ref={scroller} data-testid="list-scroller" className="min-h-48 flex-1 overflow-auto rounded-md border">
           <TagPickContext.Provider value={pickTag}>
           <ListEditingProvider scrolling={virtualizer.isScrolling}>
             <table aria-rowcount={list.total + (groupBy ? (list.groups?.total ?? 0) : 0) + 1} className="w-full table-fixed caption-bottom text-sm" style={{ minWidth: width }}>

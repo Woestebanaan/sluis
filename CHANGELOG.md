@@ -20,6 +20,9 @@ shown beside it.
 - **Hide or mark parts of the screenshot.** Drag over it to cover something in black before it
   leaves your computer, or to draw a red frame around the problem. Undo takes the last box away.
 - **Report a bug from the command menu**: type "bug" in the search field, or press ⌘K / Ctrl+K.
+- **The window no longer scrolls away.** A sideways scroll over the collapsed agent, or scrolling
+  the graph in a small window, could move the whole window and leave an empty band beside it. Now
+  only what's in the window scrolls, and the graph and the planning shrink with a small window.
 
 ## 0.58.0 — 2026-12-11
 

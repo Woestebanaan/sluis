@@ -937,6 +937,18 @@ that drawing. On every route the layout has:
   badge. At the bottom Settings.
 - **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
 
+**The window itself never scrolls, only what's in it** (said on 2026-12-11: "the sluis window
+itself should never scroll", "only the 'content'"). Before, a sideways scroll over the collapsed
+agent on the list, or an up-and-down one on the graph in a small window, moved the whole window,
+top bar and all, and left an empty band at its side or bottom. The root has `overflow: hidden` and
+the body `overflow: clip` and `position: relative` (`index.css`), so neither a wheel, a trackpad,
+the keys nor a script's scroll moves it, and nothing reaches past its edges. Each view fits the
+page and scrolls inside itself, shrinking with the window down to 12rem (the graph's card was at
+least 420 pixels high, the planning's 320); when the window is too small for the filters and a
+view, the page beside the menu scrolls (`routes/_site/views.$type.tsx`). `e2e/window-scroll.spec.ts`
+holds it: every page at two sizes, a scroll over the collapsed agent and the menu, a script's, with
+something placed past the window's edges.
+
 Both sidebars are built the same way (`components/resizable-sidebar.tsx`): shadcn's Sidebar, each
 with its own provider, staying in the layout at every window size. Each collapses in place to a
 narrow strip from a button in its header and expands from the strip, and can be dragged wider or

@@ -581,7 +581,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         <NoBoards unplaced={board.unplaced} />
       ) : (
         <DragDropProvider sensors={boardSensors} plugins={boardPlugins} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={(event) => void onDragEnd(event)}>
-          <ScrollArea ref={rootRef} className="min-h-0 flex-1">
+          <ScrollArea ref={rootRef} className="min-h-48 flex-1">
             <div className="pb-3" style={{ minWidth: `${config.columns.length * 16.75}rem` }}>
               <div className="grid gap-x-3 pb-2" style={{ gridTemplateColumns: `repeat(${config.columns.length}, minmax(16rem, 1fr))` }}>
                 {config.columns.map((column) => (

@@ -67,8 +67,10 @@ function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
   );
 
   // Each view reads its own data a page at a time: the graph a level, the board a cell, the list a page of rows.
+  // A view fits the page and scrolls inside itself. When the window is too small for the filters
+  // and a view's least height (min-h-48), the page scrolls here, never the window (index.css).
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
       <FilterBar query={spec.query} onChange={(query) => update({ ...spec, query })} extra={spec.view === "plan" ? <PlanSwitches spec={spec} onChange={update} /> : undefined} />
       {spec.view === "graph" ? (
         <WorkItemGraph spec={spec} onChange={update} />
