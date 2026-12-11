@@ -911,7 +911,11 @@ that drawing. On every route the layout has:
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
   at its end of the trail; Alt+Left and Alt+Right, and Cmd+[ and Cmd+] on a Mac, the keys kept out
-  of text fields), the **command menu**'s search field beside them, a small bug that opens
+  of text fields), the **command menu**'s search field beside them (the menu starts every
+  command: opened with nothing typed it shows only where to go and what to make, Go to and
+  Create, and everything else is there once it's typed for: Sync now, Go back and Go forward,
+  each of Settings' sections, the updates, Report a bug, and below the items the settings a
+  word finds; asked 2026-12-11, `components/command-menu.tsx`), a small bug that opens
   **Report a bug** (below, "Reporting a bug"), and one small **Sync now**
   button (the icon alone on a narrow window, with the last sync time beside it from `lg` up; its
   tooltip and name say both). Under it, the token expiry banner when a token expires within

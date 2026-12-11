@@ -125,6 +125,12 @@ const SECTIONS: Record<SettingsSection, Section> = {
   },
 };
 
+/** The sections by name, each with its icon, for the command menu's "Settings: …" commands. */
+export const SETTINGS_SECTION_LIST = SETTINGS_SECTIONS.map((key) => ({ key, label: SECTIONS[key].label, icon: SECTIONS[key].icon }));
+
+/** The `?section=` of a section: none for the first, which shows by itself. */
+export const settingsSearch = (key: SettingsSection): { section?: SettingsSection } => (key === SETTINGS_SECTIONS[0] ? {} : { section: key });
+
 export function SettingsPage() {
   const search = useSearch({ from: "/_site/settings" });
   const current = search.section ?? SETTINGS_SECTIONS[0];
@@ -224,7 +230,10 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 }
 
 /** Where a setting is set: its own section, and under Secrets for one that names a secret, where the token itself goes in. */
-const sectionOf = (id: SettingId): SettingsSection => (SETTINGS[id].secret ? "secrets" : SETTINGS[id].section);
+export const sectionOf = (id: SettingId): SettingsSection => (SETTINGS[id].secret ? "secrets" : SETTINGS[id].section);
+
+/** A section's name, as the list beside the page has it. */
+export const sectionLabel = (key: SettingsSection): string => SECTIONS[key].label;
 
 /**
  * What a search finds, in place of the section: the sections whose own name or description has

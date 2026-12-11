@@ -63,7 +63,7 @@ reader in `packages/db` and its shapes in `packages/core`:
 | Planning | `components/plan/` (`plan-view.tsx`, `plan-switches.tsx`, `time-scale.ts`, `plan-layout.ts`), with the graph's `use-tree-pages.ts` and `loaded-tree.ts` | `/api/tree/*` with `spans`, `/api/plan/critical-path` | `graph.ts`, `plan.ts` | `tree-pages.ts`, `plan.ts`, `dates.ts` |
 | Details | `components/item-details.tsx` and `item-*.tsx` | `/api/items/:id` | `items.ts` | `schemas.ts` |
 | Activity | `components/activity-*.tsx`; the search is the activity page's (`activity-page.tsx`), the job icons `job-icon.tsx` | `/api/activity` (`search`: `activityMatch` in `activity.ts`) | `activity.ts` (which job stored a version and who changed it: `work_item_versions.synced_by`, `changed_by`, written by `upsertSyncedItems` in `sync.ts`) | `history.ts`, `jobs.ts` |
-| Command menu | `components/command-menu.tsx` | `/api/views/resolve` | `views.ts`, `query.ts` | `views.ts`, `query.ts` |
+| Command menu | `components/command-menu.tsx` (its commands and their groups); which show for what's typed, and with nothing typed only Go to and Create: `matchingCommands` in `lib/command-search.ts` | `/api/views/resolve` | `views.ts`, `query.ts` | `views.ts`, `query.ts` |
 
 A view is its URL (`packages/core/src/view-url.ts`, `apps/web/src/lib/view-spec.ts`). Filters are a
 `Query` (`packages/core/src/query.ts` fills in defaults, `packages/db/src/query.ts` runs it): the

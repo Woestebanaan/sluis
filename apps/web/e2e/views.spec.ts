@@ -1044,6 +1044,85 @@ test.describe("the command menu", () => {
     await expect(commandMenu(page)).toBeHidden();
   });
 
+  test("opens with only where to go and what to make, and starts every other command once it's typed for", async ({ page }) => {
+    await page.goto("/views/list");
+    await expect(rows(page).first()).toBeVisible();
+    const menu = await openCommandMenu(page);
+    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Settings/, /^New item/]);
+    await expect(menu.locator("[cmdk-group-heading]")).toHaveText(["Go to", "Create"]);
+    await expect(menu).toContainText("Type for every other command");
+
+    // The rest is a few letters away, each under its own heading.
+    // (Go back and Go forward say beside their names why they can't be picked on a page just opened.)
+    for (const [typed, option] of [
+      ["sync", /^Sync now$/],
+      ["back", /^Go back/],
+      ["forward", /^Go forward/],
+      ["bug", /^Report a bug$/],
+      ["what's", /^What's new$/],
+      ["secrets", /^Settings: Secrets$/],
+      ["settings jobs", /^Settings: Background jobs$/],
+    ] as const) {
+      await menu.getByRole("combobox").fill(typed);
+      await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();
+    }
+    await expect(menu).not.toContainText("Type for every other command");
+
+    // Emptied again, it's the short list again.
+    await menu.getByRole("combobox").fill("");
+    await expect(menu.getByRole("option")).toHaveCount(7);
+
+    await menu.getByRole("combobox").fill("settings secrets");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/settings\?section=secrets$/);
+    await expect(page.getByRole("region", { name: "Secrets", exact: true })).toBeVisible();
+  });
+
+  test("Sync now and Go back do what the top bar's own buttons do", async ({ page, request }) => {
+    expect((await request.post("http://127.0.0.1:18080/__test/reset")).ok()).toBe(true);
+    await page.goto("/views/list");
+    await expect(page.getByText("Synced 3 min ago")).toBeVisible();
+    // Nowhere to go back to yet: it says so, and can't be picked.
+    let menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("go back");
+    await expect(menu.getByRole("option", { name: /^Go back/ })).toHaveAttribute("aria-disabled", "true");
+    await expect(menu.getByRole("option", { name: /^Go back/ })).toContainText("Nothing to go back to");
+
+    await menu.getByRole("combobox").fill("sync");
+    await menu.getByRole("option", { name: "Sync now", exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.getByText("Synced just now")).toBeVisible();
+
+    await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Board" }).click();
+    await expect(page).toHaveURL(/\/views\/board/);
+    menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("go back");
+    await menu.getByRole("option", { name: "Go back", exact: true }).click();
+    await expect(page).toHaveURL(/\/views\/list/);
+    // And forward again, now that a page lies ahead.
+    menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("go forward");
+    await menu.getByRole("option", { name: "Go forward", exact: true }).click();
+    await expect(page).toHaveURL(/\/views\/board/);
+  });
+
+  test("finds a setting by a word, below the items, and opens the section it's set in", async ({ page }) => {
+    await page.goto("/views/list");
+    await expect(rows(page).first()).toBeVisible();
+    const menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("sprint");
+    // Filtering by the words stays first: a setting never stands before the items.
+    await expect(menu.getByRole("option", { name: "Filter the list by “sprint”" })).toHaveAttribute("aria-selected", "true");
+    const setting = menu.getByRole("option", { name: /^Jira: sprint field/ });
+    await expect(setting).toContainText("Mapping");
+    // The settings are the last group, after Search and the items.
+    await expect(menu.locator("[cmdk-group-heading]").first()).toHaveText("Search");
+    await expect(menu.locator("[cmdk-group-heading]").last()).toHaveText("In Settings");
+    await setting.click();
+    await expect(page).toHaveURL(/\/settings\?section=mapping$/);
+    await expect(page.getByRole("region", { name: "Mapping", exact: true })).toBeVisible();
+  });
+
   test("filtering from a page that isn't a view opens the list", async ({ page }) => {
     await page.goto("/activity");
     const menu = await openCommandMenu(page);

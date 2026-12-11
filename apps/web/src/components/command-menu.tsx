@@ -1,27 +1,35 @@
 /**
  * The command menu, from the search field in the top bar, Ctrl/⌘+K or "/": one place to
- * find work items and to get around. As you type it offers, in this order:
+ * find work items, to get around and to start every command. Opened with nothing typed, it
+ * shows only where to go and what to make: the views, the activity and Settings (Go to), and
+ * New item (Create). As you type it offers, in this order:
  *
  * - the item with that id, when what's typed is one (SHOP-14, #1207);
- * - commands whose names match: the views and the activity (keeping the filters and the
- *   selected item, like the menu on the left), New item and Settings; What's new, and in the
- *   app's own window Check for updates and, once a new version is downloaded, Restart to update
- *   (lib/updates.ts); Report a bug (components/bug-report.tsx);
+ * - commands whose names have the words: Go to and Create (the views and the activity keep the
+ *   filters and the selected item, like the menu on the left); Sync now, as the top bar's
+ *   button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
+ *   Settings' sections (Settings: Secrets); What's new, and in the app's own window Check for
+ *   updates and, once a new version is downloaded, Restart to update (lib/updates.ts); Report
+ *   a bug (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
  *   asking the agent them, while AI is on;
- * - items whose title, description or id match, from both tools, which open in the details.
+ * - items whose title, description or id match, from both tools, which open in the details;
+ * - the settings whose title, id or description have the words (core's settings-search.ts),
+ *   each opening the section it's set in. Last, so they never stand before the items.
  *
  * What matches comes from lib/command-search.ts.
  * Built from shadcn's Command (cmdk) in a Dialog, the same parts as its CommandDialog, which
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { SOURCE_LABELS, type ViewItem } from "@planner/core";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { Bot, Bug, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RotateCw, Search, Settings, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
+import { useCanGoForward } from "@/components/nav-history";
 import { NewItemDialog } from "@/components/new-item-dialog";
+import { sectionLabel, sectionOf, SETTINGS_SECTION_LIST, settingsSearch } from "@/components/settings-page";
 import { toast } from "@/components/ui/toast";
 import { startBugReport } from "@/components/bug-report";
 import { showWhatsNew } from "@/components/whats-new";
@@ -35,11 +43,18 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { useAiOn, useMeta } from "@/lib/queries";
+import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
+
+/** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
+const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Updates", "Help"] as const;
+
+/** How many settings the words find at most. The Settings page's own search shows them all. */
+const SETTING_RESULTS = 5;
 
 export function CommandMenu() {
   const [open, setOpen] = useState(false);
@@ -58,6 +73,10 @@ export function CommandMenu() {
   const focusId = useFocusId();
   const updates = useUpdates();
   const report = updates?.report;
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const canGoForward = useCanGoForward();
+  const syncing = useSyncing();
 
   // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
   // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
@@ -135,6 +154,21 @@ export function CommandMenu() {
       // Without the selected item, as from the menu: its details close.
       run: () => void navigate({ to: "/settings" }),
     },
+    // What the top bar's own buttons do: its Sync, and its two arrows.
+    { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
+    { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
+    { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
+    // Each of Settings' sections, by its name. Reset is only in the app's own window, as in the list beside the page.
+    ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).map(
+      ({ key, label, icon }): MenuCommand => ({
+        id: `settings-${key}`,
+        label: `Settings: ${label}`,
+        group: "Settings",
+        icon,
+        keywords: ["preferences"],
+        run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
+      }),
+    ),
     { id: "whats-new", label: "What's new", group: "Updates", icon: Sparkles, keywords: ["release notes", "changelog", "version", "changes"], run: showWhatsNew },
     // The menu closes first; the screenshot waits until it's gone (lib/screenshot.ts).
     { id: "report-bug", label: "Report a bug", group: "Help", icon: Bug, keywords: ["bug", "issue", "problem", "broken", "error", "feedback", "github", "screenshot"], run: startBugReport },
@@ -182,6 +216,8 @@ export function CommandMenu() {
   };
 
   const results = search.items;
+  // From two letters on, as the items are.
+  const settings = words.length >= 2 ? searchSettings(SETTINGS, words).slice(0, SETTING_RESULTS) : [];
 
   return (
     <>
@@ -220,7 +256,7 @@ export function CommandMenu() {
                 </CommandGroup>
               )}
 
-              {(["Go to", "Create", "Updates", "Help"] as const).map((group) => {
+              {GROUPS.map((group) => {
                 const inGroup = commands.filter((command) => command.group === group);
                 if (inGroup.length === 0) return null;
                 return (
@@ -259,6 +295,21 @@ export function CommandMenu() {
                   ))}
                 </CommandGroup>
               )}
+              {settings.length > 0 && (
+                <CommandGroup heading="In Settings">
+                  {settings.map((id) => {
+                    const section = sectionOf(id);
+                    return (
+                      <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section) }))}>
+                        <SlidersHorizontal />
+                        <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
+                        <CommandShortcut className="tracking-normal">{sectionLabel(section)}</CommandShortcut>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              )}
+              {!words && <p className="px-4 pt-1 pb-3 text-xs text-muted-foreground">Type for every other command, such as Sync now or Report a bug.</p>}
               {search.searching && results.length === 0 && (
                 <p role="status" className="flex items-center gap-1.5 px-4 py-2 text-xs text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
