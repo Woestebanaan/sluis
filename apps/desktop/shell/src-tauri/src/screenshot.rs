@@ -1,9 +1,12 @@
 //! The bug report's screenshot (PLAN.md section 15, "Reporting a bug"; the page's side is
-//! apps/web/src/lib/screenshot.ts): what the window's web view shows, pixel for pixel, as a PNG.
-//! The web view takes it itself: WebKit's snapshot on a Mac, WebView2's CapturePreview on
-//! Windows, WebKitGTK's snapshot on Linux. Nothing records the screen, so the system asks no
-//! permission, and the image goes only to the page that asked, which keeps it until I copy it.
-//! On a Mac the window's three buttons are the system's, over the web view, and aren't in it.
+//! apps/web/src/lib/screenshot.ts): the window as I see it, as a PNG. On a Mac it is the window
+//! as the system shows it, the way ⌘⇧4 takes it: ScreenCaptureKit's capture of this app's own
+//! window (macOS 14.4), window buttons and all, and with whatever moved the page on screen
+//! without the page knowing, like a sideways scroll that WebKit's own snapshot draws back in
+//! place. Where that can't be (an older macOS), and on Windows and Linux, the web view takes it
+//! itself: WebKit's snapshot, WebView2's CapturePreview, WebKitGTK's snapshot. None records the
+//! screen, so the system asks no permission, and the image goes only to the page that asked,
+//! which keeps it until I copy it.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -11,25 +14,128 @@ use tauri::ipc::Response;
 use tauri::webview::PlatformWebview;
 use tauri::WebviewWindow;
 
-/// What the web view hands back: the PNG's bytes, or why there are none.
+/// What the web view or the system hands back: the PNG's bytes, or why there are none.
 type Taken = Result<Vec<u8>, String>;
 
-/// A snapshot takes a fraction of a second; this only stops a page waiting forever.
+/// A screenshot takes a fraction of a second; this only stops a page waiting forever.
 const WAIT: Duration = Duration::from_secs(15);
 
-/// The window's web view as it shows now, as a PNG. The page gets the bytes as an ArrayBuffer.
+/// The window as it shows now, as a PNG. The page gets the bytes as an ArrayBuffer.
 #[tauri::command]
 pub async fn screenshot(window: WebviewWindow) -> Result<Response, String> {
+    #[cfg(target_os = "macos")]
+    match ask(&window, take_window).await {
+        Ok(png) => return Ok(Response::new(png)),
+        Err(problem) => eprintln!("sluis: the window's own capture didn't work, so WebKit takes the screenshot: {problem}"),
+    }
+    ask(&window, take).await.map(Response::new)
+}
+
+/// Runs `take` on the window's own thread, where the web view is reached, and waits for its
+/// answer, which comes later, from another thread.
+async fn ask(window: &WebviewWindow, take: fn(PlatformWebview, mpsc::Sender<Taken>)) -> Taken {
     let (send, receive) = mpsc::channel::<Taken>();
-    // The web view is reached on the window's own thread; it answers on that thread too, later.
     window.with_webview(move |webview| take(webview, send)).map_err(|e| format!("The window didn't let the screenshot start: {e}"))?;
     let answer = tauri::async_runtime::spawn_blocking(move || receive.recv_timeout(WAIT))
         .await
         .map_err(|e| format!("The screenshot stopped halfway: {e}"))?;
-    let png = answer.map_err(|_| format!("The window didn't draw the screenshot in {} seconds.", WAIT.as_secs()))??;
-    Ok(Response::new(png))
+    answer.map_err(|_| format!("The screenshot didn't come in {} seconds.", WAIT.as_secs()))?
 }
 
+/// The window as the system shows it: ScreenCaptureKit's capture of one of this app's own
+/// windows, which macOS 14.4 allows without the screen recording permission. Without its shadow
+/// or the pointer, at the screen's own pixels.
+#[cfg(target_os = "macos")]
+fn take_window(webview: PlatformWebview, send: mpsc::Sender<Taken>) {
+    use block2::RcBlock;
+    use objc2::{sel, ClassType};
+    use objc2_app_kit::NSWindow;
+    use objc2_core_graphics::CGImage;
+    use objc2_foundation::NSError;
+    use objc2_screen_capture_kit::{SCScreenshotManager, SCShareableContent};
+
+    if !SCShareableContent::class().responds_to(sel!(getCurrentProcessShareableContentWithCompletionHandler:)) {
+        let _ = send.send(Err("this macOS can't capture an app's own window without asking (14.4 can).".into()));
+        return;
+    }
+    // SAFETY: on a Mac, Tauri's ns_window() is the window's NSWindow, which lives as long as the
+    // window, and with_webview runs this on the window's thread.
+    let number = unsafe { (*webview.ns_window().cast::<NSWindow>()).windowNumber() };
+    let found = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
+        // SAFETY: ScreenCaptureKit hands this app's windows or an error, each alive while this runs.
+        match unsafe { mac_window_filter(content.as_ref(), error.as_ref(), number) } {
+            Err(problem) => {
+                let _ = send.send(Err(problem));
+            }
+            Ok((filter, configuration)) => {
+                let answer = send.clone();
+                let taken = RcBlock::new(move |image: *mut CGImage, error: *mut NSError| {
+                    // SAFETY: an image or an error, each alive while this runs.
+                    let _ = answer.send(unsafe { mac_cg_png(image.as_ref(), error.as_ref()) });
+                });
+                // SAFETY: the filter, the configuration and the block are retained until it answers.
+                unsafe { SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(&filter, &configuration, Some(&taken)) };
+            }
+        }
+    });
+    // SAFETY: the block is retained by ScreenCaptureKit until it has answered, once.
+    unsafe { SCShareableContent::getCurrentProcessShareableContentWithCompletionHandler(&found) };
+}
+
+/// What to capture: the window with this number, alone, at the screen's own pixels.
+#[cfg(target_os = "macos")]
+type MacCapture = (objc2::rc::Retained<objc2_screen_capture_kit::SCContentFilter>, objc2::rc::Retained<objc2_screen_capture_kit::SCStreamConfiguration>);
+
+#[cfg(target_os = "macos")]
+unsafe fn mac_window_filter(content: Option<&objc2_screen_capture_kit::SCShareableContent>, error: Option<&objc2_foundation::NSError>, number: isize) -> Result<MacCapture, String> {
+    use objc2::AllocAnyThread;
+    use objc2_screen_capture_kit::{SCContentFilter, SCStreamConfiguration};
+
+    let Some(content) = content else {
+        return Err(match error {
+            Some(error) => format!("macOS didn't list the window: {}", error.localizedDescription()),
+            None => "macOS didn't list the window, and didn't say why.".into(),
+        });
+    };
+    let window = content.windows().iter().find(|window| window.windowID() as isize == number).ok_or("macOS didn't list sluis's window among its own.")?;
+    let filter = SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window);
+    let configuration = SCStreamConfiguration::new();
+    let (frame, scale) = (filter.contentRect(), f64::from(filter.pointPixelScale()));
+    configuration.setWidth((frame.size.width * scale).round() as usize);
+    configuration.setHeight((frame.size.height * scale).round() as usize);
+    configuration.setShowsCursor(false);
+    configuration.setIgnoreShadowsSingleWindow(true);
+    Ok((filter, configuration))
+}
+
+/// A captured window as a PNG, written by AppKit.
+#[cfg(target_os = "macos")]
+unsafe fn mac_cg_png(image: Option<&objc2_core_graphics::CGImage>, error: Option<&objc2_foundation::NSError>) -> Taken {
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::NSBitmapImageRep;
+
+    let Some(image) = image else {
+        return Err(match error {
+            Some(error) => format!("macOS didn't capture the window: {}", error.localizedDescription()),
+            None => "macOS didn't capture the window, and didn't say why.".into(),
+        });
+    };
+    mac_bitmap_png(&NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image))
+}
+
+/// A bitmap written as a PNG by AppKit.
+#[cfg(target_os = "macos")]
+fn mac_bitmap_png(bitmap: &objc2_app_kit::NSBitmapImageRep) -> Taken {
+    use objc2_app_kit::NSBitmapImageFileType;
+    use objc2_foundation::NSDictionary;
+
+    // SAFETY: an empty dictionary is a valid set of properties for every file type.
+    let png = unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) };
+    Ok(png.ok_or("The screenshot couldn't be written as a PNG.")?.to_vec())
+}
+
+/// WebKit's own snapshot of the window's web view, where the window's own capture can't be: what
+/// the page draws, without the window's buttons, which are the system's.
 #[cfg(target_os = "macos")]
 fn take(webview: PlatformWebview, send: mpsc::Sender<Taken>) {
     use block2::RcBlock;
@@ -57,12 +163,11 @@ fn take(webview: PlatformWebview, send: mpsc::Sender<Taken>) {
     unsafe { view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &done) };
 }
 
-/// The snapshot as a PNG, at the screen's own pixels: the image's TIFF, read back as a bitmap
-/// and written as a PNG by AppKit.
+/// WebKit's snapshot as a PNG, at the screen's own pixels: the image's TIFF, read back as a
+/// bitmap and written as a PNG by AppKit.
 #[cfg(target_os = "macos")]
-fn mac_png(image: Option<&objc2_app_kit::NSImage>, error: Option<&objc2_foundation::NSError>) -> Taken {
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
-    use objc2_foundation::NSDictionary;
+unsafe fn mac_png(image: Option<&objc2_app_kit::NSImage>, error: Option<&objc2_foundation::NSError>) -> Taken {
+    use objc2_app_kit::NSBitmapImageRep;
 
     let Some(image) = image else {
         return Err(match error {
@@ -72,9 +177,7 @@ fn mac_png(image: Option<&objc2_app_kit::NSImage>, error: Option<&objc2_foundati
     };
     let tiff = image.TIFFRepresentation().ok_or("The screenshot couldn't be read as an image.")?;
     let bitmap = NSBitmapImageRep::imageRepWithData(&tiff).ok_or("The screenshot couldn't be read as a bitmap.")?;
-    // SAFETY: an empty dictionary is a valid set of properties for every file type.
-    let png = unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) };
-    Ok(png.ok_or("The screenshot couldn't be written as a PNG.")?.to_vec())
+    mac_bitmap_png(&bitmap)
 }
 
 #[cfg(windows)]

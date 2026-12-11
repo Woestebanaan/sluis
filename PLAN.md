@@ -1359,11 +1359,14 @@ it using the search and command bar?"). Either takes a screenshot of the window 
 opens the dialog, so the dialog isn't in it, nor a tooltip, nor the command menu, which the
 screenshot waits a second at most to finish closing (`lib/screenshot.ts`, `data-screenshot` in
 `index.css`). In the app's own window it is the
-window's own pixels, what I see, from the web view itself: the shell's `screenshot` command
-(`apps/desktop/shell/src-tauri/src/screenshot.rs`: WebKit's snapshot of the WKWebView on a Mac,
-WebView2's CapturePreview on Windows, WebKitGTK's snapshot on Linux), which hands the PNG back only
-to the page. Nothing records the screen, so the system asks no permission, and on a Mac the
-window's own three buttons, which are the system's, aren't in it. In a browser, which has no
+window's own pixels, what I see: the shell's `screenshot` command
+(`apps/desktop/shell/src-tauri/src/screenshot.rs`), which hands the PNG back only to the page. On a
+Mac it's the window as the system shows it, the way ⌘⇧4 takes it, its three buttons too:
+ScreenCaptureKit's capture of the app's own window (macOS 14.4), since WebKit's own snapshot drew a
+page back in place that the screen showed slid sideways (seen on 2026-12-11: "the new screenshot
+functionality does not show the faulty scrolling behaviour"). On an older macOS it's WebKit's
+snapshot of the WKWebView, on Windows WebView2's CapturePreview, and on Linux WebKitGTK's
+snapshot. None records the screen. In a browser, which has no
 shell, or when the shell's fails, the page draws itself with modern-screenshot instead: close, but
 not the same pixels, and the dialog says so. (Asked for on 2026-12-11, after 0.58.0 drew it in
 the page every time: "The screenshot is not a 1:1 copy of what I see. This is problematic to

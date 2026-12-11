@@ -1,6 +1,6 @@
 {
   "about": "The Rust packages the desktop app's shell is built from, with their licenses. Written by scripts/rust-licenses.mjs from `cargo metadata`; don't edit it. Run `pnpm license:rust` after Cargo.lock changes.",
-  "lock": "553f72bc9a847593e2fb82fd37ce056a916eb719eb900fb368df6ca06f3cc85a",
+  "lock": "5d5dbc5a312edcddf55c0fdcc84907a14c9b698ee49b5dc4e5ab563f8bcd40f1",
   "targets": [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -1050,6 +1050,11 @@
     },
     {
       "name": "objc2-quartz-core",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "objc2-screen-capture-kit",
       "version": "0.3.2",
       "license": "Zlib OR Apache-2.0 OR MIT"
     },

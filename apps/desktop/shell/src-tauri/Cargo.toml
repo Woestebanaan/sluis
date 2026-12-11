@@ -56,8 +56,13 @@ windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "NSBitmapImageRep", "NSGraphics", "NSImage", "NSImageRep", "NSResponder", "NSWindow"] }
 objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKSnapshotConfiguration", "WKWebView"] }
+# The window as the system shows it, as ⌘⇧4 takes it: ScreenCaptureKit's capture of this app's own
+# window, which needs no permission (macOS 14.4). The one crate here wry doesn't bring; the same
+# family, version and licenses (Zlib OR Apache-2.0 OR MIT) as objc2's others.
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "SCScreenshotManager", "SCShareableContent", "SCStream"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGImage", "CGWindow"] }
 
 # The bug report's screenshot on Linux (screenshot.rs): WebKitGTK's snapshot of what the window's
 # web view shows, a cairo surface written as a PNG by cairo itself (`png`, in the libcairo the

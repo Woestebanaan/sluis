@@ -53,7 +53,29 @@ app's window asks its shell, which asks the web view for a snapshot of what it s
 (`apps/desktop/shell/src-tauri/src/screenshot.rs`, the command `screenshot`). Each system's web
 view has one, and none records the screen, so the system asks no permission:
 
-- **Mac, WKWebView**: `takeSnapshotWithConfiguration:completionHandler:`, with
+- **Mac, the window itself, first**: ScreenCaptureKit. `SCShareableContent`'s
+  `getCurrentProcessShareableContentWithCompletionHandler:` lists this app's own windows (macOS
+  14.4; the shell asks whether the class answers it first, and an older macOS goes on to WebKit's),
+  `SCContentFilter`'s `initWithDesktopIndependentWindow:` takes the one whose `windowID` is the
+  NSWindow's `windowNumber`, and `SCScreenshotManager`'s
+  `captureImageWithFilter:configuration:completionHandler:` (macOS 14) captures it at
+  `contentRect` × `pointPixelScale`, without its shadow or the pointer, as a `CGImage` made a PNG
+  by an `NSBitmapImageRep`. <https://developer.apple.com/documentation/screencapturekit/scshareablecontent/getcurrentprocessshareablecontent(completionhandler:)>.
+  The crate is `objc2-screen-capture-kit` 0.3.2 (Zlib OR Apache-2.0 OR MIT), the one Cargo.lock
+  gained; ScreenCaptureKit is in macOS from 12.3, and the bundled Node needs 13.5 already.
+  - **Why**: on 2026-12-11 the window showed the page slid sideways, an empty strip on its right,
+    with the report's dialog (fixed in place) still in the middle; ⌘⇧4 showed that, and WebKit's
+    snapshot showed the page where it belongs. WebKit's snapshot paints the page again from its
+    layout; whatever moved it was between the page and the screen. A capture of the window is
+    what the system composes, as ⌘⇧4's.
+  - **The permission, not settled**: Apple's pages for `SCShareableContent` and
+    `getCurrentProcessShareableContent` say nothing about it. WWDC 2019 said "Apps can freely
+    record the contents of their own windows"; in a forum thread on macOS 27 another of
+    `SCShareableContent`'s methods (`excludingDesktopWindows`) brought up the Screen Recording
+    request, and Apple's answer named that request and the picker as the two ways to consent
+    (<https://developer.apple.com/forums/thread/849969>). Whether listing the app's own windows
+    asks too is to be seen on a Mac; if it does, this way is wrong for a bug report.
+- **Mac, WKWebView, where the window's can't be**: `takeSnapshotWithConfiguration:completionHandler:`, with
   `afterScreenUpdates` on, so what the page just changed (the tooltip hidden) is drawn first.
   <https://developer.apple.com/documentation/webkit/wkwebview/takesnapshot(with:completionhandler:)>.
   It hands an `NSImage`, made a PNG through its TIFF and an `NSBitmapImageRep`. The window's three
@@ -66,9 +88,9 @@ view has one, and none records the screen, so the system asks no permission:
   <https://webkitgtk.org/reference/webkit2gtk/stable/method.WebView.get_snapshot.html>.
 
 The PNG goes back only to the page that asked, as bytes (Tauri's `ipc::Response`, an
-`ArrayBuffer` in the page): <https://docs.rs/tauri/2.12.7/tauri/ipc/struct.Response.html>. The
-crates are the ones wry already uses at the same versions (objc2's, webview2-com and windows,
-webkit2gtk and cairo-rs), so Cargo.lock gained no package.
+`ArrayBuffer` in the page): <https://docs.rs/tauri/2.12.7/tauri/ipc/struct.Response.html>. Apart
+from ScreenCaptureKit's, the crates are the ones wry already uses at the same versions (objc2's,
+webview2-com and windows, webkit2gtk and cairo-rs).
 
 Checked on 2026-12-11: the Mac's code builds and passes clippy with the shell; Windows' and Linux's
 were compiled on the Mac, on their own with the same crates, for x86_64-pc-windows-msvc and
