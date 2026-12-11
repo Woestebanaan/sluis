@@ -2,7 +2,10 @@
 # tag starts release.yml (PLAN.md M27, step 9e).
 #
 # On GitHub's own runners, which are free for a public repository and keep a fork's pull request
-# away from any machine of mine (PLAN.md M27, step 9e).
+# away from any machine of mine (PLAN.md M27, step 9e). The checks run as jobs side by side, and
+# the run takes as long as the slowest: the unit tests in four groups, the heaviest packages each
+# in a group of their own, and the browser tests in three shards (2026-12-11; one job after the
+# other took 14 minutes).
 name: CI
 
 on:
@@ -15,6 +18,7 @@ permissions:
 
 jobs:
   checks:
+    name: typecheck, lint and licenses
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -25,10 +29,52 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      # `pnpm test`, two packages at a time rather than pnpm's four: each package's vitest runs its
-      # files side by side as well, and on the runner's four CPUs that slowed PGlite (WebAssembly,
-      # one thread) until a test database's setup ran past vitest's 10 s. Setup gets 60 s on top.
-      - run: pnpm -r --if-present --workspace-concurrency=2 test --hookTimeout=60000
       - run: pnpm license:check
+
+  # `pnpm test`, in groups. A package that's added lands in "the rest". Within a group, two
+  # packages at a time rather than pnpm's four: each package's vitest runs its files side by side
+  # as well, and on the runner's four CPUs that slowed PGlite (WebAssembly, one thread) until a
+  # test database's setup ran past vitest's 10 s. Setup gets 60 s on top. --no-sort: pnpm would
+  # otherwise hold a package's tests until those of every package it depends on have passed.
+  unit:
+    name: unit tests (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: database
+            packages: --filter @planner/db
+          - group: api
+            packages: --filter @planner/api
+          - group: worker and desktop
+            packages: --filter @planner/worker --filter @planner/desktop
+          - group: the rest
+            packages: --filter '!@planner/db' --filter '!@planner/api' --filter '!@planner/worker' --filter '!@planner/desktop'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --if-present --no-sort --workspace-concurrency=2 ${{ matrix.packages }} test --hookTimeout=60000
+
+  # Each shard starts its own servers and in-memory api, as a whole run does, with a third of the
+  # test files.
+  e2e:
+    name: browser tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @planner/web exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/3

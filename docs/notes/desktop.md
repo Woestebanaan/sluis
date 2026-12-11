@@ -1344,6 +1344,16 @@ LLVM and unzip with apt and puts `/usr/lib/llvm-<version>/bin` on PATH, where `c
 `lld-link` and `llvm-rc` have those names; Rust 1.100.1 (the Mac's) with rustup; and Tauri's
 command line and cargo-xwin with cargo, kept in Actions' cache with cargo's registry and the
 Microsoft files. Then `pnpm desktop:app windows`, and the installer goes with the run.
+Since 2026-12-11 both tools are their makers' own ready-made Linux builds from their GitHub
+releases (`cargo-tauri-x86_64-unknown-linux-gnu.tgz` at `tauri-cli-v2.12.6`,
+`cargo-xwin-v0.24.2.x86_64-unknown-linux-musl.tar.gz`), checked against the SHA-256 GitHub gives
+for each, which matched a download of them here. cargo install took nearly five minutes for
+Tauri's alone whenever the cache missed, and it missed on each new tag: a run can only restore
+what its own ref or main saved, and the cache was saved by tag runs. Actions' cache now holds
+Rust's compiled dependencies (`target/`, without the packages) too, saved on main only, by a
+compile without the update key (`pnpm desktop:app windows --compile-only`, and linux) that the
+workflows run by themselves there when `Cargo.lock` or `Cargo.toml` changes, and twice a week
+so GitHub doesn't drop it after 7 days unused.
 
 **The licenses.** Windows adds 30 Rust packages to the Mac's 239: 17 "MIT OR Apache-2.0", 8 MIT,
 5 "Unlicense OR MIT" (`jiff-tzdb` and friends, the time zone database, and `winapi-util`).

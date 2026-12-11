@@ -21,6 +21,11 @@
  *   pnpm desktop:app linux    on Linux, x86_64: a .deb, an .rpm and an AppImage, as CI does on
  *                             the ARC runners
  *
+ *   --compile-only, after windows or linux: everything up to Tauri's bundling, without the update
+ *   key: the shell compiled, and its tests run where they can, exactly as the full build would,
+ *   but no package made and nothing signed. linux.yml and windows.yml run it on main, so a
+ *   version's tag finds Rust's compiled dependencies in Actions' cache.
+ *
  * A Mac's signature is ad hoc, which runs on that Mac only, unless SIGN_IDENTITY names a
  * certificate; Windows' installer and Linux's packages aren't signed. Every shape needs Rust and
  * Tauri's command line at the version below: README step 15 says how to get them, and which
@@ -202,6 +207,10 @@ const shape = process.argv[2] ?? "store";
 if (!Object.hasOwn(TARGETS, shape)) fail(`"${shape}" isn't a shape this builds. Use: pnpm desktop:app [store|cask|windows|linux]`);
 const windows = shape === "windows";
 const linux = shape === "linux";
+const options = process.argv.slice(3);
+const compileOnly = options.includes("--compile-only");
+if (options.some((option) => option !== "--compile-only")) fail(`"${options.join(" ")}" isn't something this takes. After the shape, only --compile-only.`);
+if (compileOnly && !windows && !linux) fail("--compile-only is for Windows' and Linux's builds, which CI keeps compiled on main: pnpm desktop:app windows --compile-only, or linux.");
 if (windows) {
   if (platform() === "win32") fail("Windows' installer is built on Linux here (or on a Mac), by cross-compiling: building on Windows itself isn't set up. Use the CI job, or a Linux machine (README step 15).");
 } else if (linux) {
@@ -223,8 +232,8 @@ if (cli !== `tauri-cli ${TAURI_CLI}`) {
   fail(`Tauri's command line ${cli ? `is ${cli.replace("tauri-cli ", "")} here` : "isn't installed here"}, and the app is built with ${TAURI_CLI}. Install it with:\n  cargo install tauri-cli --version ${TAURI_CLI} --locked`);
 }
 if (windows) {
-  // cargo's own list of what it installed: "cargo-xwin v0.24.2:".
-  const xwin = said("cargo", ["install", "--list"])?.match(/^cargo-xwin v(\S+):$/m)?.[1];
+  // Asked rather than looked up in cargo's own list: CI downloads it ready-made.
+  const xwin = said("cargo-xwin", ["--version"])?.match(/\b(\d+\.\d+\.\d+)\b/)?.[1];
   if (xwin !== CARGO_XWIN) {
     fail(`cargo-xwin ${xwin ? `is ${xwin} here` : "isn't installed here"}, and Windows' installer is built with ${CARGO_XWIN}. Install it with:\n  cargo install cargo-xwin --version ${CARGO_XWIN} --locked`);
   }
@@ -262,9 +271,9 @@ if (linux && !said("pkg-config", ["--modversion", "webkit2gtk-4.1"])) {
   );
 }
 
-if (updates) {
+if (updates && !compileOnly) {
   // Before anything is built, on the right machine with the right tools: without the key the
-  // build would fail at its very end.
+  // build would fail at its very end. Tauri signs while it bundles, which --compile-only skips.
   if (!config.plugins?.updater?.pubkey) {
     fail(
       "This shape updates itself, and the app checks each update against the update key's public half, which isn't in\n" +
@@ -344,7 +353,12 @@ if (windows) {
 }
 
 step("The shell");
-if (windows) {
+if (compileOnly) {
+  // The same compile as below, with --no-bundle for --bundles: tauri-cli (build.rs at 2.12.6)
+  // compiles before it looks at the bundles, and signs only while bundling.
+  run("cargo", ["tauri", "build", ...(windows ? ["--runner", "cargo-xwin", "--target", target] : []), "--no-bundle", ...features, "--config", UPDATE_FILES], { cwd: tauri, env: withoutKey });
+  console.log("\nCompiled, and not bundled (--compile-only): no package made, nothing signed.");
+} else if (windows) {
   forgetSignatures(path.join(tauri, "target", target, "release/bundle/nsis"));
   run("cargo", ["tauri", "build", "--runner", "cargo-xwin", "--target", target, "--bundles", "nsis", ...features, "--config", UPDATE_FILES], { cwd: tauri });
   const folder = path.join(tauri, "target", target, "release/bundle/nsis");

@@ -3,7 +3,9 @@
 # .rpm and an AppImage. release.yml calls it for a version's tag (PLAN.md M27, step 9e), and it
 # runs by hand from the Actions tab ("Run workflow"), which is how it's tried without a release.
 # The packages are kept with the run, for 30 days; a release takes them from there, and
-# repositories.yml signs the .rpm for dnf's repository.
+# repositories.yml signs the .rpm for dnf's repository. On main it also runs by itself, to keep
+# Rust's build in Actions' cache, where a tag's run finds it: a compile without the update key,
+# which makes no package (build.mjs, --compile-only).
 #
 # The .deb and .rpm ask the system for GTK and WebKitGTK. The AppImage carries them, and what they
 # load, as they are on this runner: system libraries under rule 5's second list, which is for
@@ -14,6 +16,17 @@ name: Linux packages
 on:
   workflow_call:
   workflow_dispatch:
+  # Rust's build alone, on main, kept in Actions' cache for a version's tag: a tag's run can only
+  # restore what main or that same tag saved. Made again when what Rust builds changes, and
+  # restored twice a week, as GitHub drops what nobody restored in 7 days.
+  push:
+    branches: [main]
+    paths:
+      - apps/desktop/shell/src-tauri/Cargo.lock
+      - apps/desktop/shell/src-tauri/Cargo.toml
+      - .github/workflows/linux.yml
+  schedule:
+    - cron: "0 5 * * 1,4"
 
 permissions:
   contents: read
@@ -23,82 +36,108 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      # The versions the Mac's build uses (README step 15).
+      # The versions the Mac's build uses (README step 15). The command line is Tauri's own
+      # ready-made build, checked against the SHA-256 GitHub gives for it.
       RUST_VERSION: "1.100.1"
       TAURI_CLI_VERSION: "2.12.6"
+      TAURI_CLI_SHA256: "057983293b14d88b29331f96b2e57ce9780f887e7a0b76e255844924f83118dc"
+      # On main by itself (the push or the schedule above): Rust's build alone, without the update
+      # key, and nothing more when the cache has it already. A tag, through release.yml, or a run
+      # by hand: the packages.
+      COMPILE_ONLY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+
+      # Rust's compiled dependencies, the crates it fetched and the AppImage's tools, which Tauri
+      # downloads: saved only on main, and found there by a tag's run. The shell itself is
+      # compiled again each time, and the packages aren't kept.
+      - name: Rust's build and what's slow to fetch, from main
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/tauri
+            apps/desktop/shell/src-tauri/target
+            !apps/desktop/shell/src-tauri/target/release/bundle
+          key: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('apps/desktop/shell/src-tauri/Cargo.lock', 'apps/desktop/shell/src-tauri/Cargo.toml') }}
+          restore-keys: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-
+
+      - if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: 22
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
+      - if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
+        run: corepack enable
+      - if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
 
       # Tauri's list for Debian and Ubuntu (https://v2.tauri.app/start/prerequisites/), without
       # the tray's library, which sluis doesn't use, and OpenSSL's, which nothing here links.
       - name: GTK, WebKitGTK and the tools for Linux's packages
+        if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config file libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
 
       - name: Rust
+        if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      # Restored here and saved at the end even when the build fails: building Tauri's command line
-      # takes minutes. ~/.cache/tauri holds the AppImage's tools, which Tauri downloads.
-      - name: What's slow to fetch or build, from earlier runs
-        id: cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-tauri
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cache/tauri
-          key: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('apps/desktop/shell/src-tauri/Cargo.lock') }}
-          restore-keys: linux-${{ env.RUST_VERSION }}-${{ env.TAURI_CLI_VERSION }}-
-
-      # Built the first time, then from the cache: cargo install skips a version it already has.
+      # Seconds, where cargo install compiled it for nearly five minutes whenever the cache missed.
       - name: Tauri's command line
-        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+        if: env.COMPILE_ONLY != 'true' || steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-tauri.tgz" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-x86_64-unknown-linux-gnu.tgz"
+          echo "$TAURI_CLI_SHA256  $RUNNER_TEMP/cargo-tauri.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/cargo-tauri.tgz" -C "$HOME/.cargo/bin" cargo-tauri
+          cargo tauri --version
 
       # The update key (README step 16; PLAN.md M27, step 9b): Tauri signs each update with it,
       # and build.mjs refuses to build without it. Only this step gets it, and build.mjs hands it
-      # to Tauri alone. A tag (through release.yml) or a run by hand starts this workflow, never a
-      # pull request.
-      - run: pnpm desktop:app linux
+      # to Tauri alone. A tag (through release.yml) or a run by hand starts it, never a pull
+      # request, and never main's own runs above.
+      - name: The packages
+        if: env.COMPILE_ONLY != 'true'
+        run: pnpm desktop:app linux
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
-      - name: Keep what's slow to fetch or build for later runs
-        if: always() && steps.cache.outputs.cache-hit != 'true'
+      - name: Rust's build alone, for the cache
+        if: env.COMPILE_ONLY == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: pnpm desktop:app linux --compile-only
+
+      # Even when the build failed: what it compiled is still worth keeping.
+      - name: Keep Rust's build and what's slow to fetch, on main
+        if: always() && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
-            ~/.cargo/bin/cargo-tauri
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/tauri
+            apps/desktop/shell/src-tauri/target
+            !apps/desktop/shell/src-tauri/target/release/bundle
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
       # Side by side in one folder: an artifact keeps the folders below the paths' common one, so
       # Tauri's deb/, rpm/ and appimage/ would come along, and release.mjs, like README step 15's
       # download, looks for the files at the top.
       - name: The packages in one folder
+        if: env.COMPILE_ONLY != 'true'
         run: |
           mkdir "$RUNNER_TEMP/linux-packages"
           cd apps/desktop/shell/src-tauri/target/release/bundle
           cp deb/*.deb rpm/*.rpm appimage/*.AppImage appimage/*.AppImage.sig "$RUNNER_TEMP/linux-packages/"
           ls -l "$RUNNER_TEMP/linux-packages"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - if: env.COMPILE_ONLY != 'true'
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: sluis-linux-packages
           path: ${{ runner.temp }}/linux-packages/*

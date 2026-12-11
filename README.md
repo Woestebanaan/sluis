@@ -626,7 +626,7 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
 
 ```bash
 gh workflow run windows.yml --ref main
-gh run watch                     # pick the run; about 15 minutes, longer the first time
+gh run watch                     # pick the run; about 5 minutes
 gh run download --name sluis-windows-installer
 ```
 
@@ -801,7 +801,7 @@ finds the new version within six hours, or at once with **Check for updates** (P
    updates are signed with it), and in `CHANGELOG.md` rename **Unreleased** to `## <version> — <today>`, in plain
    words, with a new empty Unreleased above it. That entry is the release's notes and the app's What's new.
 2. **The tag**, on that commit, after CI passed on it: `git tag v<version> && git push origin v<version>`. That starts
-   **Release** (`.github/workflows/release.yml`): Windows' installer and Linux's packages, about 20 minutes, then a
+   **Release** (`.github/workflows/release.yml`): Windows' installer and Linux's packages, about 5 to 7 minutes, then a
    draft release `v<version>` with them, with each update's signature. It stops when the tag isn't `package.json`'s
    version or `CHANGELOG.md` has no entry for it.
 3. **The Mac**, once the draft is there: `git pull`, then with the update key (step 16)

@@ -1415,13 +1415,21 @@ PGlite only, as the app ships (M27): no Postgres server, no Docker.
   ask the agent for a draft, open its item from the step and apply it there.
 - **Agent evals:** `pnpm eval:agent` against the real model, run by hand or nightly. Not part of
   the CI gate, but track the pass rate.
-- **CI pipeline:** install, typecheck, lint, test, license check and the Playwright suite. It
+- **CI pipeline:** install, typecheck, lint, test, license check and the Playwright suite, as
+  jobs side by side (2026-12-11; one after the other took 14 minutes): typecheck, lint and
+  licenses in one; the unit tests in four groups, the database's, the api's, the worker's with
+  the desktop's, and the rest; the Playwright suite in three shards, each with its own servers.
+  A test database is a copy of one migrated once per test process (`test-support.ts`). It
   builds no images and checks no chart since M27. The license check reads the shell's Rust packages from the committed
   `rust-licenses.json`, which has to be the one made from today's `Cargo.lock`; the runners have
   no cargo, so the list is read again from cargo only where it's installed. The shell itself is
   not built or linted in these checks. Windows' installer and Linux's packages are workflows of
   their own (`.github/workflows/windows.yml` and `linux.yml`), on the same runners, for a
-  version's tag or by hand (M27, step 7); Linux's runs the shell's tests too. The Mac's app is
+  version's tag or by hand (M27, step 7); Linux's runs the shell's tests too. They take Tauri's
+  command line and cargo-xwin ready-made, checked against their SHA-256, and on main they also
+  run by themselves (when `Cargo.lock` or `Cargo.toml` changes, and twice a week) to compile
+  without the update key and keep Rust's build in Actions' cache: a tag's run can only restore
+  what main saved, so it compiles the shell alone. The Mac's app is
   built by hand on a Mac (M25): Apple's terms allow its SDK on Apple's computers only.
 
 ## 19. Milestones

@@ -55,6 +55,14 @@ entry when it's done.
   million items (PLAN.md section 19: a first look under a second). If the dates are slow, an
   expression index on the item's own end date covers the usual case.
 
+- **CI's slowest job is one test file** (added 2026-12-11): `packages/db/src/board.test.ts`, "the
+  board at a few thousand items", whose tests page every cell of 3,000 items and take 8 to 14 s
+  each on the Mac (51 s for the file, 197 s on the runner). Vitest runs one file's tests one after
+  the other, so the database's unit tests take as long as this file, and CI as long as them. It's
+  the queries' work, not the database's setup, which `test-support.ts` already copies. Where to
+  start: split the scale tests into files of their own, each seeding its own 3,000 items, so
+  vitest runs them side by side; or page fewer of the combinations, if fewer prove as much.
+
 ## Simpler
 
 - **`usePageQueue` (`apps/web/src/lib/page-queue.ts`) keeps an old oddity**: pages asked for
