@@ -25,6 +25,10 @@ export async function takeScreenshot(target: Window = window): Promise<Blob> {
     height: target.innerHeight,
     scale: target.devicePixelRatio || 1,
     filter: shown,
+    // What was scrolled stays scrolled: a list, the board's columns, the details. It's off unless asked.
+    features: { restoreScrollPosition: true },
+    // Drawn on its own, the body gets the browser's own margin back, which would push the page 8 pixels in.
+    style: { margin: "0" },
     // An image that doesn't load is left empty rather than holding the screenshot up.
     timeout: 5_000,
   });
