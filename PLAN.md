@@ -1383,8 +1383,9 @@ shell, or when the shell's fails, the page draws itself with modern-screenshot i
 not the same pixels, and the dialog says so. (Asked for on 2026-12-11, after 0.58.0 drew it in
 the page every time: "The screenshot is not a 1:1 copy of what I see. This is problematic to
 report UI problems.") The dialog asks for a summary, what happened, the steps and the expected
-result; the last two may stay empty. Below that the screenshot, with Hide or mark parts…, Retake
-(the dialog steps aside while it's taken again), Remove and Copy screenshot, and the technical
+result; the last two may stay empty, side by side. Below that the screenshot, to hide and mark
+parts of (below), with Retake (the dialog steps aside while it's taken again), Copy and Remove
+screenshot, and the technical
 details, folded: the version, commit and build, the window (the app's own on which system, or a
 browser), the engine, the size, the page's path without its filters, the time zone, how many
 projects each tool reads and whether it has a write token, AI and duplicate detection, the last
@@ -1392,12 +1393,17 @@ sync, the sync's last errors, and the last five errors this window met (requests
 or didn't answer, and what the page threw; `lib/recent-errors.ts`, in memory only). No project,
 person or item is named in them.
 
-**Hide or mark parts…** (asked for on 2026-12-11: "an option to draw rectangular boxes to remove
-sensitive information", and "a rectangle to highlight the bug") opens the screenshot as large as
-the window (`components/screenshot-editor.tsx`). A drag draws a box: **Hide**, the first choice,
-a black box over what mustn't be shared, or **Mark**, a red frame around the problem. Undo (or
-Ctrl/⌘+Z) takes the last one away, and Remove all boxes the lot. The boxes are kept in the image's
-own pixels (`lib/screenshot-boxes.ts`), shown over the screenshot in the editor and in the report,
+**Hiding and marking parts** (asked for on 2026-12-11: "an option to draw rectangular boxes to
+remove sensitive information", and "a rectangle to highlight the bug"; at first in a dialog of its
+own, then in the report itself: "can you integrate the functionality of the hide or mark part of
+the screenshot inside the bugreport dialog?") is done on the screenshot where the report shows it,
+as wide as the report and at most half the window high (`components/screenshot-editor.tsx`). A
+drag on it draws a box: **Hide**, the first choice, a black box over what mustn't be shared, or
+**Mark**, a red frame around the problem, picked in a small row of tools over it. Undo (or
+Ctrl/⌘+Z while no field has the focus; in a field it's the field's own) takes the last one away,
+and Clear the lot. Retake, Copy and Remove are small icons beside the section's title, and the
+report's own buttons are small too ("also make the bugreport dialog ui (buttons) compacter"). The
+boxes are kept in the image's own pixels (`lib/screenshot-boxes.ts`), drawn over the screenshot,
 and burnt into the PNG only when it's copied (`withBoxes` in `lib/screenshot.ts`): every Hide filled
 black first, then every Mark's frame, so the pixels under a Hide are gone from what leaves the
 window, and a frame drawn around a hidden part still shows. A retake starts without boxes.

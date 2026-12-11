@@ -1,18 +1,17 @@
 /**
- * Hide or mark parts of a bug report's screenshot (PLAN.md section 15, "Reporting a bug"): a
- * dialog over the report, as large as the window, with the screenshot fitted in it. A drag draws
- * a box: Hide, black, over what shouldn't be shared, or Mark, a red frame around the problem.
- * Undo (or Ctrl/⌘+Z) takes the last one away. The boxes are in the image's own pixels
- * (lib/screenshot-boxes.ts), drawn over it here and in the report, and burnt into the PNG only
+ * The bug report's screenshot, to hide and mark parts of where it shows in the report (PLAN.md
+ * section 15, "Reporting a bug"; components/bug-report.tsx): a small row of tools over it, and a
+ * drag on it draws a box. Hide, the first choice, is black, over what shouldn't be shared; Mark
+ * is a red frame around the problem. Undo takes the last one away (Ctrl/⌘+Z too, which the
+ * report's dialog passes on while no field has the focus), Clear the lot. The boxes are in the
+ * image's own pixels (lib/screenshot-boxes.ts), drawn over it here, and burnt into the PNG only
  * when it's copied (`withBoxes` in lib/screenshot.ts).
  */
 import { Square, SquareDashed, Undo2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { boxBetween, frameOf, inDrawingOrder, MARK_COLOR, markWidth, type Box, type BoxKind, type Point, type Size } from "@/lib/screenshot-boxes";
-import { cn } from "@/lib/utils";
 
 /** The boxes as SVG, in the image's pixels: every Hide, then every Mark. */
 function Boxes({ boxes, image }: { boxes: readonly Box[]; image: Size }) {
@@ -28,98 +27,64 @@ function Boxes({ boxes, image }: { boxes: readonly Box[]; image: Size }) {
   );
 }
 
-interface AnnotatedImageProps {
-  url: string;
-  image: Size;
-  boxes: readonly Box[];
-  alt: string;
-  className?: string;
-}
-
-/** The screenshot with its boxes over it, as the report shows it. */
-export function AnnotatedImage({ url, image, boxes, alt, className }: AnnotatedImageProps) {
-  return (
-    <div className={cn("relative overflow-hidden rounded-md border", className)}>
-      <img src={url} alt={alt} className="block h-auto w-full" draggable={false} />
-      <svg viewBox={`0 0 ${image.width} ${image.height}`} className="pointer-events-none absolute inset-0 size-full" aria-hidden>
-        <Boxes boxes={boxes} image={image} />
-      </svg>
-    </div>
-  );
-}
+/** As high as half the window at most, so the report's fields stay in sight above and below it. */
+const TALLEST = 0.5;
 
 interface EditorProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   url: string;
   image: Size;
+  /** What the screenshot is, for a screen reader. */
+  alt: string;
   boxes: readonly Box[];
   onBoxes: (boxes: Box[]) => void;
 }
 
-export function ScreenshotEditor({ open, onOpenChange, url, image, boxes, onBoxes }: EditorProps) {
+export function ScreenshotEditor({ url, image, alt, boxes, onBoxes }: EditorProps) {
   const [kind, setKind] = useState<BoxKind>("hide");
-  const undo = () => onBoxes(boxes.slice(0, -1));
   const hides = boxes.filter((box) => box.kind === "hide").length;
   const marks = boxes.length - hides;
   const counted = [hides > 0 && `${hides} hidden`, marks > 0 && `${marks} marked`].filter(Boolean).join(", ");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 p-0 sm:max-w-none"
-        onKeyDown={(event) => {
-          if (event.key.toLowerCase() === "z" && (event.metaKey || event.ctrlKey) && !event.shiftKey) {
-            event.preventDefault();
-            undo();
-          }
-        }}
-      >
-        <DialogHeader className="border-b px-4 py-3 pr-12">
-          <DialogTitle>Hide or mark parts of the screenshot</DialogTitle>
-          <DialogDescription>Drag over the screenshot to draw a box. Hide covers what's under it in black, in the image itself, so it never leaves your computer. Mark draws a red frame around the problem.</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-          <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(value) => value && setKind(value as BoxKind)} aria-label="What a box does">
-            <ToggleGroupItem value="hide" className="gap-1.5 px-3">
-              <Square className="fill-current" aria-hidden />
-              Hide
-            </ToggleGroupItem>
-            <ToggleGroupItem value="mark" className="gap-1.5 px-3">
-              <SquareDashed style={{ color: MARK_COLOR }} aria-hidden />
-              Mark
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <Button variant="ghost" size="sm" onClick={undo} disabled={boxes.length === 0}>
-            <Undo2 aria-hidden />
-            Undo
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onBoxes([])} disabled={boxes.length === 0}>
-            Remove all boxes
-          </Button>
-          <span className="text-xs text-muted-foreground" role="status">
-            {counted}
-          </span>
-          <Button size="sm" className="ml-auto" onClick={() => onOpenChange(false)}>
-            Done
-          </Button>
-        </div>
-        <Stage url={url} image={image} boxes={boxes} kind={kind} onAdd={(box) => onBoxes([...boxes, box])} />
-      </DialogContent>
-    </Dialog>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
+        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(value) => value && setKind(value as BoxKind)} aria-label="What a drag on the screenshot draws">
+          <ToggleGroupItem value="hide" className="h-6 min-w-6 gap-1 px-2 text-xs [&_svg]:size-3">
+            <Square className="fill-current" aria-hidden />
+            Hide
+          </ToggleGroupItem>
+          <ToggleGroupItem value="mark" className="h-6 min-w-6 gap-1 px-2 text-xs [&_svg]:size-3">
+            <SquareDashed style={{ color: MARK_COLOR }} aria-hidden />
+            Mark
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <Button variant="ghost" size="xs" onClick={() => onBoxes(boxes.slice(0, -1))} disabled={boxes.length === 0}>
+          <Undo2 aria-hidden />
+          Undo
+        </Button>
+        <Button variant="ghost" size="xs" onClick={() => onBoxes([])} disabled={boxes.length === 0}>
+          Clear
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground" role="status" aria-label="Boxes on the screenshot">
+          {counted}
+        </span>
+      </div>
+      <Stage url={url} image={image} alt={alt} boxes={boxes} kind={kind} onAdd={(box) => onBoxes([...boxes, box])} />
+    </div>
   );
 }
 
 interface StageProps {
   url: string;
   image: Size;
+  alt: string;
   boxes: readonly Box[];
   kind: BoxKind;
   onAdd: (box: Box) => void;
 }
 
-/** The screenshot fitted into the room there is, and the drawing on it. */
-function Stage({ url, image, boxes, kind, onAdd }: StageProps) {
+/** The screenshot as wide as the report, and the drawing on it. */
+function Stage({ url, image, alt, boxes, kind, onAdd }: StageProps) {
   const room = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<Size>();
   const [drag, setDrag] = useState<{ from: Point; to: Point }>();
@@ -128,16 +93,17 @@ function Stage({ url, image, boxes, kind, onAdd }: StageProps) {
     const element = room.current;
     if (!element) return;
     const place = () => {
-      const style = getComputedStyle(element);
-      const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const height = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      const scale = Math.min(width / image.width, height / image.height);
+      const scale = Math.min(element.clientWidth / image.width, (window.innerHeight * TALLEST) / image.height);
       setFit(scale > 0 ? { width: Math.floor(image.width * scale), height: Math.floor(image.height * scale) } : undefined);
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [image.width, image.height]);
 
   /** Where the pointer is, in the image's pixels. */
@@ -146,12 +112,13 @@ function Stage({ url, image, boxes, kind, onAdd }: StageProps) {
     return { x: ((event.clientX - bounds.left) * image.width) / bounds.width, y: ((event.clientY - bounds.top) * image.height) / bounds.height };
   };
   const drawn = drag && boxBetween(kind, drag.from, drag.to, image);
+  const stroke = markWidth(image.width);
 
   return (
-    <div ref={room} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 p-4">
+    <div ref={room} className="flex w-full justify-center">
       {fit && (
-        <div className="relative shadow-md" style={{ width: fit.width, height: fit.height }}>
-          <img src={url} alt="" className="absolute inset-0 size-full select-none" draggable={false} />
+        <div className="relative overflow-hidden rounded-md border" style={{ width: fit.width, height: fit.height }}>
+          <img src={url} alt={alt} className="absolute inset-0 size-full select-none" draggable={false} />
           <svg
             viewBox={`0 0 ${image.width} ${image.height}`}
             className="absolute inset-0 size-full cursor-crosshair touch-none"
@@ -186,8 +153,8 @@ function Stage({ url, image, boxes, kind, onAdd }: StageProps) {
                 fill={kind === "hide" ? "#000000" : "none"}
                 fillOpacity={kind === "hide" ? 0.6 : undefined}
                 stroke={kind === "hide" ? "#ffffff" : MARK_COLOR}
-                strokeWidth={markWidth(image.width)}
-                strokeDasharray={kind === "hide" ? `${markWidth(image.width) * 2}` : undefined}
+                strokeWidth={stroke}
+                strokeDasharray={kind === "hide" ? `${stroke * 2}` : undefined}
               />
             )}
           </svg>

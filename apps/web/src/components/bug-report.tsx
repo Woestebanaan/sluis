@@ -1,10 +1,11 @@
 /**
  * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's small bug beside Sync
  * now, and the dialog it opens, also from the command menu's Report a bug (`startBugReport`).
- * A click takes a screenshot of the window first, before the dialog opens (lib/screenshot.ts: in the app's own window the window's own pixels, from the
- * shell), and Retake closes the dialog while it takes another. In the dialog I say what
- * happened, and can hide parts of the screenshot under black boxes and mark the problem with red
- * frames (screenshot-editor.tsx). Open GitHub issue form opens sluis's new-issue form in my
+ * A click takes a screenshot of the window first, before the dialog opens (lib/screenshot.ts: in
+ * the app's own window the window as the system shows it, from the shell), and Retake closes the
+ * dialog while it takes another. In the dialog I say what happened, and a drag on the screenshot,
+ * where it shows, hides a part under a black box or marks the problem with a red frame
+ * (screenshot-editor.tsx). Open GitHub issue form opens sluis's new-issue form in my
  * browser with the report filled in (lib/bug-report.ts; in the app's own window the shell hands
  * the link to my browser, main.rs's for_my_browser) and copies the screenshot, boxes burnt in,
  * to paste into it. sluis sends nothing itself and holds no GitHub token. Closing the dialog
@@ -12,9 +13,9 @@
  * out whole, starts a new one.
  */
 import { useLocation } from "@tanstack/react-router";
-import { Bug, ChevronRight, ExternalLink, Loader2, SquareDashedMousePointer } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { AnnotatedImage, ScreenshotEditor } from "@/components/screenshot-editor";
+import { Bug, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { ScreenshotEditor } from "@/components/screenshot-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,7 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EMPTY_REPORT, issueAddress, reportText, technicalDetails, type BugReportFields } from "@/lib/bug-report";
 import { errorMessage } from "@/lib/format";
-import { isMac } from "@/lib/keys";
+import { isMac, isTyping } from "@/lib/keys";
 import { useMeta } from "@/lib/queries";
 import { recentErrors } from "@/lib/recent-errors";
 import { copyImage, copyText, takeScreenshot, withBoxes, type Screenshot as Taken } from "@/lib/screenshot";
@@ -231,54 +232,74 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         happenedRef.current?.focus();
       }}
       onKeyDown={(event) => {
-        // Keys pressed in the editor over this dialog reach here too, through React's portal: those aren't this dialog's.
-        if (!event.currentTarget.contains(event.target as Node)) return;
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           linkRef.current?.click();
         }
+        // Undo takes the last box away, while no field has the focus: in a field it's the field's own.
+        if (event.key.toLowerCase() === "z" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !isTyping(event.target) && taken && taken.boxes.length > 0) {
+          event.preventDefault();
+          setBoxes(taken.boxes.slice(0, -1));
+        }
       }}
     >
-      <DialogHeader className="border-b p-6 pb-4">
+      <DialogHeader className="gap-1.5 border-b px-5 py-4">
         <DialogTitle className="flex items-center gap-2">
-          <Bug className="size-5" aria-hidden />
+          <Bug className="size-4" aria-hidden />
           Report a bug
         </DialogTitle>
-        <DialogDescription>
-          A report goes to sluis's issues on GitHub, where anyone can read it; sending one takes a GitHub account. sluis sends nothing itself: Open GitHub issue form opens the form in your browser with this report filled in, and copies the screenshot to paste into it. Offline, or GitHub doesn't open? Copy report keeps the text to send later.
+        <DialogDescription className="text-xs">
+          Reports go to sluis's issues on GitHub, where anyone can read them, and sending one takes a GitHub account. sluis sends nothing itself: Open GitHub issue form opens the form in your browser with this report filled in, and copies the screenshot to paste there. Copy report keeps the text to send later.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="flex min-h-0 flex-col gap-5 overflow-y-auto p-6">
-        <div className="flex flex-col gap-2">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="bug-summary">Summary</Label>
           <Input id="bug-summary" value={fields.summary} onChange={set("summary")} placeholder="A short title for the problem (optional)" autoComplete="off" />
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="bug-happened">What happened?</Label>
-          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-24" aria-describedby="bug-shortcut" />
+          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-20" aria-describedby="bug-shortcut" />
           <p id="bug-shortcut" className="text-xs text-muted-foreground">
             {shortcut} opens GitHub's issue form.
           </p>
         </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="bug-steps">Steps to reproduce (optional)</Label>
-          <Textarea id="bug-steps" value={fields.steps} onChange={set("steps")} placeholder="What did you do just before the problem? A short list is enough." />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="bug-expected">Expected result (optional)</Label>
-          <Textarea id="bug-expected" value={fields.expected} onChange={set("expected")} placeholder="What did you expect to see?" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="bug-steps">Steps to reproduce (optional)</Label>
+            <Textarea id="bug-steps" value={fields.steps} onChange={set("steps")} placeholder="What did you do just before? A short list is enough." />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="bug-expected">Expected result (optional)</Label>
+            <Textarea id="bug-expected" value={fields.expected} onChange={set("expected")} placeholder="What did you expect to see?" />
+          </div>
         </div>
 
-        <section aria-labelledby="bug-screenshot" className="flex flex-col gap-2">
-          <h3 id="bug-screenshot" className="text-sm leading-none font-medium">
-            Screenshot (optional)
-          </h3>
-          <Screenshot shot={shot} take={take} remove={remove} setBoxes={setBoxes} copy={(taken) => void copyScreenshot(taken)} />
+        <section aria-labelledby="bug-screenshot" className="flex flex-col gap-1.5">
+          <div className="flex min-h-6 items-center gap-2">
+            <h3 id="bug-screenshot" className="text-sm leading-none font-medium">
+              Screenshot (optional)
+            </h3>
+            {taken && (
+              <div className="ml-auto flex items-center gap-0.5">
+                <IconButton label="Retake screenshot" onClick={take}>
+                  <RefreshCw />
+                </IconButton>
+                <IconButton label="Copy screenshot" onClick={() => void copyScreenshot(taken)}>
+                  <Copy />
+                </IconButton>
+                <IconButton label="Remove screenshot" onClick={remove}>
+                  <Trash2 />
+                </IconButton>
+              </div>
+            )}
+          </div>
+          <Screenshot shot={shot} take={take} setBoxes={setBoxes} />
         </section>
 
         <details className="group rounded-md border">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
             Technical details
           </summary>
@@ -291,21 +312,21 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         </details>
       </div>
 
-      <div className="flex flex-col gap-2 border-t p-4">
+      <div className="flex flex-col gap-2 border-t px-5 py-3">
         {said && (
-          <p role={said.problem ? "alert" : "status"} className={said.problem ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+          <p role={said.problem ? "alert" : "status"} className={said.problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
             {said.text}
           </p>
         )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-          <Button variant="ghost" onClick={discard} title="Empty the report and close it">
+          <Button variant="ghost" size="sm" onClick={discard} title="Empty the report and close it">
             Discard
           </Button>
           <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row">
-            <Button variant="outline" onClick={() => void copyReport()}>
+            <Button variant="outline" size="sm" onClick={() => void copyReport()}>
               Copy report
             </Button>
-            <Button asChild>
+            <Button asChild size="sm">
               <a ref={linkRef} href={address.url} target="_blank" rel="noreferrer noopener" onClick={() => void opened()}>
                 Open GitHub issue form
                 <ExternalLink aria-hidden />
@@ -318,60 +339,50 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
   );
 }
 
+/** A small button with only an icon, named for a screen reader and in its tooltip. */
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={onClick} aria-label={label}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 interface ScreenshotProps {
   shot: Shot;
   take: () => void;
-  remove: () => void;
   setBoxes: (boxes: Box[]) => void;
-  copy: (shot: TakenShot) => void;
 }
 
-function Screenshot({ shot, take, remove, setBoxes, copy }: ScreenshotProps) {
-  const [editing, setEditing] = useState(false);
+function Screenshot({ shot, take, setBoxes }: ScreenshotProps) {
   if (shot.state === "new" || shot.state === "taking") {
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+      <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
         Taking a screenshot of the window…
       </p>
     );
   }
   if (shot.state === "failed" || shot.state === "removed") {
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-sm text-muted-foreground">{shot.state === "failed" ? `The screenshot didn't work: ${shot.reason}` : "No screenshot: the report goes without one."}</p>
-        <Button variant="outline" size="sm" onClick={take}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-muted-foreground">{shot.state === "failed" ? `The screenshot didn't work: ${shot.reason}` : "No screenshot: the report goes without one."}</p>
+        <Button variant="outline" size="xs" onClick={take}>
           {shot.state === "failed" ? "Try again" : "Take screenshot"}
         </Button>
       </div>
     );
   }
-  const hidden = shot.boxes.filter((box) => box.kind === "hide").length;
   return (
-    <div className="flex flex-col items-start gap-2">
-      <AnnotatedImage url={shot.url} image={shot} boxes={shot.boxes} alt="The window as it was when the report started" className="w-full max-w-xl" />
-      <p className="text-sm text-muted-foreground">
-        {hidden > 0
-          ? `${hidden === 1 ? "One part is" : `${hidden} parts are`} hidden under black, in the image itself. Reports are public: look the rest over too before you attach it.`
-          : "It shows the window as it was, your work items included, and stays here until you copy it. Reports are public: hide what can't be shared before you attach it."}
-      </p>
-      {shot.drawn && <p className="text-sm text-muted-foreground">{shot.drawn}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-          <SquareDashedMousePointer aria-hidden />
-          Hide or mark parts…
-        </Button>
-        <Button variant="outline" size="sm" onClick={take}>
-          Retake screenshot
-        </Button>
-        <Button variant="outline" size="sm" onClick={remove}>
-          Remove screenshot
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => copy(shot)}>
-          Copy screenshot
-        </Button>
-      </div>
-      <ScreenshotEditor open={editing} onOpenChange={setEditing} url={shot.url} image={shot} boxes={shot.boxes} onBoxes={setBoxes} />
-    </div>
+    <>
+      <ScreenshotEditor url={shot.url} image={shot} alt="The window as it was when the report started" boxes={shot.boxes} onBoxes={setBoxes} />
+      <p className="text-xs text-muted-foreground">Drag over it to hide a part in black, or to mark the problem in red. It shows your work items, and stays on this computer until you copy it. Reports are public: hide what can't be shared.</p>
+      {shot.drawn && <p className="text-xs text-muted-foreground">{shot.drawn}</p>}
+    </>
   );
 }

@@ -4,7 +4,7 @@
  * report in its address and copies the screenshot, and closing keeps the report until Discard.
  * In a browser the page draws itself; in the app's window the shell takes the window's own
  * pixels, and a stand-in takes the shell's place here (`__TAURI_INTERNALS__`, as in
- * updates.spec.ts), answering with a plain white image. Hide and Mark boxes are drawn on that and
+ * updates.spec.ts), answering with a plain white image. Hide and Mark boxes are drawn on that, in the report, and
  * looked for, pixel by pixel, in what reaches the clipboard. GitHub isn't asked: its address
  * answers with a stand-in page here.
  */
@@ -19,7 +19,6 @@ declare global {
 
 const bugButton = (page: Page) => page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Report a bug" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Report a bug" });
-const editor = (page: Page) => page.getByRole("dialog", { name: "Hide or mark parts of the screenshot" });
 const happened = (page: Page) => dialog(page).getByLabel("What happened?");
 const preview = (page: Page) => dialog(page).getByRole("img", { name: "The window as it was when the report started" });
 
@@ -46,10 +45,11 @@ async function withShell(page: Page) {
   }, SHOT);
 }
 
-/** Draws a box on the editor's screenshot, between two points given as parts of its width and height. */
+/** Draws a box on the report's screenshot, between two points given as parts of its width and height. */
 async function drawBox(page: Page, from: [number, number], to: [number, number]) {
-  const stage = editor(page).getByRole("img", { name: /^The screenshot to draw on/ });
-  // Waits for the dialog to stop moving in.
+  const stage = dialog(page).getByRole("img", { name: /^The screenshot to draw on/ });
+  // Brings it into sight in the report, and waits for the dialog to stop moving in.
+  await stage.scrollIntoViewIfNeeded();
   await stage.click({ trial: true });
   const area = (await stage.boundingBox())!;
   await page.mouse.move(area.x + area.width * from[0], area.y + area.height * from[1]);
@@ -149,31 +149,38 @@ test("Hide and Mark boxes are drawn on the screenshot, can be undone, and are in
   await withShell(page);
   await openList(page);
   await bugButton(page).click();
-  await dialog(page).getByRole("button", { name: "Hide or mark parts…" }).click({ timeout: 15_000 });
-  await expect(editor(page)).toBeVisible();
-  const counted = editor(page).getByRole("status");
+  await expect(preview(page)).toBeVisible({ timeout: 15_000 });
+  const counted = dialog(page).getByRole("status", { name: "Boxes on the screenshot" });
 
   // Hide is what a box does first.
   await drawBox(page, [0.1, 0.1], [0.5, 0.5]);
   await expect(counted).toHaveText("1 hidden");
-  await editor(page).getByRole("radio", { name: "Mark" }).click();
+  await dialog(page).getByRole("radio", { name: "Mark" }).click();
   await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
   await expect(counted).toHaveText("1 hidden, 1 marked");
   // A click isn't a box.
   await drawBox(page, [0.3, 0.8], [0.3, 0.8]);
   await expect(counted).toHaveText("1 hidden, 1 marked");
 
+  // Undo, while no field has the focus; in a field it's the field's own.
   await page.keyboard.press("ControlOrMeta+z");
   await expect(counted).toHaveText("1 hidden");
+  await happened(page).fill("Boxes");
+  await happened(page).press("ControlOrMeta+z");
+  await expect(counted).toHaveText("1 hidden");
   await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
-  await editor(page).getByRole("button", { name: "Undo" }).click();
+  await dialog(page).getByRole("button", { name: "Undo" }).click();
   await expect(counted).toHaveText("1 hidden");
   await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
   await expect(counted).toHaveText("1 hidden, 1 marked");
-  await editor(page).getByRole("button", { name: "Done" }).click();
-  await expect(editor(page)).toBeHidden();
-  // The report still open beneath, and saying what's hidden.
-  await expect(dialog(page).getByText(/^One part is hidden under black/)).toBeVisible();
+  // Clear takes them all away, and they're drawn again for the copy below.
+  await dialog(page).getByRole("button", { name: "Clear" }).click();
+  await expect(counted).toHaveText("");
+  await dialog(page).getByRole("radio", { name: "Hide" }).click();
+  await drawBox(page, [0.1, 0.1], [0.5, 0.5]);
+  await dialog(page).getByRole("radio", { name: "Mark" }).click();
+  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
+  await expect(counted).toHaveText("1 hidden, 1 marked");
 
   await dialog(page).getByRole("button", { name: "Copy screenshot" }).click();
   await expect(dialog(page).getByRole("status").filter({ hasText: "The screenshot is copied" })).toBeVisible();
