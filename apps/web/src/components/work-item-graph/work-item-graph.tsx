@@ -111,7 +111,7 @@ export function WorkItemGraph(props: WorkItemGraphProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       {/* The selected item's details are in the sidebar beside the page (DetailsSidebar). */}
-      <div className="relative flex min-h-[420px] min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
+      <div className="relative flex min-h-48 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
         <ReactFlowProvider>
           <Canvas {...props} />
         </ReactFlowProvider>

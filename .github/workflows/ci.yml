@@ -76,5 +76,6 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @planner/web exec playwright install --with-deps chromium
+      # WebKit too: the desktop app's window is WebKit on a Mac and Linux (apps/web/e2e/webkit.spec.ts).
+      - run: pnpm --filter @planner/web exec playwright install --with-deps chromium webkit
       - run: pnpm test:e2e --shard=${{ matrix.shard }}/3

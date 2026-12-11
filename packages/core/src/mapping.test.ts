@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoMappingFrom, adoMappingInputSchema, fillMapping, jiraMappingFrom, jiraMappingInputSchema, mappingFoundSchema, mappingSchema, missingMapping, NO_MAPPING, type AdoFound, type JiraFound } from "./mapping";
+import { adoMappingSchema, jiraMappingSchema, mappingFoundSchema, mappingSchema, missingMapping, NO_MAPPING, USUAL_KINDS, type AdoFound, type JiraFound } from "./mapping";
 
 const AT = "2030-01-01T08:00:00.000Z";
 const jiraFound: JiraFound = {
@@ -16,72 +16,6 @@ const jiraFound: JiraFound = {
 };
 const adoFound: AdoFound = { at: AT, problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.Effort"], boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }] };
 
-describe("a first mapping from what a tool offers", () => {
-  it("takes the first field of each kind in Jira, counts Bug as a bug, and picks no board", () => {
-    expect(jiraMappingFrom(jiraFound)).toEqual({
-      storyPointsField: "customfield_10016",
-      sprintField: "customfield_10020",
-      rankField: "customfield_10019",
-      startDateField: "customfield_10015",
-      kinds: { Bug: "bug" },
-      priorities: {},
-    });
-  });
-
-  it("does without a start date field, and keeps the usual rank field when the site named none", () => {
-    expect(jiraMappingFrom({ ...jiraFound, rank: [], startDate: [] })).toEqual({
-      storyPointsField: "customfield_10016",
-      sprintField: "customfield_10020",
-      rankField: "customfield_10019",
-      kinds: { Bug: "bug" },
-      priorities: {},
-    });
-  });
-
-  it("makes none for Jira without a story points field or a sprint field: that's mine to settle", () => {
-    expect(jiraMappingFrom({ ...jiraFound, storyPoints: [] })).toBeUndefined();
-    expect(jiraMappingFrom({ ...jiraFound, sprint: [] })).toBeUndefined();
-  });
-
-  it("takes every estimate field the Azure DevOps projects use, with the usual dates and no board", () => {
-    expect(adoMappingFrom({ ...adoFound, storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"] })).toEqual({
-      storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"],
-      kinds: { Bug: "bug" },
-      resolvedStatus: "in_progress",
-      startDateField: "Microsoft.VSTS.Scheduling.StartDate",
-      endDateFields: ["Microsoft.VSTS.Scheduling.TargetDate", "Microsoft.VSTS.Scheduling.DueDate", "Microsoft.VSTS.Scheduling.FinishDate"],
-      timeZone: "Europe/Amsterdam",
-      boards: [],
-    });
-    expect(adoMappingFrom({ ...adoFound, storyPoints: [] })).toBeUndefined();
-  });
-});
-
-describe("filling in the mapping", () => {
-  it("fills in each part that's missing, and says which", () => {
-    const { mapping, filled } = fillMapping(NO_MAPPING, { jira: jiraFound, azureDevOps: adoFound });
-    expect(filled).toEqual(["jira", "azureDevOps"]);
-    expect(mapping.jira?.sprintField).toBe("customfield_10020");
-    expect(mapping.azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.Effort"]);
-    expect(mapping.jiraBoards).toEqual([]);
-    // What it made is a mapping as the schema reads it.
-    expect(mappingSchema.parse(mapping)).toEqual(mapping);
-  });
-
-  it("never touches a part that's there: what I saved stays, whatever the tool offers now", () => {
-    const mine = mappingSchema.parse({ jira: { storyPointsField: "customfield_10028", sprintField: "customfield_10020", kinds: {} }, jiraBoards: [43] });
-    const { mapping, filled } = fillMapping(mine, { jira: jiraFound, azureDevOps: adoFound });
-    expect(filled).toEqual(["azureDevOps"]);
-    expect(mapping.jira).toBe(mine.jira);
-    expect(mapping.jiraBoards).toEqual([43]);
-  });
-
-  it("fills nothing in from a look that found too little, or for a tool that wasn't looked in", () => {
-    expect(fillMapping(NO_MAPPING, { jira: { ...jiraFound, sprint: [] } })).toEqual({ mapping: NO_MAPPING, filled: [] });
-    expect(fillMapping(NO_MAPPING, {})).toEqual({ mapping: NO_MAPPING, filled: [] });
-  });
-});
-
 describe("what's said when a part is missing", () => {
   it("says what was tried, and always where to fill it in", () => {
     expect(missingMapping("jira", undefined)).toBe("Jira's fields aren't known yet: sluis hasn't looked in it yet. Fill them in on Settings, under Mapping.");
@@ -93,26 +27,50 @@ describe("what's said when a part is missing", () => {
   });
 });
 
-describe("what the settings page sends", () => {
-  it("takes Jira's fields with the boards to read, and fills in what's left out", () => {
-    const parsed = jiraMappingInputSchema.parse({ fields: { storyPointsField: " customfield_10016 ", sprintField: "customfield_10020" }, boards: [43] });
-    expect(parsed).toEqual({ fields: { storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", kinds: {}, priorities: {} }, boards: [43] });
+describe("a tool's part of the mapping", () => {
+  it("is tidied as it's read, with what's left out filled in", () => {
+    expect(jiraMappingSchema.parse({ storyPointsField: " customfield_10016 ", sprintField: "customfield_10020" })).toEqual({
+      storyPointsField: "customfield_10016",
+      sprintField: "customfield_10020",
+      rankField: "customfield_10019",
+      kinds: {},
+      priorities: {},
+    });
+    expect(adoMappingSchema.parse({ storyPointsField: "Microsoft.VSTS.Scheduling.Effort" })).toEqual({
+      storyPointsField: ["Microsoft.VSTS.Scheduling.Effort"],
+      kinds: {},
+      resolvedStatus: "in_progress",
+      startDateField: "Microsoft.VSTS.Scheduling.StartDate",
+      endDateFields: ["Microsoft.VSTS.Scheduling.TargetDate", "Microsoft.VSTS.Scheduling.DueDate", "Microsoft.VSTS.Scheduling.FinishDate"],
+      timeZone: "Europe/Amsterdam",
+      boards: [],
+    });
   });
 
   it("says in words what's missing or wrong, by field", () => {
-    const jira = jiraMappingInputSchema.safeParse({ fields: { storyPointsField: "", sprintField: "customfield_10020", kinds: { Bug: "defect" } }, boards: [0] });
+    const jira = jiraMappingSchema.safeParse({ storyPointsField: "", sprintField: "customfield_10020", kinds: { Bug: "defect" } });
     const issues = Object.fromEntries((jira.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
-    expect(issues["fields.storyPointsField"]).toBe("Name the field that holds an issue's story points, such as customfield_10016.");
-    expect(Object.keys(issues)).toEqual(expect.arrayContaining(["fields.kinds.Bug", "boards.0"]));
+    expect(issues.storyPointsField).toBe("Name the field that holds an issue's story points, such as customfield_10016.");
+    expect(Object.keys(issues)).toContain("kinds.Bug");
+    expect(mappingSchema.safeParse({ jiraBoards: [0] }).success).toBe(false);
 
-    const ado = adoMappingInputSchema.safeParse({ fields: { storyPointsField: [], timeZone: "Europe/Sluis" } });
+    const ado = adoMappingSchema.safeParse({ storyPointsField: [], timeZone: "Europe/Sluis" });
     const adoIssues = Object.fromEntries((ado.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
-    expect(adoIssues["fields.timeZone"]).toMatch(/Not a time zone I know/);
-    expect(adoIssues["fields.storyPointsField"]).toMatch(/Name the field that holds a work item's story points/);
+    expect(adoIssues.timeZone).toMatch(/Not a time zone I know/);
+    expect(adoIssues.storyPointsField).toMatch(/Name the field that holds a work item's story points/);
   });
 
-  it("refuses a setting it doesn't know instead of dropping it", () => {
-    expect(adoMappingInputSchema.safeParse({ fields: { storyPointsField: "Microsoft.VSTS.Scheduling.Effort", sprintFeild: "x" } }).success).toBe(false);
+  it("refuses a line it doesn't know instead of dropping it", () => {
+    expect(adoMappingSchema.safeParse({ storyPointsField: "Microsoft.VSTS.Scheduling.Effort", sprintFeild: "x" }).success).toBe(false);
+  });
+
+  it("is in no tool until one is connected, and no board is read", () => {
+    expect(mappingSchema.parse({})).toEqual(NO_MAPPING);
+  });
+
+  it("counts Bug as a bug in a tool sluis looked in, until I say otherwise", () => {
+    expect(USUAL_KINDS).toEqual({ Bug: "bug" });
+    expect(jiraMappingSchema.shape.kinds.parse(USUAL_KINDS)).toEqual(USUAL_KINDS);
   });
 });
 

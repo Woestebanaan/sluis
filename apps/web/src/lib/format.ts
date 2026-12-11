@@ -52,6 +52,12 @@ export function dayDate(day: string): string {
   return new Date(year, month - 1, date).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
+/** A day such as 2026-12-21 in few words, for a table's column: the year only when it isn't this one. */
+export function shortDay(day: string, now: number): string {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+}
+
 /** A planning day as a Date at midnight here, which is what a calendar shows. Nothing when it isn't a day. */
 export function dateOfDay(day: string): Date | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;

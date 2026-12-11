@@ -2,7 +2,7 @@
  * Notifications (PLAN.md milestone 16): what sluis tells me, and what each says. Web Push carried
  * them until 2026-12-08; since M27 step 8 the desktop app's shell shows them as the system's own
  * notifications, while sluis runs. Settings, Notifications keeps which kinds show and whether a
- * comment's first words do, once for the app (notificationSettingsOf).
+ * comment's first words do, once for the app (settings-values.ts).
  *
  * A notification only reads and points into the app. It has no buttons that change anything (an
  * Apply there wouldn't be a click in the app, CLAUDE.md hard rule 1), and it never carries a
@@ -23,8 +23,7 @@ import { expiringTokens } from "./sync";
 
 /** The kinds, each on or off. Decided 2026-11-13: all four, all on to start with. */
 export const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync"] as const;
-const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
-export type NotificationKind = z.infer<typeof notificationKindSchema>;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Each kind's words for Settings, Notifications (PLAN.md M27, step 8). */
 export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, { label: string; description: string }> = {
@@ -41,30 +40,13 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, { label: string;
 /**
  * What Settings, Notifications keeps (PLAN.md M27, step 8), once for the app: which kinds show,
  * and whether a comment's first words do. A kind that's off is still found, and its job's run
- * says it was left out.
+ * says it was left out. Each is a setting of its own (settings-list.ts), put together into this
+ * by settings-values.ts.
  */
-export const notificationSettingsSchema = z.strictObject({
-  kinds: z.record(notificationKindSchema, z.boolean()),
+export interface NotificationSettings {
+  kinds: Record<NotificationKind, boolean>;
   /** A comment's first words in its notification. Off to start with: they show on the lock screen too. */
-  commentPreview: z.boolean(),
-});
-export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
-
-/** Decided 2026-11-13: all four kinds on, and no comment's words until I turn them on. */
-const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  kinds: { assigned: true, comment: true, agent: true, sync: true },
-  commentPreview: false,
-};
-
-/** What was saved, with the default for anything it doesn't say or that isn't in its shape: nothing saved yet, or a kind added since. */
-export function notificationSettingsOf(saved: unknown): NotificationSettings {
-  const value = z.object({ kinds: z.record(z.string(), z.unknown()).optional().catch(undefined), commentPreview: z.boolean().optional().catch(undefined) }).catch({}).parse(saved ?? {});
-  const kinds = { ...DEFAULT_NOTIFICATION_SETTINGS.kinds };
-  for (const kind of NOTIFICATION_KINDS) {
-    const on = value.kinds?.[kind];
-    if (typeof on === "boolean") kinds[kind] = on;
-  }
-  return { kinds, commentPreview: value.commentPreview ?? DEFAULT_NOTIFICATION_SETTINGS.commentPreview };
+  commentPreview: boolean;
 }
 
 /** Polls in a row that fail before the sync kind says so. */

@@ -1,59 +1,49 @@
 /**
- * What the settings page asks a model server while I fill in the models under AI (PLAN.md milestone 24;
- * components/ai-settings.tsx): which models it has, and which effort levels a model has. Both
- * go through the api (apps/api/src/model-list.ts), once the typing has stood still, and nothing
- * here is kept beyond the form.
+ * What the settings page asks a model server under AI (PLAN.md milestones 24 and 28;
+ * components/ai-controls.tsx): which models it has, and which effort levels a model has. Both
+ * go through the api (apps/api/src/model-list.ts), for the address that's set, and nothing here
+ * is kept beyond the page: the answers are shared by the rows that show them, so the agent's
+ * effort and the judge's go by one answer.
  *
- * A key I typed goes along; otherwise `savedKey` names the saved key the api may try (the chat
- * model's or the embeddings model's), which it does at the address that key was saved with only.
+ * The page never has a key. `savedKey` names the saved key the api may try (the chat model's or
+ * the embeddings model's secret), which it does at the address that key's setting is used with
+ * only; `savedAt` is when that secret was saved, so a key that was replaced is tried anew.
  */
 import type { ModelEfforts } from "@planner/core";
-import { useEffect, useState } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useDebounced } from "@/lib/use-debounced";
 
 /** What a model server said when asked for its models. `asking`: asked again, with what it said before still shown. */
 export type Listing = { state: "none" } | { state: "asking" } | { state: "listed"; models: string[]; asking: boolean } | { state: "failed"; problem: string; asking: boolean };
-const NOT_ASKED: Listing = { state: "none" };
-const ASKING: Listing = { state: "asking" };
 /** What the api takes for an address (core's settings.ts). Anything else isn't asked about. */
 const ADDRESS = /^https?:\/\/[^\s/]+(\/\S*)?$/;
 
-/** Which saved key the api may try, when there is one and none was typed. */
-export type SavedKey = "chat" | "embeddings" | null;
+/** Which saved key the api may try, and when it was saved. */
+export interface SavedKey {
+  model: "chat" | "embeddings";
+  savedAt: string | null;
+}
 
 const tidy = (address: string) => address.trim().replace(/\/+$/, "");
-/** The key to ask with: the typed one, or the saved one when there is one and nothing was typed. */
-const keyOf = (typed: string, saved: SavedKey) => (typed ? { apiKey: typed } : saved ? { savedKey: saved } : {});
+const keyOf = (saved: SavedKey | null) => (saved ? { savedKey: saved.model } : {});
+const SERVER = "model-server";
 
-/** The models the server at `address` has. */
-export function useModelList(address: string, typedKey: string, savedKey: SavedKey): Listing {
+/** The models the server at `address` has. `savedKey` is null when no key is saved for this model. */
+export function useModelList(address: string, savedKey: SavedKey | null): Listing {
   const baseUrl = tidy(address);
-  const apiKey = typedKey.trim();
-  const question = JSON.stringify([baseUrl, apiKey, savedKey]);
-  const settled = useDebounced(question, 400);
-  const [answer, setAnswer] = useState<{ question: string; baseUrl: string; listing: Listing } | null>(null);
-
-  useEffect(() => {
-    const [url, key, saved] = JSON.parse(settled) as [string, string, SavedKey];
-    if (!ADDRESS.test(url)) return;
-    const abort = new AbortController();
-    const keep = (listing: Listing) => {
-      if (!abort.signal.aborted) setAnswer({ question: settled, baseUrl: url, listing });
-    };
-    api
-      .listModels({ baseUrl: url, ...keyOf(key, saved) }, abort.signal)
-      .then((list) => keep("models" in list ? { state: "listed", models: list.models, asking: false } : { state: "failed", problem: list.problem, asking: false }))
-      .catch((error: unknown) => keep({ state: "failed", problem: errorMessage(error, "Couldn't ask the server for its models."), asking: false }));
-    return () => abort.abort();
-  }, [settled]);
-
-  if (!ADDRESS.test(baseUrl)) return NOT_ASKED;
-  if (!answer || answer.baseUrl !== baseUrl) return ASKING;
-  if (answer.question === question || answer.listing.state === "none" || answer.listing.state === "asking") return answer.listing;
-  // The same server, asked again with another key: what it said stays until it answers.
-  return { ...answer.listing, asking: true };
+  const askable = ADDRESS.test(baseUrl);
+  const asked = useQuery({
+    queryKey: [SERVER, "models", baseUrl, savedKey],
+    queryFn: ({ signal }) => api.listModels({ baseUrl, ...keyOf(savedKey) }, signal),
+    enabled: askable,
+    retry: false,
+    staleTime: 30_000,
+  });
+  if (!askable) return { state: "none" };
+  if (asked.data) return "models" in asked.data ? { state: "listed", models: asked.data.models, asking: asked.isFetching } : { state: "failed", problem: asked.data.problem, asking: asked.isFetching };
+  if (asked.isError) return { state: "failed", problem: errorMessage(asked.error, "Couldn't ask the server for its models."), asking: asked.isFetching };
+  return { state: "asking" };
 }
 
 /**
@@ -72,14 +62,12 @@ export type Levels =
   | { state: "named"; efforts: string[]; remembered: boolean; loading: boolean; problem?: string | undefined }
   | { state: "not-loaded"; loading: boolean; problem?: string | undefined }
   | { state: "not-said" };
-const NO_LEVELS: Levels = { state: "none" };
-const ASKING_LEVELS: Levels = { state: "asking" };
 
-const levelsOf = (said: ModelEfforts): Levels =>
+const levelsOf = (said: ModelEfforts, loading: boolean): Levels =>
   "efforts" in said
-    ? { state: "named", efforts: said.efforts, remembered: said.remembered ?? false, loading: false, problem: said.problem }
+    ? { state: "named", efforts: said.efforts, remembered: said.remembered ?? false, loading, problem: said.problem }
     : said.unknown === "not-loaded"
-      ? { state: "not-loaded", loading: false, problem: said.problem }
+      ? { state: "not-loaded", loading, problem: said.problem }
       : { state: "not-said" };
 
 /**
@@ -87,49 +75,36 @@ const levelsOf = (said: ModelEfforts): Levels =>
  * load the model first. That one is only for a button: loading takes the server's memory, and
  * can push out a model it's busy with.
  */
-export function useModelEfforts(address: string, typedKey: string, savedKey: SavedKey, model: string): { levels: Levels; load: () => void } {
+export function useModelEfforts(address: string, savedKey: SavedKey | null, model: string): { levels: Levels; load: () => void } {
+  const client = useQueryClient();
   const baseUrl = tidy(address);
-  const apiKey = typedKey.trim();
   const name = model.trim();
-  const question = JSON.stringify([baseUrl, apiKey, savedKey, name]);
-  const settled = useDebounced(question, 400);
-  // By question, so an answer that comes late lands on the question it was for.
-  const [answers, setAnswers] = useState<Record<string, Levels>>({});
-  const [loading, setLoading] = useState<string | null>(null);
   const askable = ADDRESS.test(baseUrl) && name !== "";
-
-  useEffect(() => {
-    const [url, key, saved, asked] = JSON.parse(settled) as [string, string, SavedKey, string];
-    if (!ADDRESS.test(url) || !asked) return;
-    const abort = new AbortController();
-    const keep = (levels: Levels) => {
-      if (!abort.signal.aborted) setAnswers((all) => ({ ...all, [settled]: levels }));
-    };
-    api
-      .modelEfforts({ baseUrl: url, model: asked, ...keyOf(key, saved) }, abort.signal)
-      .then((said) => keep(levelsOf(said)))
-      // The list of models above already says when the server can't be reached.
-      .catch(() => keep({ state: "not-said" }));
-    return () => abort.abort();
-  }, [settled]);
-
+  const queryKey = [SERVER, "efforts", baseUrl, savedKey, name];
+  const loadKey = [SERVER, "load", baseUrl, name];
+  const asked = useQuery({
+    queryKey,
+    // The list of models already says when the server can't be reached: here that's a server that doesn't tell.
+    queryFn: ({ signal }): Promise<ModelEfforts> => api.modelEfforts({ baseUrl, model: name, ...keyOf(savedKey) }, signal).catch((): ModelEfforts => ({ unknown: "not-said" })),
+    enabled: askable,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const loading = useIsMutating({ mutationKey: loadKey }) > 0;
+  const loader = useMutation({
+    mutationKey: loadKey,
+    mutationFn: (): Promise<ModelEfforts> =>
+      api
+        .modelEfforts({ baseUrl, model: name, load: true, ...keyOf(savedKey) })
+        .catch((error: unknown): ModelEfforts => ({ unknown: "not-loaded", problem: errorMessage(error, "Couldn't ask the server to load the model.") })),
+    // Every row that shows this model's levels has the answer.
+    onSuccess: (said) => client.setQueryData(queryKey, said),
+  });
   const load = () => {
-    if (!askable || loading !== null) return;
-    const asked = question;
-    setLoading(asked);
-    api
-      .modelEfforts({ baseUrl, model: name, load: true, ...keyOf(apiKey, savedKey) })
-      .then((said) => levelsOf(said))
-      .catch((error: unknown): Levels => ({ state: "not-loaded", loading: false, problem: errorMessage(error, "Couldn't ask the server to load the model.") }))
-      .then((levels) => {
-        setAnswers((all) => ({ ...all, [asked]: levels }));
-        setLoading(null);
-      });
+    if (askable && !loading) loader.mutate();
   };
 
-  if (!askable) return { levels: NO_LEVELS, load };
-  const answer = answers[question];
-  if (!answer) return { levels: ASKING_LEVELS, load };
-  if (answer.state === "not-loaded" || answer.state === "named") return { levels: { ...answer, loading: loading === question }, load };
-  return { levels: answer, load };
+  if (!askable) return { levels: { state: "none" }, load };
+  if (!asked.data) return { levels: { state: "asking" }, load };
+  return { levels: levelsOf(asked.data, loading), load };
 }

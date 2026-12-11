@@ -24,7 +24,7 @@ import {
   upsertSyncedItems,
   type Db,
   type ItemObservation,
-  readMe,
+  readFound,
   saveDetectedMe,
   upsertPeople,
 } from "@planner/db";
@@ -369,15 +369,15 @@ export function failureMessage(summary: SyncSummary): string | null {
  * the settings page to show and for Mine, the agent's "me" and the notifications to go by
  * (docs/notes/who-am-i.md). The person is stored too, so they have a name before any of their
  * work was read. `onlyNeverAsked`: skip a tool that was asked before, whatever it said; the full
- * sync asks again each time, a poll only the first time. Whom I chose on the page stays.
+ * sync asks again each time, a poll only the first time. Whom I chose in the settings stays: this is only what counts until I do.
  * Says whether anything changed.
  */
 export async function detectMe(deps: Pick<JobDeps, "db" | "readers" | "now">, options: { onlyNeverAsked?: boolean } = {}): Promise<boolean> {
   const now = (deps.now ?? (() => new Date()))();
-  const before = await readMe(deps.db);
+  const before = (await readFound(deps.db)).me;
   let changed = false;
   for (const system of new Set(deps.readers.map((reader) => reader.system))) {
-    const known = system === "jira" ? before.jira.detected : before.azureDevOps.detected;
+    const known = system === "jira" ? before.jira : before.azureDevOps;
     if (options.onlyNeverAsked && known !== undefined) continue;
     const reader = deps.readers.find((candidate) => candidate.system === system);
     const person = await reader?.whoAmI().catch(() => undefined);

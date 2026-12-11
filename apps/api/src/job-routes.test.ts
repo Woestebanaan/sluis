@@ -1,7 +1,7 @@
-/** The worker's jobs on the settings page (PLAN.md section 12): what they do and when, Run now, and the schedules. */
+/** The worker's jobs on the settings page (PLAN.md section 12): what they do and when, as the settings say, and Run now. */
 import { DEFAULT_JOB_SCHEDULES, JOB_KEYS, JOB_QUEUES, jobsOverviewSchema, type JobSchedules, type RunnableJob } from "@planner/core";
-import { finishJobRun, readJobSchedules, startJobRun, type Db } from "@planner/db";
-import { createTestDb, setDuplicates } from "@planner/db/test-support";
+import { finishJobRun, startJobRun, type Db } from "@planner/db";
+import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
@@ -16,10 +16,11 @@ let close: () => Promise<void>;
 let started: RunnableJob[];
 let scheduled: { schedules: JobSchedules; timeZone: string }[];
 let queueDown: boolean;
+let settings: ReturnType<typeof testSettings>;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
-  await setDuplicates(db, true);
+  settings = testSettings({ "duplicates.enabled": true });
   started = [];
   scheduled = [];
   queueDown = false;
@@ -56,6 +57,7 @@ function app(options: { withJobs?: boolean } = {}) {
     sync: { requestSync: async () => "queued", stop: async () => {} },
     ...(options.withJobs === false ? {} : { jobs }),
     applier: createApplier({ db, writers: {}, log: () => {} }),
+    values: () => settings.values(),
   });
 }
 
@@ -100,7 +102,7 @@ describe("POST /api/jobs/:key/run", () => {
     expect((await send(app(), "POST", "/api/jobs/scanItem/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/notify/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/nonsense/run")).status).toBe(404);
-    await setDuplicates(db, false);
+    settings.set({ "duplicates.enabled": false });
     const off = await send(app(), "POST", "/api/jobs/embeddings/run");
     expect(off.status).toBe(409);
     expect(((await off.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");
@@ -116,30 +118,17 @@ describe("POST /api/jobs/:key/run", () => {
   });
 });
 
-describe("PUT /api/jobs/schedules", () => {
-  const mine: JobSchedules = { poll: { on: true, everyMinutes: 10 }, full: { on: true, at: "02:30" }, notifyDaily: { on: false, at: "09:00" } };
-
-  it("saves the schedules and puts them in the queue, in the worker's time zone", async () => {
-    const response = await send(app(), "PUT", "/api/jobs/schedules", mine);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ schedules: mine });
-    expect(await readJobSchedules(db)).toEqual(mine);
-    expect(scheduled).toEqual([{ schedules: mine, timeZone: "Europe/Amsterdam" }]);
+describe("when the jobs run", () => {
+  it("is what the settings say: a job's time changed there is the time the page shows", async () => {
+    settings.set({ "sync.changes.everyMinutes": 10, "sync.full.at": "02:30", "dailyCheck.enabled": false });
+    const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
+    expect(overview.schedules).toEqual({ poll: { on: true, everyMinutes: 10 }, full: { on: true, at: "02:30" }, notifyDaily: { on: false, at: "09:00" } } satisfies JobSchedules);
   });
 
-  it("refuses a time or an interval it can't run, and changes nothing", async () => {
-    for (const bad of [{ ...mine, full: { on: true, at: "25:00" } }, { ...mine, poll: { on: true, everyMinutes: 7 } }, { poll: mine.poll }]) {
-      expect((await send(app(), "PUT", "/api/jobs/schedules", bad)).status).toBe(400);
-    }
-    expect(await readJobSchedules(db)).toEqual(DEFAULT_JOB_SCHEDULES);
+  it("is no longer changed here: the schedules are settings, changed like any other", async () => {
+    const mine: JobSchedules = { poll: { on: true, everyMinutes: 10 }, full: { on: true, at: "02:30" }, notifyDaily: { on: false, at: "09:00" } };
+    expect((await send(app(), "PUT", "/api/jobs/schedules", mine)).status).toBe(404);
+    expect(jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json()).schedules).toEqual(DEFAULT_JOB_SCHEDULES);
     expect(scheduled).toEqual([]);
-  });
-
-  it("keeps them when the queue can't take them now, for the worker's next start", async () => {
-    queueDown = true;
-    const response = await send(app(), "PUT", "/api/jobs/schedules", mine);
-    expect(response.status).toBe(503);
-    expect(((await response.json()) as { error: string }).error).toMatch(/^Saved, but/);
-    expect(await readJobSchedules(db)).toEqual(mine);
   });
 });

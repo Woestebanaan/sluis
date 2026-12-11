@@ -34,6 +34,20 @@ if (!existsSync(path.join(webBuild, "index.html"))) {
 /** Packages that find their own files beside themselves, so they're copied, not bundled. */
 const AS_THEY_ARE = ["@electric-sql/pglite", "@electric-sql/pglite-pgvector"];
 
+/**
+ * Packages bundled from their ES module build, because the one their `main` names is a UMD file:
+ * it asks for its own parts through a `require` it's handed, which esbuild can't follow, so the
+ * bundle would ask for "./impl/format" beside itself at its start, where nothing is. Each is
+ * found from the package of ours that uses it.
+ */
+const FROM_ES_MODULES = { "jsonc-parser": { usedBy: "packages/settings", build: "lib/esm/main.js" } };
+const esModuleBuilds = Object.fromEntries(
+  Object.entries(FROM_ES_MODULES).map(([name, { usedBy, build: file }]) => {
+    const folder = path.dirname(createRequire(path.join(repo, usedBy, "package.json")).resolve(`${name}/package.json`));
+    return [name, path.join(folder, file)];
+  }),
+);
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -52,12 +66,29 @@ const bundle = (entry, outfile) =>
     define: { __SLUIS_PACKAGED__: "true" },
     // pg-native is an optional C binding pg-boss's driver tries for and does without.
     external: [...AS_THEY_ARE, ...AS_THEY_ARE.map((name) => `${name}/*`), "pg-native"],
+    alias: esModuleBuilds,
     legalComments: "external",
     logLevel: "warning",
   });
 
+/**
+ * A bundle is one file, so a require for a file beside the one that asks can't be answered: the
+ * app would stop at its start with "Cannot find module". Said here instead, where it's built.
+ */
+function checkWhole(file) {
+  const text = readFileSync(path.join(out, file), "utf8");
+  const asked = [...new Set([...text.matchAll(/\brequire\d*\(\s*["'](\.{1,2}\/[^"']*)["']\s*\)/g)].map((match) => match[1]))];
+  if (asked.length === 0) return;
+  console.error(
+    `${file} still asks for files beside itself, which aren't there once it's one file: ${asked.join(", ")}.\n` +
+      "A package inside was bundled from a build esbuild can't follow (a UMD file). Name its ES module build in FROM_ES_MODULES, in apps/desktop/build.mjs.",
+  );
+  process.exit(1);
+}
+
 await bundle(path.join(here, "src/index.ts"), "desktop.mjs");
 await bundle(path.join(repo, "apps/agent/src/index.ts"), "agent.mjs");
+for (const file of ["desktop.mjs", "agent.mjs"]) checkWhole(file);
 
 cpSync(webBuild, path.join(out, "web"), { recursive: true });
 cpSync(path.join(repo, "packages/db/migrations"), path.join(out, "migrations"), { recursive: true });

@@ -12,6 +12,8 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  DEFAULT_SETTINGS,
+  myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
   agentQuerySchema,
@@ -26,6 +28,7 @@ import {
   traverseRequestSchema,
   type AgentQuery,
   type Query,
+  type SettingsValues,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -41,8 +44,6 @@ import {
   editDraftWith,
   notifyEvent,
   readAgentModel,
-  readAiSettings,
-  readMyIds,
   readTags,
   withoutAgentNoOps,
   safeErrorText,
@@ -69,6 +70,12 @@ export interface InternalDeps {
    * Jira or Azure DevOps (CLAUDE.md, hard rule 3).
    */
   keys?: SettingsKeys;
+  /**
+   * The settings in use, to read: who I am in the tools, the chat model, whether duplicate
+   * detection is on. The agent's port never sees the settings file or its store, and nothing
+   * here changes a setting. Without it, every setting is at its default.
+   */
+  values?: () => SettingsValues;
   /** Queues the scan analyze_item asks for, and reads how it's going. Without it, analyze_item says the worker isn't there. */
   scans?: ScanRequester;
   /** How long analyze_item waits for its scan. */
@@ -100,16 +107,18 @@ export function createInternalApp(deps: InternalDeps): Hono {
   const log = deps.log ?? ((message: string) => defaultLog.info(message));
   if (deps.token.length < 16) throw new Error("AGENT_INTERNAL_TOKEN is too short to be safe. Use a random value of 32 bytes or more.");
 
+  const values = deps.values ?? (() => DEFAULT_SETTINGS);
+
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireAgentToken(deps.token));
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
-  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, await readMyIds(db))));
+  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
 
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
-  app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {})));
+  app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and
@@ -118,7 +127,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
    */
   const queryOf = async (c: Context, input: AgentQuery): Promise<{ query: Query } | { response: Response }> => {
     try {
-      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, await readMyIds(db)) : {}) };
+      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, myIdsOf(values())) : {}) };
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
       return { response: c.json({ error: `That where isn't right: ${error.message}` }, 400) };
@@ -165,7 +174,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // analyze_item: a scan of the item, as Scan for duplicates does it, then its pairs. A scan reads
   // the items and asks the judge; it changes nothing in the tools and decides nothing.
   app.post("/internal/analyze", async (c) => {
-    if (!(await readAiSettings(db)).duplicates) return duplicatesOff(c);
+    if (!values()["duplicates.enabled"]) return duplicatesOff(c);
     const body = await jsonBody(c, analyzeRequestSchema, "request");
     if ("response" in body) return body.response;
     const { id } = body.value;

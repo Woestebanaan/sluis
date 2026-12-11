@@ -1,6 +1,7 @@
 /**
  * The worker's jobs on the Settings page (PLAN.md section 12): each with its icon, when it runs,
- * how its last run went, Run now, and the three schedules to change. And the activity: which job
+ * how its last run went, Run now, and the three schedules, each a setting changed in place and
+ * saved by itself (milestone 28). And the activity: which job
  * found a change in the tool and who made it, and the activity page's search. The e2e api fakes the
  * job queue the way the worker records runs (apps/api/src/e2e-server.ts).
  */
@@ -65,32 +66,49 @@ test.describe("the background jobs on the Settings page", () => {
     await expect(full.getByRole("button", { name: "Run Nightly full sync now" })).toBeEnabled();
   });
 
-  test("a changed schedule waits for Save, then stays, and goes to the job queue", async ({ page, request }) => {
+  test("a schedule is changed in place, saved as it's changed, and goes to the job queue", async ({ page, request }) => {
     const taken = async () => ((await (await request.get(`${API}/__test/schedules-taken`)).json()) as { count: number }).count;
+    const file = async () => JSON.parse(((await (await request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text) as Record<string, unknown>;
     const before = await taken();
     await page.goto("/settings?section=jobs");
-    await job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" }).click();
+    // No Save button: each is a setting, saved by itself.
+    await expect(jobsCard(page).getByRole("button", { name: /^Save/ })).toHaveCount(0);
+
+    const every = job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" });
+    await every.click();
     await page.getByRole("option", { name: "Every 10 minutes" }).click();
-    await job(page, "full").getByLabel("Every night at").fill("02:30");
+    await expect(every).toHaveText("Every 10 minutes");
+    await expect(job(page, "poll").getByRole("status")).toHaveText("Saved.");
+    await expect.poll(taken).toBe(before + 1);
+    expect((await file())["sync.changes.everyMinutes"]).toBe(10);
+
+    // A time is saved when I leave its field, or press Enter; Escape puts back what was there.
+    const night = job(page, "full").getByLabel("Every night at");
+    await night.fill("04:45");
+    await night.press("Escape");
+    await expect(night).toHaveValue("02:00");
+    await night.fill("02:30");
+    await night.press("Enter");
+    await expect(job(page, "full").getByRole("status")).toHaveText("Saved.");
+    await expect.poll(taken).toBe(before + 2);
+    expect((await file())["sync.full.at"]).toBe("02:30");
+
     await job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" }).click();
+    await expect(job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" })).not.toBeChecked();
     await expect(job(page, "notifyDaily").getByLabel("Every day at")).toBeDisabled();
-    await expect(jobsCard(page)).toContainText("Not saved yet.");
-
-    // Cancel puts back what's saved.
-    await jobsCard(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(job(page, "full").getByLabel("Every night at")).toHaveValue("02:00");
-
-    await job(page, "full").getByLabel("Every night at").fill("02:30");
-    await job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" }).click();
-    await jobsCard(page).getByRole("button", { name: "Save schedule" }).click();
-    await expect(jobsCard(page).getByRole("button", { name: "Save schedule" })).toHaveCount(0);
     await expect(job(page, "notifyDaily")).not.toContainText("Next run");
-    expect(await taken()).toBe(before + 1);
+    await expect.poll(taken).toBe(before + 3);
+    expect((await file())["dailyCheck.enabled"]).toBe(false);
 
     await page.reload();
     await expect(job(page, "full").getByLabel("Every night at")).toHaveValue("02:30");
     await expect(job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" })).not.toBeChecked();
-    await expect(job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" })).toHaveText("Every 2 minutes");
+    await expect(job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" })).toHaveText("Every 10 minutes");
+
+    // Back at what it is by default, the line is out of the file again.
+    await job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" }).click();
+    await page.getByRole("option", { name: "Every 2 minutes" }).click();
+    await expect.poll(async () => Object.hasOwn(await file(), "sync.changes.everyMinutes")).toBe(false);
   });
 });
 

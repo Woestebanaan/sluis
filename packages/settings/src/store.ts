@@ -1,0 +1,419 @@
+/**
+ * The settings store (PLAN.md milestone 28): the one thing that reads, watches and writes
+ * settings.jsonc in the data folder. Every setting that isn't a secret is in that file once it
+ * differs from its default; tokens and keys are never in it (CLAUDE.md, hard rule 7): a
+ * setting that needs one names it, `${secret:name}` (core's secrets.ts), and a token written
+ * there is refused, in the file and in a change, without being repeated.
+ *
+ * - It reads the file when it opens and whenever the file changes, mine or an editor's (a watch
+ *   on the folder, and a look at the file every two seconds for what a watch misses), and works
+ *   out each setting's value from the layers (core's settings-layers.ts). Whoever built
+ *   something from the settings hears which ones changed, and what has to follow.
+ * - A file with a mistake in it changes nothing: what was read before stays in use, the page is
+ *   told where the mistake is, and the store never writes over a file it can't read.
+ * - `change` is the only way a line is written, and it's for the app's own window (the public
+ *   port's settings route). It checks first and writes all or nothing, through a file beside it
+ *   and a rename, so the file is never half written. Jobs read; nothing of the agent's may
+ *   import this package (.dependency-cruiser.cjs).
+ * - A restricted setting's line counts only as I said yes to it in the app's window: what
+ *   `change` writes is said yes to as it's written, and a line an editor changed is held until
+ *   `confirm` (core's settings-layers.ts). What I said yes to is kept by whoever opens the
+ *   store (`confirmed`: the database, packages/db/src/settings.ts), not in the folder, so a
+ *   file copied in from elsewhere brings no yes of its own.
+ * - It writes settings.schema.json beside the file, so any editor completes and checks it.
+ */
+import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  changedSettings,
+  checkSetting,
+  effectsOf,
+  resolveSettings,
+  sameValue,
+  SETTINGS,
+  settingsJsonSchema,
+  type SettingEffect,
+  type SettingId,
+  type SettingLayer,
+  type SettingsProblem,
+  type SettingsValues,
+} from "@planner/core";
+import { changeSettingsText, readSettingsText } from "./file";
+
+export const SETTINGS_FILE = "settings.jsonc";
+/** The file's name before its name said that it takes comments: a file by that name is taken along once, when the folder is next opened (PLAN.md M28). */
+export const EARLIER_SETTINGS_FILE = "settings.json";
+export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
+
+/** A new file's first lines: where its schema is, so an editor knows the settings from the start. */
+/**
+ * A new file: JSON with comments, and its first lines say what it is. A comment is mine to
+ * write anywhere in it; the store keeps every one where it is when it changes a line.
+ */
+const NEW_FILE = [
+  "// sluis's settings, as JSON with comments. Only what differs from the defaults is here.",
+  "// Change them here or in sluis, under Settings: sluis follows this file while it runs.",
+  '// No token or key belongs in this file. A setting names a secret, as "${secret:name}",',
+  "// and the secret itself is saved in sluis, under Secrets.",
+  "{",
+  `  "$schema": "./${SETTINGS_SCHEMA_FILE}"`,
+  "}",
+  "",
+].join("\n");
+
+/** How long after the file changed it's read: an editor's save is often several writes. */
+const SETTLE_MS = 100;
+/** How often the file is looked at besides, for a change the watch didn't tell of. */
+const LOOK_MS = 2_000;
+
+interface SettingsState {
+  /** Every setting's value in use. */
+  values: SettingsValues;
+  /** Where each one is from: its default, what sluis found, or the file. */
+  from: Record<SettingId, SettingLayer>;
+  /** What's wrong in the file, each with its line when it has one. */
+  problems: SettingsProblem[];
+  /** The restricted settings whose line in the file waits for my yes, each with what the line says. */
+  held: Partial<Record<SettingId, unknown>>;
+  /** What counts for each setting without the file: its default, or what sluis found. */
+  withoutFile: SettingsValues;
+  /** The line each setting is on in the file, counted from 1, for the ones that have a line there. None while the file can't be read. */
+  lineNumbers: Partial<Record<SettingId, number>>;
+  /** Counts up each time a value in use changed, so what was built from the settings knows it's old. */
+  revision: number;
+}
+
+export interface SettingsChanged {
+  /** The settings whose value in use changed. None when only the file's problems did. */
+  ids: SettingId[];
+  /** What has to follow, each thing once. */
+  follows: SettingEffect[];
+}
+
+interface SettingsChanges {
+  /** Values by id, as the page sends them. Each is checked; one that equals what counts without the file takes its line out. */
+  set?: Readonly<Record<string, unknown>>;
+  /** Ids to take out of the file: back to what sluis found, or the default. */
+  reset?: readonly string[];
+}
+
+/** A change the store refuses, with what's wrong per setting and what to do. Nothing was written. */
+export class SettingsFileError extends Error {
+  constructor(
+    readonly problems: readonly string[],
+    /** The same by setting, where the store knows which setting a sentence is about, for the page to put it there. */
+    readonly fields: Readonly<Record<string, string>> = {},
+  ) {
+    super(problems.join(" "));
+    this.name = "SettingsFileError";
+  }
+}
+
+export interface SettingsStore {
+  /** Where settings.jsonc is. */
+  readonly file: string;
+  state(): SettingsState;
+  /** Tells the listener after every change of the state. Returns what stops that. */
+  onChange(listener: (changed: SettingsChanged) => void): () => void;
+  /** Writes lines of the file, all or none. Only for a change I make in the app's own window. */
+  change(changes: SettingsChanges): Promise<SettingsState>;
+  /**
+   * Says yes to held lines of the file, so they count: by id, each with what the line said when
+   * I looked. A line that says something else by now is refused, and nothing changes: a yes is
+   * never to a value I didn't see. Only for the app's own window.
+   */
+  confirm(lines: Readonly<Record<string, unknown>>): Promise<SettingsState>;
+  /** Makes the file when there's none, with the line that names its schema, so there's something to open in an editor. */
+  create(): Promise<void>;
+  /** What sluis found in the tools, by id: the layer between the defaults and the file. */
+  found(values: Readonly<Record<string, unknown>>): void;
+  /** Reads the file again now, without waiting to be told it changed. */
+  reload(): Promise<void>;
+  close(): void;
+}
+
+/** The restricted settings' values I said yes to in the app's window, by id, kept outside the data folder's files. */
+export interface ConfirmedSettings {
+  read(): Promise<Readonly<Record<string, unknown>>>;
+  write(values: Readonly<Record<string, unknown>>): Promise<void>;
+}
+
+export interface SettingsStoreOptions {
+  /** The data folder. */
+  folder: string;
+  /** Whether to follow the file while it's open. Off for a tool that reads once. */
+  watch?: boolean;
+  found?: Readonly<Record<string, unknown>>;
+  /**
+   * Where the restricted settings' values I said yes to are kept. Without it every line of the
+   * file counts: for a test, or a tool nobody has to say yes to.
+   */
+  confirmed?: ConfirmedSettings;
+  /** Told what the store can't tell anyone else: a listener that threw, a folder it can't watch. */
+  warn?: (message: string) => void;
+}
+
+const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
+/** Without the byte order mark some editors put at a file's start, which isn't JSON. */
+const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
+const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export async function openSettingsStore(options: SettingsStoreOptions): Promise<SettingsStore> {
+  const file = path.join(options.folder, SETTINGS_FILE);
+  const warn = options.warn ?? (() => undefined);
+  const listeners = new Set<(changed: SettingsChanged) => void>();
+
+  /** The file's text as last read. Undefined: there's no file. */
+  let text: string | undefined;
+  /** The lines of the last reading that had no mistake in it: what counts while the file has one. */
+  let lines: Readonly<Record<string, unknown>> = {};
+  /** Whether a reading ever went well, for what a mistake's message says counts meanwhile. */
+  let readOnce = false;
+  let unreadable = false;
+  /** The file was there and couldn't be opened, so the next reading counts even of the same text. */
+  let closedToMe = false;
+  let fileProblems: SettingsProblem[] = [];
+  let lineOf: (id: string) => number | undefined = () => undefined;
+  let found: Readonly<Record<string, unknown>> = options.found ?? {};
+  /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
+  let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? await options.confirmed.read() : undefined;
+  const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, ...(confirmed ? { confirmed } : {}) });
+  const first = resolveSettings(SETTINGS, layers({}));
+  let current: SettingsState = { ...first, withoutFile: first.values, lineNumbers: {}, revision: 0 };
+
+  /** Works the layers out again, and tells the listeners when anything differs from before. */
+  const settle = (): void => {
+    const resolved = resolveSettings(SETTINGS, layers(lines));
+    const problems = [
+      ...fileProblems,
+      ...resolved.problems.map((problem) => {
+        const line = problem.id === undefined ? undefined : lineOf(problem.id);
+        return line === undefined ? problem : { ...problem, line };
+      }),
+    ];
+    const ids = changedSettings(SETTINGS, current.values, resolved.values);
+    const withoutFile = resolveSettings(SETTINGS, { found }).values;
+    const lineNumbers: Partial<Record<SettingId, number>> = {};
+    for (const id of Object.keys(lines)) {
+      const line = isSettingId(id) ? lineOf(id) : undefined;
+      if (isSettingId(id) && line !== undefined) lineNumbers[id] = line;
+    }
+    // Also when no value in use changed: a line that waits for my yes and says something else now is news to the page.
+    const told =
+      ids.length > 0 ||
+      !sameValue(current.problems, problems) ||
+      !sameValue(current.from, resolved.from) ||
+      !sameValue(current.held, resolved.held) ||
+      !sameValue(current.withoutFile, withoutFile) ||
+      // A line that moved is news to the page too: it says where each setting is in the file.
+      !sameValue(current.lineNumbers, lineNumbers);
+    current = { values: resolved.values, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+    if (!told) return;
+    const changed: SettingsChanged = { ids, follows: effectsOf(SETTINGS, ids) };
+    for (const listener of listeners) {
+      try {
+        listener(changed);
+      } catch (error) {
+        warn(`Something that follows the settings failed after a change of them: ${words(error)}`);
+      }
+    }
+  };
+
+  const read = async (): Promise<void> => {
+    let next: string | undefined;
+    try {
+      next = withoutMark(await readFile(file, "utf8"));
+    } catch (error) {
+      if (!isMissing(error)) {
+        [unreadable, closedToMe] = [true, true];
+        fileProblems = [{ kind: "syntax", message: `settings.jsonc can't be opened: ${words(error)} Until it can, sluis goes by ${readOnce ? "the settings it read before" : "its defaults"}.` }];
+        settle();
+        return;
+      }
+    }
+    if (next === text && readOnce && !closedToMe) return;
+    [text, closedToMe] = [next, false];
+    const parsed = readSettingsText(next ?? "");
+    unreadable = !parsed.readable;
+    if (parsed.readable) {
+      [lines, lineOf, fileProblems, readOnce] = [parsed.values, parsed.lineOf, parsed.problems, true];
+    } else {
+      const meanwhile = readOnce ? "Until that's fixed, sluis goes by the settings it read before." : "Until that's fixed, nothing in the file counts.";
+      fileProblems = parsed.problems.map((problem) => ({ ...problem, message: `${problem.message} ${meanwhile}` }));
+      // What was wrong with a line read before still holds for what's in use, but its line is of a text that's gone.
+      lineOf = () => undefined;
+    }
+    settle();
+  };
+
+  /** One thing at a time: a reading never runs through a write, nor one write through another. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const mine = last.then(work, work);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+
+  /** Keeps what I said yes to. One that can't be kept still counts while this sluis runs, and is asked again at the next start. */
+  const keep = async (): Promise<void> => {
+    if (!confirmed) return;
+    await options.confirmed?.write(confirmed).catch((error: unknown) => warn(`Couldn't keep which settings you said yes to (${words(error)}), so sluis asks about them again when it starts next.`));
+  };
+
+  const write = async (next: string): Promise<void> => {
+    // A file that's a link to another place stays one: what it points at is replaced.
+    const target = await realpath(file).catch(() => file);
+    const mode = await stat(target).then((stats) => stats.mode & 0o777, () => 0o600);
+    const beside = `${target}.${process.pid}.writing`;
+    try {
+      await writeFile(beside, next, { mode });
+      await rename(beside, target);
+    } catch (error) {
+      await rm(beside, { force: true });
+      throw new SettingsFileError([`settings.jsonc couldn't be written: ${words(error)} Nothing was saved.`]);
+    }
+  };
+
+  const change = async ({ set = {}, reset = [] }: SettingsChanges): Promise<SettingsState> => {
+    await read();
+    if (unreadable) {
+      throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away.`]);
+    }
+    const refused: string[] = [];
+    const lower = resolveSettings(SETTINGS, { found }).values;
+    const toSet: Record<string, unknown> = {};
+    const toRemove = new Set<string>();
+    for (const id of reset) {
+      if (isSettingId(id)) toRemove.add(id);
+      else refused.push(`There's no setting ${id}.`);
+    }
+    for (const [id, value] of Object.entries(set)) {
+      const checked = checkSetting(SETTINGS, id, value);
+      if ("problem" in checked) refused.push(checked.problem);
+      // The file holds only what differs from what counts without it.
+      else if (checked.value === undefined || (isSettingId(id) && sameValue(checked.value, lower[id]))) toRemove.add(id);
+      else toSet[id] = checked.value;
+    }
+    if (refused.length > 0) throw new SettingsFileError([...refused, "Nothing was saved."]);
+    // A setting written under its name of today no longer needs the line under an earlier one.
+    for (const id of [...Object.keys(toSet), ...toRemove]) {
+      for (const old of (isSettingId(id) ? SETTINGS[id].was : undefined) ?? []) toRemove.add(old);
+    }
+
+    const next = changeSettingsText(text ?? NEW_FILE, { set: toSet, remove: [...toRemove] });
+    // What the window writes is said yes to as it's written, before the file is read again.
+    const before = confirmed;
+    if (confirmed) {
+      const yes: Record<string, unknown> = { ...confirmed };
+      for (const id of toRemove) delete yes[id];
+      for (const [id, value] of Object.entries(toSet)) if (isSettingId(id) && (SETTINGS[id] as { restricted?: true }).restricted) yes[id] = value;
+      confirmed = yes;
+    }
+    // No file is made only to say that nothing differs from the defaults.
+    if (text === undefined ? Object.keys(toSet).length === 0 : next === text) {
+      // The same line as the file has: writing it from the window is a yes to it all the same.
+      if (confirmed && !sameValue(confirmed, before)) {
+        await keep();
+        settle();
+      }
+      return current;
+    }
+    try {
+      await write(next);
+    } catch (error) {
+      confirmed = before;
+      throw error;
+    }
+    if (confirmed && !sameValue(confirmed, before)) await keep();
+    await read();
+    return current;
+  };
+
+  const confirm = async (seen: Readonly<Record<string, unknown>>): Promise<SettingsState> => {
+    await read();
+    const ids = Object.keys(seen);
+    const unknown = ids.filter((id) => !isSettingId(id));
+    if (unknown.length > 0) throw new SettingsFileError([...unknown.map((id) => `There's no setting ${id}.`), "Nothing changed."]);
+    if (!confirmed) return current;
+    // A yes is to what I saw. The file was read again just now: a line that says something else waits for another look.
+    const moved: Record<string, string> = {};
+    for (const id of ids) {
+      if (isSettingId(id) && Object.hasOwn(current.held, id) && !sameValue(current.held[id], seen[id])) {
+        moved[id] = `${id} was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.`;
+      }
+    }
+    if (Object.keys(moved).length > 0) throw new SettingsFileError([...Object.values(moved), "Nothing changed."], moved);
+    const yes: Record<string, unknown> = { ...confirmed };
+    for (const id of ids) {
+      // Only a line that's held now; one that isn't (any more) is left as it is.
+      if (isSettingId(id) && Object.hasOwn(current.held, id)) yes[id] = current.held[id];
+    }
+    if (sameValue(yes, confirmed)) return current;
+    confirmed = yes;
+    await keep();
+    settle();
+    return current;
+  };
+
+  await mkdir(options.folder, { recursive: true });
+  // A file from before the name said it takes comments keeps its lines under the new name.
+  const earlier = path.join(options.folder, EARLIER_SETTINGS_FILE);
+  const there = (one: string): Promise<boolean> => stat(one).then(() => true, () => false);
+  // With both there, the new one counts and the old one is left as it is.
+  if (!(await there(file)) && (await there(earlier))) await rename(earlier, file);
+  const schema = `${JSON.stringify(settingsJsonSchema(SETTINGS), null, 2)}\n`;
+  const schemaFile = path.join(options.folder, SETTINGS_SCHEMA_FILE);
+  if ((await readFile(schemaFile, "utf8").catch(() => undefined)) !== schema) await writeFile(schemaFile, schema, { mode: 0o600 });
+  await read();
+  // The count is of changes while it's open: what the file held at the start is no change.
+  current = { ...current, revision: 0 };
+
+  let watcher: FSWatcher | undefined;
+  let settling: NodeJS.Timeout | undefined;
+  const readSoon = (): void => {
+    clearTimeout(settling);
+    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
+  };
+  if (options.watch ?? true) {
+    // The folder, not the file: an editor that saves through a new file and a rename leaves a watch on the old one behind.
+    // Neither watch keeps the process going by itself.
+    watcher = watch(options.folder, { persistent: false }, (_event, name) => {
+      if (name === null || name === SETTINGS_FILE) readSoon();
+    });
+    watcher.on("error", (error) => warn(`sluis is no longer told when settings.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`));
+    // And a slower look at the file itself: a watch misses what happens while it starts, some file
+    // systems tell it nothing, and a file that's a link changes somewhere else.
+    watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);
+  }
+
+  return {
+    file,
+    state: () => current,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    change: (changes) => inTurn(() => change(changes)),
+    confirm: (lines) => inTurn(() => confirm(lines)),
+    create: () =>
+      inTurn(async () => {
+        await read();
+        if (text !== undefined || unreadable) return;
+        await write(NEW_FILE);
+        await read();
+      }),
+    found: (values) => {
+      found = values;
+      settle();
+    },
+    reload: () => inTurn(read),
+    close: () => {
+      clearTimeout(settling);
+      watcher?.close();
+      unwatchFile(file, readSoon);
+      listeners.clear();
+    },
+  };
+}

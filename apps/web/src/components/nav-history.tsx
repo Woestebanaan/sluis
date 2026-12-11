@@ -35,7 +35,8 @@ export function raiseMark(index: number, pushed: boolean): void {
   highest = pushed ? index : Math.max(highest, index);
 }
 
-function useCanGoForward(): boolean {
+/** Whether a page lies forward, for the arrow here and the command menu's Go forward. */
+export function useCanGoForward(): boolean {
   const router = useRouter();
   // main.tsx raised the mark to where the app is when it loaded, before the bar first mounts, so
   // the first render only reads the mark; the bar never writes it.

@@ -12,7 +12,7 @@ import { openDataFolder, type DataFolder } from "./data-folder";
 let data: DataFolder | undefined;
 try {
   data = await openDataFolder();
-  const access = await readToolAccess(data.db, data.keys, "read");
+  const access = await readToolAccess(data.db, data.keys, data.values, "read");
   const { readers, problems } = createReaders(access, { CONNECTORS_MODE: process.env.CONNECTORS_MODE, SYNC_DONE_DAYS: process.env.SYNC_DONE_DAYS });
   for (const problem of problems) console.error(problem);
   if (readers.length === 0 || !printCounts(await compareCounts(data.db, readers))) process.exitCode = 1;

@@ -17,6 +17,13 @@ describe("the desktop's environment", () => {
     expect(loadDesktopEnv({ ...base, SLUIS_STOP_WITH_STDIN: "" })).not.toHaveProperty("stopWithStdin");
   });
 
+  it("takes no tool, token, model or mapping file from the environment: those are the settings'", () => {
+    const withMore = loadDesktopEnv({ ...base, MAPPING_CONFIG: "/tmp/mapping.yaml", JIRA_READ_TOKEN: "not-a-token", ADO_ORG: "example", LLM_BASE_URL: "http://localhost:8080/v1" });
+    expect(withMore).toEqual(loadDesktopEnv(base));
+    expect(withMore).not.toHaveProperty("mappingFile");
+    expect(JSON.stringify(withMore)).not.toMatch(/mapping\.yaml|not-a-token/);
+  });
+
   it("refuses a key too short or too odd to be a secret, and says what to do", () => {
     expect(() => loadDesktopEnv({ ...base, SLUIS_KEY: "short" })).toThrow(/SLUIS_KEY must be at least 32 letters, digits, - or _\. Leave it out/);
     expect(() => loadDesktopEnv({ ...base, SLUIS_KEY: `${"a".repeat(40)};path=/` })).toThrow(/SLUIS_KEY must be/);

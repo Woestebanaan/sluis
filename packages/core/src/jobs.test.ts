@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_JOB_SCHEDULES, isRunnableJob, JOB_KEYS, jobCrons, jobSchedulesOf, jobSchedulesSchema, RUNNABLE_JOBS, SYNC_EVERY_MINUTES } from "./jobs";
+import { DEFAULT_JOB_SCHEDULES, isRunnableJob, JOB_KEYS, jobCrons, jobSchedulesSchema, RUNNABLE_JOBS, SYNC_EVERY_MINUTES } from "./jobs";
 import { JOB_QUEUES } from "./sync";
 
 describe("jobCrons", () => {
@@ -31,12 +31,6 @@ describe("the schedules' shape", () => {
       expect(jobSchedulesSchema.safeParse({ ...DEFAULT_JOB_SCHEDULES, full: { on: true, at } }).success).toBe(false);
     }
     expect(jobSchedulesSchema.safeParse({ ...DEFAULT_JOB_SCHEDULES, poll: { on: true, everyMinutes: 7 } }).success).toBe(false);
-  });
-
-  it("keeps each stored part it can read, and the default for the rest", () => {
-    expect(jobSchedulesOf(undefined)).toEqual(DEFAULT_JOB_SCHEDULES);
-    expect(jobSchedulesOf("nonsense")).toEqual(DEFAULT_JOB_SCHEDULES);
-    expect(jobSchedulesOf({ full: { on: false, at: "01:00" }, notifyDaily: { on: true, at: "9:00" } })).toEqual({ ...DEFAULT_JOB_SCHEDULES, full: { on: false, at: "01:00" } });
   });
 });
 

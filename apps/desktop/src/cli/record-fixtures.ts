@@ -18,10 +18,10 @@ async function main(): Promise<boolean> {
     console.error("CONNECTORS_MODE is set to fixtures, so there's nothing real to record. Set CONNECTORS_MODE=live in .env.");
     return false;
   }
-  const { db, keys, close } = await openDataFolder();
+  const { db, keys, values, close } = await openDataFolder();
   let config;
   try {
-    config = liveConfig(await readToolAccess(db, keys, "read"), env);
+    config = liveConfig(await readToolAccess(db, keys, values, "read"), env);
   } finally {
     await close();
   }

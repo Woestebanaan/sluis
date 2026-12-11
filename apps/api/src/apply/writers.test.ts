@@ -1,36 +1,42 @@
 /**
- * The writers follow the settings page (writers.ts, writersFromSettings; PLAN.md milestones 24
- * and 26): which tools can be changed is what's connected there with a write token this process
- * can open, now and after each change. Nothing here calls a tool: a writer is only built.
+ * The writers follow the settings (writers.ts, writersFromSettings; PLAN.md milestones 24, 26
+ * and 28): which tools can be changed is what's connected there with a write token this process
+ * can open, taken from the secret the setting names, now and after each change. Nothing here
+ * calls a tool: a writer is only built.
  */
 import { randomBytes } from "node:crypto";
-import { adoMappingSchema } from "@planner/core";
-import { removeConnection, saveAdoConnection, saveAdoMapping, type Db, type SettingsKeys } from "@planner/db";
-import { createTestDb } from "@planner/db/test-support";
+import type { SettingId } from "@planner/core";
+import { removeNamedSecret, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writersFromSettings } from "./writers";
 
 const NOW = new Date("2026-12-04T09:00:00Z");
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
-const ado = { org: "example", projects: ["Phoenix"], readTokenExpiresAt: null, writeTokenExpiresAt: null };
-const mapping = { fields: adoMappingSchema.parse({ storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints" }) };
+const ado = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } satisfies Partial<Record<SettingId, unknown>>;
+const mapping = { "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.StoryPoints" } satisfies Partial<Record<SettingId, unknown>>;
 
 let db: Db;
 let close: () => Promise<void>;
 let said: string[];
+let settings: ReturnType<typeof testSettings>;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   said = [];
+  settings = testSettings();
 });
+
+/** A write token that opens nothing, saved as Settings › Secrets saves one: for changing unless said otherwise. */
+const saveToken = (name = "azure-devops.write", use: "read" | "write" = "write") => saveNamedSecret(db, keys, { name, use, value: "not-a-write-token" }, NOW);
 afterEach(async () => {
   await close();
 });
 
 const following = (options: { keys?: SettingsKeys; env?: Record<string, string> } = {}) =>
-  writersFromSettings({ db, keys: options.keys ?? keys, env: options.env ?? {}, say: (line) => void said.push(line) });
+  writersFromSettings({ db, keys: options.keys ?? keys, values: () => settings.values(), env: options.env ?? {}, say: (line) => void said.push(line) });
 
-describe("the writers follow the settings page", () => {
+describe("the writers follow the settings", () => {
   it("changes nothing while nothing is connected", async () => {
     const { writers, follow, sampleData } = following();
     await follow();
@@ -41,36 +47,63 @@ describe("the writers follow the settings page", () => {
 
   it("builds a tool's writer once it has a write token and a mapping, and drops it with the connection", async () => {
     const { writers, follow } = following();
-    await saveAdoConnection(db, keys, { ...ado, writeToken: "write-1" }, NOW);
+    settings.set(ado);
+    await saveToken();
     await follow();
     // A write token alone isn't enough: the writer needs the tool's fields.
     expect(writers["azure-devops"]).toBeUndefined();
     expect(said.join("\n")).toMatch(/Azure DevOps has a write token, but it can't be changed from here yet/);
 
-    await saveAdoMapping(db, mapping, NOW);
+    settings.set(mapping);
     await follow();
     expect(writers["azure-devops"]).toBeDefined();
     expect(writers.jira).toBeUndefined();
     expect(said.at(-1)).toBe("Changes go to: Azure DevOps.");
 
-    await removeConnection(db, "azure-devops", NOW);
+    // The organization's line taken out of the file: the tool isn't connected any more.
+    settings.set({ "azureDevOps.organization": undefined });
     await follow();
     expect(writers).toEqual({});
     expect(said.at(-1)).toBe("Changes go to: nowhere: no tool is connected with a write token.");
   });
 
+  it("takes the write token from the secret the setting names, and has none once that secret is gone", async () => {
+    const { writers, follow } = following();
+    settings.set({ ...ado, ...mapping, "azureDevOps.writeToken": "${secret:work.ado.write}" });
+    // The name the setting had to start with is saved too, and isn't the one that counts.
+    await saveToken("work.ado.write");
+    await follow();
+    expect(writers["azure-devops"]).toBeDefined();
+
+    await removeNamedSecret(db, "work.ado.write", NOW);
+    await saveToken("azure-devops.write");
+    await follow();
+    expect(writers).toEqual({});
+    expect(said.join("\n")).toMatch(/Azure DevOps has no write token, so its items are read-only here\. Save one in Settings, under Secrets, as work\.ado\.write, for changing/);
+  });
+
+  it("builds no writer from a secret saved for reading, which the jobs could open, and says what to do", async () => {
+    settings.set({ ...ado, ...mapping });
+    await saveToken("azure-devops.write", "read");
+    const { writers, follow } = following();
+    await follow();
+    expect(writers).toEqual({});
+    expect(said.join("\n")).toMatch(/Azure DevOps's write token is the secret azure-devops\.write, which is saved for reading, and it's needed for changing/);
+    expect(said.join("\n")).not.toContain("not-a-write-token");
+  });
+
   it("keeps the same object, so the applier that holds it follows too, and says where changes go only when that changed", async () => {
     const { writers, follow } = following();
-    await saveAdoConnection(db, keys, { ...ado, writeToken: "write-1" }, NOW);
-    await saveAdoMapping(db, mapping, NOW);
+    settings.set({ ...ado, ...mapping });
+    await saveToken();
     await Promise.all([follow(), follow(), follow()]);
     expect(writers["azure-devops"]).toBeDefined();
     expect(said).toEqual(["Changes go to: Azure DevOps."]);
   });
 
   it("builds no writer without the write tokens' key, and says the token can't be opened", async () => {
-    await saveAdoConnection(db, keys, { ...ado, writeToken: "write-1" }, NOW);
-    await saveAdoMapping(db, mapping, NOW);
+    settings.set({ ...ado, ...mapping });
+    await saveToken();
     // What the jobs are handed: the first key alone.
     const { writers, follow } = following({ keys: { settings: keys.settings! } });
     await follow();

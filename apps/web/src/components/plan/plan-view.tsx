@@ -848,7 +848,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
         )}
       </div>
 
-      <div ref={scroller} onScroll={onScroll} role="grid" aria-label="Planning" aria-rowcount={visible.length} className="relative min-h-[320px] min-w-0 flex-1 overflow-auto rounded-xl border bg-card" data-zoom={scale.zoom}>
+      <div ref={scroller} onScroll={onScroll} role="grid" aria-label="Planning" aria-rowcount={visible.length} className="relative min-h-48 min-w-0 flex-1 overflow-auto rounded-xl border bg-card" data-zoom={scale.zoom}>
         <div className="relative" style={{ width: LEFT_WIDTH + scale.width, height: headerHeight + rowsHeight }}>
           {/* The arrows: one drawing the size of the chart on screen, moved along with the scroll. */}
           <div className="pointer-events-none sticky top-0 left-0 z-[15] h-0 w-0">

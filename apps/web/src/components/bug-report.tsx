@@ -1,16 +1,21 @@
 /**
  * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's small bug beside Sync
- * now, and the dialog it opens. The dialog takes a screenshot of the page as it was
- * (lib/screenshot.ts) and asks what happened; Open GitHub issue form opens sluis's new-issue
- * form in my browser with the report filled in (lib/bug-report.ts; in the app's own window the
- * shell hands the link to my browser, main.rs's for_my_browser) and copies the screenshot to
- * paste into it. sluis sends nothing itself and holds no GitHub token. Closing the dialog keeps
- * what I wrote and the screenshot for next time; Discard, or a report that went out whole,
- * starts a new one.
+ * now, and the dialog it opens, also from the command menu's Report a bug (`startBugReport`).
+ * A click takes a screenshot of the window first, before the dialog opens (lib/screenshot.ts: in
+ * the app's own window the window as the system shows it, from the shell), and Retake closes the
+ * dialog while it takes another. In the dialog I say what happened, and a drag on the screenshot,
+ * where it shows, hides a part under a black box or marks the problem with a red frame
+ * (screenshot-editor.tsx). Open GitHub issue form opens sluis's new-issue form in my
+ * browser with the report filled in (lib/bug-report.ts; in the app's own window the shell hands
+ * the link to my browser, main.rs's for_my_browser) and copies the screenshot, boxes burnt in,
+ * to paste into it. sluis sends nothing itself and holds no GitHub token. Closing the dialog
+ * keeps what I wrote, the screenshot and its boxes for next time; Discard, or a report that went
+ * out whole, starts a new one.
  */
 import { useLocation } from "@tanstack/react-router";
-import { Bug, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Bug, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { ScreenshotEditor } from "@/components/screenshot-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,51 +25,80 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EMPTY_REPORT, issueAddress, reportText, technicalDetails, type BugReportFields } from "@/lib/bug-report";
 import { errorMessage } from "@/lib/format";
-import { isMac } from "@/lib/keys";
+import { isMac, isTyping } from "@/lib/keys";
 import { useMeta } from "@/lib/queries";
 import { recentErrors } from "@/lib/recent-errors";
-import { copyImage, copyText, takeScreenshot } from "@/lib/screenshot";
+import { copyImage, copyText, takeScreenshot, withBoxes, type Screenshot as Taken } from "@/lib/screenshot";
+import type { Box } from "@/lib/screenshot-boxes";
 import { titleBar } from "@/lib/title-bar";
 
-/** The report's screenshot: none asked for yet in a new report, being taken, taken, failed, or removed. */
+/** The report's screenshot: none asked for yet in a new report, being taken, taken (with the boxes drawn on it), failed, or removed. */
 type Shot =
   | { state: "new" }
   | { state: "taking" }
-  | { state: "taken"; image: Blob; url: string }
+  | ({ state: "taken"; url: string; boxes: Box[] } & Taken)
   | { state: "failed"; reason: string }
   | { state: "removed" };
+
+type TakenShot = Extract<Shot, { state: "taken" }>;
+
+/** The top bar's bug, listening for the command menu. */
+const listeners = new Set<() => void>();
+
+/** Starts a bug report as the top bar's bug does, a screenshot of the window first: the command menu's Report a bug. */
+export const startBugReport = (): void => {
+  for (const listener of listeners) listener();
+};
 
 /** The top bar's bug and the report it opens, kept while the dialog is closed. */
 export function BugReport() {
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState<BugReportFields>(EMPTY_REPORT);
   const [shot, setShot] = useState<Shot>({ state: "new" });
-  // Only the newest screenshot asked for counts: a Retake while one is under way wins.
+  // Only the newest screenshot asked for counts: a Discard while one is under way wins.
   const asked = useRef(0);
 
-  // A screenshot's image is let go once another takes its place, and when the bar goes.
+  // A screenshot's image is let go once another takes its place, and when the bar goes; not when only its boxes change.
+  const url = shot.state === "taken" ? shot.url : undefined;
   useEffect(() => () => {
-    if (shot.state === "taken") URL.revokeObjectURL(shot.url);
-  }, [shot]);
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
 
-  const take = () => {
+  /** Takes a screenshot of the window as it shows now; the dialog isn't open while it does. */
+  const take = async () => {
     const mine = ++asked.current;
     setShot({ state: "taking" });
-    takeScreenshot().then(
-      (image) => {
-        if (mine === asked.current) setShot({ state: "taken", image, url: URL.createObjectURL(image) });
-      },
-      (error: unknown) => {
-        if (mine === asked.current) setShot({ state: "failed", reason: errorMessage(error, "The page couldn't be drawn.") });
-      },
-    );
+    try {
+      const taken = await takeScreenshot();
+      if (mine === asked.current) setShot({ state: "taken", ...taken, url: URL.createObjectURL(taken.image), boxes: [] });
+    } catch (error) {
+      if (mine === asked.current) setShot({ state: "failed", reason: errorMessage(error, "The window couldn't be drawn.") });
+    }
   };
 
-  const openReport = () => {
-    // A new report starts with the page as it is, under the dialog that's opening; a kept one keeps its own.
-    if (shot.state === "new") take();
+  const openReport = async () => {
+    if (shot.state === "taking") return;
+    // A new report starts with the window as it is, before the dialog covers it; a kept one keeps its own.
+    if (shot.state === "new") await take();
     setOpen(true);
   };
+
+  /** Retake: the dialog steps aside while the window is taken again, then comes back. */
+  const retake = async () => {
+    setOpen(false);
+    await take();
+    setOpen(true);
+  };
+
+  // The command menu's Report a bug, with the report as it is when it's asked.
+  const fromMenu = useEffectEvent(() => void openReport());
+  useEffect(() => {
+    const listener = () => fromMenu();
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
 
   const discard = () => {
     asked.current++;
@@ -73,11 +107,17 @@ export function BugReport() {
     setOpen(false);
   };
 
+  const taking = shot.state === "taking";
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6" onClick={openReport} aria-label="Report a bug">
+          {/*
+           * While it takes the screenshot it looks the same, since it's in the screenshot, and only
+           * the pointer says so. aria-disabled, not disabled: a click then doesn't fall through to
+           * the title bar's drag region (as in top-bar.tsx).
+           */}
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6 aria-busy:cursor-progress" onClick={() => void openReport()} aria-label="Report a bug" aria-busy={(taking && !open) || undefined} aria-disabled={(taking && !open) || undefined}>
             <Bug className="size-4 title-bar:size-3.5" />
           </Button>
         </TooltipTrigger>
@@ -86,7 +126,17 @@ export function BugReport() {
         </TooltipContent>
       </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>
-        {open && <BugReportDialog fields={fields} setFields={setFields} shot={shot} take={take} remove={() => setShot({ state: "removed" })} discard={discard} />}
+        {open && (
+          <BugReportDialog
+            fields={fields}
+            setFields={setFields}
+            shot={shot}
+            take={() => void retake()}
+            remove={() => setShot({ state: "removed" })}
+            setBoxes={(boxes) => setShot((current) => (current.state === "taken" ? { ...current, boxes } : current))}
+            discard={discard}
+          />
+        )}
       </Dialog>
     </>
   );
@@ -96,13 +146,18 @@ interface DialogProps {
   fields: BugReportFields;
   setFields: (change: (fields: BugReportFields) => BugReportFields) => void;
   shot: Shot;
+  /** Takes the screenshot again, with the dialog out of the way. */
   take: () => void;
   remove: () => void;
+  setBoxes: (boxes: Box[]) => void;
   /** Empties the report and closes it: Discard, and the form opened with the whole report and the screenshot copied, when it's GitHub's. */
   discard: () => void;
 }
 
-function BugReportDialog({ fields, setFields, shot, take, remove, discard }: DialogProps) {
+/** The screenshot as it leaves the window: the boxes burnt in. A promise, which the clipboard waits for inside the click. */
+const finalImage = (shot: TakenShot) => withBoxes(shot.image, shot.boxes);
+
+function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, discard }: DialogProps) {
   const { data: meta } = useMeta();
   const page = useLocation({ select: (location) => location.pathname });
   const happenedRef = useRef<HTMLTextAreaElement>(null);
@@ -129,9 +184,9 @@ function BugReportDialog({ fields, setFields, shot, take, remove, discard }: Dia
     setFields((current) => ({ ...current, [name]: value }));
   };
 
-  const copyScreenshot = async (image: Blob) => {
+  const copyScreenshot = async (shot: TakenShot) => {
     try {
-      await copyImage(image);
+      await copyImage(finalImage(shot));
       setSaid({ text: "The screenshot is copied: paste it into GitHub's form.", problem: false });
     } catch (error) {
       setSaid({ text: `The screenshot wasn't copied: ${errorMessage(error)}`, problem: true });
@@ -151,7 +206,7 @@ function BugReportDialog({ fields, setFields, shot, take, remove, discard }: Dia
   const opened = async () => {
     if (taken) {
       try {
-        await copyImage(taken.image);
+        await copyImage(finalImage(taken));
       } catch (error) {
         setSaid({ text: `GitHub's form is open in your browser, but the screenshot wasn't copied: ${errorMessage(error)} Try Copy screenshot, then paste it into the form.`, problem: true });
         return;
@@ -181,48 +236,55 @@ function BugReportDialog({ fields, setFields, shot, take, remove, discard }: Dia
           event.preventDefault();
           linkRef.current?.click();
         }
+        // Undo takes the last box away, while no field has the focus: in a field it's the field's own.
+        if (event.key.toLowerCase() === "z" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !isTyping(event.target) && taken && taken.boxes.length > 0) {
+          event.preventDefault();
+          setBoxes(taken.boxes.slice(0, -1));
+        }
       }}
     >
-      <DialogHeader className="border-b p-6 pb-4">
+      <DialogHeader className="gap-1.5 border-b px-5 py-4">
         <DialogTitle className="flex items-center gap-2">
-          <Bug className="size-5" aria-hidden />
+          <Bug className="size-4" aria-hidden />
           Report a bug
         </DialogTitle>
-        <DialogDescription>
-          A report goes to sluis's issues on GitHub, where anyone can read it; sending one takes a GitHub account. sluis sends nothing itself: Open GitHub issue form opens the form in your browser with this report filled in, and copies the screenshot to paste into it. Offline, or GitHub doesn't open? Copy report keeps the text to send later.
+        <DialogDescription className="text-xs">
+          Reports go to sluis's issues on GitHub, where anyone can read them, and sending one takes a GitHub account. sluis sends nothing itself: Open GitHub issue form opens the form in your browser with this report filled in, and copies the screenshot to paste there. Copy report keeps the text to send later.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="flex min-h-0 flex-col gap-5 overflow-y-auto p-6">
-        <div className="flex flex-col gap-2">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="bug-summary">Summary</Label>
           <Input id="bug-summary" value={fields.summary} onChange={set("summary")} placeholder="A short title for the problem (optional)" autoComplete="off" />
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="bug-happened">What happened?</Label>
-          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-24" aria-describedby="bug-shortcut" />
+          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-20" aria-describedby="bug-shortcut" />
           <p id="bug-shortcut" className="text-xs text-muted-foreground">
             {shortcut} opens GitHub's issue form.
           </p>
         </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="bug-steps">Steps to reproduce (optional)</Label>
-          <Textarea id="bug-steps" value={fields.steps} onChange={set("steps")} placeholder="What did you do just before the problem? A short list is enough." />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="bug-expected">Expected result (optional)</Label>
-          <Textarea id="bug-expected" value={fields.expected} onChange={set("expected")} placeholder="What did you expect to see?" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="bug-steps">Steps to reproduce (optional)</Label>
+            <Textarea id="bug-steps" value={fields.steps} onChange={set("steps")} placeholder="What did you do just before? A short list is enough." />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="bug-expected">Expected result (optional)</Label>
+            <Textarea id="bug-expected" value={fields.expected} onChange={set("expected")} placeholder="What did you expect to see?" />
+          </div>
         </div>
 
-        <section aria-labelledby="bug-screenshot" className="flex flex-col gap-2">
+        <section aria-labelledby="bug-screenshot" className="flex flex-col gap-1.5">
           <h3 id="bug-screenshot" className="text-sm leading-none font-medium">
             Screenshot (optional)
           </h3>
-          <Screenshot shot={shot} take={take} remove={remove} copy={(image) => void copyScreenshot(image)} />
+          <Screenshot shot={shot} take={take} remove={remove} setBoxes={setBoxes} copy={(taken) => void copyScreenshot(taken)} />
         </section>
 
         <details className="group rounded-md border">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
             Technical details
           </summary>
@@ -235,21 +297,21 @@ function BugReportDialog({ fields, setFields, shot, take, remove, discard }: Dia
         </details>
       </div>
 
-      <div className="flex flex-col gap-2 border-t p-4">
+      <div className="flex flex-col gap-2 border-t px-5 py-3">
         {said && (
-          <p role={said.problem ? "alert" : "status"} className={said.problem ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+          <p role={said.problem ? "alert" : "status"} className={said.problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
             {said.text}
           </p>
         )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-          <Button variant="ghost" onClick={discard} title="Empty the report and close it">
+          <Button variant="ghost" size="sm" onClick={discard} title="Empty the report and close it">
             Discard
           </Button>
           <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row">
-            <Button variant="outline" onClick={() => void copyReport()}>
+            <Button variant="outline" size="sm" onClick={() => void copyReport()}>
               Copy report
             </Button>
-            <Button asChild>
+            <Button asChild size="sm">
               <a ref={linkRef} href={address.url} target="_blank" rel="noreferrer noopener" onClick={() => void opened()}>
                 Open GitHub issue form
                 <ExternalLink aria-hidden />
@@ -262,47 +324,71 @@ function BugReportDialog({ fields, setFields, shot, take, remove, discard }: Dia
   );
 }
 
+/** A small button with only an icon, named for a screen reader and in its tooltip. */
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={onClick} aria-label={label}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 interface ScreenshotProps {
   shot: Shot;
   take: () => void;
   remove: () => void;
-  copy: (image: Blob) => void;
+  setBoxes: (boxes: Box[]) => void;
+  copy: (shot: TakenShot) => void;
 }
 
-function Screenshot({ shot, take, remove, copy }: ScreenshotProps) {
+function Screenshot({ shot, take, remove, setBoxes, copy }: ScreenshotProps) {
   if (shot.state === "new" || shot.state === "taking") {
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
-        Taking a screenshot of the page…
+      <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+        Taking a screenshot of the window…
       </p>
     );
   }
   if (shot.state === "failed" || shot.state === "removed") {
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-sm text-muted-foreground">{shot.state === "failed" ? `The screenshot didn't work: ${shot.reason}` : "No screenshot: the report goes without one."}</p>
-        <Button variant="outline" size="sm" onClick={take}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-muted-foreground">{shot.state === "failed" ? `The screenshot didn't work: ${shot.reason}` : "No screenshot: the report goes without one."}</p>
+        <Button variant="outline" size="xs" onClick={take}>
           {shot.state === "failed" ? "Try again" : "Take screenshot"}
         </Button>
       </div>
     );
   }
   return (
-    <div className="flex flex-col items-start gap-2">
-      <img src={shot.url} alt="The page as it was when the report started" className="max-h-80 max-w-full rounded-md border object-contain" />
-      <p className="text-sm text-muted-foreground">It shows the page as it was, your work items included, and stays here until you copy it. Reports are public: attach it only if all of it can be shared.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={take}>
-          Retake screenshot
-        </Button>
-        <Button variant="outline" size="sm" onClick={remove}>
-          Remove screenshot
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => copy(shot.image)}>
-          Copy screenshot
-        </Button>
-      </div>
-    </div>
+    <>
+      <ScreenshotEditor
+        url={shot.url}
+        image={shot}
+        alt="The window as it was when the report started"
+        boxes={shot.boxes}
+        onBoxes={setBoxes}
+        actions={
+          <>
+            <IconButton label="Retake screenshot" onClick={take}>
+              <RefreshCw />
+            </IconButton>
+            <IconButton label="Copy screenshot" onClick={() => copy(shot)}>
+              <Copy />
+            </IconButton>
+            <IconButton label="Remove screenshot" onClick={remove}>
+              <Trash2 />
+            </IconButton>
+          </>
+        }
+      />
+      <p className="text-xs text-muted-foreground">Drag over it to hide a part in black, or to mark the problem in red; {isMac() ? "⌘Z" : "Ctrl+Z"} takes the last one away. It shows your work items, and stays on this computer until you copy it. Reports are public: hide what can't be shared.</p>
+      {shot.drawn && <p className="text-xs text-muted-foreground">{shot.drawn}</p>}
+    </>
   );
 }

@@ -12,6 +12,7 @@
     "@planner/connectors": "workspace:*",
     "@planner/core": "workspace:*",
     "@planner/db": "workspace:*",
+    "@planner/settings": "workspace:*",
     "@planner/telemetry": "workspace:*",
     "hono": "catalog:",
     "pg-boss": "catalog:",

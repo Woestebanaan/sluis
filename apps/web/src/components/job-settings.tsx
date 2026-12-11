@@ -1,16 +1,19 @@
 /**
- * The worker's jobs on the settings page (PLAN.md section 12): each with its icon
- * (job-icon.tsx), what it does, when it runs, whether it runs now or waits, how its last run went
- * and when it runs next, and Run now for the ones I can start. The three on a clock can be changed
- * and saved: how often the sync reads what changed, and the times of the nightly full sync and the
- * daily check, in the time zone the worker uses. Every job only reads from the tools.
+ * The worker's jobs on the settings page (PLAN.md section 12, and milestone 28): each with its
+ * icon (job-icon.tsx), what it does, when it runs, whether it runs now or waits, how its last
+ * run went and when it runs next, and Run now for the ones I can start. When the three on a
+ * clock run is changed in place: how often the sync reads what changed, and the times of the
+ * nightly full sync and the daily check, in the time zone the worker uses. Each of those is a
+ * setting (sync.changes.*, sync.full.*, dailyCheck.*), saved by itself as it's changed. Every
+ * job only reads from the tools.
  */
-import { SYNC_EVERY_MINUTES, isRunnableJob, type JobKey, type JobSchedules, type JobStatus, type JobsOverview, type ScheduledJob, type SyncEveryMinutes } from "@planner/core";
+import { SYNC_EVERY_MINUTES, isRunnableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Play } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { JobIcon } from "@/components/job-icon";
 import { Problem } from "@/components/item-actions";
+import { draftKeys, useDraftText, useSettingMark } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,8 +23,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { dateTime, dayKey, errorMessage, timeAgo, timeOfDay } from "@/lib/format";
-import { JOB_TRIGGERS, JOB_WORDS, scheduleWords } from "@/lib/jobs";
-import { queryKeys, useJobs } from "@/lib/queries";
+import { JOB_TRIGGERS, JOB_WORDS } from "@/lib/jobs";
+import { queryKeys, useChangeSettings, useJobs, useSetting } from "@/lib/queries";
+import { CHOICE_LABELS } from "@/lib/setting-rows";
 
 const AFTER_A_SYNC: JobKey[] = ["placements", "reconcile", "embeddings"];
 const WHEN_ASKED: JobKey[] = ["scanItem", "notify"];
@@ -143,105 +147,108 @@ function JobRow({ job, status, now, schedule, runnable, blocked }: { job: JobKey
   );
 }
 
-/** A switch and what goes with it: how often, or at what time. */
-function ScheduleControls({ job, schedules, onChange, timeZone }: { job: ScheduledJob; schedules: JobSchedules; onChange: (next: JobSchedules) => void; timeZone: string }) {
+/** The settings that say when each job on a clock runs: whether it does at all, and how often or at what time. */
+const SCHEDULE_SETTINGS = {
+  poll: { on: "sync.changes.enabled", when: "sync.changes.everyMinutes" },
+  full: { on: "sync.full.enabled", when: "sync.full.at" },
+  notifyDaily: { on: "dailyCheck.enabled", when: "dailyCheck.at" },
+} as const satisfies Record<ScheduledJob, { on: SettingId; when: SettingId }>;
+
+const EVERY_MINUTES = CHOICE_LABELS["sync.changes.everyMinutes"];
+
+/**
+ * A switch and what goes with it: how often, or at what time. Each is a setting, changed in
+ * place and saved by itself: the switch and the choice at once, the time when I leave its field
+ * or press Enter. The job queue gets the new times as what follows the change.
+ */
+function ScheduleControls({ job, timeZone }: { job: ScheduledJob; timeZone: string }) {
   const id = useId();
-  const part = schedules[job];
+  const ids = SCHEDULE_SETTINGS[job];
+  const on = useSetting(ids.on);
+  const when = useSetting(ids.when);
+  const change = useChangeSettings();
+  const onMark = useSettingMark<HTMLSpanElement>(ids.on);
+  const whenMark = useSettingMark<HTMLSpanElement>(ids.when);
   const label = job === "poll" ? "Sync changes" : JOB_WORDS[job].name;
+  // What's being saved shows at once; a change that's refused goes back to what's saved, and says why.
+  const sending = change.isPending ? change.variables.set : undefined;
+  const sent = <T,>(setting: SettingId, saved: T): T => (sending && Object.hasOwn(sending, setting) ? (sending[setting] as T) : saved);
+  const isOn = sent(ids.on, on.value);
+  const at = useDraftText(typeof when.value === "string" ? when.value : "");
+  const saveTime = () => {
+    if (!at.dirty) return;
+    if (!/^\d\d:\d\d$/.test(at.text) || at.text === when.value) at.settle(typeof when.value === "string" ? when.value : "");
+    else change.mutate({ set: { [ids.when]: at.text } }, { onSuccess: (view) => at.settle(String(view.values[ids.when])) });
+  };
+  const mark = "rounded-md outline-offset-4 data-[marked=true]:outline-2 data-[marked=true]:outline-ring";
+
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-      <span className="flex items-center gap-2">
-        <Switch id={`${id}-on`} checked={part.on} onCheckedChange={(on) => onChange({ ...schedules, [job]: { ...part, on } })} aria-label={`${label} on a schedule`} />
-        <label htmlFor={`${id}-on`} className="text-xs text-muted-foreground">
-          {part.on ? "On" : "Off"}
-        </label>
-      </span>
-      {job === "poll" ? (
-        <Select
-          value={String(schedules.poll.everyMinutes)}
-          disabled={!schedules.poll.on}
-          onValueChange={(value) => onChange({ ...schedules, poll: { ...schedules.poll, everyMinutes: Number(value) as SyncEveryMinutes } })}
-        >
-          <SelectTrigger size="sm" className="w-44" aria-label="How often the sync reads what changed">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SYNC_EVERY_MINUTES.map((minutes) => (
-              <SelectItem key={minutes} value={String(minutes)}>
-                {scheduleWords("poll", { ...schedules, poll: { on: true, everyMinutes: minutes } })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <span className="flex items-center gap-2">
-          <label htmlFor={`${id}-at`} className="text-xs text-muted-foreground">
-            {job === "full" ? "Every night at" : "Every day at"}
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <span ref={onMark.ref} data-setting={ids.on} data-marked={onMark.marked} className={`flex items-center gap-2 ${mark}`}>
+          <Switch id={`${id}-on`} checked={isOn} onCheckedChange={(next) => change.mutate({ set: { [ids.on]: next } })} aria-label={`${label} on a schedule`} />
+          <label htmlFor={`${id}-on`} className="text-xs text-muted-foreground">
+            {isOn ? "On" : "Off"}
           </label>
-          <Input
-            id={`${id}-at`}
-            type="time"
-            required
-            className="h-8 w-32"
-            disabled={!schedules[job].on}
-            value={schedules[job].at}
-            onChange={(event) => {
-              if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ ...schedules, [job]: { ...schedules[job], at: event.target.value } });
-            }}
-          />
-          <span className="text-xs text-muted-foreground">{timeZone}</span>
         </span>
-      )}
+        <span ref={whenMark.ref} data-setting={ids.when} data-marked={whenMark.marked} className={`flex items-center gap-2 ${mark}`}>
+          {job === "poll" ? (
+            <Select value={String(sent(ids.when, when.value))} disabled={!isOn} onValueChange={(value) => change.mutate({ set: { [ids.when]: Number(value) } })}>
+              <SelectTrigger size="sm" className="w-44" aria-label="How often the sync reads what changed">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SYNC_EVERY_MINUTES.map((minutes) => (
+                  <SelectItem key={minutes} value={String(minutes)}>
+                    {EVERY_MINUTES[String(minutes)]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <>
+              <label htmlFor={`${id}-at`} className="text-xs text-muted-foreground">
+                {job === "full" ? "Every night at" : "Every day at"}
+              </label>
+              <Input
+                id={`${id}-at`}
+                type="time"
+                required
+                className="h-8 w-32"
+                disabled={!isOn}
+                value={at.text}
+                onChange={(event) => {
+                  if (!at.dirty) change.reset();
+                  at.type(event.target.value);
+                }}
+                onBlur={saveTime}
+                onKeyDown={draftKeys(saveTime, () => at.settle(typeof when.value === "string" ? when.value : ""))}
+              />
+              <span className="text-xs text-muted-foreground">{timeZone}</span>
+            </>
+          )}
+        </span>
+        {change.isSuccess && (
+          <span role="status" className="text-xs text-muted-foreground">
+            Saved.
+          </span>
+        )}
+      </div>
+      {change.isError && <Problem text={errorMessage(change.error)} />}
     </div>
   );
 }
 
-const sameSchedules = (a: JobSchedules, b: JobSchedules) => JSON.stringify(a) === JSON.stringify(b);
-
 function Scheduled({ overview, now }: { overview: JobsOverview; now: number }) {
-  const client = useQueryClient();
-  const [draft, setDraft] = useState(overview.schedules);
-  const changed = !sameSchedules(draft, overview.schedules);
-  const save = useMutation({
-    mutationFn: api.saveJobSchedules,
-    onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.jobs }),
-  });
-  // Saved elsewhere, or saved here and read back: the form follows, unless I'm changing it.
-  const [seen, setSeen] = useState(overview.schedules);
-  if (!sameSchedules(seen, overview.schedules)) {
-    setSeen(overview.schedules);
-    if (!changed || save.isSuccess) setDraft(overview.schedules);
-  }
   const status = (job: JobKey) => overview.jobs.find((entry) => entry.key === job);
-
   return (
     <section aria-label="On a schedule" className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">On a schedule</h3>
       <ItemGroup role="list" className="gap-2">
         {(["poll", "full", "notifyDaily"] as const).map((job) => (
-          <JobRow
-            key={job}
-            job={job}
-            status={status(job)}
-            now={now}
-            runnable
-            blocked={overview.connected ? undefined : NOT_CONNECTED}
-            schedule={<ScheduleControls job={job} schedules={draft} onChange={setDraft} timeZone={overview.timeZone} />}
-          />
+          <JobRow key={job} job={job} status={status(job)} now={now} runnable blocked={overview.connected ? undefined : NOT_CONNECTED} schedule={<ScheduleControls job={job} timeZone={overview.timeZone} />} />
         ))}
       </ItemGroup>
-      {(changed || save.isError) && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {save.isError && <Problem text={errorMessage(save.error)} />}
-          {changed && <span className="mr-auto text-xs text-muted-foreground">Not saved yet. The worker starts the jobs at the new times once you save.</span>}
-          <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => setDraft(overview.schedules)}>
-            Cancel
-          </Button>
-          <Button size="sm" disabled={!changed || save.isPending} onClick={() => save.mutate(draft)}>
-            {save.isPending ? "Saving…" : "Save schedule"}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
