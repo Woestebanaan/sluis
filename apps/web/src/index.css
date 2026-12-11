@@ -223,3 +223,11 @@
   user-select: none;
   cursor: default;
 }
+
+/*
+ * While the bug report's screenshot is taken (lib/screenshot.ts sets it, for two frames and the
+ * shot): no tooltip, such as the bug button's own, in it.
+ */
+:root[data-screenshot] [data-slot="tooltip-content"] {
+  display: none;
+}

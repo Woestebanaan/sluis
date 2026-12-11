@@ -1353,11 +1353,20 @@ own".
 Asked for on 2026-12-11 ("can you add in the titlebar a tiny bug button next to the sync button
 it should start a bugreport dialog similar to this dialog (screenshot functionality)", with
 another app's dialog as the example). The bug sits just before Sync now in the top bar, in the
-window's title bar and in a browser (`components/bug-report.tsx`). Its dialog takes a screenshot
-of the page as it was when it opened, without the dialog (`lib/screenshot.ts`, drawn by the page
-itself with modern-screenshot, so no permission to record the screen and nothing in the shell),
-and asks for a summary, what happened, the steps and the expected result; the last two may stay
-empty. Below that the screenshot, with Retake, Remove and Copy screenshot, and the technical
+window's title bar and in a browser (`components/bug-report.tsx`). A click takes a screenshot of
+the window first and then opens the dialog, so the dialog isn't in it, nor a tooltip
+(`lib/screenshot.ts`, `data-screenshot` in `index.css`). In the app's own window it is the
+window's own pixels, what I see, from the web view itself: the shell's `screenshot` command
+(`apps/desktop/shell/src-tauri/src/screenshot.rs`: WebKit's snapshot of the WKWebView on a Mac,
+WebView2's CapturePreview on Windows, WebKitGTK's snapshot on Linux), which hands the PNG back only
+to the page. Nothing records the screen, so the system asks no permission, and on a Mac the
+window's own three buttons, which are the system's, aren't in it. In a browser, which has no
+shell, or when the shell's fails, the page draws itself with modern-screenshot instead: close, but
+not the same pixels, and the dialog says so. (Asked for on 2026-12-11, after 0.58.0 drew it in
+the page every time: "The screenshot is not a 1:1 copy of what I see. This is problematic to
+report UI problems.") The dialog asks for a summary, what happened, the steps and the expected
+result; the last two may stay empty. Below that the screenshot, with Hide or mark parts…, Retake
+(the dialog steps aside while it's taken again), Remove and Copy screenshot, and the technical
 details, folded: the version, commit and build, the window (the app's own on which system, or a
 browser), the engine, the size, the page's path without its filters, the time zone, how many
 projects each tool reads and whether it has a write token, AI and duplicate detection, the last
@@ -1365,12 +1374,24 @@ sync, the sync's last errors, and the last five errors this window met (requests
 or didn't answer, and what the page threw; `lib/recent-errors.ts`, in memory only). No project,
 person or item is named in them.
 
+**Hide or mark parts…** (asked for on 2026-12-11: "an option to draw rectangular boxes to remove
+sensitive information", and "a rectangle to highlight the bug") opens the screenshot as large as
+the window (`components/screenshot-editor.tsx`). A drag draws a box: **Hide**, the first choice,
+a black box over what mustn't be shared, or **Mark**, a red frame around the problem. Undo (or
+Ctrl/⌘+Z) takes the last one away, and Remove all boxes the lot. The boxes are kept in the image's
+own pixels (`lib/screenshot-boxes.ts`), shown over the screenshot in the editor and in the report,
+and burnt into the PNG only when it's copied (`withBoxes` in `lib/screenshot.ts`): every Hide filled
+black first, then every Mark's frame, so the pixels under a Hide are gone from what leaves the
+window, and a frame drawn around a hidden part still shows. A retake starts without boxes.
+
 sluis sends nothing itself and holds no GitHub token. **Open GitHub issue form** (or Ctrl/⌘+Enter)
 opens sluis's new-issue form on GitHub in my browser, a link the shell hands out as any other, with
 the title (the summary, or else the first line of what happened) and the body in its address
 (`lib/bug-report.ts`; only those two: GitHub answers 404 to a parameter such as `labels` from
-someone who may not use it, `docs/notes/bug-reports.md`), and copies the screenshot, with a note
-in the body where to paste it. Then the report is GitHub's: the dialog closes and the next one
+someone who may not use it, `docs/notes/bug-reports.md`), and copies the screenshot, boxes burnt
+in, with a note in the body where to paste it. It can't go into the form by itself: an address
+carries only text, and GitHub has no way for another program to attach an image to an issue
+(`docs/notes/bug-reports.md`). Then the report is GitHub's: the dialog closes and the next one
 starts empty. When the screenshot couldn't be copied, or the body was too long for the address and
 was cut, the dialog stays open and says what to do. **Copy report** puts the whole report on the
 clipboard as text, to send later. Closing the dialog keeps what's written and the screenshot until

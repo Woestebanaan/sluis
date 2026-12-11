@@ -1,7 +1,8 @@
 # Bug reports: GitHub's new-issue form, and the screenshot
 
 What Report a bug (`apps/web/src/components/bug-report.tsx`, `lib/bug-report.ts`,
-`lib/screenshot.ts`; `PLAN.md` section 15, "Reporting a bug") leans on, checked on 2026-12-11.
+`lib/screenshot.ts`, `components/screenshot-editor.tsx`; the shell's `screenshot.rs`; `PLAN.md`
+section 15, "Reporting a bug") leans on, checked on 2026-12-11.
 
 ## The new-issue form from an address
 
@@ -23,14 +24,64 @@ Source: GitHub's docs, "Creating an issue from a URL query",
 - Nothing in the address can attach an image. The screenshot goes on the clipboard when the form
   opens, and the body says where to paste it, in an HTML comment GitHub doesn't show.
 
-## The screenshot
+## Putting the screenshot in the issue without pasting it
 
-Drawn by the page itself with modern-screenshot 4.7.0 (MIT, no dependencies): it clones the page
-with each element's computed style into an SVG `foreignObject` and draws that on a canvas. No
-system API is asked, so no "Screen Recording" permission on a Mac, no code in the shell, and it is
-the same in a browser. The dialog's own overlay and content and Radix's popups (the bug's
-tooltip) are left out by `filter`. Two options it needs, both found on 2026-12-11 before 0.58.0
-went out, with a list scrolled before the dialog opened:
+Asked on 2026-12-11. Not for whoever reports, so the report keeps the clipboard.
+
+- An image in an issue is a link to a file GitHub keeps, and the only documented ways to put one
+  there are the web form's own upload and, since 2026-09-01, GitHub's CLI: `gh issue create
+  --attach PATH#ALT-TEXT` (gh 2.99.0; PNG, JPEG, GIF and video, 10 MB for an image). Changelog:
+  <https://github.blog/changelog/2026-09-01-github-cli-media-in-issues-pull-requests-and-comments>;
+  docs: <https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli>.
+- **That needs push access to the repository.** The changelog: "Write access to the repository you
+  are attaching to is required for image uploading"; the docs: "You need push access to the
+  repository to attach files." Anyone else who reports a bug in sluis has none.
+- Neither names a REST or GraphQL endpoint for it: what gh calls isn't a documented API for other
+  programs, and a search found none (only third-party tools, which upload a release asset or use
+  the web's session).
+- So it would take, for sluis's owner alone: sluis holding a GitHub token of its own and creating
+  the issue itself, through an upload that isn't documented, or running a signed-in `gh`, which the
+  Mac App Store's sandbox doesn't let it start. Either way sluis would write to GitHub itself, where
+  now it sends nothing. The rest would still paste.
+- A `data:` image in the body isn't one: GitHub doesn't show those, and it wouldn't fit in the
+  address.
+
+## The screenshot in the app's window: the web view's own
+
+Since 0.58.0's drawing wasn't what I saw ("The screenshot is not a 1:1 copy of what I see"), the
+app's window asks its shell, which asks the web view for a snapshot of what it shows
+(`apps/desktop/shell/src-tauri/src/screenshot.rs`, the command `screenshot`). Each system's web
+view has one, and none records the screen, so the system asks no permission:
+
+- **Mac, WKWebView**: `takeSnapshotWithConfiguration:completionHandler:`, with
+  `afterScreenUpdates` on, so what the page just changed (the tooltip hidden) is drawn first.
+  <https://developer.apple.com/documentation/webkit/wkwebview/takesnapshot(with:completionhandler:)>.
+  It hands an `NSImage`, made a PNG through its TIFF and an `NSBitmapImageRep`. The window's three
+  buttons are the system's, over the web view, and aren't in it.
+- **Windows, WebView2**: `ICoreWebView2::CapturePreview` with
+  `COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG`, into a stream in memory (`SHCreateMemStream`).
+  <https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview>.
+- **Linux, WebKitGTK**: `webkit_web_view_get_snapshot` of the visible region, a cairo surface
+  written as a PNG by cairo.
+  <https://webkitgtk.org/reference/webkit2gtk/stable/method.WebView.get_snapshot.html>.
+
+The PNG goes back only to the page that asked, as bytes (Tauri's `ipc::Response`, an
+`ArrayBuffer` in the page): <https://docs.rs/tauri/2.12.7/tauri/ipc/struct.Response.html>. The
+crates are the ones wry already uses at the same versions (objc2's, webview2-com and windows,
+webkit2gtk and cairo-rs), so Cargo.lock gained no package.
+
+Checked on 2026-12-11: the Mac's code builds and passes clippy with the shell; Windows' and Linux's
+were compiled on the Mac, on their own with the same crates, for x86_64-pc-windows-msvc and
+x86_64-unknown-linux-gnu (the shell's own build needs Windows' resource compiler and the system's
+GTK, which the CI builds have). Not seen yet: an image from each, in its window.
+
+## The screenshot in a browser: the page draws itself
+
+In a browser, which has no shell, or when the shell's fails, the page draws itself with
+modern-screenshot 4.7.0 (MIT, no dependencies): it clones the page with each element's computed
+style into an SVG `foreignObject` and draws that on a canvas, and the dialog says it isn't quite
+the same pixels. Open dialogs and Radix's popups are left out by `filter`. Two options it needs,
+both found on 2026-12-11 before 0.58.0 went out, with a list scrolled before the dialog opened:
 
 - **`features: { restoreScrollPosition: true }`.** It's off by default (`isEnable` in its
   `index.mjs`), and without it every scrolled list, column and panel is drawn from its top. On, the
@@ -41,17 +92,31 @@ went out, with a list scrolled before the dialog opened:
   own 8-pixel margin back, which pushed the page 8 pixels right and down, a dark band at the top
   and left, and cut its right and bottom edges.
 
-What it can't show is what the page doesn't hold as elements, like a scroll bar the system draws.
+What it can't show is what the page doesn't hold as elements, like a scroll bar the system draws,
+nor the page itself scrolled: with the whole page scrolled 400 pixels sideways (a square at its
+left edge, out of sight), the drawing still started at its left edge, square and all (Chromium,
+2026-12-11). The web view's own snapshot is what the window shows, scroll and all, which is why
+the app's window doesn't use the drawing.
 
 Seen in Chromium and in WebKit (Playwright's builds, Safari's engine): the image is the window's
 size times `devicePixelRatio` (2560 × 1600 for 1280 × 800 at 2×), matches the page in the light
 and the dark theme, scrolled as it was, in about 0.8 seconds; and Copy screenshot put it on the
-clipboard in both. Not seen yet: the app's own window on a Mac (WKWebView), Windows (WebView2) and
-Linux (WebKitGTK).
+clipboard in both.
+
+## Hide and Mark
+
+The boxes are burnt into the PNG on a canvas when it's copied (`withBoxes`): the screenshot drawn
+whole, then every Hide filled with opaque black, then every Mark's frame. The pixels under a Hide
+are replaced in what's copied, not covered by a layer that could be lifted. A screenshot from the
+web view or from the page, and a canvas it's drawn on, are the page's own (a `blob:` address), so
+the canvas isn't tainted and can be read back. Playwright's test reads the copied PNG back pixel
+by pixel: black inside a Hide, untouched outside it, red along a Mark's edge.
 
 ## The clipboard
 
 `navigator.clipboard.write` with a `ClipboardItem` of `image/png`, inside the click that asks for
 it (Copy screenshot, or Open GitHub issue form before the link opens the browser, while the window
-still has the focus). The page is at `http://127.0.0.1:8780`, a secure context, which the async
+still has the focus). With boxes the PNG is still being drawn then, so the item is given a promise
+of it, which the clipboard waits for; Chromium and WebKit both take one
+(<https://developer.mozilla.org/en-US/docs/Web/API/ClipboardItem/ClipboardItem>). The page is at `http://127.0.0.1:8780`, a secure context, which the async
 clipboard needs. When it fails, the dialog says why and keeps the report open.

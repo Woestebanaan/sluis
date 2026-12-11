@@ -1,6 +1,6 @@
 {
   "about": "The Rust packages the desktop app's shell is built from, with their licenses. Written by scripts/rust-licenses.mjs from `cargo metadata`; don't edit it. Run `pnpm license:rust` after Cargo.lock changes.",
-  "lock": "233819e90bcd40544e7636eb4a0a9723908d3acd3f043c6af6197df3276d8461",
+  "lock": "553f72bc9a847593e2fb82fd37ce056a916eb719eb900fb368df6ca06f3cc85a",
   "targets": [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",

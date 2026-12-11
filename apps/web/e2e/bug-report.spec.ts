@@ -1,33 +1,108 @@
 /**
- * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's bug opens the dialog with a
- * screenshot of the page, Open GitHub issue form opens sluis's new-issue form with the report in
- * its address and copies the screenshot, and closing keeps the report until Discard. GitHub
- * isn't asked: its address answers with a stand-in page here.
+ * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's bug takes a screenshot of
+ * the window and opens the report, Open GitHub issue form opens sluis's new-issue form with the
+ * report in its address and copies the screenshot, and closing keeps the report until Discard.
+ * In a browser the page draws itself; in the app's window the shell takes the window's own
+ * pixels, and a stand-in takes the shell's place here (`__TAURI_INTERNALS__`, as in
+ * updates.spec.ts), answering with a plain white image. Hide and Mark boxes are drawn on that and
+ * looked for, pixel by pixel, in what reaches the clipboard. GitHub isn't asked: its address
+ * answers with a stand-in page here.
  */
 import { expect, test, type Page } from "@playwright/test";
 
+declare global {
+  interface Window {
+    /** The stand-in shell's screenshots: for each, whether tooltips were hidden while it was taken. */
+    screenshots: boolean[];
+  }
+}
+
 const bugButton = (page: Page) => page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Report a bug" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Report a bug" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Hide or mark parts of the screenshot" });
 const happened = (page: Page) => dialog(page).getByLabel("What happened?");
+const preview = (page: Page) => dialog(page).getByRole("img", { name: "The window as it was when the report started" });
 
-test.beforeEach(async ({ page, context }) => {
+/** The stand-in shell's screenshot: this size, white all over. */
+const SHOT = { width: 400, height: 300 };
+
+/** A stand-in for the shell in the window, which answers only the screenshot. */
+async function withShell(page: Page) {
+  await page.addInitScript((size) => {
+    window.screenshots = [];
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string) => {
+          if (command !== "screenshot") throw `The page may not ask for ${command}.`;
+          window.screenshots.push("screenshot" in document.documentElement.dataset);
+          const canvas = new OffscreenCanvas(size.width, size.height);
+          const context = canvas.getContext("2d")!;
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, size.width, size.height);
+          return (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
+        },
+      },
+    });
+  }, SHOT);
+}
+
+/** Draws a box on the editor's screenshot, between two points given as parts of its width and height. */
+async function drawBox(page: Page, from: [number, number], to: [number, number]) {
+  const stage = editor(page).getByRole("img", { name: /^The screenshot to draw on/ });
+  // Waits for the dialog to stop moving in.
+  await stage.click({ trial: true });
+  const area = (await stage.boundingBox())!;
+  await page.mouse.move(area.x + area.width * from[0], area.y + area.height * from[1]);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * to[0], area.y + area.height * to[1], { steps: 5 });
+  await page.mouse.up();
+}
+
+/** The PNG on the clipboard: its size, and its pixels at these points and along this row. */
+const clipboardPixels = (page: Page, points: [number, number][], row: { y: number; from: number; to: number }) =>
+  page.evaluate(
+    async ({ points, row }) => {
+      const [item] = await navigator.clipboard.read();
+      const bitmap = await createImageBitmap(await item!.getType("image/png"));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        points: points.map(([x, y]) => at(x, y)),
+        row: Array.from({ length: row.to - row.from }, (_, index) => at(row.from + index, row.y)),
+      };
+    },
+    { points, row },
+  );
+
+const WHITE = [255, 255, 255, 255];
+const BLACK = [0, 0, 0, 255];
+
+test.beforeEach(async ({ context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await context.route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>GitHub</title>" }));
-  await page.goto("/views/list");
-  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
 });
 
-test("the bug opens a report with a screenshot of the page and the technical details", async ({ page }) => {
+async function openList(page: Page) {
+  await page.goto("/views/list");
+  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+}
+
+test("in a browser the page draws itself for the screenshot, says so, and the report has the technical details", async ({ page }) => {
+  await openList(page);
   await bugButton(page).click();
-  await expect(dialog(page)).toBeVisible();
-  // Straight to what happened.
+  // The screenshot comes first, then the dialog, straight to what happened.
+  await expect(dialog(page)).toBeVisible({ timeout: 15_000 });
   await expect(happened(page)).toBeFocused();
-  const shot = dialog(page).getByRole("img", { name: "The page as it was when the report started" });
-  await expect(shot).toBeVisible({ timeout: 15_000 });
+  await expect(preview(page)).toBeVisible();
   // The whole window, at the screen's own sharpness.
-  const size = await shot.evaluate((image: HTMLImageElement) => ({ width: image.naturalWidth, height: image.naturalHeight }));
+  const size = await preview(page).evaluate((image: HTMLImageElement) => ({ width: image.naturalWidth, height: image.naturalHeight }));
   const window = await page.evaluate(() => ({ width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio }));
   expect(size).toEqual(window);
+  await expect(dialog(page).getByText(/the page drew itself: close to what you see, but not the same pixels/)).toBeVisible();
 
   await dialog(page).getByText("Technical details").click();
   const details = dialog(page).getByLabel("Technical details");
@@ -36,7 +111,72 @@ test("the bug opens a report with a screenshot of the page and the technical det
   await expect(details).toContainText("Last sync:");
 });
 
+test("in the app's window the shell takes the screenshot, with tooltips hidden, and Retake takes it again", async ({ page }) => {
+  await withShell(page);
+  await openList(page);
+  await bugButton(page).click();
+  await expect(preview(page)).toBeVisible({ timeout: 15_000 });
+  // The shell's own pixels, as they came, and nothing said about the page drawing itself.
+  expect(await preview(page).evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([SHOT.width, SHOT.height]);
+  await expect(dialog(page).getByText(/not the same pixels/)).toHaveCount(0);
+  expect(await page.evaluate(() => window.screenshots)).toEqual([true]);
+  expect(await page.evaluate(() => "screenshot" in document.documentElement.dataset)).toBe(false);
+
+  await happened(page).fill("The board's columns overlap.");
+  await dialog(page).getByRole("button", { name: "Retake screenshot" }).click();
+  await expect(happened(page)).toHaveValue("The board's columns overlap.");
+  expect(await page.evaluate(() => window.screenshots)).toEqual([true, true]);
+});
+
+test("Hide and Mark boxes are drawn on the screenshot, can be undone, and are in the image that's copied", async ({ page }) => {
+  await withShell(page);
+  await openList(page);
+  await bugButton(page).click();
+  await dialog(page).getByRole("button", { name: "Hide or mark parts…" }).click({ timeout: 15_000 });
+  await expect(editor(page)).toBeVisible();
+  const counted = editor(page).getByRole("status");
+
+  // Hide is what a box does first.
+  await drawBox(page, [0.1, 0.1], [0.5, 0.5]);
+  await expect(counted).toHaveText("1 hidden");
+  await editor(page).getByRole("radio", { name: "Mark" }).click();
+  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
+  await expect(counted).toHaveText("1 hidden, 1 marked");
+  // A click isn't a box.
+  await drawBox(page, [0.3, 0.8], [0.3, 0.8]);
+  await expect(counted).toHaveText("1 hidden, 1 marked");
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(counted).toHaveText("1 hidden");
+  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
+  await editor(page).getByRole("button", { name: "Undo" }).click();
+  await expect(counted).toHaveText("1 hidden");
+  await drawBox(page, [0.6, 0.6], [0.9, 0.9]);
+  await expect(counted).toHaveText("1 hidden, 1 marked");
+  await editor(page).getByRole("button", { name: "Done" }).click();
+  await expect(editor(page)).toBeHidden();
+  // The report still open beneath, and saying what's hidden.
+  await expect(dialog(page).getByText(/^One part is hidden under black/)).toBeVisible();
+
+  await dialog(page).getByRole("button", { name: "Copy screenshot" }).click();
+  await expect(dialog(page).getByRole("status").filter({ hasText: "The screenshot is copied" })).toBeVisible();
+  // The hidden part is black in the image itself; the rest is as it was; the mark's red frame runs along its box's left edge, about 240 pixels in.
+  const copied = await clipboardPixels(
+    page,
+    [
+      [120, 90],
+      [20, 15],
+      [300, 225],
+    ],
+    { y: 225, from: 225, to: 255 },
+  );
+  expect([copied.width, copied.height]).toEqual([SHOT.width, SHOT.height]);
+  expect(copied.points).toEqual([BLACK, WHITE, WHITE]);
+  expect(copied.row.some(([red, green, blue]) => red! > 200 && green! < 120 && blue! < 120)).toBe(true);
+});
+
 test("Open GitHub issue form opens sluis's form with the report, copies the screenshot, and starts a new report", async ({ page }) => {
+  await openList(page);
   await bugButton(page).click();
   await expect(dialog(page).getByRole("button", { name: "Copy screenshot" })).toBeVisible({ timeout: 15_000 });
   await dialog(page).getByLabel("Summary").fill("The list stays empty");
@@ -63,12 +203,14 @@ test("Open GitHub issue form opens sluis's form with the report, copies the scre
 
   // It's GitHub's now: the next report starts empty.
   await bugButton(page).click();
-  await expect(happened(page)).toHaveValue("");
+  await expect(happened(page)).toHaveValue("", { timeout: 15_000 });
   await expect(dialog(page).getByLabel("Summary")).toHaveValue("");
 });
 
 test("closing keeps the report, Discard empties it, and the shortcut opens the form", async ({ page }) => {
+  await openList(page);
   await bugButton(page).click();
+  await expect(happened(page)).toBeVisible({ timeout: 15_000 });
   await happened(page).fill("The board's columns overlap.");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
@@ -81,7 +223,7 @@ test("closing keeps the report, Discard empties it, and the shortcut opens the f
   expect(text.startsWith("# The board's columns overlap.\n\n### What happened?")).toBe(true);
 
   // The screenshot can go, and come back.
-  await dialog(page).getByRole("button", { name: "Remove screenshot" }).click({ timeout: 15_000 });
+  await dialog(page).getByRole("button", { name: "Remove screenshot" }).click();
   await expect(dialog(page).getByText("No screenshot: the report goes without one.")).toBeVisible();
 
   const popup = page.waitForEvent("popup");
@@ -92,9 +234,10 @@ test("closing keeps the report, Discard empties it, and the shortcut opens the f
   await expect(dialog(page)).toBeHidden();
 
   await bugButton(page).click();
+  await expect(happened(page)).toBeVisible({ timeout: 15_000 });
   await happened(page).fill("Something else");
   await dialog(page).getByRole("button", { name: "Discard" }).click();
   await expect(dialog(page)).toBeHidden();
   await bugButton(page).click();
-  await expect(happened(page)).toHaveValue("");
+  await expect(happened(page)).toHaveValue("", { timeout: 15_000 });
 });

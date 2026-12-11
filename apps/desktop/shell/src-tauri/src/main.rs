@@ -22,8 +22,8 @@
 // a description) asks for a new window, and gets my own browser instead: see for_my_browser.
 //
 // The window has no title bar of its own: the page's top bar is it (TITLE_BAR). The page may ask
-// this app to move the window and to zoom it, and for the four things of updates.rs
-// (capabilities/default.json); on Windows and Linux also to minimize, maximize and close it,
+// this app to move the window and to zoom it, for the four things of updates.rs, and for a
+// screenshot of what it shows, for a bug report (screenshot.rs; capabilities/default.json); on Windows and Linux also to minimize, maximize and close it,
 // since the window's buttons are the page's there (capabilities/window-buttons.json); and no
 // more, and only the page at the app's own address may.
 
@@ -33,6 +33,7 @@
 
 mod container;
 mod notifications;
+mod screenshot;
 mod updates;
 
 #[cfg(any(target_os = "linux", test))]
@@ -370,7 +371,7 @@ fn main() {
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder
-        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart])
+        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart, screenshot::screenshot])
         .setup(move |app| {
             // Before any notification shows: one shown before the handler exists reports no click.
             notifications::on_click(app.handle());

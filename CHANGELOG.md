@@ -14,6 +14,11 @@ shown beside it.
   such as Qwen3-Embedding 8B, now works, and so does a llama.cpp address without `/v1`. When the
   server won't make embeddings with the model you picked, Background jobs says so and what to do,
   instead of asking whether it's running.
+- **A bug report's screenshot is what you see.** In the app it's now the window's own pixels,
+  rather than the page drawing itself again, which came out close but not the same: just what a
+  report about how something looks needs. Retake moves the report aside while it takes another.
+- **Hide or mark parts of the screenshot.** Drag over it to cover something in black before it
+  leaves your computer, or to draw a red frame around the problem. Undo takes the last box away.
 
 ## 0.58.0 — 2026-12-11
 

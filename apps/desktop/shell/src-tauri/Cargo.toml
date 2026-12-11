@@ -44,3 +44,24 @@ updater = ["dep:tauri-plugin-updater"]
 # these features, already.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The bug report's screenshot on Windows (screenshot.rs): WebView2's CapturePreview into a stream
+# in memory. wry brings these versions, with these features, already.
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+
+# The bug report's screenshot on a Mac (screenshot.rs): WebKit's own snapshot of the window's
+# WKWebView, made a PNG with AppKit. wry brings these versions already; only the parts named here
+# are switched on, which wry's own features mostly have.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "=0.6.2"
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKSnapshotConfiguration", "WKWebView"] }
+
+# The bug report's screenshot on Linux (screenshot.rs): WebKitGTK's snapshot of what the window's
+# web view shows, a cairo surface written as a PNG by cairo itself (`png`, in the libcairo the
+# system or the AppImage already has). wry and GTK bring these versions already.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=2.0.2"
+cairo-rs = { version = "=0.18.5", features = ["png"] }
