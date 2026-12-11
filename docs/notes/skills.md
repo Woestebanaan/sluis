@@ -5,6 +5,10 @@ TanStack AI ships for it, and what a prototype on the scripted model showed. Rea
 2026-12-11, with `@tanstack/ai` 1.13.1. Nothing of this is built: it's the research for a
 decision.
 
+The last section, "With files", holds what I asked for after reading it. It replaces where the
+skills are kept (a folder, not the database) and adds files for the agent; what was measured
+stands.
+
 ## What a skill is
 
 Sources: <https://agentskills.io/specification>, <https://agentskills.io/integrate-skills>,
@@ -128,3 +132,80 @@ the Settings page, because they say whether the model uses skills at all.
 Still to decide: whether the Improve button and the title suggestion (`writing.ts`) take a skill
 too, whether `/agent/mcp` offers the skills to other clients, and how many skills the catalog may
 hold before it's cut.
+
+## With files (asked 2026-12-11)
+
+Asked after the above: the skills in a fixed folder the agent can read and write; a working
+folder I choose, where the agent gets the access I give it; and something like a file explorer
+to give it, per file and folder, to read or to read and write. Nothing is built, and the hard
+rules are as they were: this is what was checked for it, and what's proposed.
+
+What the code says:
+
+- **Rule 3's body is about Jira and Azure DevOps only**: no writer, no token of theirs, no route
+  that applies. A file tool breaks none of it, and no rule in `.dependency-cruiser.cjs` has to
+  be loosened. Its first sentence, "The agent drafts and never writes", says more than its body,
+  and so do `PLAN.md`'s principles 3 and 4 and the comments of the dependency rules: those are
+  what would be reworded.
+- **The keys are files.** `settings.key` and `write.key` sit in the data folder beside the
+  database (`apps/desktop/src/folder.ts`), and the copy kept before an update
+  (`data-before-<version>`, beside the folder) holds both again. A file tool that reached them
+  would give the agent a write token: rules 3 and 7 at once. So whatever I choose, the data
+  folder apart from `skills/`, and its copies, are never read or written, and a path is checked
+  after its links are followed.
+- **Where the check sits.** The agent's process is told no folder (`agent-process.ts`), and the
+  api holds the settings. So the file work goes behind the internal port, like every other
+  tool's: the tools in `packages/tools` call it, and the api checks each path against what
+  Settings allows and does the reading and writing. `apps/agent` and `packages/tools` then
+  still import no `node:fs`, which a new dependency rule can hold. The skills come over the same
+  routes: a `SkillSource` of two calls, as above.
+- **`app_settings` is a key with JSON** (`packages/db/src/schema.ts`): the working folder and
+  its access need no table and no migration.
+- **The shell has no folder dialog**: Tauri, the updater and notifications
+  (`src-tauri/Cargo.toml`). An explorer the public port serves can choose the folder too, and
+  works under `pnpm dev` and Playwright.
+- **Asking before a tool runs is in TanStack AI**: `needsApproval` on a tool, the call's state
+  `approval-requested`, and the React hook's `interrupts` and `resolveInterrupts`
+  (`@tanstack/ai` 1.13.1, `@tanstack/ai-react` 1.4.0). The panel doesn't draw it, and it isn't
+  tried with turns that outlive their page (`turns.ts`).
+- **Six model calls a question** (`MAX_ITERATIONS`) is little for files: list, read, read,
+  write is four.
+- **`/agent/mcp` offers "the same tools"** (`PLAN.md` section 14), so file tools reach other MCP
+  clients unless they're left out there.
+- **The Mac App Store's shape is sandboxed** (`Node.entitlements`: `app-sandbox`, `inherit`).
+  Its data folder is in the container, so `skills/` works there. A working folder outside the
+  container needs the system's own folder dialog and entitlements for it, and whether the
+  backend, a child process, can then read it has to be tried on a Mac. The cask's shape, Linux
+  and Windows have no sandbox.
+
+What it changes in risk. A work item's text is written by other people, and the agent reads
+it. So far the worst such text can do is a wrong draft, which I review. With write access to
+`skills/`, text that talks the model into writing a skill changes every conversation after it.
+With read access to files, it can put a file's content into a draft, or into a link. Rule 1
+still stands between any draft and the tools. And what the agent reads goes to whichever chat
+model Settings names: on this machine today, not by necessity.
+
+The shape proposed:
+
+- **Skills**: `<data folder>/skills/<name>/SKILL.md`, fixed. It's in the copy made before an
+  update. A factory reset removes by name (`emptyFolder`), so it stays unless it's named there.
+  A Skills section in Settings lists what's in it, turns one off, and says where the folder is.
+- **Files**: a Files section in Settings with the working folder and the explorer: a tree, each
+  row one of no access, read, or read and write, which what's under it inherits unless it's set
+  there.
+- **Tools**: list, read, search and write, with paths under two names (`skills/…` and
+  `files/…`), never a path of the disk. Text only, with a cap on what one read returns: the
+  context is 64k.
+- **Writing**: a write shows in the panel and waits for my click, unless the folder is set to
+  be written without asking. That keeps "I review what the agent changes" for files, and a
+  skill made by a work item's text out.
+- **No command runs.** A skill's scripts stay files to read.
+- **Rules**: rule 3's first sentence becomes "The agent drafts and never writes to Jira or
+  Azure DevOps", its body unchanged. A rule 8: the agent reads and writes files only in its
+  skills folder and where I gave it access on the settings page, in the app's own window; never
+  the rest of the data folder; it runs no command; and the agent can't change what it may
+  reach.
+
+Mine to decide: the two rules' wording; whether a write asks first; whether `/agent/mcp` gets
+the file tools (proposed: no); how many model calls a question gets; and whether the working
+folder waits for the Mac App Store's shape to be tried.
