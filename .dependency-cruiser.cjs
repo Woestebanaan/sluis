@@ -28,6 +28,22 @@ module.exports = {
       to: { path: "^@planner/(connectors|db)($|/)" },
     },
     {
+      name: "agent-no-settings-file",
+      comment:
+        "Hard rule 3 and PLAN.md milestone 28: the agent never reads or changes settings.json. apps/agent and packages/tools may not depend on packages/settings, where the file's store is, directly or through anything else they import.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^packages/settings/", reachable: true },
+    },
+    {
+      name: "agent-no-settings-file-by-name",
+      comment:
+        "The same, for a package name that doesn't resolve because the agent doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^@planner/settings($|/)" },
+    },
+    {
       name: "writers-only-from-apply-routes",
       comment:
         "Hard rule 2: only apps/api/src/apply/** may import packages/connectors/src/*/writer.ts. Each writer's own test sits next to it.",

@@ -101,6 +101,7 @@ packages/core        domain model, query format, view specs, drafts logic, dupli
 packages/db          Drizzle schema, migrations, typed queries (on PGlite: the app's folder, and in memory for the tests)
 packages/connectors  Jira and Azure DevOps: readers (sync) and writers (apply), field mapping
 packages/tools       agent tool definitions (TanStack AI toolDefinition + zod). Read and propose only.
+packages/settings    settings.json in the data folder (PLAN.md M28): the store that reads, watches and writes it. No secret is in that file. Never imported by the agent.
 packages/telemetry   OpenTelemetry setup shared by the api, the agent and the worker
 apps/web             Vite + React + TanStack Router/Query/Table/Form/Virtual + TanStack AI React + shadcn/ui
 apps/api             Hono. Public port: queries, drafts, apply. Internal port: read and propose for the agent. Run by apps/desktop.

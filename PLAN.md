@@ -114,6 +114,7 @@ Only open-source libraries (see `CLAUDE.md`, rule 5). Pin exact versions when yo
 | Database in a folder | @electric-sql/pglite, @electric-sql/pglite-pgvector: PostgreSQL in the process, for the desktop app and the tests (M25, M27) | Apache-2.0 |
 | The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); tauri-plugin-notification 2.8.1, the system's notifications (M27, step 8); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 428 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
 | Jobs | pg-boss | MIT |
+| Settings file | jsonc-parser: reads `settings.json` with its comments, and changes a line of it (M28) | MIT |
 | Markdown conversion | turndown (HTML to Markdown), marked (Markdown to HTML), react-markdown and remark-gfm (showing descriptions, with raw HTML off) | MIT |
 | Testing | vitest, @playwright/test (writer tests use a scripted fetch instead of msw, like the reader tests) | MIT, Apache-2.0 |
 | Lint | eslint, typescript-eslint, dependency-cruiser, knip (unused code and dependencies, M27) | MIT, ISC for knip |
@@ -1600,6 +1601,11 @@ Still open:
       answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
+- [ ] M28: settings in a `settings.json` (below; issue #8), on the branch `settings-json`: the
+      list of settings, the file's schema and the store that reads, watches and writes it are
+      built and tested (2026-12-11). Nothing uses them yet: open are the api's routes on the
+      store, what follows a change, moving today's settings over, the page, and holding back a
+      restricted setting changed outside the app.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3060,6 +3066,86 @@ Windows, in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store)
 license (Apache-2.0) and the repository going public moved into step 9e. In the cluster's repository, and mine: sluis's application, its database, its Vault
 paths, its sign-in application and its old address, switched off once
 I've moved to the app.
+
+### M28. Settings in a settings.json, and a page built from one list
+Proposed in issue #8 on 2026-12-11 ("improve and rewrite the settingspage (and architecture) like
+a settings.json (except the secrets ofcourse) similar to vscode"), and started the same day ("can
+you start a new branch and start implementing it? Think about a good json schema that is
+extensible for future features"). On the branch `settings-json`. **Nothing of it is in use yet**:
+until the open boxes below are done, settings are kept and changed as M24 left them.
+
+What it's for: every setting that isn't a secret is a line in one file, `settings.json` in the
+data folder, which holds only what differs from the defaults, can be read, edited, copied and
+compared, and is followed while the app runs. Each setting is declared once, and the file's
+schema, the checks, the defaults and the page come from that one list. Tokens and keys stay
+sealed in `app_secrets` and are entered only in the app's own window (hard rule 7, unchanged).
+
+The issue's open questions, **each taken as the issue proposed, for me to confirm**: flat ids
+(`"ai.chat.model"`), as VS Code has them; what sluis finds in a tool stays a layer below the
+file, so only a choice made in the window ever writes the file; the day a token runs out stays
+with the token; a restricted setting changed outside the app waits for a yes in the window; the
+shell's `updates.json` stays as it is for now. Still to answer: a Save button per card or a save
+per change, and whether the editor in the app comes with the first version.
+
+- [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 41 settings
+  in six of the page's sections, each with an id, a title, a description, its check, what has
+  to follow a change (`follows`: the connections, the mapping, AI, the schedules) and, for the
+  ones that decide where a token is sent or what an Apply writes, `restricted`. The checks and
+  their sentences are the forms' own (`settings.ts`, `mapping.ts`, `jobs.ts`), not a second set.
+  **How it stays open to what comes later:**
+  - An id is `area.name` or `area.part.name` in camelCase, and no id is the start of another, so
+    the file could be written nested one day. A test holds both.
+  - One id is one thing I'd change on its own, so a wrong value takes nothing else along. The
+    forms' objects became single lines: `jira.address`, `ai.chat.model`,
+    `sync.changes.everyMinutes`, `notifications.comment`. A list or an object is one setting
+    only where it's one thing (the kinds by type name, the boards).
+  - A setting's check says what it is when nothing sets it: a default, or not set. So a
+    setting's type, its default and the schema's `default` can't disagree.
+  - A setting that gets a new name keeps the old one in `was`: the file is still read by it and
+    says so, the schema marks it as one to rename, and the next write from the app renames it.
+    The file has no version number; each setting carries its own history.
+  - No id may read like a token or a key (a test), and a line in the file that does is refused
+    with where a token belongs, without its value being repeated anywhere.
+- [x] **The layers** (`packages/core/src/settings-layers.ts`): the default, then what sluis
+  found in a tool, then the file; the highest that has a value counts, and each value says
+  which it's from. A value that doesn't pass its check is left out of use and said, with what
+  counts instead; a line that's no setting is said and left alone; nothing stops on a bad file.
+  A problem names the line's id and never its value.
+- [x] **The file's schema** (`packages/core/src/settings-schema.ts`, shown in
+  `docs/settings.schema.json`, which a test holds to the list): JSON Schema draft-07, made from
+  the checks with zod's own `toJSONSchema`, so no new dependency. It describes what may be
+  written (before it's tidied), with each setting's title, description, default and examples,
+  what each value of a choice means, an earlier name marked as one to rename, and a line that's
+  no setting flagged. `allowComments`, `allowTrailingCommas`, `enumDescriptions` and
+  `deprecationMessage` are VS Code's words, ignored elsewhere. A check written in code (a time
+  zone that exists) isn't in a schema, so the schema allows a little more than sluis takes.
+- [x] **The store** (`packages/settings`, a new package; jsonc-parser 3.3.1, MIT): reads
+  `settings.json` (JSON with comments, a comma after the last line allowed), watches it (the
+  folder, and a look at the file every two seconds for what a watch misses) and tells whoever
+  follows the settings which changed and what has to follow. A file with a mistake in it is
+  read not at all: what was read before stays in use, the mistake is said with its line, and
+  the store never writes in a file it can't read. `change` is the only way a line is written,
+  for the app's own window: it checks first and writes all or nothing, through a file beside it
+  and a rename; a value that equals what counts without the file takes its line out, so the
+  file holds only what differs; every other line stays as I wrote it, comments and blank lines
+  included (jsonc-parser's own insert and remove move a line's trailing comment, so those two
+  are done here). It writes `settings.schema.json` beside the file, and a new file's first
+  line points at it. The agent's code may not import the package (`.dependency-cruiser.cjs`,
+  `agent-no-settings-file`).
+- [ ] **The api on the store**: `GET /api/settings` (each value, where it's from, the file's
+  problems) and `PATCH /api/settings` on the public port; the secrets' own routes, which say
+  only whether one is saved; the many `PUT` routes gone. The jobs get a store they can read
+  and not change.
+- [ ] **What follows a change**: readers, writers and model clients built again on the store's
+  revision (`fromSettings` counts the database's today), the schedules, the notifications; what
+  the worker finds (`mapping-found`, the token's owner) handed to the store as its middle layer.
+- [ ] **Moving over**: the first start writes `settings.json` from the `app_settings` rows,
+  leaving out what equals a default; Planning's days come from the window once; the rows go a
+  version later. Reset's parts take their ids out of the file; a factory reset takes the file.
+- [ ] **The page**: rows made from the list, search, a mark and a filter for what's changed,
+  Reset to default; Mapping's and the models' own editors on the store; Open settings.json.
+- [ ] **Restricted settings**: one changed outside the app's window isn't used until I say so
+  in the window.
 
 ## 20. Questions to ask me along the way
 

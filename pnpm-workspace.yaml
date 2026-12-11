@@ -63,6 +63,8 @@ catalog:
   esbuild: 0.28.2
   eslint: 10.14.0
   hono: 4.13.16
+  # MIT, Microsoft's, no dependencies of its own. Reads settings.json with its comments, and changes one line of it and no other (packages/settings/src/file.ts).
+  jsonc-parser: 3.3.1
   knip: 6.53.0
   lucide-react: 1.69.0
   marked: 18.1.3

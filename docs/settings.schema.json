@@ -1,0 +1,475 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sluis settings",
+  "description": "What sluis reads, asks and does on its own, except its tokens and keys: those are saved in the app and are never in this file. Only what differs from the defaults needs a line. A line sluis can't use is said on its Settings page, and the rest of the file still counts.",
+  "type": "object",
+  "allowComments": true,
+  "allowTrailingCommas": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Where this file's schema is, so an editor can complete and check it. sluis writes ./settings.schema.json beside the file."
+    },
+    "jira.address": {
+      "title": "Jira's address",
+      "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, never in this file.",
+      "type": "string",
+      "pattern": "^https:\\/\\/\\S+$",
+      "examples": [
+        "https://your-site.atlassian.net"
+      ]
+    },
+    "jira.email": {
+      "title": "Jira account's email",
+      "description": "The email of the Atlassian account the tokens belong to.",
+      "type": "string",
+      "examples": [
+        "you@example.com"
+      ]
+    },
+    "jira.projects": {
+      "title": "Jira projects",
+      "description": "The Jira projects sluis reads, each by its key.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      },
+      "examples": [
+        [
+          "SHOP",
+          "OPS"
+        ]
+      ]
+    },
+    "jira.me": {
+      "title": "This is me, in Jira",
+      "description": "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "type": "string",
+      "minLength": 1
+    },
+    "azureDevOps.organization": {
+      "title": "Azure DevOps organization",
+      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, never in this file.",
+      "type": "string",
+      "pattern": "^[^\\s/:]+$",
+      "examples": [
+        "your-organization"
+      ]
+    },
+    "azureDevOps.projects": {
+      "title": "Azure DevOps projects",
+      "description": "The Azure DevOps projects sluis reads, each by its name.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        [
+          "Webshop"
+        ]
+      ]
+    },
+    "azureDevOps.me": {
+      "title": "This is me, in Azure DevOps",
+      "description": "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "type": "string",
+      "minLength": 1
+    },
+    "mapping.jira.storyPointsField": {
+      "title": "Jira: story points field",
+      "description": "The Jira field an issue's story points are in. Its id differs per site.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "customfield_10016"
+      ]
+    },
+    "mapping.jira.sprintField": {
+      "title": "Jira: sprint field",
+      "description": "The Jira field an issue's sprint is in. Its id differs per site.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "customfield_10020"
+      ]
+    },
+    "mapping.jira.rankField": {
+      "title": "Jira: rank field",
+      "description": "The Jira field that keeps an issue's place in the backlog.",
+      "default": "customfield_10019",
+      "type": "string",
+      "minLength": 1
+    },
+    "mapping.jira.startDateField": {
+      "title": "Jira: start date field",
+      "description": "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "examples": [
+        "customfield_10015"
+      ]
+    },
+    "mapping.jira.kinds": {
+      "title": "Jira: kinds by issue type",
+      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "feature",
+          "story",
+          "task",
+          "bug"
+        ]
+      },
+      "examples": [
+        {
+          "Initiative": "epic"
+        }
+      ]
+    },
+    "mapping.jira.priorities": {
+      "title": "Jira: priorities by name",
+      "description": "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "enum": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "examples": [
+        {
+          "Blocker": 1
+        }
+      ]
+    },
+    "mapping.jira.boards": {
+      "title": "Jira: boards",
+      "description": "The ids of the Jira boards that card places and sprints are read from.",
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "examples": [
+        [
+          12,
+          40
+        ]
+      ]
+    },
+    "mapping.azureDevOps.storyPointsField": {
+      "title": "Azure DevOps: story points field",
+      "description": "The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI). A list when projects use different processes: each item uses the first one it has.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "examples": [
+        [
+          "Microsoft.VSTS.Scheduling.StoryPoints"
+        ]
+      ]
+    },
+    "mapping.azureDevOps.kinds": {
+      "title": "Azure DevOps: kinds by work item type",
+      "description": "Which kind a work item type is in sluis, by the type's name. A type that isn't named goes by its category in Azure DevOps.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "feature",
+          "story",
+          "task",
+          "bug"
+        ]
+      },
+      "examples": [
+        {
+          "Issue": "story"
+        }
+      ]
+    },
+    "mapping.azureDevOps.resolvedStatus": {
+      "title": "Azure DevOps: Resolved counts as",
+      "description": "Whether a work item in Azure DevOps' Resolved category is still in progress, or done.",
+      "default": "in_progress",
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "done"
+      ],
+      "enumDescriptions": [
+        "Resolved is still in progress, until it's closed.",
+        "Resolved is done."
+      ]
+    },
+    "mapping.azureDevOps.startDateField": {
+      "title": "Azure DevOps: start date field",
+      "description": "The field a work item's start date is read from.",
+      "default": "Microsoft.VSTS.Scheduling.StartDate",
+      "type": "string",
+      "minLength": 1
+    },
+    "mapping.azureDevOps.endDateFields": {
+      "title": "Azure DevOps: end date fields",
+      "description": "The fields a work item's end date is read from. Each item uses the first one that's set.",
+      "default": [
+        "Microsoft.VSTS.Scheduling.TargetDate",
+        "Microsoft.VSTS.Scheduling.DueDate",
+        "Microsoft.VSTS.Scheduling.FinishDate"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "mapping.azureDevOps.timeZone": {
+      "title": "Azure DevOps: time zone of dates",
+      "description": "Where the people who pick dates are. Azure DevOps stores a picked day as its midnight there, so a date is read as the day it is in this time zone.",
+      "default": "Europe/Amsterdam",
+      "type": "string",
+      "examples": [
+        "Europe/Amsterdam",
+        "America/New_York"
+      ]
+    },
+    "mapping.azureDevOps.boards": {
+      "title": "Azure DevOps: boards",
+      "description": "The team boards that card places are read from, each by its project, team and backlog.",
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "team": {
+            "type": "string",
+            "minLength": 1
+          },
+          "backlog": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project",
+          "team",
+          "backlog"
+        ],
+        "additionalProperties": false
+      },
+      "examples": [
+        [
+          {
+            "project": "Webshop",
+            "team": "Webshop Team",
+            "backlog": "Stories"
+          }
+        ]
+      ]
+    },
+    "ai.enabled": {
+      "title": "Use AI",
+      "description": "Whether sluis asks a model at all. Off, there's no agent and no writing help, and the duplicate judge and the embeddings aren't asked; the models stay as they're set. On needs a chat model.",
+      "default": false,
+      "type": "boolean"
+    },
+    "ai.chat.address": {
+      "title": "Chat model: address",
+      "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, never in this file.",
+      "type": "string",
+      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "examples": [
+        "http://localhost:8080/v1"
+      ]
+    },
+    "ai.chat.model": {
+      "title": "Chat model: name",
+      "description": "The chat model, as its server names it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ai.chat.effort": {
+      "title": "Agent effort",
+      "description": "How much the chat model thinks before it answers the agent. A level is the model's own, so which ones there are differs per model.",
+      "default": "low",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "examples": [
+        "low",
+        "high"
+      ]
+    },
+    "ai.embeddings.address": {
+      "title": "Embeddings model: address",
+      "description": "The address of the server with the model that compares meanings, for duplicate detection. Without one, a scan compares words only.",
+      "type": "string",
+      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "examples": [
+        "http://localhost:8081/v1"
+      ]
+    },
+    "ai.embeddings.model": {
+      "title": "Embeddings model: name",
+      "description": "The embeddings model, as its server names it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "duplicates.enabled": {
+      "title": "Duplicate detection",
+      "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",
+      "default": false,
+      "type": "boolean"
+    },
+    "duplicates.judgeEffort": {
+      "title": "Judge effort",
+      "description": "How much the chat model thinks when it judges a pair of possible duplicates: one of the model's levels, or off for no thinking at all, which is the fastest.",
+      "default": "off",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "examples": [
+        "off",
+        "low"
+      ]
+    },
+    "planning.days": {
+      "title": "Count the critical path in",
+      "description": "How the Planning view's critical path counts the room between two items.",
+      "default": "calendar",
+      "type": "string",
+      "enum": [
+        "calendar",
+        "working"
+      ],
+      "enumDescriptions": [
+        "Every day counts, weekends too.",
+        "Monday to Friday. Holidays aren't known, so they count as working days."
+      ]
+    },
+    "notifications.assigned": {
+      "title": "Assigned to me",
+      "description": "Someone else assigns an item to you.",
+      "default": true,
+      "type": "boolean"
+    },
+    "notifications.comment": {
+      "title": "Comments on mine",
+      "description": "Someone else comments on an item assigned to you.",
+      "default": true,
+      "type": "boolean"
+    },
+    "notifications.agent": {
+      "title": "The agent finished",
+      "description": "The agent drafted changes after you'd left its conversation.",
+      "default": true,
+      "type": "boolean"
+    },
+    "notifications.sync": {
+      "title": "Sync trouble",
+      "description": "Syncing failed three times in a row, or a token runs out within a week. At most once a day.",
+      "default": true,
+      "type": "boolean"
+    },
+    "notifications.commentPreview": {
+      "title": "A comment's first words",
+      "description": "Whether a comment's notification shows its first words. Off to start with: they show on the lock screen too.",
+      "default": false,
+      "type": "boolean"
+    },
+    "sync.changes.enabled": {
+      "title": "Sync changes",
+      "description": "Reads what changed in Jira and Azure DevOps since the last read, every few minutes.",
+      "default": true,
+      "type": "boolean"
+    },
+    "sync.changes.everyMinutes": {
+      "title": "Sync changes every",
+      "description": "How many minutes there are between two reads of what changed.",
+      "default": 2,
+      "type": "number",
+      "enum": [
+        1,
+        2,
+        5,
+        10,
+        15,
+        30,
+        60
+      ]
+    },
+    "sync.full.enabled": {
+      "title": "Nightly full sync",
+      "description": "Reads everything again once a day: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
+      "default": true,
+      "type": "boolean"
+    },
+    "sync.full.at": {
+      "title": "Nightly full sync at",
+      "description": "When the full sync runs, as HH:MM on this computer's clock.",
+      "default": "02:00",
+      "type": "string",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+    },
+    "dailyCheck.enabled": {
+      "title": "Daily check",
+      "description": "Looks once a day for tokens that run out within a week, to warn you.",
+      "default": true,
+      "type": "boolean"
+    },
+    "dailyCheck.at": {
+      "title": "Daily check at",
+      "description": "When the daily check runs, as HH:MM on this computer's clock.",
+      "default": "09:00",
+      "type": "string",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+    }
+  },
+  "additionalProperties": false
+}

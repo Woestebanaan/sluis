@@ -1,0 +1,201 @@
+/**
+ * settings.json as text (PLAN.md milestone 28): JSON with comments and commas after the last
+ * line, one object with a line per setting, `"area.name": value`. This reads it, and changes a
+ * line of it while every other line stays as I wrote it, comments and blank lines included.
+ *
+ * Reading is strict: a file with a mistake in it is not read in part, since half a file is not
+ * what anyone meant. It says where the mistake is, and the store decides what counts meanwhile.
+ *
+ * Changing: a value is replaced in place. A new line goes below the last line of its area
+ * (`jira.` beside `jira.`), or at the end. A line that's taken out goes whole, with the comment
+ * that ends it; a comment on a line of its own stays. jsonc-parser's own `modify` does the
+ * first of these; it's used for the other two only in a file that isn't a setting per line, since
+ * it carries a line's trailing comment over to the new line, and takes one along when it removes.
+ */
+import type { SettingsProblem } from "@planner/core";
+import { applyEdits, getNodeValue, modify, parseTree, printParseErrorCode, type Edit, type FormattingOptions, type Node, type ParseError } from "jsonc-parser";
+
+export interface SettingsText {
+  /** Whether it's one object without a mistake. An empty file is: it sets nothing. */
+  readable: boolean;
+  /** Its lines by id, as written. None when it isn't readable. */
+  values: Record<string, unknown>;
+  /** A mistake that keeps it from being read, or an id that's there twice. */
+  problems: SettingsProblem[];
+  /** The line an id is on, counted from 1. */
+  lineOf: (id: string) => number | undefined;
+}
+
+/** What jsonc-parser found, in words. */
+const MISTAKES: Record<string, string> = {
+  InvalidSymbol: "there's a character that doesn't belong",
+  InvalidNumberFormat: "a number isn't written as one",
+  PropertyNameExpected: "a setting's id is expected, in double quotes",
+  ValueExpected: "a value is missing",
+  ColonExpected: "the colon between an id and its value is missing",
+  CommaExpected: "a comma is missing between two settings",
+  CloseBraceExpected: "the closing } is missing",
+  CloseBracketExpected: "a closing ] is missing",
+  EndOfFileExpected: "there's something after the closing }",
+  InvalidCommentToken: "there's a comment where none can be",
+  UnexpectedEndOfComment: "a comment that starts with /* isn't closed",
+  UnexpectedEndOfString: "a text isn't closed with a double quote",
+  UnexpectedEndOfNumber: "a number isn't finished",
+  InvalidUnicode: "a \\u in a text isn't followed by four hex digits",
+  InvalidEscapeCharacter: "a backslash in a text is followed by something that can't follow one",
+  InvalidCharacter: "a text holds a character that can't be written as it is",
+};
+
+const PARSE = { allowTrailingComma: true, allowEmptyContent: true };
+
+const lineAt = (text: string, offset: number): number => text.slice(0, offset).split("\n").length;
+
+const unreadable = (problem: SettingsProblem): SettingsText => ({ readable: false, values: {}, problems: [problem], lineOf: () => undefined });
+
+/** The object's lines as the parser has them: each with its id, and its value's place in the text. */
+function linesOf(root: Node | undefined): { id: string; property: Node; value: Node }[] {
+  return (root?.children ?? []).flatMap((property) => {
+    const [key, value] = property.children ?? [];
+    return key && value && typeof key.value === "string" ? [{ id: key.value, property, value }] : [];
+  });
+}
+
+export function readSettingsText(text: string): SettingsText {
+  const errors: ParseError[] = [];
+  const root = parseTree(text, errors, PARSE);
+  const [first] = errors;
+  if (first) {
+    const what = MISTAKES[printParseErrorCode(first.error)] ?? "something isn't JSON";
+    return unreadable({ kind: "syntax", line: lineAt(text, first.offset), message: `settings.json can't be read: near line ${lineAt(text, first.offset)}, ${what}.` });
+  }
+  if (root && root.type !== "object") {
+    return unreadable({ kind: "syntax", line: lineAt(text, root.offset), message: "settings.json can't be read: it has to be one object, its settings between { and }." });
+  }
+
+  // Without a prototype, so a line named "constructor" or "__proto__" is a line like any other.
+  const values = Object.create(null) as Record<string, unknown>;
+  const lines = new Map<string, number>();
+  const problems: SettingsProblem[] = [];
+  for (const { id, property, value } of linesOf(root)) {
+    const earlier = lines.get(id);
+    if (earlier !== undefined) problems.push({ kind: "twice", id, line: earlier, message: `${id} is in the file twice. The last one counts; take the other out.` });
+    values[id] = getNodeValue(value);
+    lines.set(id, lineAt(text, property.offset));
+  }
+  return { readable: true, values, problems, lineOf: (id) => lines.get(id) };
+}
+
+// ---------------------------------------------------------------------------
+// Changing a line
+// ---------------------------------------------------------------------------
+
+/** How the file is written: its line ends, and what a level is indented with. */
+function styleOf(text: string, lines: readonly { property: Node }[]): { eol: string; unit: string; formatting: FormattingOptions } {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const indents = lines.map(({ property }) => text.slice(lineStart(text, property.offset), property.offset)).filter((indent) => indent !== "" && /^[ \t]+$/.test(indent));
+  const unit = indents[0] ?? "  ";
+  return { eol, unit, formatting: { insertSpaces: !unit.startsWith("\t"), tabSize: unit.startsWith("\t") ? 1 : unit.length, eol } };
+}
+
+const lineStart = (text: string, offset: number): number => text.lastIndexOf("\n", offset - 1) + 1;
+
+/**
+ * What follows a value on its line: the comma when there is one, and where the line ends. Not
+ * `tidy` when something else is on the line too: another setting, or the closing brace.
+ */
+function restOfLine(text: string, from: number): { comma?: number; end: number; tidy: boolean } {
+  let comma: number | undefined;
+  const reached = (end: number, tidy: boolean) => ({ ...(comma === undefined ? {} : { comma }), end, tidy });
+  let at = from;
+  for (;;) {
+    const character = text[at];
+    if (character === undefined || character === "\n" || character === "\r") return reached(at, true);
+    if (character === " " || character === "\t") at += 1;
+    else if (character === "," && comma === undefined) comma = at++;
+    else if (text.startsWith("//", at)) {
+      const next = text.indexOf("\n", at);
+      const end = next === -1 ? text.length : next;
+      return reached(text[end - 1] === "\r" ? end - 1 : end, true);
+    } else if (text.startsWith("/*", at)) {
+      const close = text.indexOf("*/", at + 2);
+      if (close === -1 || text.slice(at, close).includes("\n")) return reached(at, false);
+      at = close + 2;
+    } else return reached(at, false);
+  }
+}
+
+/** A value as it's written in the file: a list or an object over lines of its own, indented under its id. */
+const written = (value: unknown, indent: string, unit: string, eol: string): string => JSON.stringify(value, null, unit).split("\n").join(`${eol}${indent}`);
+
+const area = (id: string): string => id.split(".")[0] ?? id;
+
+/** Below which line a new id goes: the last of its area, or the last of all. */
+function placeFor(id: string, ids: readonly string[]): number {
+  const sameArea = ids.map((other) => area(other)).lastIndexOf(area(id));
+  return sameArea === -1 ? ids.length : sameArea + 1;
+}
+
+function withLine(text: string, id: string, value: unknown): string {
+  const lines = linesOf(parseTree(text, [], PARSE));
+  const { eol, unit, formatting } = styleOf(text, lines);
+  const ids = lines.map((line) => line.id);
+  // In place: only the value's own text changes.
+  if (ids.includes(id)) return applyEdits(text, modify(text, [id], value, { formattingOptions: formatting }));
+
+  const place = placeFor(id, ids);
+  const above = lines[place - 1]?.property;
+  if (above) {
+    const indent = text.slice(lineStart(text, above.offset), above.offset);
+    const end = above.offset + above.length;
+    const rest = restOfLine(text, end);
+    if (rest.tidy && /^[ \t]*$/.test(indent)) {
+      const line = `${eol}${indent}${JSON.stringify(id)}: ${written(value, indent, unit, eol)}`;
+      // The line above keeps its comma and its comment; without a comma it gets one, and the new line is the last.
+      const edits: Edit[] = rest.comma === undefined ? [{ offset: end, length: 0, content: "," }, { offset: rest.end, length: 0, content: line }] : [{ offset: rest.end, length: 0, content: `${line},` }];
+      return applyEdits(text, edits);
+    }
+  }
+  return applyEdits(text, modify(text, [id], value, { formattingOptions: formatting, getInsertionIndex: () => place }));
+}
+
+function withoutLine(text: string, id: string): string {
+  const lines = linesOf(parseTree(text, [], PARSE));
+  // The last one of that id is the one that counts; an earlier one goes with the next call.
+  const index = lines.findLastIndex((line) => line.id === id);
+  const gone = lines[index]?.property;
+  if (!gone) return text;
+  const start = lineStart(text, gone.offset);
+  const rest = restOfLine(text, gone.offset + gone.length);
+  const before = lines[index - 1]?.property;
+  const commaBefore = before ? restOfLine(text, before.offset + before.length) : undefined;
+  // Last in the file, and without a comma of its own: the line above gives up its comma.
+  const lastWithoutComma = rest.comma === undefined && index === lines.length - 1 && before !== undefined;
+  if (rest.tidy && /^[ \t]*$/.test(text.slice(start, gone.offset)) && (!lastWithoutComma || commaBefore?.comma !== undefined)) {
+    let end = rest.end;
+    if (text[end] === "\r") end += 1;
+    if (text[end] === "\n") end += 1;
+    const edits: Edit[] = [{ offset: start, length: end - start, content: "" }];
+    if (lastWithoutComma && commaBefore?.comma !== undefined) edits.unshift({ offset: commaBefore.comma, length: 1, content: "" });
+    return applyEdits(text, edits);
+  }
+  return applyEdits(text, modify(text, [id], undefined, { formattingOptions: styleOf(text, lines).formatting }));
+}
+
+/**
+ * The text with these lines set and those taken out, and nothing else touched. For a text that
+ * is readable: the store reads it first, and changes nothing in one that isn't.
+ */
+export function changeSettingsText(text: string, changes: { set?: Readonly<Record<string, unknown>>; remove?: readonly string[] }): string {
+  let next = text;
+  /** Every line of an id: one that's there twice is there no more. */
+  const takeOut = (id: string): void => {
+    for (let before = ""; before !== next; ) [before, next] = [next, withoutLine(next, id)];
+  };
+  for (const id of changes.remove ?? []) takeOut(id);
+  for (const [id, value] of Object.entries(changes.set ?? {})) {
+    // An id that's there twice is written once, where its area ends.
+    if (linesOf(parseTree(next, [], PARSE)).filter((line) => line.id === id).length > 1) takeOut(id);
+    next = withLine(next, id, value);
+  }
+  return next;
+}

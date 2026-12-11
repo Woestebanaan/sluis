@@ -13,7 +13,8 @@ import { daySchema, querySchema } from "./schemas";
 /** Items with blocking links the api reads at most; beyond that it says so. */
 export const PLAN_LINKED_LIMIT = 20_000;
 
-const dayCountSchema = z.enum(["calendar", "working"]);
+/** How room between two items is counted: every day, or Monday to Friday. */
+export const dayCountSchema = z.enum(["calendar", "working"]);
 
 /** An item as the critical path needs it: its place in time. */
 export interface PlannedItem {

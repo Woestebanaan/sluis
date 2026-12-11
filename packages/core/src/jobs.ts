@@ -29,7 +29,7 @@ const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { error: "
 
 export const jobSchedulesSchema = z.object({
   /** sync.poll: what changed since the last read. */
-  poll: z.object({ on: z.boolean(), everyMinutes: z.union(SYNC_EVERY_MINUTES.map((minutes) => z.literal(minutes))) }),
+  poll: z.object({ on: z.boolean(), everyMinutes: z.literal(SYNC_EVERY_MINUTES) }),
   /** sync.full: everything, once a day. */
   full: z.object({ on: z.boolean(), at: timeOfDaySchema }),
   /** notify.daily: tokens close to running out. */

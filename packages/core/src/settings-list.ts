@@ -1,0 +1,424 @@
+/**
+ * The list of settings (PLAN.md milestone 28): every setting that isn't a secret, declared once.
+ * What's kept in settings.json in the data folder, the file's JSON Schema (settings-schema.ts),
+ * the layers a value comes from (settings-layers.ts) and, in time, the Settings page all follow
+ * from this list, as VS Code's follow from its own.
+ *
+ * How it stays open to what comes later:
+ * - An id is `area.name` or `area.part.name`, in camelCase. No id is the start of another, so
+ *   the file could be written as nested objects one day without two meanings for one line.
+ * - One id holds one thing I'd change on its own, so a wrong value takes nothing else along. An
+ *   object or a list is one setting only when it's one thing: the kinds by type name, the boards.
+ * - A setting's schema says what it is when nothing sets it: `.default(…)`, or `.optional()` for
+ *   one that's simply not set until I or sluis fill it in. The checks and their sentences are
+ *   the ones the forms have (settings.ts, mapping.ts, jobs.ts), not a second set.
+ * - A setting that gets a new name keeps the old one in `was`: the file is still read by it, and
+ *   says so. The file has no version number; each setting carries its own history.
+ * - No setting holds a token or a key (CLAUDE.md, hard rule 7): those stay sealed in the
+ *   database, and a line that looks like one is refused where the file is read.
+ */
+import { z } from "zod";
+import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
+import { adoMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
+import { NOTIFICATION_KIND_LABELS } from "./notifications";
+import { dayCountSchema } from "./plan";
+import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
+
+/** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
+type SettingSection = "connections" | "mapping" | "ai" | "planning" | "notifications" | "jobs";
+
+/**
+ * What has to happen after a setting changed, besides the page showing it: the readers and
+ * writers are built again and a new connection is read ("connections"), everything is read again
+ * with the new mapping ("mapping"), the model clients are built again ("ai"), or the jobs get
+ * their new times ("schedules"). A setting without one is read where it's used.
+ */
+export type SettingEffect = "connections" | "mapping" | "ai" | "schedules";
+
+export interface Setting<Schema extends z.ZodType = z.ZodType> {
+  section: SettingSection;
+  /** The row's name on the page, and the schema's title. */
+  title: string;
+  /** What it does, in a sentence or two, for the page and for an editor's hover. */
+  description: string;
+  /** The check. What it gives for nothing (`undefined`) is the default. */
+  schema: Schema;
+  follows?: SettingEffect;
+  /**
+   * It decides where a token is sent or what an Apply writes. A change to it that wasn't made
+   * in the app's own window isn't to be used until I've said so there (hard rule 1).
+   */
+  restricted?: true;
+  /** The ids it had before. The file is still read by them. */
+  was?: readonly string[];
+  /** A value or two, for the schema and for an empty field. */
+  examples?: readonly unknown[];
+  /** For a setting that's one of a few values: what each one means. */
+  choices?: Readonly<Record<string, string>>;
+}
+
+export type SettingList = Readonly<Record<string, Setting>>;
+
+/** Each setting's value as it's used: checked and tidied, with its default where it has one. */
+export type ValuesOf<List extends SettingList> = { [Id in keyof List & string]: z.output<List[Id]["schema"]> };
+
+const setting = <Schema extends z.ZodType>(declaration: Setting<Schema>): Setting<Schema> => declaration;
+
+const chatModel = aiSettingsSchema.shape.chat.unwrap().shape;
+const embeddingsModel = aiSettingsSchema.shape.embeddings.unwrap().shape;
+const personId = z.string().trim().min(1, { error: "Give the person's id as sluis reads it from the tool, or leave this out to go by the read token." });
+const schedules = jobSchedulesSchema.shape;
+
+export const SETTINGS = {
+  // -------------------------------------------------------------------------
+  // Connections. A tool is connected once its address (or organization) and a project are set
+  // and it has a read token, which is saved in the app and never here.
+  // -------------------------------------------------------------------------
+  "jira.address": setting({
+    section: "connections",
+    title: "Jira's address",
+    description:
+      "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, never in this file.",
+    schema: jiraConnectionSchema.shape.baseUrl.optional(),
+    follows: "connections",
+    restricted: true,
+    examples: ["https://your-site.atlassian.net"],
+  }),
+  "jira.email": setting({
+    section: "connections",
+    title: "Jira account's email",
+    description: "The email of the Atlassian account the tokens belong to.",
+    schema: jiraConnectionSchema.shape.email.optional(),
+    follows: "connections",
+    examples: ["you@example.com"],
+  }),
+  "jira.projects": setting({
+    section: "connections",
+    title: "Jira projects",
+    description: "The Jira projects sluis reads, each by its key.",
+    schema: jiraConnectionSchema.shape.projects.optional(),
+    follows: "connections",
+    examples: [["SHOP", "OPS"]],
+  }),
+  "jira.me": setting({
+    section: "connections",
+    title: "This is me, in Jira",
+    description: "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+    schema: personId.optional(),
+  }),
+  "azureDevOps.organization": setting({
+    section: "connections",
+    title: "Azure DevOps organization",
+    description: "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, never in this file.",
+    schema: adoConnectionSchema.shape.org.optional(),
+    follows: "connections",
+    restricted: true,
+    examples: ["your-organization"],
+  }),
+  "azureDevOps.projects": setting({
+    section: "connections",
+    title: "Azure DevOps projects",
+    description: "The Azure DevOps projects sluis reads, each by its name.",
+    schema: adoConnectionSchema.shape.projects.optional(),
+    follows: "connections",
+    examples: [["Webshop"]],
+  }),
+  "azureDevOps.me": setting({
+    section: "connections",
+    title: "This is me, in Azure DevOps",
+    description: "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+    schema: personId.optional(),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Mapping. sluis looks in a tool and finds most of these itself; what's here is where it
+  // guessed wrong. A change has everything read again.
+  // -------------------------------------------------------------------------
+  "mapping.jira.storyPointsField": setting({
+    section: "mapping",
+    title: "Jira: story points field",
+    description: "The Jira field an issue's story points are in. Its id differs per site.",
+    schema: jiraMappingSchema.shape.storyPointsField.optional(),
+    follows: "mapping",
+    restricted: true,
+    examples: ["customfield_10016"],
+  }),
+  "mapping.jira.sprintField": setting({
+    section: "mapping",
+    title: "Jira: sprint field",
+    description: "The Jira field an issue's sprint is in. Its id differs per site.",
+    schema: jiraMappingSchema.shape.sprintField.optional(),
+    follows: "mapping",
+    restricted: true,
+    examples: ["customfield_10020"],
+  }),
+  "mapping.jira.rankField": setting({
+    section: "mapping",
+    title: "Jira: rank field",
+    description: "The Jira field that keeps an issue's place in the backlog.",
+    schema: jiraMappingSchema.shape.rankField,
+    follows: "mapping",
+    restricted: true,
+  }),
+  "mapping.jira.startDateField": setting({
+    section: "mapping",
+    title: "Jira: start date field",
+    description: "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
+    schema: z.string().trim().min(1, { error: "Name the field that holds an issue's start date, or give null for none." }).nullable().optional(),
+    follows: "mapping",
+    restricted: true,
+    examples: ["customfield_10015"],
+  }),
+  "mapping.jira.kinds": setting({
+    section: "mapping",
+    title: "Jira: kinds by issue type",
+    description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
+    schema: jiraMappingSchema.shape.kinds,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ Initiative: "epic" }],
+  }),
+  "mapping.jira.priorities": setting({
+    section: "mapping",
+    title: "Jira: priorities by name",
+    description: "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
+    schema: jiraMappingSchema.shape.priorities,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ Blocker: 1 }],
+  }),
+  "mapping.jira.boards": setting({
+    section: "mapping",
+    title: "Jira: boards",
+    description: "The ids of the Jira boards that card places and sprints are read from.",
+    schema: mappingSchema.shape.jiraBoards,
+    follows: "mapping",
+    examples: [[12, 40]],
+  }),
+  "mapping.azureDevOps.storyPointsField": setting({
+    section: "mapping",
+    title: "Azure DevOps: story points field",
+    description:
+      "The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI). A list when projects use different processes: each item uses the first one it has.",
+    schema: adoMappingSchema.shape.storyPointsField.optional(),
+    follows: "mapping",
+    restricted: true,
+    examples: [["Microsoft.VSTS.Scheduling.StoryPoints"]],
+  }),
+  "mapping.azureDevOps.kinds": setting({
+    section: "mapping",
+    title: "Azure DevOps: kinds by work item type",
+    description: "Which kind a work item type is in sluis, by the type's name. A type that isn't named goes by its category in Azure DevOps.",
+    schema: adoMappingSchema.shape.kinds,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ Issue: "story" }],
+  }),
+  "mapping.azureDevOps.resolvedStatus": setting({
+    section: "mapping",
+    title: "Azure DevOps: Resolved counts as",
+    description: "Whether a work item in Azure DevOps' Resolved category is still in progress, or done.",
+    schema: adoMappingSchema.shape.resolvedStatus,
+    follows: "mapping",
+    restricted: true,
+    choices: { in_progress: "Resolved is still in progress, until it's closed.", done: "Resolved is done." },
+  }),
+  "mapping.azureDevOps.startDateField": setting({
+    section: "mapping",
+    title: "Azure DevOps: start date field",
+    description: "The field a work item's start date is read from.",
+    schema: adoMappingSchema.shape.startDateField,
+    follows: "mapping",
+    restricted: true,
+  }),
+  "mapping.azureDevOps.endDateFields": setting({
+    section: "mapping",
+    title: "Azure DevOps: end date fields",
+    description: "The fields a work item's end date is read from. Each item uses the first one that's set.",
+    schema: adoMappingSchema.shape.endDateFields,
+    follows: "mapping",
+    restricted: true,
+  }),
+  "mapping.azureDevOps.timeZone": setting({
+    section: "mapping",
+    title: "Azure DevOps: time zone of dates",
+    description: "Where the people who pick dates are. Azure DevOps stores a picked day as its midnight there, so a date is read as the day it is in this time zone.",
+    schema: adoMappingSchema.shape.timeZone,
+    follows: "mapping",
+    restricted: true,
+    examples: ["Europe/Amsterdam", "America/New_York"],
+  }),
+  "mapping.azureDevOps.boards": setting({
+    section: "mapping",
+    title: "Azure DevOps: boards",
+    description: "The team boards that card places are read from, each by its project, team and backlog.",
+    schema: adoMappingSchema.shape.boards,
+    follows: "mapping",
+    examples: [[{ project: "Webshop", team: "Webshop Team", backlog: "Stories" }]],
+  }),
+
+  // -------------------------------------------------------------------------
+  // AI. A model's key is saved in the app, with the address it's for.
+  // -------------------------------------------------------------------------
+  "ai.enabled": setting({
+    section: "ai",
+    title: "Use AI",
+    description:
+      "Whether sluis asks a model at all. Off, there's no agent and no writing help, and the duplicate judge and the embeddings aren't asked; the models stay as they're set. On needs a chat model.",
+    schema: aiSettingsSchema.shape.enabled,
+    follows: "ai",
+  }),
+  "ai.chat.address": setting({
+    section: "ai",
+    title: "Chat model: address",
+    description:
+      "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, never in this file.",
+    schema: chatModel.baseUrl.optional(),
+    follows: "ai",
+    restricted: true,
+    examples: ["http://localhost:8080/v1"],
+  }),
+  "ai.chat.model": setting({
+    section: "ai",
+    title: "Chat model: name",
+    description: "The chat model, as its server names it.",
+    schema: chatModel.model.optional(),
+    follows: "ai",
+  }),
+  "ai.chat.effort": setting({
+    section: "ai",
+    title: "Agent effort",
+    description: "How much the chat model thinks before it answers the agent. A level is the model's own, so which ones there are differs per model.",
+    schema: chatModel.reasoningEffort,
+    follows: "ai",
+    examples: ["low", "high"],
+  }),
+  "ai.embeddings.address": setting({
+    section: "ai",
+    title: "Embeddings model: address",
+    description: "The address of the server with the model that compares meanings, for duplicate detection. Without one, a scan compares words only.",
+    schema: embeddingsModel.baseUrl.optional(),
+    follows: "ai",
+    restricted: true,
+    examples: ["http://localhost:8081/v1"],
+  }),
+  "ai.embeddings.model": setting({
+    section: "ai",
+    title: "Embeddings model: name",
+    description: "The embeddings model, as its server names it.",
+    schema: embeddingsModel.model.optional(),
+    follows: "ai",
+  }),
+  "duplicates.enabled": setting({
+    section: "ai",
+    title: "Duplicate detection",
+    description: "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",
+    schema: aiSettingsSchema.shape.duplicates.default(false),
+    follows: "ai",
+  }),
+  "duplicates.judgeEffort": setting({
+    section: "ai",
+    title: "Judge effort",
+    description: "How much the chat model thinks when it judges a pair of possible duplicates: one of the model's levels, or off for no thinking at all, which is the fastest.",
+    schema: chatModel.judgeEffort,
+    follows: "ai",
+    examples: ["off", "low"],
+  }),
+
+  // -------------------------------------------------------------------------
+  // Planning
+  // -------------------------------------------------------------------------
+  "planning.days": setting({
+    section: "planning",
+    title: "Count the critical path in",
+    description: "How the Planning view's critical path counts the room between two items.",
+    schema: dayCountSchema.default("calendar"),
+    choices: {
+      calendar: "Every day counts, weekends too.",
+      working: "Monday to Friday. Holidays aren't known, so they count as working days.",
+    },
+  }),
+
+  // -------------------------------------------------------------------------
+  // Notifications: which kinds show, as the system's own notifications.
+  // -------------------------------------------------------------------------
+  "notifications.assigned": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.assigned.label,
+    description: NOTIFICATION_KIND_LABELS.assigned.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.comment": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.comment.label,
+    description: NOTIFICATION_KIND_LABELS.comment.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.agent": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.agent.label,
+    description: NOTIFICATION_KIND_LABELS.agent.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.sync": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.sync.label,
+    description: NOTIFICATION_KIND_LABELS.sync.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.commentPreview": setting({
+    section: "notifications",
+    title: "A comment's first words",
+    description: "Whether a comment's notification shows its first words. Off to start with: they show on the lock screen too.",
+    schema: z.boolean().default(false),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Background jobs: when the ones on a clock run. Each only reads from the tools.
+  // -------------------------------------------------------------------------
+  "sync.changes.enabled": setting({
+    section: "jobs",
+    title: "Sync changes",
+    description: "Reads what changed in Jira and Azure DevOps since the last read, every few minutes.",
+    schema: schedules.poll.shape.on.default(DEFAULT_JOB_SCHEDULES.poll.on),
+    follows: "schedules",
+  }),
+  "sync.changes.everyMinutes": setting({
+    section: "jobs",
+    title: "Sync changes every",
+    description: "How many minutes there are between two reads of what changed.",
+    schema: schedules.poll.shape.everyMinutes.default(DEFAULT_JOB_SCHEDULES.poll.everyMinutes),
+    follows: "schedules",
+  }),
+  "sync.full.enabled": setting({
+    section: "jobs",
+    title: "Nightly full sync",
+    description: "Reads everything again once a day: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
+    schema: schedules.full.shape.on.default(DEFAULT_JOB_SCHEDULES.full.on),
+    follows: "schedules",
+  }),
+  "sync.full.at": setting({
+    section: "jobs",
+    title: "Nightly full sync at",
+    description: "When the full sync runs, as HH:MM on this computer's clock.",
+    schema: schedules.full.shape.at.default(DEFAULT_JOB_SCHEDULES.full.at),
+    follows: "schedules",
+  }),
+  "dailyCheck.enabled": setting({
+    section: "jobs",
+    title: "Daily check",
+    description: "Looks once a day for tokens that run out within a week, to warn you.",
+    schema: schedules.notifyDaily.shape.on.default(DEFAULT_JOB_SCHEDULES.notifyDaily.on),
+    follows: "schedules",
+  }),
+  "dailyCheck.at": setting({
+    section: "jobs",
+    title: "Daily check at",
+    description: "When the daily check runs, as HH:MM on this computer's clock.",
+    schema: schedules.notifyDaily.shape.at.default(DEFAULT_JOB_SCHEDULES.notifyDaily.at),
+    follows: "schedules",
+  }),
+} as const satisfies SettingList;
+
+export type SettingId = keyof typeof SETTINGS;
+export type SettingsValues = ValuesOf<typeof SETTINGS>;

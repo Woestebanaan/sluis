@@ -36,5 +36,8 @@ export * from "./notifications";
 export * from "./labels";
 export * from "./mapping";
 export * from "./settings";
+export * from "./settings-list";
+export * from "./settings-layers";
+export * from "./settings-schema";
 export * from "./reset";
 export * from "./version";
