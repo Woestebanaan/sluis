@@ -2780,12 +2780,13 @@ puts right the docs it makes untrue, and stops for my review.
     `sluis:update` event with zod, and keeps one state for the whole page (`lib/updates.ts`); in
     a browser there's no `invoke`, and nothing about updates shows. **The top bar**: Restart to
     update once a version is ready (Restarting… after the click), and for a `.deb` or `.rpm` "sluis
-    0.57.0 is out", which opens About; nothing otherwise. **About**, in the app's window: what's
-    going on in a sentence (looking, downloading and how far, ready, out, or why the last look
-    failed; no network not in red), Check for updates, or Restart to update once a version is
-    ready; below it **Look for new versions**, the three modes with what each does, and for a
-    `.deb` or `.rpm` that apt or dnf installs; a copy that doesn't update itself says why and
-    offers neither. (Until 2026-12-11 the modes had a section of their own, Settings, Updates.)
+    0.57.0 is out", which opens About; nothing otherwise. **About**, in the app's window, all in
+    its one list: Check for updates beside the version (Restart to update once a version is
+    ready), what's going on in a small line below it (looking, downloading and how far, ready,
+    out, or why the last look failed; no network not in red), and after Built a row **Look for
+    new versions**, the three modes with what each does, and for a `.deb` or `.rpm` that apt or
+    dnf installs; a copy that doesn't update itself says why and offers neither. (Until
+    2026-12-11 the modes had a section of their own, Settings, Updates.)
     **The command menu**: an Updates group with Check for updates (it opens About, which says how
     it goes), Restart to update once a version is ready, and What's new, which is also in a
     browser. **What's new**: `CHANGELOG.md` at the root, an entry per version under `## 0.57.0`

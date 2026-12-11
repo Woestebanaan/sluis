@@ -16,9 +16,9 @@
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
  * - About: which version of sluis this page is: the release, its commit and when it was built
- *   (vite.config.ts); in the app's own window, whose shell does the updating, also how updates
- *   are going, Check for updates, Restart to update, and when sluis looks for a new version
- *   (update-settings.tsx; M27, step 9d).
+ *   (vite.config.ts); in the app's own window, whose shell does the updating, also Check for
+ *   updates (or Restart to update) beside the version with how updates are going below it, and
+ *   Look for new versions, when sluis looks (update-settings.tsx; M27, step 9d).
  * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
  *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
  */
@@ -32,7 +32,7 @@ import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
-import { AboutUpdates } from "@/components/update-settings";
+import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DAY_COUNT_LABELS, usePlanDays } from "@/lib/plan-settings";
@@ -210,18 +210,21 @@ function PlanningSettings() {
 function About() {
   const { version, commit, builtAt } = __SLUIS_ABOUT__;
   return (
-    <div className="flex flex-col gap-3">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-        <dt className="text-muted-foreground">Version</dt>
-        <dd>{version ? `v${version}` : "Unknown"}</dd>
-        <dt className="text-muted-foreground">Commit</dt>
-        <dd className="tabular-nums" title={commit || undefined}>
-          {commit ? commit.slice(0, 7) : "Unknown"}
-        </dd>
-        <dt className="text-muted-foreground">Built</dt>
-        <dd>{dateTime(builtAt)}</dd>
-      </dl>
-      <AboutUpdates />
-    </div>
+    <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-sm">
+      <dt className="text-muted-foreground">Version</dt>
+      <dd>
+        {/* In the app's own window, with Check for updates beside it and how updates go below. */}
+        <VersionWithUpdates>
+          <span>{version ? `v${version}` : "Unknown"}</span>
+        </VersionWithUpdates>
+      </dd>
+      <dt className="text-muted-foreground">Commit</dt>
+      <dd className="tabular-nums" title={commit || undefined}>
+        {commit ? commit.slice(0, 7) : "Unknown"}
+      </dd>
+      <dt className="text-muted-foreground">Built</dt>
+      <dd>{dateTime(builtAt)}</dd>
+      <UpdateModeRow />
+    </dl>
   );
 }

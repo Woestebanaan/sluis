@@ -78,7 +78,7 @@ describe("what About says", () => {
     expect(line({ state: "idle" })).toBe("sluis looks for a new version shortly after it starts.");
     expect(line({ state: "idle" }, { mode: "manual" })).toBe("sluis looks for a new version when you press Check for updates.");
     expect(line({ state: "looking" })).toBe("Looking for a new version…");
-    expect(line({ state: "upToDate" }, { lastLook: now - 5 * 60_000 })).toBe("sluis 0.56.0 is the newest version. Looked 5 min ago.");
+    expect(line({ state: "upToDate" }, { lastLook: now - 5 * 60_000 })).toBe("This is the newest version. Looked 5 min ago.");
     expect(line({ state: "downloading", version: "0.57.0", received: 45, total: 100 })).toBe("Downloading sluis 0.57.0: 45%.");
     expect(line({ state: "ready", version: "0.57.0" })).toMatch(/^sluis 0.57.0 is downloaded\. Restart sluis to update/);
     expect(line({ state: "available", version: "0.57.0" }, { installs: "system" })).toBe("sluis 0.57.0 is out. Your system's own updater installs it (apt or dnf).");

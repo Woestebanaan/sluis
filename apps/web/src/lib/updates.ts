@@ -131,7 +131,7 @@ export function updateLine(report: UpdateReport, now: number): string {
     case "looking":
       return "Looking for a new version…";
     case "upToDate":
-      return `sluis ${report.current} is the newest version.${looked}`;
+      return `This is the newest version.${looked}`;
     case "downloading":
       return `Downloading sluis ${report.version}: ${downloaded(report.received, report.total)}.`;
     case "ready":

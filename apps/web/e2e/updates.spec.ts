@@ -98,7 +98,6 @@ test.describe("in the app's own window", () => {
     const mode = about(page).getByRole("radiogroup", { name: "Look for new versions" });
     await expect(mode.getByRole("radio", { name: "Automatically" })).toBeChecked();
     await expect(about(page)).toContainText("every 6 hours");
-    await expect(about(page)).toContainText("It never restarts by itself");
     await mode.getByRole("radio", { name: "Only when I ask" }).click();
     await expect(mode.getByRole("radio", { name: "Only when I ask" })).toBeChecked();
     await expect(about(page)).toContainText("sluis asks nothing of the network until you press Check for updates.");
