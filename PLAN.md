@@ -1445,9 +1445,10 @@ the work items on screen.
   setting, Copy setting ID, Copy as JSON and Show in settings.jsonc. A setting that takes a
   token or a key only names a secret, and its row is a frame marked "Kept in Secrets" that
   shows the secret as Secrets has it and takes the token. A search above the list finds a
-  setting by a word of its title, id or description and opens its row; Changed beside it shows
-  only what the file holds, and how many that is; Open settings.jsonc, at the top right, opens
-  the file. A line of the file that decides where a token is sent or what
+  setting by a word of its title, id or description and opens its row, and takes the width of
+  the page; Changed at its end shows only what the file holds, and how many that is. That row
+  stays at the top while the page scrolls under it. The file
+  itself is opened from the command menu (Open settings.jsonc), not from the page. A line of the file that decides where a token is sent or what
   a change of mine writes, changed outside the app, is listed at the top and isn't used until
   I say so there. Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
@@ -3122,7 +3123,7 @@ file, so only a choice made in the window ever writes the file; the day a token 
 with the token (it's the secret's: "a secret's own day" below); a restricted setting changed
 outside the app waits for a yes in the window; the shell's `updates.json` stays as it is for now. Built without my saying, and mine to change: a
 change saves by itself, one setting at a time, as VS Code's do, with no Save button per card;
-and there's no editor for the file in the app: Open settings.jsonc hands it to the computer's own.
+and there's no editor for the file in the app: Open settings.jsonc, a command in the command menu, hands it to the computer's own.
 
 - [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 47 settings
   (41, and the six that name a secret) in six of the page's sections, each with an id, a title, a description, its check, what has
@@ -3294,8 +3295,20 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     (`ai-controls.tsx`).
   - Above the sections: the search, whose results for a setting open its row
     (`?section=…&setting=<id>`: it comes into view, marked for a moment; the command menu's
-    results too); **Changed**, which shows every setting with a line in the file, by section;
-    and **Open settings.jsonc** in the desktop app, the file's path elsewhere.
+    results too), as wide as the page; and at its end **Changed**, which shows every setting
+    with a line in the file, by section. Where sluis can't open a file, the file's path is
+    under them. **The row stays at the top while the page scrolls** (2026-12-12, at my request:
+    "the searchbar and changed button in the settingspage should be visable when you scroll
+    down"): the list goes under it and fades out there; the menu beside the list stays under
+    it; a place the menu brings into view comes to rest under it, and what's in view is counted
+    from there (`topEdge` in `settings-page.tsx`); and what a search or Changed finds shows
+    from its start, however far down the list was.
+  - **Open settings.jsonc is a command, not a button** (2026-12-12, at my request: "open
+    settings.jsonc should be an action searchable in the action bar. remove it from the
+    settings screen"): in the command menu (`command-menu.tsx`), under Settings, found by
+    "json", "file", "open" or its name, and only in the desktop app, which can open a file. A
+    failure is a message that stays until it's closed. A row's gear still opens the file at
+    its setting's line.
   - Two notices above the section when they apply: the lines that wait for my yes, each with
     what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
     what's wrong in the file, with the line.

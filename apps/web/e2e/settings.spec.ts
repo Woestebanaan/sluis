@@ -12,7 +12,7 @@
  * (apps/api/src/e2e-server.ts); its tools stay pretend, so nothing leaves the machine.
  */
 import { readFileSync } from "node:fs";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
 
@@ -49,6 +49,14 @@ async function reset(page: Page, title: string) {
   await resetItem(page).click();
 }
 /** A secret in Secrets' table. */
+/** The command menu, from the top bar's search field: where Open settings.jsonc is started. */
+const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
+async function openCommandMenu(page: Page) {
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await expect(commandMenu(page)).toBeVisible();
+  return commandMenu(page);
+}
+const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const secretRow = (page: Page, name: string) => page.getByRole("region", { name: "Secrets", exact: true }).getByRole("rowgroup", { name, exact: true });
 
 /** settings.jsonc as it is on disk, and written the way an editor outside the app would. */
@@ -770,14 +778,18 @@ test.describe("settings.jsonc and the page", () => {
     await expect.poll(copied).toBe('"jira.readToken": "${secret:jira.read}"');
   });
 
-  test("says where settings.jsonc is, and opens it where sluis can open a file", async ({ page, request }) => {
-    // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy.
+  test("says where settings.jsonc is, and opens it from the command menu where sluis can open a file", async ({ page, request }) => {
+    // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy, and no command offers to open it.
     await page.goto("/settings");
     await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.jsonc, which holds only what you changed.");
     await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open settings.jsonc" })).toHaveCount(0);
+    const menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("settings.jsonc");
+    await expect(menu.getByRole("option", { name: "Open settings.jsonc" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-    // The desktop app can: the button asks the api to open it, and says so when that fails.
+    // The desktop app can: the command asks the api to open it, and says so when that fails.
     await page.route("**/api/settings", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
@@ -790,12 +802,21 @@ test.describe("settings.jsonc and the page", () => {
       else await route.fulfill({ status: 500, json: { error: "settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc." } });
     });
     await page.reload();
-    const open = page.getByRole("button", { name: "Open settings.jsonc" });
-    await open.click();
-    await expect.poll(() => opened).toBe(1);
-    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
-    // The path isn't spelled out where the file opens at a click.
+    // The page itself has no button for it, and doesn't spell the path out where the file opens from the menu.
+    await expect(connections(page)).toBeVisible();
+    await expect(page.getByRole("main").getByRole("button", { name: "Open settings.jsonc" })).toHaveCount(0);
     await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toHaveCount(0);
+    // Not among what the menu opens with; a few letters find it, by its name or by what it is.
+    await openCommandMenu(page);
+    await expect(menu.getByRole("option", { name: "Open settings.jsonc" })).toHaveCount(0);
+    for (const typed of ["json", "settings file", "open settings"]) {
+      await menu.getByRole("combobox").fill(typed);
+      await expect(menu.getByRole("option", { name: "Open settings.jsonc" }), typed).toBeVisible();
+    }
+    await menu.getByRole("option", { name: "Open settings.jsonc" }).click();
+    await expect(menu).toBeHidden();
+    await expect.poll(() => opened).toBe(1);
+    await expect(toast(page, "settings.jsonc didn't open")).toHaveCount(0);
 
     // A row's gear opens the file too, and says which line is the setting's own.
     const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"jira.projects"')) + 1;
@@ -810,8 +831,40 @@ test.describe("settings.jsonc and the page", () => {
     await expect(show).toHaveText("Show in settings.jsonc");
     await page.keyboard.press("Escape");
 
-    await open.click();
-    await expect(page.getByRole("main")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
+    await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("settings.jsonc");
+    await page.keyboard.press("Enter");
+    await expect(toast(page, "settings.jsonc didn't open")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
+  });
+
+  test("the search takes the width of the page, with Changed at the end of its row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/settings");
+    await expect(connections(page)).toBeVisible();
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      if (!found) throw new Error("It isn't on the page.");
+      return found;
+    };
+    const field = await box(page.getByRole("main").getByRole("group").filter({ has: page.getByRole("searchbox", { name: "Search settings" }) }).first());
+    const changed = await box(page.getByRole("button", { name: /^Changed/ }));
+    const list = await box(connections(page));
+    const menuBox = await box(sections(page));
+    // One row: the field starts where the menu does, and Changed ends where the list does.
+    expect(Math.abs(field.y + field.height / 2 - (changed.y + changed.height / 2))).toBeLessThan(2);
+    expect(Math.abs(field.x - menuBox.x)).toBeLessThan(6);
+    expect(Math.abs(changed.x + changed.width - (list.x + list.width))).toBeLessThan(2);
+    // Nothing but the gap between them.
+    expect(changed.x - (field.x + field.width)).toBeLessThan(12);
+    expect(changed.x - (field.x + field.width)).toBeGreaterThan(0);
+
+    // A narrow window: still one row, and neither is cut off.
+    await page.setViewportSize({ width: 420, height: 800 });
+    const narrowField = await box(page.getByRole("searchbox", { name: "Search settings" }));
+    const narrowChanged = await box(page.getByRole("button", { name: /^Changed/ }));
+    expect(Math.abs(narrowField.y + narrowField.height / 2 - (narrowChanged.y + narrowChanged.height / 2))).toBeLessThan(2);
+    expect(narrowField.width).toBeGreaterThan(100);
+    expect(narrowChanged.x + narrowChanged.width).toBeLessThanOrEqual(420);
   });
 });
 
@@ -859,6 +912,69 @@ test.describe("the Settings page's sections", () => {
     await sections(page).getByRole("link", { name: "Planning" }).click();
     await expect(title("Planning")).toBeInViewport();
     await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(6);
+  });
+
+  test("the search and Changed stay at the top while the list scrolls, and what's found shows from its start", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/settings");
+    const search = page.getByRole("searchbox", { name: "Search settings" });
+    const changed = page.getByRole("button", { name: /^Changed/ });
+    const title = (name: string) => page.getByRole("main").getByRole("heading", { name, exact: true, level: 2 });
+    const edges = async (locator: Locator) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("It isn't on the page.");
+      return { top: box.y, bottom: box.y + box.height };
+    };
+    await expect(connections(page)).toBeVisible();
+    const atFirst = await edges(search);
+
+    // A section far down, picked in the menu: its title comes to rest under the row, not behind it.
+    await sections(page).getByRole("link", { name: "Notifications" }).click();
+    await expect(title("Notifications")).toBeInViewport();
+    await expect(sections(page).getByRole("link", { name: "Notifications" })).toHaveAttribute("aria-current", "page");
+    await expect(search).toBeInViewport();
+    await expect(changed).toBeInViewport();
+    const row = await edges(search);
+    expect(row.top).toBeLessThan(atFirst.top);
+    const picked = await edges(title("Notifications"));
+    expect(picked.top).toBeGreaterThan(row.bottom);
+    expect(picked.top - row.bottom).toBeLessThan(40);
+    // The menu beside the list is under the row too, and still whole.
+    expect((await edges(sections(page))).top).toBeGreaterThan(row.bottom);
+    await expect(sections(page).getByRole("link", { name: "Connections" })).toBeInViewport();
+
+    // Scrolled on by hand, to the end of the list: the row hasn't moved, and the menu follows.
+    await title("Notifications").hover();
+    await page.mouse.wheel(0, 20_000);
+    await expect(sections(page).getByRole("link", { name: "Background jobs" })).toHaveAttribute("aria-current", "page");
+    expect((await edges(search)).top).toBe(row.top);
+    await expect(changed).toBeInViewport();
+    // What scrolls goes under the row: nothing of the list is over the field.
+    expect(await search.evaluate((field) => {
+      const box = field.getBoundingClientRect();
+      const on = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return on === field || field.contains(on);
+    })).toBe(true);
+
+    // Looked for from down there: what's found shows from its start, under the row.
+    await search.fill("time zone");
+    const results = page.getByRole("region", { name: "Search results" });
+    await expect(results.getByRole("heading", { name: "Search results" })).toBeInViewport();
+    expect((await edges(results.getByRole("heading", { name: "Search results" }))).top).toBeGreaterThan((await edges(search)).bottom);
+    await expect(search).toBeFocused();
+    // And Changed, from down the list again.
+    await search.fill("");
+    await sections(page).getByRole("link", { name: "Background jobs" }).click();
+    await expect(title("Background jobs")).toBeInViewport();
+    await changed.click();
+    const list = page.getByRole("region", { name: "Changed settings", exact: true });
+    await expect(list.getByRole("heading", { name: "Changed settings" })).toBeInViewport();
+    expect((await edges(list.getByRole("heading", { name: "Changed settings" }))).top).toBeGreaterThan((await edges(search)).bottom);
+
+    // What isn't a setting has the row too: Secrets' table scrolls under it.
+    await sections(page).getByRole("link", { name: /^Secrets/ }).click();
+    await expect(page.getByRole("region", { name: "Secrets", exact: true })).toBeVisible();
+    await expect(search).toBeInViewport();
   });
 
   test("the menu follows the list as it scrolls, and the address stays as it was", async ({ page }) => {

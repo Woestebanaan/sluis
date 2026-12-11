@@ -14,6 +14,10 @@ shown beside it.
   organization or project (or, for Jira, no address, email or project), Connections said only
   "Not connected". Now the tool's part and the token's own row say what's missing and where to
   fill it in.
+- **Open settings.jsonc is a command now.** Press ⌘K (Ctrl+K) and type "json", "settings file"
+  or its name. The button on the Settings page is gone.
+- **Settings' search is as wide as the page**, with Changed at the end of its row, and both stay
+  at the top while you scroll: look for a setting from anywhere in the list.
 
 ## 0.59.0 — 2026-12-11
 

@@ -192,8 +192,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     return answer(c);
   });
 
-  // Open settings.jsonc: the file itself, in this computer's editor, made first when there's none
-  // yet. Which file is the store's to say; nothing in the request names one.
+  // Open settings.jsonc (the command menu's, and a row's gear on the page): the file itself, in
+  // this computer's editor, made first when there's none yet. Which file is the store's to say; nothing in the request names one.
   app.post("/api/settings/open", async (c) => {
     if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.jsonc is at ${store.file}.` }, 404);
     try {

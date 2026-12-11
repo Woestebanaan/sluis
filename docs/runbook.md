@@ -75,8 +75,8 @@ tokens themselves.
 ## settings.jsonc
 
 Every setting is a line of `settings.jsonc` in the data folder, and only what differs from its
-default is there. Settings writes it; you can change it in an editor too (**Open settings.jsonc**
-on the Settings page), and sluis follows the file while it runs. `settings.schema.json` beside it
+default is there. Settings writes it; you can change it in an editor too (press ⌘K or Ctrl+K and
+type **Open settings.jsonc**), and sluis follows the file while it runs. `settings.schema.json` beside it
 names every setting, for an editor's completion and checks.
 
 It's JSON with comments, which is what the `c` in its name says: write `//` and `/* */` where you

@@ -202,8 +202,8 @@ the app shows a banner "Nothing is connected yet".
 list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
 down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
 isn't a setting, each on a page of its own: **Secrets**, **About** (with updates: Check for updates, and Look for new
-versions) and **Reset**. Above the list, the search field finds a setting by a word, **Changed** shows only the
-settings you changed, and **Open settings.jsonc**, at the top right, opens the file itself.
+versions) and **Reset**. Above the list, the search field finds a setting by a word, and **Changed**, at its end,
+shows only the settings you changed; both stay at the top while you scroll. To open the file itself, press ⌘K (Ctrl+K) and type **Open settings.jsonc**.
 
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
