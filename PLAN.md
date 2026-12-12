@@ -1251,7 +1251,8 @@ them, and took up to four rows). All of it is the query in the view's address.
   open and empty; with nothing to clear it's the page's. Closing the field with "Query" clears
   too, so no chips come back. A mistake changes nothing and leaves the cursor where it is: the "?"
   turns into a red triangle with a question mark, which opens at once with what's wrong (the
-  field keeps the keyboard), and "How to write a query" under it; the triangle and the field's red
+  field keeps the keyboard, also once it closes because I typed on: it went to the triangle's
+  button until 2026-12-12, and the next letters were lost), and "How to write a query" under it; the triangle and the field's red
   stay until the text changes. The line and the chips are two views of one query, one at a time:
   a tick in the Filter menu changes the line. What a field can show goes to its flat field, the
   rest to `where`. Whether the line is open is remembered in the browser. The "?" says how to

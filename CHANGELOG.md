@@ -28,6 +28,8 @@ shown beside it.
   and the description's agents ask only with **May ask first** switched on in their memory.
 - **The agent's buttons at the title and the description are such agents now.** They write as
   before, in the details and in the New item dialog, where Parent has one too.
+- **Fixed: typing on after a mistake in a query.** The first letter closed "what's wrong", and
+  the letters after it were lost. They land in the query field now.
 
 ## 0.61.1 — 2026-12-12
 
