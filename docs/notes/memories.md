@@ -42,12 +42,12 @@ writes a skill for a way of working it found, freely unless `skills.write_approv
 
 ## What sluis takes from it
 
-M30 went through several shapes on 2026-12-12; this is the last, "An agent for every text
+M30 went through several shapes on 2026-12-12; this is the last, "An agent for every
 field, and its memory" (`PLAN.md`).
 
 | Hermes Agent | sluis (M30) |
 |---|---|
-| Two memories for everything | A memory a text field of a work item (title, description, comment): its task, and what it should keep in mind |
+| Two memories for everything | A memory a field of a work item, defined by me: its task, and what it should keep in mind |
 | Small and of a fixed size, always in the prompt | The same: a task of at most 2,000 characters and entries of 1,000 together, in that field's prompt each time its button is pressed |
 | Frozen for a session | Read at each press; a press is a run of its own |
 | One tool: add, patch, remove | `remember`, the chat agent's: show a field's memory, add, change or remove an entry, change its task |
@@ -86,6 +86,17 @@ page gives for that:
   (`apps/api/src/secrets-routes.ts`, `useSecrets`). This is the one place a memory is changed
   by hand: at a field, the + and the settings button start a conversation about the memory in
   the agent's sidebar instead of opening a dialog (decided 2026-12-12).
+- **The icon for that button**: asked as a chat balloon pointed at the agent, in place of a
+  settings icon. lucide-react 1.69.0 has no balloon that points sideways and no thought
+  balloon: its `MessageSquare` and `MessageCircle` families (and `BotMessageSquare`, a bot
+  inside one) are speech balloons with the tail below, `Bubbles` is soap, and there's
+  `Brain` and `Cloud`. Two drawings of our own were tried in the prototype, a balloon with
+  its tail to the left and a cloud with two dots trailing to the agent's icon, both small at
+  the 12 pixels a field's buttons have. Settled after seeing them: the icon the agent's
+  sidebar has for Earlier conversations (`MessageSquareMore`,
+  `agent-sidebar.tsx`), and that button gets a book (`Book`; `BookOpen` is taken by Azure
+  DevOps' User Story and `Bookmark` by Jira's Story, `tool-style.tsx`). No drawing of our
+  own.
 - **A mark in the menu** for what wants looking at, as `secretsToMind` gives Secrets
   (`lib/secret-rows.ts`): here, what the agent changed since I looked.
 - **The switches are settings**, rows under AI made from the list: `ai.memories.enabled`,
@@ -102,9 +113,11 @@ What was checked in the details, for the buttons:
   labels, points, parent, start date and end date. The details lay them out in
   `FieldsInPlace` and two components of their own, `TitleField` and `DescriptionField`
   (`apps/web/src/components/item-fields.tsx`); each change goes into my draft for the item.
-  Two of the twelve hold text I write, the title and the description; the third text field
-  of an item is the comment box in Discussion (`item-discussion.tsx`), which posts at my
-  click. M30 is for those three (decided 2026-12-12: "just to text field and not dropdowns").
+  Two of the twelve hold text I write, the title and the description; the other ten are
+  chosen from a list or set to a value. M30 is for all twelve, in those two kinds. For an
+  hour on 2026-12-12 it was the text fields only, with the comment box in Discussion
+  (`item-discussion.tsx`) as a third; that was taken back the same day, and the comment box
+  is out again.
 - **Today's two buttons** call `POST /agent/chat/title` and `POST /agent/chat/description`
   (`apps/web/src/lib/agent-writing.ts`), and the description's version opens in the field's own
   editor, to keep or drop. In the agent's process each is one `chat()` call
