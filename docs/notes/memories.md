@@ -44,17 +44,54 @@ writes a skill for a way of working it found, freely unless `skills.write_approv
 
 | Hermes Agent | sluis (M30) |
 |---|---|
-| Two memories for everything | A memory a task: `description` and `title` for the two writing buttons, `duplicates` for the judge, `chat` and `me` for the panel |
+| Two memories for everything | A memory a task: `memory.description` and `memory.title` for the two writing buttons, `memory.duplicates` for the judge, `memory.chat` and `memory.me` for the panel |
 | Small and of a fixed size, always in the prompt | The same: 500 to 2,000 characters each |
 | Frozen for a session | Read each time its task runs; a button is one call, and a change in the panel costs the cached start once |
-| One tool: add, patch, remove | `remember`, the same three, with the memory's name as its target |
+| One tool: add, patch, remove | `remember`, a tool of the page: it proposes an entry or a change, and the window saves it at my click |
 | A full memory refuses, nothing is dropped | The same |
-| Saves by itself; asking first is off | A save by the agent waits for my click; a work item's text is other people's |
+| Saves by itself; asking first is off | Nothing is saved without my click; a work item's text is other people's |
 | Entries scanned for patterns | An entry's size, no characters that don't show, nothing that reads like a token. The click is what's relied on |
-| Files in the home folder | Files in `memories/` in the data folder, which asks for a few words in hard rule 8 |
+| Files in the home folder | Settings: lines of `settings.jsonc` (below) |
 | Session search, scheduled jobs, outside services | Not in M30 |
 
 Why a memory a task: the two writing buttons are each one model call without tools
 (`apps/agent/src/writing.ts`), so nothing can decide to load anything there. What's always in
 the prompt is the only thing that reaches them, and a memory of the chat's size would be
 mostly about something else.
+
+## On the Settings page (studied 2026-12-12)
+
+Asked after the milestone was first written: how memories fit the Settings page. The first
+plan had them as files in `memories/` in the data folder, with a store, routes, a row in the
+database for who wrote what, and a few words more in hard rule 8. The page's own parts make
+all of that unnecessary: **a memory is a setting**.
+
+What was checked in the code:
+
+- **A list is written over lines of its own** (`written` in `packages/settings/src/file.ts`),
+  so a memory of five sentences is five readable lines under its id, with my comments kept.
+- **The jobs are handed the settings to read** (`WorkerSettings extends SettingsReader`,
+  `apps/worker/src/live.ts`), and the judge's effort is already one (`duplicates.judgeEffort`).
+  So the judge gets `memory.duplicates` the way it gets its effort.
+- **The agent asks the internal port before each answer and each button's call**
+  (`deps.model()` in `apps/agent/src/app.ts`, twice; `readAgentModel` in
+  `packages/db/src/settings.ts`). The memories can ride on that answer. The agent still never
+  sees the file (`agent-no-settings-file`).
+- **A page other than Settings reads and changes a setting already**: `useSetting` and
+  `useChangeSettings` in `apps/web/src/lib/queries`, as the Planning view does for
+  `planning.days` (`lib/plan-settings.ts`). A button's own "what it remembers" needs no route.
+- **A row can have a control of its own** (`OWN_CONTROLS` in `components/setting.tsx`, sixteen
+  today). The control that follows from a list of texts joins them with commas (`controlOf`
+  in `lib/setting-rows.ts`), which doesn't do for sentences.
+- **A row has an address** (`?section=…&setting=<id>`), so a button can lead to its memory.
+- **`restricted`** holds a line changed outside the window until I say yes on the page, with
+  my yes kept in the database. That's the guard a memory needs, and it's built.
+- **A reset** goes by section (`RESET_SECTIONS` in `packages/core/src/settings-values.ts`): a
+  section of their own keeps the memories out of a reset of AI.
+
+What it costs: my memories are in the same file as the connections, so showing someone the
+file shows them; and a memory typed in an editor waits for one click on the page.
+
+The agent's `remember` becomes a tool of the page, as `show_view` is. It proposes, the panel
+shows, and Save is the window's own `PATCH /api/settings`. The agent's process writes nothing,
+so no hard rule changes.
