@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.63.0 — 2026-12-12
+
 - **See only the drafts.** The Filter menu's last row is **Drafts**, with **Show**, **Only** and
   **Hide**. **Only** keeps just the items open drafts touch, and draft items, in any view; a
   "Drafts only" chip says so, and its × shows everything again. Typing "only drafts" in the
