@@ -1002,7 +1002,8 @@ activity page.
   children as it opens, 50 at a time, in the tools' backlog order. A level with more ends in a
   "Show 50 more" card. It opens two levels deep; each card opens or closes its children, and the
   toolbar collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
-  so, and goes back to the selected item (the one in the details: it pans there, and opens the
+  so, and leaving the canvas where I panned and zoomed it, as a card's own button does; it goes
+  back to the selected item (the one in the details: it pans there, and opens the
   graph down to it when its level is closed); pressing the middle mouse button twice on the
   canvas does the same. Done items show unless the filter bar's Status
   leaves them out; the toolbar's own "Hide done" is gone, and a link with `hideDone` opens

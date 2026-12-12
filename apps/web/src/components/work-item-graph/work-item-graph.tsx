@@ -15,7 +15,8 @@
  *
  * What it shows lives in the URL (the filters and the selected item), so a graph can be linked
  * to and back and forward work. Done items show unless the Status filter leaves them out. What's expanded and
- * the zoom are local to the page.
+ * the zoom are local to the page. Opening or closing cards, one or a level of them from the toolbar, leaves the
+ * canvas where I put it: only the first look, an item being opened and the canvas's own buttons move it.
  *
  * The toolbar's "Go to the selected item" also answers the middle mouse button pressed twice.
  *
@@ -97,8 +98,11 @@ const FIT_VIEW_OPTIONS: FitViewOptions = { padding: 0.15, maxZoom: 1 };
 /** "Expand one level" stops here: dagre and the browser slow down well before a million cards. */
 const MAX_LOADED_CARDS = 2_000;
 
-/** "overview" fits the whole tree when its cards stay readable, and otherwise starts at its top-left corner. */
-type ViewportRequest = { kind: "overview"; instant?: boolean } | { kind: "focus"; id: string; keepZoom?: boolean; instant?: boolean };
+/**
+ * "overview" is the first look: it fits the whole tree when its cards stay readable, and otherwise starts at its
+ * top-left corner. Opening or closing cards, one or a level of them, asks for nothing: the canvas stays where I put it.
+ */
+type ViewportRequest = { kind: "overview" } | { kind: "focus"; id: string; keepZoom?: boolean; instant?: boolean };
 type Reveal = { id: string; keepZoom?: boolean };
 
 export interface WorkItemGraphProps {
@@ -232,7 +236,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   useEffect(() => {
     if (!current.opened || current.settled || unread.length > 0) return;
     setExpandState((state) => (state.viewKey === viewKey ? { ...state, settled: true } : state));
-    if (!focusId) setViewportRequest({ kind: "overview", instant: true });
+    if (!focusId) setViewportRequest({ kind: "overview" });
   }, [current.opened, current.settled, unread, viewKey, focusId]);
 
   const loadMore = useCallback(
@@ -300,10 +304,9 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     if (viewportRequest.kind === "focus" && !layout.positions.has(viewportRequest.id)) return;
     const frame = requestAnimationFrame(() => {
       if (viewportRequest.kind === "overview") {
-        const duration = viewportRequest.instant ? 0 : 400;
         const { width, height } = store.getState();
         const start = startViewport(layout, width, height, FIT_VIEW_OPTIONS.padding as number);
-        void (start ? setViewport(start, { duration }) : fitView({ ...FIT_VIEW_OPTIONS, duration }));
+        void (start ? setViewport(start) : fitView(FIT_VIEW_OPTIONS));
       } else {
         const position = layout.positions.get(viewportRequest.id)!;
         void setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
@@ -558,7 +561,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   const expandedOneMore = expandOneLevel(graph, expanded);
   const collapsedOneLess = collapseOneLevel(graph, expanded);
 
-  /** Opens the next level, as far as MAX_LOADED_CARDS allows, and says when it stopped short. */
+  /** Opens the next level, as far as MAX_LOADED_CARDS allows, and says when it stopped short. The canvas stays where it is. */
   const onExpandLevel = () => {
     const toOpen = [...expandedOneMore].filter((id) => !expanded.has(id));
     let room = MAX_LOADED_CARDS - graph.loadedCount;
@@ -577,7 +580,6 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     }
     if (opening.length === 0) return;
     setExpanded((prev) => new Set([...prev, ...opening]));
-    setViewportRequest({ kind: "overview" });
   };
 
   const top = pages.levels.get(TOP);
@@ -631,10 +633,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
           <Panel position="top-left">
             <GraphToolbar
               onExpandLevel={onExpandLevel}
-              onCollapseLevel={() => {
-                setExpanded(() => collapsedOneLess);
-                setViewportRequest({ kind: "overview" });
-              }}
+              onCollapseLevel={() => setExpanded(() => collapsedOneLess)}
               canExpand={expandedOneMore !== expanded}
               canCollapse={collapsedOneLess !== expanded}
               onGoToSelected={goToSelected}

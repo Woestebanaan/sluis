@@ -126,6 +126,38 @@ test.describe("opening views from their URLs", () => {
     await expect(page.getByRole("link", { name: /React Flow/ })).toHaveCount(0);
   });
 
+  test("the toolbar's level buttons leave the canvas where it was, panned and zoomed", async ({ page }) => {
+    await page.goto("/views/graph");
+    await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
+    /** Where the canvas is and how far it's zoomed in, as React Flow sets it. */
+    const camera = () => page.locator(".react-flow__viewport").evaluate((element) => (element as HTMLElement).style.transform);
+
+    // Away from where the first look put it: panned from an empty corner of the canvas, and zoomed out a step.
+    const box = (await page.locator(".react-flow").boundingBox())!;
+    await page.mouse.move(box.x + box.width - 12, box.y + box.height - 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 180, box.y + box.height - 190, { steps: 8 });
+    await page.mouse.up();
+    const first = await camera();
+    await page.getByRole("button", { name: "Zoom Out" }).click();
+    await expect.poll(camera).not.toBe(first);
+    // The button eases to its zoom: wait until it's there.
+    await page.waitForTimeout(600);
+    const before = await camera();
+
+    await page.getByRole("button", { name: "Expand one level" }).click();
+    await expect(shown(page)).toHaveText(`${24} shown`);
+    // Longer than a move of the canvas would take.
+    await page.waitForTimeout(700);
+    expect(await camera()).toBe(before);
+
+    await page.getByRole("button", { name: "Collapse one level" }).click();
+    await page.getByRole("button", { name: "Collapse one level" }).click();
+    await expect(shown(page)).toHaveText(`${4} shown`);
+    await page.waitForTimeout(700);
+    expect(await camera()).toBe(before);
+  });
+
   test("focus from the URL opens that item's details", async ({ page }) => {
     await page.goto("/views/graph?focus=jira:SHOP-14");
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
