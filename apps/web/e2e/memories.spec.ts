@@ -10,6 +10,12 @@
  * …" in the scripted model), which shows whole in the conversation and on Memories, and is
  * saved at my click or not at all. With "Ask before saving a memory" off it's saved at once,
  * and wants looking at until I say I saw it.
+ *
+ * And a conversation about a memory: the + at a field without one, the balloon at a field with
+ * one and Talk about it in a memory's form each start a conversation of its own in the agent's
+ * sidebar, which opens with the page's words on what the memory holds. What I say there goes
+ * to the agent with a note on that memory (the scripted model goes by it), and the opening
+ * words never do.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -37,6 +43,9 @@ const openNewItem = async (page: Page) => {
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   return page.getByRole("dialog", { name: "New item" });
 };
+/** The details beside the list, and one of their fields by the name a draft sets it with. */
+const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
+const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 const memoryOf = async (request: import("@playwright/test").APIRequestContext, field: string) =>
   ((await (await request.get(`${API}/api/memories/${field}`)).json()) as { memory: { task: string; ownTask: boolean; on: boolean; entries: { text: string; by: string }[]; changedBy: string | null } }).memory;
 
@@ -187,6 +196,10 @@ test("Field agents, under AI, takes every field's button away and says so on Mem
   await expect(dialog.getByRole("textbox", { name: "Title" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  // Nor has a field in the details the button that starts a conversation about its memory.
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await expect(field(page, "priority").getByText("Priority", { exact: true })).toBeVisible();
+  await expect(details(page).getByRole("button", { name: /^(Give .+ an agent|Talk about .+'s agent)$/ })).toHaveCount(0);
 
   // The note's link goes to the setting, and on again the button is back.
   await page.goto("/settings?section=memories");
@@ -328,4 +341,168 @@ test("with asking switched off under AI, the agent's change is saved at once and
   await expect(settingsMenu(page).getByRole("link", { name: /^Memories/ })).toHaveAccessibleDescription("");
   // The memory keeps what it changed.
   await expect(rows(page, "Title")).toContainText("1 thing");
+});
+
+// ---------------------------------------------------------------------------
+// A conversation about a memory: the +, the balloon, and Talk about it
+// ---------------------------------------------------------------------------
+
+/** The line under the sidebar's header that says whose agent the conversation is about, and the words it opens with. */
+const talkLine = (page: Page, name: string) => agentPanel(page).locator(`[data-memory-talk="${name}"]`);
+const opening = (page: Page, name: string) => agentPanel(page).locator(`[data-memory-opening="${name}"]`);
+
+test("a field without a memory has a +: its conversation opens with the task proposed for it, and one click defines the memory", async ({ page, request }) => {
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const priority = field(page, "priority");
+  await priority.hover();
+  await priority.getByRole("button", { name: "Give Priority an agent" }).click();
+
+  // The agent's sidebar opens with a conversation of its own, and the cursor where I answer.
+  const panel = agentPanel(page);
+  await expect(talkLine(page, "priority")).toContainText("Priority's agent");
+  await expect(opening(page, "priority")).toContainText("Priority has no agent yet. This is the task proposed for it:");
+  const card = change(panel, "Give Priority an agent");
+  await expect(card).toContainText("Say how urgent the item is, from what the description says is at stake.");
+  await expect(card).toContainText("Nothing is there until you save it.");
+  await expect(panel.getByRole("textbox", { name: "Message the agent" })).toBeFocused();
+  expect(await memoryOf(request, "priority")).toBeNull();
+
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Priority has an agent now");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent the item is, from what the description says is at stake.", on: true, entries: [], changedBy: "me" });
+
+  // The field has the balloon now, in the +'s place.
+  await priority.hover();
+  await expect(priority.getByRole("button", { name: "Talk about Priority's agent" })).toBeVisible();
+  await expect(priority.getByRole("button", { name: "Give Priority an agent" })).toHaveCount(0);
+
+  // What I say next goes to the agent with what the memory holds now. The page's opening words don't go.
+  await ask(page, "What is this about?");
+  await expect(panel).toContainText(
+    `About this: [About Priority's agent (field priority): it is switched on. Its task starts: "Say how urgent the item is, from what the description says is at stake." It keeps nothing in mind yet.] I was sent: system, user.`,
+  );
+  await ask(page, "Outages come first.");
+  const rule = change(panel, "Keep in mind for Priority");
+  await expect(rule).toContainText("Outages come first.");
+  await rule.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(rule.getByRole("status")).toHaveText("Saved");
+
+  // On Memories it has its row.
+  await talkLine(page, "priority").getByRole("link", { name: "Memories" }).click();
+  await expect(page).toHaveURL(/section=memories/);
+  await expect(rows(page, "Priority")).toContainText("Say how urgent the item is");
+  await expect(rows(page, "Priority")).toContainText("1 thing");
+});
+
+test("in the +'s conversation, what I say its agent should do is proposed as its task", async ({ page, request }) => {
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const points = field(page, "points");
+  await points.hover();
+  await points.getByRole("button", { name: "Give Points an agent" }).click();
+  await expect(opening(page, "points")).toContainText("Points has no agent yet.");
+
+  const panel = await ask(page, "Estimate from the three items most like it.");
+  await expect(panel.getByText("I proposed it. It waits for your click on Save.")).toBeVisible();
+  const card = change(panel, "A new task for Points's agent");
+  await expect(card).toContainText("Estimate from the three items most like it.");
+  // The page's own card for the proposed task waits beside it until either is saved.
+  await expect(change(panel, "Give Points an agent").getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  expect(await memoryOf(request, "points")).toBeNull();
+
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Saved");
+  expect(await memoryOf(request, "points")).toMatchObject({ task: "Estimate from the three items most like it.", changedBy: "agent" });
+  // Nothing is left to save at the opening: saving its task now would replace mine.
+  await expect(change(panel, "Give Points an agent").getByRole("status")).toHaveText("Points has an agent now");
+  await expect(change(panel, "Give Points an agent").getByRole("button")).toHaveCount(0);
+});
+
+test("a field with a memory has the balloon: its conversation opens with the task and what it keeps in mind, and my words become a change to save", async ({ page, request }) => {
+  expect((await request.patch(`${API}/api/memories/title`, { data: { entries: [{ text: "Titles are in Dutch." }, { text: "No ids in a title." }] } })).ok()).toBe(true);
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const title = field(page, "title");
+  await title.hover();
+  await title.getByRole("button", { name: "Talk about Title's agent" }).click();
+
+  const panel = agentPanel(page);
+  await expect(talkLine(page, "title")).toContainText("Title's agent");
+  const words = opening(page, "title");
+  await expect(words).toContainText("Title's agent is on. Its task:");
+  await expect(words).toContainText("You write titles for work items in Jira and Azure DevOps.");
+  await expect(words.getByRole("list", { name: "What Title's agent keeps in mind" }).getByRole("listitem")).toHaveText(["Titles are in Dutch.", "No ids in a title."]);
+  await expect(words).toContainText("What should change?");
+  // A long task shows by its first lines.
+  await words.getByRole("button", { name: "Show all" }).click();
+  await expect(words.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+
+  // In my own words: the agent takes the number from what it was told the memory holds.
+  await ask(page, "drop the second one");
+  await expect(panel.getByText("I proposed it. It waits for your click on Save.")).toBeVisible();
+  const card = change(panel, "No longer keep in mind for Title");
+  await expect(card).toContainText("No ids in a title.");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Saved");
+  expect((await memoryOf(request, "title")).entries.map((entry) => entry.text)).toEqual(["Titles are in Dutch."]);
+
+  // The next question says what it holds now; the one before keeps what it was asked with.
+  await ask(page, "What is this about?");
+  await expect(panel).toContainText(`It keeps in mind: 1. "Titles are in Dutch."] I was sent: system, user, assistant, tool, assistant, user.`);
+
+  // It's kept as a conversation of its own: named after whose agent it's about, and opened again it has its line and its first words, as they were.
+  await panel.getByRole("button", { name: "New conversation" }).click();
+  await expect(talkLine(page, "title")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Earlier conversations" }).click();
+  await page.getByRole("menuitem", { name: /^Title's agent: drop the second one/ }).click();
+  await expect(talkLine(page, "title")).toContainText("Title's agent");
+  await expect(opening(page, "title").getByRole("listitem")).toHaveText(["Titles are in Dutch.", "No ids in a title."]);
+  await expect(change(panel, "No longer keep in mind for Title").getByRole("status")).toHaveText("Saved");
+});
+
+test("Talk about it, in a memory's form, starts that conversation from the Memories page", async ({ page, request }) => {
+  await page.goto("/settings?section=memories");
+  await open(page, "Description");
+  await form(page, "Description").getByRole("button", { name: "Talk about it" }).click();
+
+  const panel = agentPanel(page);
+  await expect(talkLine(page, "description")).toContainText("Description's agent");
+  await expect(opening(page, "description")).toContainText("Description's agent is on. Its task:");
+  await expect(opening(page, "description")).toContainText("It keeps nothing in mind yet.");
+
+  await ask(page, "switch it off for now");
+  const card = change(panel, "Switch Description's agent off");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Saved");
+  expect(await memoryOf(request, "description")).toMatchObject({ on: false, changedBy: "agent" });
+  // The page beside it follows: its switch is off, and a conversation started now says so.
+  await expect(rows(page, "Description").getByRole("switch", { name: "Description's agent" })).not.toBeChecked();
+  await form(page, "Description").getByRole("button", { name: "Talk about it" }).click();
+  await expect(opening(page, "description")).toContainText("Description's agent is switched off, so the field has no button for it.");
+});
+
+test("the description has the balloon right of its agent's button, and keeps it while that agent is switched off", async ({ page, request }) => {
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await details(page).getByRole("tab", { name: "Description", exact: true }).click();
+  const description = field(page, "description");
+  await description.hover();
+  await expect(description.getByRole("button", { name: "Improve the description with the agent" })).toBeVisible();
+  await expect(description.getByRole("button", { name: "Talk about Description's agent" })).toBeVisible();
+
+  // With nothing written there's nothing to improve, and the balloon stands alone.
+  await description.getByRole("button", { name: "Edit the description" }).click();
+  await details(page).getByRole("textbox", { name: "Description" }).fill("");
+  await details(page).getByRole("button", { name: "Save draft" }).click();
+  await expect(description.getByRole("button", { name: "No description. Click to add one." })).toBeVisible();
+  await description.hover();
+  await expect(description.getByRole("button", { name: "Talk about Description's agent" })).toBeVisible();
+  await expect(description.getByRole("button", { name: "Improve the description with the agent" })).toHaveCount(0);
+  await details(page).getByRole("button", { name: "Keep what Jira has for description" }).click();
+  await expect(description.getByRole("button", { name: "Edit the description" })).toBeAttached();
+
+  // Switched off, the agent's button goes and the balloon stays: its conversation is where it's switched on again.
+  expect((await request.patch(`${API}/api/memories/description`, { data: { on: false } })).ok()).toBe(true);
+  await expect(description.getByRole("button", { name: "Improve the description with the agent" })).toHaveCount(0);
+  await description.hover();
+  await description.getByRole("button", { name: "Talk about Description's agent" }).click();
+  await expect(opening(page, "description")).toContainText("Description's agent is switched off");
 });

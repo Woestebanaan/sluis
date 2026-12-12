@@ -112,6 +112,9 @@ describe("a change to a field's memory (M30)", () => {
     const given = evalCaseSchema.parse({ id: "g", question: "What does it keep in mind?", given: { memories: { title: ["Titles are in Dutch."] } }, expect: {} }).given;
     expect(given).toEqual({ drafts: [], memories: { title: ["Titles are in Dutch."] } });
     expect(evalCaseSchema.safeParse({ id: "g", question: "What?", given: { memories: { mood: ["x"] } }, expect: {} }).success).toBe(false);
+    // A question asked in a conversation about a field's memory names that field, one sluis has.
+    expect(evalCaseSchema.parse({ id: "g", question: "drop the second one", given: { about: "title" }, expect: {} }).given).toEqual({ drafts: [], about: "title" });
+    expect(evalCaseSchema.safeParse({ id: "g", question: "drop the second one", given: { about: "comment" }, expect: {} }).success).toBe(false);
   });
 });
 
@@ -125,7 +128,8 @@ describe("cases.yaml", () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     // A bare # in YAML starts a comment, which once cut "What blocks #1207?" short.
-    for (const c of cases) expect(c.question, c.id).toMatch(/[.?!"')]$/);
+    // What I say in a conversation about a memory is a few words, often without a full stop: those name no item, so they have no #.
+    for (const c of cases) expect(c.question, c.id).toMatch(c.given?.about ? /^[^#]+$/ : /[.?!"')]$/);
   });
 });
 

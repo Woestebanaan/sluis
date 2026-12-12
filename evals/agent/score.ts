@@ -24,6 +24,11 @@ export const evalCaseSchema = z.strictObject({
     .strictObject({
       drafts: z.array(z.strictObject({ op: draftOpInputSchema, reason: z.string().optional() })).default([]),
       memories: z.partialRecord(fieldNameSchema, z.array(z.string().min(1))).optional(),
+      /**
+       * The question is asked in a conversation about this field's memory (M30): it gets the note the
+       * app writes in front of one, on what that memory holds after `memories` above are kept.
+       */
+      about: fieldNameSchema.optional(),
     })
     .optional(),
   expect: z.strictObject({

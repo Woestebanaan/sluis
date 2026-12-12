@@ -14,6 +14,9 @@
  * pressed, so it's short: the rules and their words are core's (field-agents.ts), and the api
  * says why a change isn't kept. Nothing here reaches Jira or Azure DevOps.
  *
+ * Talk about it, in a memory's form while AI is on, starts the conversation about that memory
+ * in the agent's sidebar that the balloon at its field starts (memory-talk.tsx).
+ *
  * The chat agent can propose a change to a memory (`remember`). What it proposed and I haven't
  * decided on shows above the table, each whole with Save and Don't save (memory-change.tsx),
  * and so does what it saved while I had asking switched off, until I say I saw it. Those are
@@ -23,7 +26,7 @@ import { FIELD_MEMORY_LIMITS, type FieldAgent, type FieldAgentsResponse, type Fi
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Bot, ChevronRight, MessageSquareMore, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { Problem } from "@/components/item-actions";
 import { MemoryChangeView } from "@/components/memory-change";
@@ -33,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { useAskAgent } from "@/lib/ask-agent";
 import { dateTime, dayKey, errorMessage, shortDay } from "@/lib/format";
 import { queryKeys, useAiOn, useMemories } from "@/lib/queries";
 import { settingsSearch } from "@/lib/settings-sections";
@@ -77,6 +81,9 @@ function MemoryForm({ agent, memory, id }: { agent: FieldAgent; memory: FieldMem
   const [asking, setAsking] = useState(false);
   const taskId = useId();
   const addId = useId();
+  // The agent's sidebar is there only while AI is on.
+  const ai = useAiOn();
+  const { talkAbout } = useAskAgent();
   const change = useMutation({ mutationFn: (next: FieldMemoryChange) => api.changeMemory({ field: agent.field, change: next }), onSuccess: show });
   const remove = useMutation({
     mutationFn: () => api.removeMemory(agent.field),
@@ -225,7 +232,13 @@ function MemoryForm({ agent, memory, id }: { agent: FieldAgent; memory: FieldMem
           <Problem text={remove.isError ? errorMessage(remove.error) : null} />
         </div>
       ) : (
-        <div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {ai && (
+            <Button type="button" size="sm" variant="outline" title={`Talk with the agent about what ${label}'s agent does and keeps in mind`} onClick={() => talkAbout(agent.field)}>
+              {/* The balloon, as at the field: at this button's own size, like Reset's icon beside it. */}
+              <MessageSquareMore /> Talk about it
+            </Button>
+          )}
           {agent.fromStart ? (
             <Button type="button" size="sm" variant="ghost" disabled={busy || memory.changedBy === null} title={memory.changedBy === null ? "It's as sluis came with it" : undefined} onClick={() => setAsking(true)}>
               <RotateCcw /> Reset

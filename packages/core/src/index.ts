@@ -30,6 +30,7 @@ export * from "./agent";
 export * from "./writing";
 export * from "./field-agents";
 export * from "./memory-changes";
+export * from "./memory-talk";
 export * from "./chat";
 export * from "./view-url";
 export * from "./candidates";

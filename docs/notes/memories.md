@@ -132,8 +132,8 @@ What was checked in the details, for the buttons:
   `agent-sidebar.tsx`). A conversation that opens with the agent's words is new, and M30 leans
   on it three times: the +, the settings button, and a field's agent that has a question.
 - **What a conversation is about** can travel the way what's on screen does: in the question's
-  metadata, which the agent's process writes in front of the question (`screen.ts`,
-  `withScreenNotes`). So the chat agent knows which field's memory it's talking about and what
+  metadata, which the agent's process writes in front of the question (`notes.ts`,
+  `withQuestionNotes`; `screen.ts` and `withScreenNotes` until the conversation was built). So the chat agent knows which field's memory it's talking about and what
   it holds, without a tool call.
 
 ## Does a memory change what's written? (measured 2026-12-12)
@@ -259,3 +259,75 @@ What follows from keeping the change as shown:
 
 The MCP endpoint has no `remember` (the plan): `serverTools`, which it offers, is the tools
 about work items, and `rememberTool` is added only for the chat.
+
+## A conversation about a memory: where its first words live (built 2026-12-12)
+
+The plan asks for a conversation that opens with the agent's words, written by the page from
+the memory without a model call, and for the chat agent to be told what the memory holds "as
+it's told what's on screen". Two things had to be settled: where the opening words are kept,
+and what the model reads.
+
+**The opening is a message the chat never sends to the model.** TanStack AI has a role for
+that: a `UIMessage` with `role: "activity"` and a part `{ type: "activity", activityType,
+content }`, AG-UI's activity message, "Frontend-only AG-UI activity. Never converted into
+ModelMessage input." (`ActivityPart` in `@tanstack/ai` 1.13.1, `types.d.ts`, whose comment
+points at <https://docs.ag-ui.com/concepts/messages>). Checked in the installed packages' code
+and by running it, not only read:
+
+- the chat client leaves activity messages out of what it sends (`messagesForSend` in
+  `@tanstack/ai-client`'s `chat-client.js`: `messages.filter((message) => message.role !==
+  "activity" || …)`, the exception being its own sandbox approvals);
+- on the agent's side `convertMessagesToModelMessages` skips them too (`if (role ===
+  "activity") continue`), which `apps/agent/src/app.test.ts` holds: a request with one on the
+  wire reaches the model as system, user, assistant, user;
+- in the browser tests the scripted model says which messages it was sent, and after the
+  opening and one question that is "system, user" (`apps/web/e2e/memories.spec.ts`).
+
+So the opening is `{ role: "activity", parts: [{ type: "activity", activityType:
+"sluis.memory", content: { field, memory } }] }`, the first message of a new conversation
+(`openingMessage` in `apps/web/src/lib/memory-talk.ts`). `memory` is what it held then: on or
+off, the task, the rules in order; null for a field without one. It's stored with the
+conversation like any message (`chat_threads` keeps messages as the page sends them, and its
+schema already allowed the role), so a conversation opened again from Earlier conversations
+shows the words it opened with, not what the memory holds today. An assistant message was the
+other way: it would have gone to the model as its own first turn, in front of any question.
+Chat templates that want user and assistant to alternate, starting with the user, refuse
+that (not tried here on the model in use), and the page's words would have been said to the
+model as its own.
+
+**What the model reads is a note per question**, in front of the one on what's on screen
+(`memoryTalkNote` in `packages/core/src/memory-talk.ts`, written by `withQuestionNotes` in
+`apps/agent/src/notes.ts` from the question's metadata):
+
+```
+[About Title's agent (field title): it is switched on. Its task starts: "You write titles for work items in Jira and Azure DevOps. The person sends…" It keeps in mind: 1. "Titles are in Dutch." 2. "No ids in a title."]
+```
+
+and for a field without one, `[About giving Priority an agent (field priority): it has none
+yet. The task proposed for it: "…"]`. One line, the texts quoted as JSON so a rule with a
+quote or a line break can't end it. The task is its first 200 characters: `remember` with
+action show has all of it, and a task of 1,300 characters with every question would be most
+of what's sent. The numbers are the ones `remember` takes as `entry`.
+
+- **The note says what the memory holds when the question is sent**, not when the
+  conversation opened: after I saved a change, "the second one" is the second one of what's
+  there now, which is what `remember` counts from too. The page takes it from the memories it
+  already reads (`useMemories`), which every save and every proposal refreshes.
+- **Each question keeps its note** in its metadata, as with the screen, so what the model is
+  sent for an earlier question never changes and llama.cpp's cached prefix still matches.
+- **The page's snapshot is checked by the agent's process** (`memoryTalkSchema`: a field
+  sluis has, the memory's own sizes, nothing else); what isn't in that shape is left out. It
+  comes from the app's own window, as the screen note does, and it's what I can read in the
+  conversation anyway.
+
+**The +'s Save is mine, not a proposal.** The +'s conversation opens with the task proposed
+for the field "already as a change to save". That card saves with `PATCH /api/memories/:field`,
+the route the Memories page uses, as me: nothing waits in `memory_changes` because I clicked a
++, and "nothing is there until it's saved" holds. The card shows Save only while the api says
+the field has no memory: after any save, its own or one the agent proposed, it says the field
+has an agent now, since saving the proposed task then would replace the task that's there.
+
+**It waits for the agent to be free.** A conversation about a memory is a new conversation,
+and the answer that's still coming belongs to the one on screen (it's stored by the page when
+it ends). So a click on a + or a balloon while the agent answers expands the sidebar and
+starts once it's done, as `/clear` does.

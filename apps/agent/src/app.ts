@@ -28,7 +28,7 @@ import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
-import { withScreenNotes } from "./screen";
+import { withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
 import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
 import { turnOf } from "./turn";
@@ -105,8 +105,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
       adapter: model.adapter,
-      // What I had on screen goes in front of each question that carries it. The turn above reads the question without it.
-      messages: withScreenNotes(params.messages),
+      // What I had on screen, and the memory the conversation is about, go in front of each question that carries them. The turn above reads the question without them.
+      messages: withQuestionNotes(params.messages),
       threadId: params.threadId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),

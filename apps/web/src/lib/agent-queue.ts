@@ -8,7 +8,7 @@
  * and can't change a queued message. The sidebar keeps it (components/agent-sidebar.tsx) and
  * shows it above the message box (components/agent-queue.tsx).
  */
-import type { ScreenContext } from "@planner/core";
+import type { MemoryTalk, ScreenContext } from "@planner/core";
 
 export interface QueuedMessage {
   id: string;
@@ -17,8 +17,14 @@ export interface QueuedMessage {
   screen?: ScreenContext;
 }
 
-/** A message as the chat sends it: the words, and what was on screen when it carries that. */
-export const messageContent = (text: string, screen?: ScreenContext | null) => (screen ? { content: text, metadata: { screen } } : text);
+/**
+ * A message as the chat sends it: the words, with what was on screen when it carries that, and
+ * in a conversation about a field's memory, what that memory holds as it's sent.
+ */
+export function messageContent(text: string, screen?: ScreenContext | null, memory?: MemoryTalk | null) {
+  if (!screen && !memory) return text;
+  return { content: text, metadata: { ...(screen ? { screen } : {}), ...(memory ? { memory } : {}) } };
+}
 
 export const without = (queue: readonly QueuedMessage[], id: string): QueuedMessage[] => queue.filter((message) => message.id !== id);
 

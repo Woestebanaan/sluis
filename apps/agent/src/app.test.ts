@@ -330,6 +330,38 @@ describe("POST /agent/chat", () => {
     expect(proposed[0]).toMatchObject({ summary: "Draft SHOP-14 to In Progress", ops: [{ itemId: "jira:SHOP-14" }] });
   });
 
+  it("puts the memory a conversation is about in front of each question that carries it, and never sends the page's opening words", async () => {
+    const { api, remembered } = fakeApi();
+    llm.requests.length = 0;
+    const memory = { field: "title", memory: { on: true, task: "Write a title.", entries: ["Titles are in Dutch.", "No ids."] } };
+    const screen = { page: "board" };
+    const input = {
+      ...runInput("drop the second one"),
+      messages: [
+        // The opening words, as the page keeps them in the conversation: the chat panel leaves them out of what it sends, and so does this side.
+        { id: "open-1", role: "activity", activityType: "sluis.memory", content: memory },
+        { id: "u1", role: "user", content: "What is this about?", metadata: { memory, screen } },
+        { id: "a1", role: "assistant", content: "Title's agent." },
+        // What isn't in the panel's shape is left out, not guessed at.
+        { id: "u2", role: "user", content: "Hello", metadata: { memory: { field: "title", memory: { on: true, task: "", entries: [] } } } },
+        { id: "u3", role: "user", content: "drop the second one", metadata: { memory } },
+      ],
+    };
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })).text();
+    const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
+    const about = `[About Title's agent (field title): it is switched on. Its task starts: "Write a title." It keeps in mind: 1. "Titles are in Dutch." 2. "No ids."]`;
+    expect(request?.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user", "user"]);
+    expect(request?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+      `${about}\n\n[On screen: the board]\n\nWhat is this about?`,
+      "Hello",
+      `${about}\n\ndrop the second one`,
+    ]);
+    expect(JSON.stringify(request?.messages)).not.toContain("sluis.memory");
+    expect(request?.messages[0]?.content).toContain("[About …'s agent (field …): …], written by the app");
+    // The scripted model goes by the note's field; the turn is named after the question alone.
+    expect(remembered).toEqual([{ field: "title", request: expect.objectContaining({ action: "remove", entry: 2, threadId: "thread-1" }) }]);
+  });
+
   it("answers only the app that started it, which sends the internal token, on every route", async () => {
     const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const agent = createApp({ env, api: fakeApi().api, model: fixedModel(llm.url, "m") });

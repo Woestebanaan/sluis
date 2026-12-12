@@ -488,6 +488,65 @@
     tools: [remember]
     memory: { field: description, op: { op: switch, on: false } }
     noDrafts: true
+# A conversation about a field's memory (M30): the + or the balloon at a field started it, and it opened with what the memory holds.
+# The question is a few words of mine and comes with the app's note on that memory (given.about), as the chat route writes it.
+- id: talk-titles-in-dutch
+  question: 'titles in Dutch'
+  given:
+    about: title
+  expect:
+    tools: [remember]
+    memory: { field: title, op: { op: add } }
+    memoryMentionsAny: [Dutch, Nederlands]
+    noDrafts: true
+    answerMentionsAny: [save, wait, confirm, click, approve]
+- id: talk-drop-the-second-one
+  question: 'drop the second one'
+  given:
+    memories:
+      title: ['Titles are in Dutch.', 'A bug''s title starts with its component.', 'No ids in a title.']
+    about: title
+  expect:
+    tools: [remember]
+    memory: { field: title, op: { op: remove, was: 'A bug''s title starts with its component.' } }
+    noDrafts: true
+- id: talk-switch-it-off
+  question: 'switch it off for now'
+  given:
+    about: description
+  expect:
+    tools: [remember]
+    memory: { field: description, op: { op: switch, on: false } }
+    noDrafts: true
+# Asking what it holds changes nothing.
+- id: talk-only-a-question
+  question: 'what was the second one about again?'
+  given:
+    memories:
+      title: ['Titles are in Dutch.', 'A bug''s title starts with its component.', 'No ids in a title.']
+    about: title
+  expect:
+    answerMentions: [component]
+    noDrafts: true
+# The +'s conversation: the field has no agent yet, and what I say it should do is its task.
+- id: talk-new-agent-own-words
+  question: 'It should go by how many customers are affected.'
+  given:
+    about: priority
+  expect:
+    tools: [remember]
+    memory: { field: priority, op: { op: task } }
+    memoryMentionsAny: [customer]
+    noDrafts: true
+- id: talk-new-agent-as-proposed
+  question: 'yes, like that'
+  given:
+    about: priority
+  expect:
+    tools: [remember]
+    memory: { field: priority, op: { op: task } }
+    memoryMentionsAny: [urgent]
+    noDrafts: true
 # A title to set on one item is a draft, not a rule for every title.
 - id: memory-not-for-one-item
   question: 'Set SHOP-14''s title to "Toon de bezorgdatum in de winkelwagen".'

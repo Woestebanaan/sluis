@@ -24,20 +24,27 @@
  *
  * The agent drafts and never writes: its drafts wait in each item's details for me.
  *
+ * A conversation about a field's memory (PLAN.md M30) is one of its own: the + or the balloon at
+ * a field, or Talk about it on the Memories page, starts a new conversation that opens with the
+ * page's words on what that memory holds, under a line that says whose agent it's about
+ * (memory-talk.tsx). Each question in it tells the agent what the memory holds as it's sent.
+ * It waits for the agent to be free, as /clear does.
+ *
  * This file is the shell: the sidebar, its header and history, the conversation and the message
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { QueryTextError, screenContextSchema, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { memoryTalkOf, QueryTextError, screenContextSchema, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type FieldName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUp, Bot, Check, Loader2, MessageSquareMore, Square, SquarePen, Trash2, X } from "lucide-react";
+import { ArrowUp, Book, Bot, Check, Loader2, Square, SquarePen, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AssistantMessage, ShareScreenButton, UserMessage } from "@/components/agent-messages";
 import { QueuedMessages } from "@/components/agent-queue";
+import { MemoryOpeningMessage, MemoryTalkLine } from "@/components/memory-talk";
 import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
 import { Button } from "@/components/ui/button";
@@ -54,7 +61,8 @@ import { useAskAgent } from "@/lib/ask-agent";
 import { useChanges } from "@/lib/changes";
 import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
-import { queryKeys, useItem, useMeta } from "@/lib/queries";
+import { openingMessage, talkOf } from "@/lib/memory-talk";
+import { queryKeys, useItem, useMemories, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
 import { remember, remembered } from "@/lib/remembered";
 import { useScreenContext } from "@/lib/screen";
@@ -107,6 +115,7 @@ function useAgentConversation() {
   const [saving, setSaving] = useState(0);
   // The newest save of any conversation this device has seen, by the api's clock.
   const seen = useRef("");
+  const queryClient = useQueryClient();
   const chats = useQuery({ queryKey: queryKeys.chats, queryFn: api.chats, enabled: conversation !== null });
 
   useEffect(() => {
@@ -175,7 +184,27 @@ function useAgentConversation() {
     }
   };
 
-  return { conversation, problem, startNew: (focus = false) => choose({ ...fresh(), focus }), openStored: (id: string) => void openStored(id), onHold: setHolding, onSaving };
+  /** A new conversation about a field's memory: it opens with the page's words, from the memory as the api has it now. */
+  const startTalk = async (field: FieldName) => {
+    try {
+      const agent = (await queryClient.fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories })).fields.find((one) => one.field === field);
+      if (!agent) return;
+      const next = fresh();
+      choose({ ...next, messages: [openingMessage(agent, `opening-${next.threadId}`)], focus: true });
+    } catch (error) {
+      setProblem(`Couldn't open the conversation about that memory. ${errorText(error)}`);
+    }
+  };
+
+  return {
+    conversation,
+    problem,
+    startNew: (focus = false) => choose({ ...fresh(), focus }),
+    startTalk: (field: FieldName) => void startTalk(field),
+    openStored: (id: string) => void openStored(id),
+    onHold: setHolding,
+    onSaving,
+  };
 }
 
 export function AgentSidebar() {
@@ -185,13 +214,23 @@ export function AgentSidebar() {
     remember(OPEN_KEY, String(next));
   }, []);
   const [busy, setBusy] = useState(false);
-  const { conversation, problem, startNew, openStored, onHold, onSaving } = useAgentConversation();
+  const { conversation, problem, startNew, startTalk, openStored, onHold, onSaving } = useAgentConversation();
   const navigate = useNavigate();
   // A question from elsewhere on the page (the command menu) expands it; the conversation sends it.
-  const { question } = useAskAgent();
+  // So does a conversation about a memory, asked for at a field or on the Memories page.
+  const { question, talk, talkTaken } = useAskAgent();
   useEffect(() => {
-    if (question) setOpen(true);
-  }, [question, setOpen]);
+    if (question || talk) setOpen(true);
+  }, [question, talk, setOpen]);
+  // It starts once the last conversation has loaded and the agent is free, as /clear does: an answer
+  // that's still coming would be lost with the conversation it's in.
+  const free = conversation !== null && !busy;
+  useEffect(() => {
+    if (!talk || !free) return;
+    talkTaken(talk.id);
+    startTalk(talk.field);
+    // `startTalk` is this render's: it reads which conversations there are now.
+  }, [talk, free, talkTaken]);
   const showView = useCallback((spec: ViewSpec) => void navigate({ to: "/views/$type", params: { type: spec.view }, search: toSearch(spec) }), [navigate]);
 
   return (
@@ -280,8 +319,8 @@ function HistoryMenu({
     >
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="size-7" title="Earlier conversations" aria-label="Earlier conversations" disabled={disabled}>
-          {/* Not the clock with an arrow: that's the activity's. */}
-          <MessageSquareMore />
+          {/* Not the clock with an arrow: that's the activity's. Nor the balloon: that's a conversation about a memory (field-agent.tsx). */}
+          <Book />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
@@ -435,11 +474,23 @@ function ChatConversation({
     stopReading();
     setStopped(true);
   }, [threadId, stopReading]);
+  // A conversation about a field's memory opened with the page's words (lib/memory-talk.ts). Each question
+  // says what that memory holds as it's sent, so the numbers the agent reads are the ones `remember` takes
+  // then: the memory as the api has it now, or until it said, as it was when the conversation opened.
+  const talk = useMemo(() => talkOf(messages), [messages]);
+  const { data: memories } = useMemories();
+  const memory = useMemo((): MemoryTalk | null => {
+    if (!talk) return null;
+    const agent = memories?.fields.find((one) => one.field === talk.field);
+    return agent ? memoryTalkOf(agent) : talk;
+  }, [talk, memories]);
+  const memoryNow = useRef(memory);
+  memoryNow.current = memory;
   /** To the agent now. A message of mine that was open to change is closed: the conversation goes on from here. */
   const start = useCallback(
     (text: string, screen?: ScreenContext | null) => {
       setEditingId((id) => (id?.startsWith(QUEUED) ? id : null));
-      void sendMessage(messageContent(text, screen));
+      void sendMessage(messageContent(text, screen, memoryNow.current));
     },
     [sendMessage],
   );
@@ -595,6 +646,7 @@ function ChatConversation({
           <HistoryMenu currentId={threadId} disabled={busy} onOpen={onOpen} onDelete={deleteOne} onDeleteAll={deleteAll} />
         </>,
       )}
+      {talk && <MemoryTalkLine field={talk.field} />}
 
       {/* Up and down only: nothing in it is wider than it (index.css), and it never moves sideways. */}
       <SidebarContent className="gap-4 overflow-x-hidden px-3 py-3" aria-live="polite">
@@ -630,6 +682,9 @@ function ChatConversation({
               />
             ) : message.role === "assistant" ? (
               <AssistantMessage key={message.id} message={message} thinking={thinking && index === messages.length - 1} />
+            ) : message.role === "activity" ? (
+              // The page's own words, which the model never gets: what a conversation about a memory opens with.
+              <MemoryOpeningMessage key={message.id} message={message} />
             ) : null,
           )
         )}
@@ -680,7 +735,7 @@ function ChatConversation({
               onChange={setInput}
               onSend={() => send(input)}
               autoFocus={conversation.focus}
-              placeholder={busy ? "Queue a message for when it's done" : "Ask, or have something drafted"}
+              placeholder={busy ? "Queue a message for when it's done" : talk ? "Say what should change" : "Ask, or have something drafted"}
               rows={2}
               className="max-h-40 min-h-12 rounded-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
             />

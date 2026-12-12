@@ -16,13 +16,19 @@
  *
  * A draft item, which isn't in the tool yet, edits the same way, in its own create draft, and
  * its tool, project and type are a choice too, until it's applied (lib/item-drafts.ts).
+ *
+ * Every field that can have an agent shows, with the pointer over it or the focus in it, the
+ * button that starts a conversation about its memory in the agent's sidebar (PLAN.md M30,
+ * field-agent.tsx): a + while it has none, the balloon once it has one. The description has it
+ * right of its agent's button.
  */
 import { END_DATE_LABELS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
-import { Bot, Loader2, Pencil, Undo2 } from "lucide-react";
+import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { DatePicker } from "@/components/date-picker";
 import { DRAFT_OUTLINE } from "@/components/draft-mark";
+import { AgentIcon, MemoryButton } from "@/components/field-agent";
 import { Markdown } from "@/components/markdown";
 import { ItemTypeIcon, StateBadge } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
@@ -112,6 +118,9 @@ export function KeepButton({ fields, field, label, also = [], className }: { fie
   );
 }
 
+/** A field's agent buttons show with the pointer over the field or the focus in it (PLAN.md M30). */
+const ON_FIELD = "opacity-0 group-hover/field:opacity-100 group-focus-within/field:opacity-100";
+
 /** One field: its label, its control, and when a draft changes it, the outline and Keep. */
 function Field({
   label,
@@ -131,10 +140,12 @@ function Field({
 }) {
   const drafted = field && fields?.byField.has(field) ? { field, fields } : null;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-0.5", className)} data-field={field} data-drafted={drafted ? "" : undefined}>
+    <div className={cn("group/field flex min-w-0 flex-col gap-0.5", className)} data-field={field} data-drafted={drafted ? "" : undefined}>
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {drafted && <KeepButton fields={drafted.fields} field={drafted.field} label={label} {...(keepAlso ? { also: keepAlso } : {})} />}
+        {/* Its agent's + or balloon: with the pointer over the field or the focus in it. As high as the label, so no row moves. */}
+        {field && <MemoryButton field={field} className={cn("-my-0.5 text-foreground", ON_FIELD)} />}
       </dt>
       <dd className={cn("min-w-0 rounded-sm text-sm break-words", drafted && DRAFT_OUTLINE)} title={drafted ? draftedTitle(drafted.fields, drafted.field) : undefined}>
         {children}
@@ -349,7 +360,7 @@ const pointsProblem = (text: string) => {
 export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
   const drafted = fields.byField.has("title");
   return (
-    <div data-field="title" data-drafted={drafted ? "" : undefined} className="flex items-start gap-1">
+    <div data-field="title" data-drafted={drafted ? "" : undefined} className="group/field flex items-start gap-1">
       <H id={id} className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", className, drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
         <TextField
           label="Title"
@@ -361,6 +372,7 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
         />
       </H>
       {drafted && <KeepButton fields={fields} field="title" label="Title" className="my-0.5 ml-1" />}
+      <MemoryButton field="title" className={cn("my-0.5", ON_FIELD)} />
     </div>
   );
 }
@@ -762,24 +774,32 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
                 disabled={improving || fields.busy}
                 onClick={() => void improve()}
               >
-                {improving ? <Loader2 className="animate-spin" /> : <Bot />}
+                {improving ? <Loader2 className="animate-spin" /> : <AgentIcon />}
               </Button>
             )}
+            {/* Right of its agent's button, and there while that agent is switched off too. */}
+            <MemoryButton field="description" className="size-6" />
             <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit the description" title="Edit the description" disabled={improving} onClick={begin}>
               <Pencil />
             </Button>
           </div>
         </>
       ) : (
-        <button
-          type="button"
-          className={cn(
-            "-mx-1 w-[calc(100%+0.5rem)] rounded-sm px-1 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          )}
-          onClick={begin}
-        >
-          No description. Click to add one.
-        </button>
+        <>
+          <button
+            type="button"
+            className={cn(
+              "-mx-1 w-[calc(100%+0.5rem)] rounded-sm px-1 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            )}
+            onClick={begin}
+          >
+            No description. Click to add one.
+          </button>
+          {/* With nothing to improve there's no agent's button, and the balloon stands alone. */}
+          <div className="absolute top-0 right-0 flex rounded-sm bg-background opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+            <MemoryButton field="description" className="size-6" />
+          </div>
+        </>
       )}
     </div>
   );

@@ -20,8 +20,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, QueryTextError, fieldNameSchema, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { AGENT_TOKEN_HEADER, QueryTextError, fieldNameSchema, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withMemoryTalkNote } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, rememberTool, serverTools, showViewDef } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
@@ -104,6 +104,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     if (!saved.ok) throw new Error(`Case ${id}: its given drafts don't fit the sample data. ${JSON.stringify(saved.problems)}`);
   }
   const turn = { batchId: `bat_eval_${id}`, threadId: `eval-${id}`, summary: question };
+  // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
+  const asked = given?.about ? withMemoryTalkNote(question, memoryTalkOf(await readFieldAgent(db, given.about))) : question;
   const views: unknown[] = [];
   const tools: string[] = [];
   const calls: ToolCallMade[] = [];
@@ -128,7 +130,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   try {
     const stream = chat({
       adapter,
-      messages: [{ role: "user", content: question }],
+      messages: [{ role: "user", content: asked }],
       threadId: turn.threadId,
       systemPrompts: [prompt],
       // In the order the chat has them (agentTools).

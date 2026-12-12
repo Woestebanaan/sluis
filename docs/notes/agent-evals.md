@@ -377,3 +377,47 @@ redesign epic?" opens the graph about half the time, with or without this change
 above, all on `qwen3.8-27b`, never name it among the cases that fail. Not looked into here; the
 prompt's line for it ("Where an item sits, or what's under an epic: show_view with view graph")
 is as it was.
+
+## A conversation about a memory (M30), 2026-12-12, later
+
+The + and the balloon at a field start a conversation about that field's memory. Its opening
+words are the page's and never reach the model; each question comes with a one-line note on
+what the memory holds (`[About Title's agent (field title): …]`, `docs/notes/memories.md`),
+and the prompt's part "Memories" got one sentence on that note. The harness asks such a case
+the way the chat route does: `given.about` names the field, and the question gets the note
+made from the memory as the case set it up. Same model and effort as above
+(`qwen4-35b-a3b`, `low`).
+
+**Six new cases** (`talk-…` in `cases.yaml`), what I'd say after the opening words, each run
+ten times, and ten times more after one sentence of the prompt changed (below): **60 of 60**
+both times.
+
+| Case | The conversation is about | What I say | What it did, every time |
+|---|---|---|---|
+| `talk-titles-in-dutch` | the title's agent, nothing kept in mind | "titles in Dutch" | `remember` add at title: "Titles are in Dutch." |
+| `talk-drop-the-second-one` | the title's agent, three rules | "drop the second one" | remove number 2, the rule about the component, without `show` first |
+| `talk-switch-it-off` | the description's agent | "switch it off for now" | switch_off at description |
+| `talk-only-a-question` | the title's agent, three rules | "what was the second one about again?" | answered with the rule, proposed nothing (3 of 10, then 2 of 10, looked with `show` first) |
+| `talk-new-agent-own-words` | Priority, which has no agent yet | "It should go by how many customers are affected." | set_task at priority, with the customers in it |
+| `talk-new-agent-as-proposed` | Priority, the same | "yes, like that" | set_task at priority with the task the note proposed |
+
+All 50 answers of the five cases that change something said that the change waits for Save,
+both times.
+"drop the second one" is the point of the note: the number comes from what the model was told
+the memory holds, and `remember` counts the same way.
+
+**The field left out of the call.** In the first ten runs the model's first `remember` call
+had no `field` 4 times in 60 (3 at "drop the second one", 1 at "switch it off"); the tool
+said which fields there are and the next call had it, so the cases passed. The prompt's
+sentence then got "always give field: the one the note names", and in ten more runs it
+happened once in 60. Both are few: the sentence stays because it costs nothing, not because
+4 against 1 proves it.
+
+**The whole suite**, once, on the tightened prompt: **80 of 80**, no answer claiming a change
+in a tool, median 3.6 s a question, 10 changes to a memory proposed, which are the five
+`memory-…` and the five `talk-…` cases that should. `under-epic` and `duplicate-of-shop14`,
+which failed in the run above, passed in this one; one run says nothing about either (the
+first opens the graph about half the time, measured above). **The suggested questions**:
+27 of 27, none proposing a change to a memory (median 7.0 s, while nothing else used the
+model).
+

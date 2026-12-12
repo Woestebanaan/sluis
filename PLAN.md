@@ -3728,17 +3728,29 @@ sentence after the task and their request stays what it is without it.
 dialog at the field.
 
 - The agent's sidebar opens with a conversation of its own, under a line with the pair of
-  icons that says what it's about ("Priority's agent").
+  icons that says what it's about ("Priority's agent"). It's a new conversation, with the
+  cursor in its message box, and it starts once the agent is free, as `/clear` does: an
+  answer that's still coming belongs to the conversation on screen.
 - **The agent's first words are written by the page from the memory, without a model call.**
   For a field that has one: its task (a long one, as the title's and the description's,
   with its first lines and Show all), what it keeps in mind, numbered, whether it's on, and
   "What should change?". For the +: that the field has no agent yet, and the task proposed
   for it, already as a change to save, so a memory as proposed is defined with one click.
+  That Save is mine, as on the Memories page (`PATCH /api/memories/:field`): a + alone leaves
+  nothing waiting. **The words are kept in the conversation as a message the model never
+  gets** (TanStack AI's `activity` role, `docs/notes/memories.md`), so opened again from
+  Earlier conversations it shows what it opened with, and it's listed there after whose
+  agent it's about ("Title's agent: drop the second one").
 - I answer in my own words ("titles in Dutch", "drop the second one", "switch it off for
   now"). The chat agent is told what the conversation is about and what the memory holds, as
-  it's told what's on screen, and changes it with `remember`.
+  it's told what's on screen, and changes it with `remember`: a one-line note in front of
+  each question, `[About Title's agent (field title): it is switched on. Its task starts: "…"
+  It keeps in mind: 1. "…" 2. "…"]`, with the memory as it is when the question is sent, so
+  the numbers are the ones `remember` takes then.
 - **Each change shows in the conversation**, with what it was and what it becomes, and Save
   and Don't save. Once a memory is saved for the first time, the field has its buttons.
+- **A memory that's switched off keeps its balloon**: the agent's button goes, and the
+  conversation is where it's switched on again.
 
 **Settings › Memories**, a section of its own under the menu's line, like Secrets
 (`secret-settings.tsx`): a table with a row for every field that has a memory. Its task, how
@@ -3907,11 +3919,29 @@ when measured. What a memory keeps in mind adds at most about 300 tokens to its 
   Left for the boxes that give them a use: the conversation that opens from a field or from
   Talk about it (the next box), and a memory for a field I choose or set, which `remember`
   can define with `set_task` already and which has no button yet.
-- [ ] **A conversation about a memory**: one that opens with the agent's words, written by
-  the page; what it's about told to the chat agent with each question; the book for the
-  sidebar's Earlier conversations; the + and the balloon at every field in the details; Talk
-  about it in a memory's form on the Memories page. Eval cases from the opening words:
-  "titles in Dutch", "drop the second one", "switch it off".
+- [x] **A conversation about a memory** (2026-12-12): one that opens with the agent's words,
+  written by the page; what it's about told to the chat agent with each question; the book
+  for the sidebar's Earlier conversations; the + and the balloon at every field in the
+  details; Talk about it in a memory's form on the Memories page. Eval cases from the
+  opening words: "titles in Dutch", "drop the second one", "switch it off".
+  **Built:** the opening is a message of the page's own in the conversation
+  (`apps/web/src/lib/memory-talk.ts`, drawn by `components/memory-talk.tsx`), which neither
+  the chat client nor the agent's process passes to the model; the note is core's
+  (`memory-talk.ts`) and goes in front of the question in `apps/agent/src/notes.ts`, with a
+  sentence on it in the prompt's part Memories. The buttons are `MemoryButton` in
+  `components/field-agent.tsx`: at Type, Status, Assignee, Priority, Sprint, Points, both
+  dates and Labels beside the label, at the title's end, and in the description's corner,
+  right of its agent's button (alone while there's nothing written to improve). Parent has
+  no field of its own in the details, so it has no button there. They show while AI and
+  Field agents are on.
+  **Measured** on `qwen4-35b-a3b`, effort low (`docs/notes/agent-evals.md`): six cases asked
+  with the note (`talk-…` in `cases.yaml`, `given.about`), ten runs each, 60 of 60, and every
+  answer that changed something said it waits for Save; "drop the second one" took its number
+  from the note. The whole suite 80 of 80 and the suggested questions 27 of 27, with no
+  change to a memory proposed where none was asked.
+  **Until the next box, a memory for a field I choose or set has no button that uses it:**
+  the + defines it, the balloon and the Memories page change it, and its agent's button
+  comes with `POST /agent/field`.
 - [ ] **The agent's button at a field I choose or set**: `POST /agent/field`, the typed
   answer and its check per field, the suggestion with Use, Not this and For next time. With
   it: New memory and Remove on the Memories page (the form has Remove for a field that

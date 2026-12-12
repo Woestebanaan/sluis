@@ -11,7 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, splitScreenNote } from "@planner/core";
+import { FIELD_AGENTS, splitQuestionNotes } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -37,11 +37,14 @@ const textOf = (content: unknown): string =>
 
 const lastUserText = (messages: FakeMessage[]) => textOf([...messages].reverse().find((m) => m.role === "user")?.content);
 
-/** What the person asked last, without the note on what they had on screen. */
-export const lastQuestion = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).question;
+/** What the person asked last, without the notes the app put in front of it. */
+export const lastQuestion = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).question;
 
 /** The note on what the person had on screen when they asked last, if the app sent one. */
-export const lastScreenNote = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).note;
+export const lastScreenNote = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).note;
+
+/** The note on the memory the conversation is about, if the app sent one with the last question. */
+const lastAboutNote = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).about;
 
 /** The tool results since the person asked, newest last. */
 export function toolResults(messages: FakeMessage[]): { name: string; result: unknown }[] {
@@ -78,6 +81,12 @@ const itemIdIn = (text: string): string | undefined => {
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
  * title" proposes taking it out, anything else answers in words. After a tool
  * result, it says what happened in one sentence.
+ *
+ * In a conversation about a field's memory (the question has the app's [About …] note) it goes
+ * by the note's field: "What is this about?" repeats the note and says which messages it was
+ * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
+ * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
+ * or, for a field that has no agent yet, as its task.
  */
 export const defaultScript: FakeScript = (messages) => {
   // A title for a description (title.ts): its first sentence, quoted the way a model might.
@@ -110,6 +119,17 @@ export const defaultScript: FakeScript = (messages) => {
   }
 
   const question = lastQuestion(messages);
+  const about = lastAboutNote(messages);
+  const aboutField = about ? /\(field (\w+)\)/.exec(about)?.[1] : undefined;
+  if (about && aboutField) {
+    const propose = (action: string, text = "", entry = 0) => ({ toolCalls: [{ name: "remember", arguments: { action, field: aboutField, text, entry, reason: "Asked for in the conversation about it." } }] });
+    if (/^what is this about\b/i.test(question)) return { text: `About this: ${about} I was sent: ${messages.map((m) => m.role).join(", ")}.` };
+    const turn = /^switch it (on|off)\b/i.exec(question);
+    if (turn) return propose(turn[1]!.toLowerCase() === "on" ? "switch_on" : "switch_off");
+    const drop = /^drop (?:the )?(first|second|third|number (\d+))\b/i.exec(question);
+    if (drop) return propose("remove", "", drop[2] ? Number(drop[2]) : ["first", "second", "third"].indexOf(drop[1]!.toLowerCase()) + 1);
+    return propose(about.startsWith("[About giving") ? "set_task" : "add", question);
+  }
   const id = itemIdIn(question);
   const state = /\bto ([A-Z][\w ]+?)\.?$/.exec(question)?.[1];
   if (/^draft\b/i.test(question) && id && state) {

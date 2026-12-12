@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { FIELD_AGENTS, FIELD_NAMES, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { FIELD_AGENTS, FIELD_NAMES, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -79,6 +79,18 @@ export function useFieldAgentOn(field: FieldName): boolean {
   }, [said]);
   const on = said ?? remembered(FIELD_AGENTS_KEY, (text) => text, FIELDS_WITH_A_MEMORY);
   return ai && on.split(",").includes(field);
+}
+
+/**
+ * A field's agent with its memory, for the + or the balloon at the field (PLAN.md M30): null
+ * while AI is off or fields have no agents (the setting "Field agents"), and until the api said.
+ * `memory` is null for a field that has none yet.
+ */
+export function useFieldAgent(field: FieldName): FieldAgent | null {
+  const ai = useAiOn();
+  const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
+  if (!ai || !view?.agentsOn) return null;
+  return view.fields.find((one) => one.field === field) ?? null;
 }
 
 /** The tags in use (PLAN.md M17). Under the views' key, so every sync and every applied draft counts them again. */
