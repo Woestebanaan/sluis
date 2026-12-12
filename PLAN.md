@@ -1001,7 +1001,8 @@ activity page.
   with each item by triggers, migration 0009): the top level's first 50 cards, and each card's
   children as it opens, 50 at a time, in the tools' backlog order. A level with more ends in a
   "Show 50 more" card. It opens two levels deep; each card opens or closes its children, and the
-  toolbar collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
+  toolbar (on the filter bar's line since 2026-12-12, not on the canvas: "The filter bar" below)
+  collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
   so, and leaving the canvas where I panned and zoomed it, as a card's own button does; it goes
   back to the selected item (the one in the details: it pans there, and opens the
   graph down to it when its level is closed); pressing the middle mouse button twice on the
@@ -1054,10 +1055,12 @@ activity page.
   first lanes and their cells' first pages; without lanes a column loads 25 more as its end comes
   near, with lanes each cell shows 8 and ends in "Show more", and lanes (by assignee, up to
   hundreds of thousands) load 50 at a time as the board scrolls. A cell stops at 2,000 cards and
-  says to filter. Only the lanes and cards on screen are in the page. The toolbar, left to right:
-  Go to the selected item, Lanes, the status switch, Stack under parents, and the one board's name,
+  says to filter. Only the lanes and cards on screen are in the page. The toolbar, on the filter
+  bar's line ("The filter bar" below), left to right: the one board's name,
   a link to that board in its tool (`config.url`, built by the connectors at sync;
-  `docs/notes/board-links.md`), or "2 boards, by status" for several. "Go to the
+  `docs/notes/board-links.md`), or "2 boards, by status" for several; Go to the selected item;
+  Lanes; the status switch; and "Options", with Stack under parents and, for several boards, why
+  the columns are the three. "Go to the
   selected item" (as on the graph) finds the card of the item in the details: loaded already, or
   `POST /api/board/reveal` says its lane, column and how many lanes and cards come before it (or why
   the board doesn't show it, in a toast: the filters, no board, past the 2,000). The board then
@@ -1066,7 +1069,7 @@ activity page.
   apply it immediately, with an optimistic update and rollback on failure. Only rank against cards
   from the same tool. Within a column, each tool's cards follow that tool's rank, Jira's first, so
   a drag up or down shows where the card now sits; over another cell, that cell is ringed.
-  **Stacks.** On unless "Stack under parents" beside Lanes is off (`unstacked: true` in the URL):
+  **Stacks.** On unless "Stack under parents" under Options is off (`unstacked: true` in the URL):
   items on no board (in Azure DevOps tasks, features and epics, as only
   the Stories boards are read) come onto the board in the first column of their status (`NO_BOARD`
   in `packages/core/src/board.ts`, read from `work_items_loose_card_idx`, migration 0021), and each
@@ -1096,7 +1099,8 @@ activity page.
   Sorting and grouping happen in Postgres over every matching item (milestone 12, `POST /api/list`,
   `/api/list/pages`), in the order each column had in the table; rows load 100 at a time as the
   list scrolls, up to 10,000, and groups 100 at a time, each open with its count. A word search
-  ranks by relevance, or newest first above 20,000 matches, and says so.
+  ranks by relevance, or newest first above 20,000 matches, and says so. How many items match,
+  Group by and Columns are on the filter bar's line ("The filter bar" below).
 - **Planning.** A Gantt chart on the full site only (`components/plan`, M20): the tree as an
   outline with a bar per planned item on a time axis, the sprints as bands, blocking links as
   arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
@@ -1124,8 +1128,19 @@ them, and took up to four rows). All of it is the query in the view's address.
   × takes the filter away. It stays while its choices are open, also with the last one unticked.
 - The words from the command menu are a chip too ("Words “checkout”"), and **Clear** takes every
   filter away but the words.
-- **Show drafts** and **Query** sit at the bar's end. A view's own switches aren't in the bar:
-  the Planning view's are in its chart's toolbar (M20).
+- **Show drafts** and **Query** sit at the end of the filters.
+- **The view's own tools come after them, on the same line** (2026-12-12,
+  `components/view-tools.tsx`): the list's count, Group by and Columns; the board's name, Go to
+  the selected item, Lanes and Options; the chart's toolbar (M20); the graph's toolbar, which was
+  on the canvas. The bar holds the place and the view under it draws its tools there, first how
+  many items show, with room kept for it, so nothing moves when it changes. The tools are there
+  while the view loads and when it shows nothing, so the bar doesn't jump with each filter and
+  "Options" stays open from one switch to the next. They share the line while everything fits on
+  it; when it doesn't (many filters, the query line, a narrow window), they take a line of their
+  own under the filters, at the same edge: never more rows than before. To take less of the line,
+  Group by and Lanes carry their name inside the dropdown, as a chip does ("Group by None"), and a
+  view's switches that aren't for every day are under its "Options", each with a sentence that
+  says what it does (the board's Stack under parents, the chart's three).
 - **Also showing** (M21, `components/also-showing.tsx`): a chip with the count of the view's
   exceptions (`Query.also`). It opens a list of them with id and title ("SHOP-14 …", "Children of
   #140 …"), a × on each and "Remove all". The graph and the Planning view add exceptions; the
@@ -1873,7 +1888,8 @@ four are built; the open boxes are things only I can try.
   the chart's own toolbar (`components/plan/plan-switches.tsx`): Week, Month, Quarter beside
   Today, and Sprints, Critical path and Only planned items under "Options", each with a sentence
   that says what it does. (They sat in the filter bar until 2026-12-12, where they made it two
-  rows wide.)
+  rows wide.) The toolbar itself is on the filter bar's line, with every view's own tools
+  (section 15, "The filter bar"), also while the chart loads and with nothing to chart.
 - [x] **Rows are the graph's tree as an outline** (`components/plan/plan-view.tsx`): read through
   the tree routes with `spans: true` and the graph's own loader (`use-tree-pages.ts`,
   `loaded-tree.ts`), so there's no second tree reader. Each tool's top level, each row opening its

@@ -19,8 +19,10 @@
  * if the change fails; a toast says how it went, with the tool's reason. While dragging up or
  * down, the cell shows where the card will land; over another cell, that cell is ringed.
  *
- * The toolbar: Go to the selected item, Lanes, To do · In progress · Done (for one board, in place
- * of its own columns), Stack under parents, and the one board's name, a link to it in its tool. Go
+ * The toolbar, on the filter bar's line where every view's own tools are (components/view-tools.tsx):
+ * the one board's name, a link to it in its tool (or how many boards), Go to the selected item,
+ * Lanes, To do · In progress · Done (for one board, in place of its own columns), and under
+ * "Options" Stack under parents. Go
  * to asks the api where the item's card is
  * (POST /api/board/reveal) unless it's loaded already, loads its lane and its cell up to it in one
  * page each, opens the stacks above it, and scrolls it into the middle of the board.
@@ -58,11 +60,12 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { draftOf } from "@/components/draft-mark";
 import { useExceptions } from "@/components/work-item-graph/use-exceptions";
 import { RequestProblem } from "@/components/problem-notice";
+import { OptionSwitch, ViewOptions, ViewTools } from "@/components/view-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
@@ -487,11 +490,16 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <ViewTools>
+        {board && board.boards.length > 0 && (
+          <p className="px-1 text-sm text-muted-foreground" title={board.boards.length === 1 ? undefined : "The columns are by status. Filter down to one board's items to see its own columns."}>
+            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} /> : `${board.boards.length} boards, by status`}
+          </p>
+        )}
         <Button
           type="button"
           size="icon"
-          variant="outline"
+          variant="ghost"
           className="size-8"
           disabled={!selected || !board || goal !== null}
           onClick={() => void goToSelected()}
@@ -500,29 +508,27 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         >
           <LocateFixed />
         </Button>
-        <div className="flex items-center gap-2">
-          <label htmlFor="board-group-by" className="text-muted-foreground">
-            Lanes
-          </label>
-          <Select
-            value={groupBy}
-            onValueChange={(value: string) => {
-              const { groupBy: _groupBy, ...rest } = spec;
-              onChange(value === "none" ? rest : { ...rest, groupBy: value as GroupBy });
-            }}
-          >
-            <SelectTrigger id="board-group-by" size="sm" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(GROUP_BY_LABELS) as GroupBy[]).map((key) => (
-                <SelectItem key={key} value={key}>
-                  {GROUP_BY_LABELS[key]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
+        <Select
+          value={groupBy}
+          onValueChange={(value: string) => {
+            const { groupBy: _groupBy, ...rest } = spec;
+            onChange(value === "none" ? rest : { ...rest, groupBy: value as GroupBy });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Lanes" className="gap-1.5 px-2.5">
+            <span className="text-muted-foreground">Lanes</span>
+            <SelectValue>{groupBy === "none" ? "None" : GROUP_BY_LABELS[groupBy]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(GROUP_BY_LABELS) as GroupBy[]).map((key) => (
+              <SelectItem key={key} value={key}>
+                {GROUP_BY_LABELS[key]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {/* Beside Lanes, where I asked for it on 2026-11-26. Only one board has columns of its own to swap for these three. */}
         {boardsInView === 1 && (
           <div className="flex items-center gap-2" title="Shows To do, In progress and Done instead of this board's own columns, by each column's states.">
             <Switch
@@ -539,26 +545,24 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             </Label>
           </div>
         )}
-        <div className="flex items-center gap-2" title="Puts each item under what it belongs to in its column, and brings in items on no board by their status. A stack opens from the line along its bottom.">
-          <Switch
+        <ViewOptions title="How the board shows its cards">
+          <OptionSwitch
             id="board-stacks"
-            size="sm"
+            label="Stack under parents"
+            says="Each item sits under what it belongs to in its column, and items on no board come in by their status."
             checked={stacks}
-            onCheckedChange={(on) => {
+            onChange={(on) => {
               const { unstacked: _unstacked, ...rest } = spec;
               onChange(on ? rest : { ...rest, unstacked: true });
             }}
           />
-          <Label htmlFor="board-stacks" className="text-sm font-normal text-muted-foreground">
-            Stack under parents
-          </Label>
-        </div>
-        {board && board.boards.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} /> : `${board.boards.length} boards, by status. Filter down to one board's items to see its own columns.`}
-          </p>
-        )}
-      </div>
+          {board && board.boards.length > 1 && (
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">
+              {board.boards.length} boards are in view, so the columns are To do, In progress and Done. Filter down to one board's items to see its own columns.
+            </p>
+          )}
+        </ViewOptions>
+      </ViewTools>
 
       {board && board.unplaced > 0 && board.boards.length > 0 && (
         <p role="status" className="text-xs text-muted-foreground">

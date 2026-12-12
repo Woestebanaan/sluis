@@ -24,7 +24,8 @@
  * planned"), and shows them.
  *
  * What it shows lives in the URL: the filters, the selected item, the zoom and the switches,
- * which are in the toolbar over the chart (plan-switches.tsx). What's expanded and where it's
+ * which are in the chart's toolbar (plan-switches.tsx). The toolbar is on the filter bar's line,
+ * where every view's own tools are (components/view-tools.tsx). What's expanded and where it's
  * scrolled to are local to the page.
  */
 import { dayNumber, itemRef, planSpan, roomBetween, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
@@ -35,6 +36,7 @@ import { CalendarDays, ChevronDown, ChevronRight, Eye, FoldVertical, LocateFixed
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DraftBadge, draftOf, shownId } from "@/components/draft-mark";
 import { RequestProblem } from "@/components/problem-notice";
+import { ViewCount, ViewTools } from "@/components/view-tools";
 import { ItemTypeIcon, itemTypeStyle, StateBadge, TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -762,24 +764,59 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
   };
 
   const top = pages.levels.get(TOP);
-  if (!top) {
-    return pages.error ? (
-      <div className="m-auto max-w-md p-6">
-        <RequestProblem error={pages.error} onRetry={() => void pages.load([{ parent: null }], [TOP])} />
+  const selectedName = focusId === null ? null : tree.items.has(focusId) ? shownId(tree.items.get(focusId)!) : focusId;
+  // The chart's toolbar, on the filter bar's line (components/view-tools.tsx). It's there while the chart loads and
+  // with nothing to chart too, first in the same element each time, so it's the same toolbar throughout: the bar
+  // doesn't jump with each filter, Options stays open while a switch's change loads, and "Only planned items" is
+  // what lets the rest in.
+  const tools = (
+    <ViewTools>
+      <ViewCount>{top && `${visible.filter((id) => tree.items.has(id)).length.toLocaleString()} shown`}</ViewCount>
+      <div className="flex items-center">
+        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={() => setExpanded(() => collapsedOneLess)} disabled={collapsedOneLess === expanded} aria-label="Collapse one level" title="Collapse one level">
+          <FoldVertical />
+        </Button>
+        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={onExpandLevel} disabled={expandedOneMore === expanded} aria-label="Expand one level" title="Expand one level">
+          <UnfoldVertical />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          onClick={goToSelected}
+          disabled={focusId === null || !top || top.total === 0}
+          aria-label="Go to the selected item"
+          title={selectedName === null ? "Go to the selected item: select one first" : `Go to ${selectedName}`}
+        >
+          <LocateFixed />
+        </Button>
+        <Button type="button" size="sm" variant="ghost" className="px-2" disabled={!top || top.total === 0} onClick={() => scrollToDay(today, "smooth")} title="Scroll the chart to today">
+          <CalendarDays />
+          Today
+        </Button>
       </div>
-    ) : (
-      <Skeleton className="flex-1" aria-label="Loading" />
+      <PlanSwitches spec={spec} onChange={onChange} />
+    </ViewTools>
+  );
+  if (!top) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        {tools}
+        {pages.error ? (
+          <div className="m-auto max-w-md p-6">
+            <RequestProblem error={pages.error} onRetry={() => void pages.load([{ parent: null }], [TOP])} />
+          </div>
+        ) : (
+          <Skeleton className="flex-1" aria-label="Loading" />
+        )}
+      </div>
     );
   }
   if (top.total === 0) {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-        {/* The switches stay with nothing to chart: "Only planned items" is what lets the rest in. */}
-        <div className="flex">
-          <div className="flex items-center gap-0.5 rounded-lg border bg-card p-1 text-card-foreground">
-            <PlanSwitches spec={spec} onChange={onChange} />
-          </div>
-        </div>
+        {tools}
         <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">
           {spec.allItems
             ? "No work items match these filters. Clear them, or run a sync if this is a new setup."
@@ -791,8 +828,6 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
 
   const ticks = headerTicks(scale, box.left - 200, box.left + chartWidth + 200);
   const rowsHeight = virtualizer.getTotalSize();
-  const shownCount = visible.filter((id) => tree.items.has(id)).length;
-  const selectedName = focusId === null ? null : tree.items.has(focusId) ? shownId(tree.items.get(focusId)!) : focusId;
   const inSight = (start: number, end: number) => xOfDay(scale, end + 1) >= box.left - 200 && xOfDay(scale, start) <= box.left + chartWidth + 200;
   const todayX = xOfDay(scale, today) + scale.dayWidth / 2;
   // Weekends at "week", week lines at "month": the axis starts on a Monday, so the pattern repeats from x = 0.
@@ -805,59 +840,33 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-0.5 rounded-lg border bg-card p-1 text-card-foreground">
-          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setExpanded(() => collapsedOneLess)} disabled={collapsedOneLess === expanded} aria-label="Collapse one level" title="Collapse one level">
-            <FoldVertical />
-          </Button>
-          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={onExpandLevel} disabled={expandedOneMore === expanded} aria-label="Expand one level" title="Expand one level">
-            <UnfoldVertical />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="size-7"
-            onClick={goToSelected}
-            disabled={focusId === null}
-            aria-label="Go to the selected item"
-            title={selectedName === null ? "Go to the selected item: select one first" : `Go to ${selectedName}`}
-          >
-            <LocateFixed />
-          </Button>
-          <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => scrollToDay(today, "smooth")} title="Scroll the chart to today">
-            <CalendarDays />
-            Today
-          </Button>
-          <PlanSwitches spec={spec} onChange={onChange} />
-          <span className="px-1.5 text-xs text-muted-foreground tabular-nums">{shownCount.toLocaleString()} shown</span>
+      {tools}
+      {/* Under the bar's line, over the chart: what the critical path is, while its switch is on. */}
+      {spec.criticalPath && (
+        <div role="status" data-testid="critical-path" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          {path.isError ? (
+            <span className="text-destructive">Couldn't work out the critical path. Turn it off and on to try again.</span>
+          ) : !critical ? (
+            <span>Working out the critical path…</span>
+          ) : (
+            <>
+              <span>{pathWords(critical)}</span>
+              {hiddenOnPath > 0 && (
+                <Button type="button" variant="outline" size="sm" className="h-7" disabled={showingPath} onClick={() => void showPath()}>
+                  Show the path
+                </Button>
+              )}
+              {critical.circles.length > 0 && (
+                <span title={critical.circles.map((circle) => circle.join(", ")).join("\n")}>
+                  Left out {critical.circles.length === 1 ? "a circle of blocking links" : `${critical.circles.length} circles of blocking links`}: {critical.circles[0]!.join(", ")}
+                  {critical.circles.length > 1 ? "…" : ""}.
+                </span>
+              )}
+              {critical.limited && <span>More items are linked than the path can take in: filter to see it whole.</span>}
+            </>
+          )}
         </div>
-        {spec.criticalPath && (
-          <div role="status" data-testid="critical-path" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            {path.isError ? (
-              <span className="text-destructive">Couldn't work out the critical path. Turn it off and on to try again.</span>
-            ) : !critical ? (
-              <span>Working out the critical path…</span>
-            ) : (
-              <>
-                <span>{pathWords(critical)}</span>
-                {hiddenOnPath > 0 && (
-                  <Button type="button" variant="outline" size="sm" className="h-7" disabled={showingPath} onClick={() => void showPath()}>
-                    Show the path
-                  </Button>
-                )}
-                {critical.circles.length > 0 && (
-                  <span title={critical.circles.map((circle) => circle.join(", ")).join("\n")}>
-                    Left out {critical.circles.length === 1 ? "a circle of blocking links" : `${critical.circles.length} circles of blocking links`}: {critical.circles[0]!.join(", ")}
-                    {critical.circles.length > 1 ? "…" : ""}.
-                  </span>
-                )}
-                {critical.limited && <span>More items are linked than the path can take in: filter to see it whole.</span>}
-              </>
-            )}
-          </div>
-        )}
-      </div>
+      )}
 
       <div ref={scroller} onScroll={onScroll} role="grid" aria-label="Planning" aria-rowcount={visible.length} className="relative min-h-48 min-w-0 flex-1 overflow-auto rounded-xl border bg-card" data-zoom={scale.zoom}>
         <div className="relative" style={{ width: LEFT_WIDTH + scale.width, height: headerHeight + rowsHeight }}>

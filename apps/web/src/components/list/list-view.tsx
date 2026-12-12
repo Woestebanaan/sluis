@@ -3,7 +3,8 @@
  * matching item, a page at a time (use-list.ts), with TanStack Table for its columns and
  * TanStack Virtual so only the rows on screen exist in the page, in shadcn's table styling.
  * Sort, grouping and columns live in the URL. Title, state, assignee and points edit in
- * place (list-cells.tsx).
+ * place (list-cells.tsx). How many items match, Group by and Columns are on the filter bar's
+ * line, where every view's own tools are (components/view-tools.tsx).
  */
 import {
   displayId,
@@ -47,6 +48,7 @@ import { DraftBadge, draftOf, shownId } from "@/components/draft-mark";
 import { AssigneeCell, ListEditingProvider, PointsCell, StateCell, TitleCell } from "@/components/list/list-cells";
 import { RequestProblem } from "@/components/problem-notice";
 import { TagChips } from "@/components/tag-chips";
+import { ViewCount, ViewTools } from "@/components/view-tools";
 import { ItemTypeIcon } from "@/components/tool-style";
 import { useList } from "@/components/list/use-list";
 import { Button } from "@/components/ui/button";
@@ -356,57 +358,75 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     onChange(value === NO_GROUP ? rest : { ...rest, groupBy: value });
   };
 
-  if (data.error && !list) return <RequestProblem error={data.error} onRetry={() => void data.refetch()} />;
-  if (!list) return <Skeleton className="min-h-40 flex-1" aria-label="Loading" />;
+  // The list's own tools, on the filter bar's line (components/view-tools.tsx): there while the list loads too, first in the same element each time, so they're the same tools throughout.
+  const tools = (
+    <ViewTools>
+      <ViewCount>{list && `${list.total.toLocaleString()} ${list.total === 1 ? "item" : "items"}`}</ViewCount>
+      {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
+      <Select value={groupBy ?? NO_GROUP} onValueChange={setGroup}>
+        <SelectTrigger size="sm" aria-label="Group by" className="gap-1.5 px-2.5">
+          <span className="text-muted-foreground">Group by</span>
+          <SelectValue>{groupBy ? ALL_COLUMNS.find((c) => c.id === groupBy)?.label : "None"}</SelectValue>
+        </SelectTrigger>
+        <SelectContent align="end">
+          <SelectItem value={NO_GROUP}>No grouping</SelectItem>
+          {GROUP_COLUMNS.map((id) => (
+            <SelectItem key={id} value={id}>
+              {ALL_COLUMNS.find((c) => c.id === id)?.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="px-2">
+            <Columns3 />
+            Columns
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+          <DropdownMenuLabel>Columns to show</DropdownMenuLabel>
+          {ALL_COLUMNS.map((c) => (
+            <DropdownMenuCheckboxItem
+              key={c.id}
+              checked={visible.includes(c.id)}
+              disabled={visible.length === 1 && visible.includes(c.id)}
+              onSelect={(event) => event.preventDefault()}
+              onCheckedChange={(on) => setColumns(c.id, on === true)}
+            >
+              {c.label}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </ViewTools>
+  );
+
+  if (data.error && !list) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        {tools}
+        <RequestProblem error={data.error} onRetry={() => void data.refetch()} />
+      </div>
+    );
+  }
+  if (!list) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        {tools}
+        <Skeleton className="min-h-40 flex-1" aria-label="Loading" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p className="text-muted-foreground tabular-nums" role="status">
-          {list.total.toLocaleString()} {list.total === 1 ? "item" : "items"}
-          {list.order === "recent" && `: newest first, since more than ${LIST_RANK_LIMIT.toLocaleString()} match these words. Add a word or a filter to rank them.`}
+      {tools}
+      {list.order === "recent" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Newest first, since more than {LIST_RANK_LIMIT.toLocaleString()} match these words. Add a word or a filter to rank them.
         </p>
-        <div className="flex items-center gap-2 sm:ml-auto">
-          <label htmlFor="list-group-by" className="text-muted-foreground">
-            Group by
-          </label>
-          <Select value={groupBy ?? NO_GROUP} onValueChange={setGroup}>
-            <SelectTrigger id="list-group-by" size="sm" className="w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_GROUP}>No grouping</SelectItem>
-              {GROUP_COLUMNS.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {ALL_COLUMNS.find((c) => c.id === id)?.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
-              <Columns3 />
-              Columns
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-            <DropdownMenuLabel>Columns to show</DropdownMenuLabel>
-            {ALL_COLUMNS.map((c) => (
-              <DropdownMenuCheckboxItem
-                key={c.id}
-                checked={visible.includes(c.id)}
-                disabled={visible.length === 1 && visible.includes(c.id)}
-                onSelect={(event) => event.preventDefault()}
-                onCheckedChange={(on) => setColumns(c.id, on === true)}
-              >
-                {c.label}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      )}
 
       {list.total === 0 ? (
         <p className="p-8 text-center text-sm text-muted-foreground">No work items match these filters. Clear them, or run a sync if this is a new setup.</p>

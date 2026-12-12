@@ -147,6 +147,17 @@ test("with no planned item to chart, Options is still there to let the rest in",
   await expect(row(page, "jira:SHOP-23")).toBeVisible();
 });
 
+test("Options stays open from one switch to the next, while the chart loads what the first one changed", async ({ page }) => {
+  await page.goto("/views/plan");
+  await expect(row(page, "jira:SHOP-14")).toBeVisible();
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("switch", { name: "Only planned items" }).click();
+  await expect(page).toHaveURL(/allItems=true/);
+  await page.getByRole("switch", { name: "Sprints" }).click();
+  await expect(page).toHaveURL(/hideSprints=true/);
+  await expect(row(page, "jira:SHOP-23")).toBeVisible();
+});
+
 test("rows open and close; a link to an item opens the outline down to its bar", async ({ page }) => {
   await page.goto("/views/plan");
   await expect(row(page, "ado:1230")).toHaveCount(0);

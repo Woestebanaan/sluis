@@ -641,7 +641,10 @@ test.describe("the board's stacks", () => {
       await expect(toggle(inProgress)).toHaveAttribute("aria-expanded", "false", { timeout: 500 });
     }).toPass();
     await expect(card(page, "jira:SHOP-14")).toHaveCount(0);
+    // The switch is under Options, with the board's other tools on the filter bar's line.
+    await page.getByRole("button", { name: "Options" }).click();
     await page.getByRole("switch", { name: "Stack under parents" }).click();
+    await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/unstacked=true/);
     await expect(card(page, "jira:SHOP-14")).toBeVisible();
     await expect(page.locator("[data-stack]")).toHaveCount(0);

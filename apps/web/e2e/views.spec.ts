@@ -20,6 +20,8 @@ const openStack = (page: Page, column: string, parentId: string) =>
 const rows = (page: Page) => page.locator("[data-row]");
 /** The filter bar: "Filter", a chip for each field that's filtering, and what belongs with them. */
 const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
+/** The view's own tools, at the end of the filter bar's line: the list's Group by and Columns, the board's Lanes and Options, the chart's and the graph's toolbar. */
+const viewTools = (page: Page) => page.getByRole("group", { name: "View" });
 /** What "Filter" opens: the fields, then a field's choices. */
 const filterMenu = (page: Page) => page.getByRole("dialog", { name: "Filter" });
 /** Ticks a choice of a field: Filter, the field, the choice. The choices stay open for more. */
@@ -126,9 +128,11 @@ test.describe("opening views from their URLs", () => {
 
   test("the toolbar collapses on the left and expands on the right, with no search box", async ({ page }) => {
     await page.goto("/views/graph");
-    const collapse = await page.getByRole("button", { name: "Collapse one level" }).boundingBox();
-    const expand = await page.getByRole("button", { name: "Expand one level" }).boundingBox();
+    // It's on the filter bar's line with every view's own tools, not on the canvas.
+    const collapse = await viewTools(page).getByRole("button", { name: "Collapse one level" }).boundingBox();
+    const expand = await viewTools(page).getByRole("button", { name: "Expand one level" }).boundingBox();
     expect(collapse!.x).toBeLessThan(expand!.x);
+    await expect(page.locator(".react-flow").getByRole("button", { name: "Collapse one level" })).toHaveCount(0);
     await expect(page.getByRole("search")).toHaveCount(0);
     // The canvas's corner holds its own buttons and no link to the library that draws it.
     await expect(page.locator(".react-flow__controls")).toBeVisible();
@@ -514,16 +518,22 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("one board can show To do, In progress and Done instead, from a switch beside the lanes", async ({ page }) => {
-    // Both tools' boards share the three columns, so the switch isn't there.
+    // Both tools' boards share the three columns, so the switch isn't there, and Options says why the columns are these.
     await page.goto("/views/board");
     await expect(page.getByRole("heading", { name: "In progress", exact: true })).toBeVisible();
     const toggle = page.getByRole("switch", { name: "To do · In progress · Done" });
     await expect(toggle).toHaveCount(0);
+    await expect(viewTools(page)).toContainText("2 boards, by status");
+    await viewTools(page).getByRole("button", { name: "Options" }).click();
+    await expect(page.getByRole("switch", { name: "Stack under parents" })).toBeChecked();
+    await expect(page.getByText("2 boards are in view, so the columns are To do, In progress and Done. Filter down to one board's items to see its own columns.")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await page.goto(`/views/board?query=${search({ sources: ["jira"] })}`);
     await expect(page.getByRole("heading", { name: "In Review", exact: true })).toBeVisible();
-    // Beside the lanes, not in the filter bar.
-    await expect(page.getByRole("group", { name: "Filters" }).getByRole("switch", { name: "To do · In progress · Done" })).toHaveCount(0);
+    // Beside the lanes, with the board's own tools at the end of the filter bar's line: not among the filters.
+    await expect(filters(page).getByRole("switch", { name: "To do · In progress · Done" })).toHaveCount(0);
+    await expect(viewTools(page).getByRole("switch", { name: "To do · In progress · Done" })).toBeVisible();
     await expect(toggle).not.toBeChecked();
     const cardsBefore = await cards(page).count();
     await toggle.click();
@@ -548,14 +558,16 @@ test.describe("opening views from their URLs", () => {
     await page.goto("/views/board?groupBy=priority");
     await expect(page.getByRole("list", { name: "To do, High" })).toBeVisible();
     await expect(page.getByRole("list", { name: "To do, Critical" })).toBeVisible();
+    // The dropdown carries its name, as a filter chip does: "Lanes Priority".
     const lanes = page.getByRole("combobox", { name: "Lanes" });
+    await expect(lanes).toHaveText("LanesPriority");
     await lanes.click();
     await expect(page.getByRole("option")).toHaveText(["No lanes", "Assignee", "Priority"]);
     await page.keyboard.press("Escape");
 
     for (const gone of ["source", "project", "parent"]) {
       await page.goto(`/views/board?groupBy=${gone}`);
-      await expect(lanes).toHaveText("No lanes");
+      await expect(lanes).toHaveText("LanesNone");
       await expect(page.getByRole("list", { name: "To do, All cards" })).toBeVisible();
     }
   });
@@ -1026,6 +1038,45 @@ test.describe("back and forward", () => {
     await expect(kind).toHaveCount(0);
     await expect(page).not.toHaveURL(/kinds/);
     await expect(count).toHaveText(/^24 items/);
+  });
+
+  test("a view's own tools are at the end of the filter bar's line, and on a line of their own when they don't fit", async ({ page }) => {
+    const filter = filters(page).getByRole("button", { name: "Filter", exact: true });
+    const middle = async (locator: Locator) => {
+      const box = (await locator.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    for (const [view, tool] of [
+      ["list", "Columns"],
+      ["board", "Options"],
+      ["plan", "Options"],
+      ["graph", "Collapse one level"],
+    ] as const) {
+      await page.goto(`/views/${view}?query=${search({})}`);
+      const button = viewTools(page).getByRole("button", { name: tool });
+      await expect(button).toBeVisible();
+      expect(Math.abs((await middle(button)) - (await middle(filter))), `${view}: on the filters' line`).toBeLessThan(4);
+    }
+
+    // The list's count is the first of its tools, and they stay where they are while a filter loads.
+    await page.goto(`/views/list?query=${search({})}`);
+    await expect(viewTools(page).getByRole("status")).toHaveText("24 items");
+    const columns = viewTools(page).getByRole("button", { name: "Columns" });
+    const before = (await columns.boundingBox())!;
+    await pickFilter(page, "Kind", "Bug");
+    await page.keyboard.press("Escape");
+    await expect(viewTools(page).getByRole("status")).toHaveText("4 items");
+    expect((await columns.boundingBox())!.x).toBe(before.x);
+
+    // Too narrow for the filters and the chart's toolbar on one line: the toolbar goes under them, at the same edge.
+    await page.setViewportSize({ width: 820, height: 900 });
+    await page.goto(`/views/plan?query=${search({})}`);
+    const options = viewTools(page).getByRole("button", { name: "Options" });
+    await expect(options).toBeVisible();
+    expect((await middle(options)) - (await middle(filter))).toBeGreaterThan(30);
+    const query = (await filters(page).getByRole("button", { name: "Query", exact: true }).boundingBox())!;
+    const optionsBox = (await options.boundingBox())!;
+    expect(Math.abs(optionsBox.x + optionsBox.width - (query.x + query.width))).toBeLessThan(2);
   });
 
   test("a filter is a step, and carries to the other views", async ({ page }) => {

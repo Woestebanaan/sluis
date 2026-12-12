@@ -1,15 +1,17 @@
 /**
  * The graph, the board, the list and the planning chart, at /views/graph, /views/board,
  * /views/list and /views/plan: one page with the filter bar over the view. The view is its address (lib/view-spec.ts), and the filters are
- * remembered in this browser for the next time a view opens without any.
+ * remembered in this browser for the next time a view opens without any. The view's own tools go at the end of the
+ * filter bar's line: the page holds that place for the two (components/view-tools.tsx).
  */
 import type { ViewSpec } from "@planner/core";
 import { createFileRoute, Link, notFound, redirect, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BoardView } from "@/components/board/board-view";
 import { FilterBar } from "@/components/filter-bar";
 import { ListView } from "@/components/list/list-view";
 import { PlanView } from "@/components/plan/plan-view";
+import { ViewToolsContext } from "@/components/view-tools";
 import { WorkItemGraph } from "@/components/work-item-graph/work-item-graph";
 import { ProblemNotice } from "@/components/problem-notice";
 import { Button } from "@/components/ui/button";
@@ -56,6 +58,8 @@ function ViewPage() {
 function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
   const navigate = useNavigate();
   const search = useMemo(() => toSearch(spec), [spec]);
+  // The place on the filter bar's line where the view under it puts its own tools.
+  const [tools, setTools] = useState<HTMLElement | null>(null);
 
   useEffect(() => rememberView(type, search), [type, search]);
 
@@ -70,16 +74,18 @@ function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
   // and a view's least height (min-h-48), the page scrolls here, never the window (index.css).
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <FilterBar query={spec.query} onChange={(query) => update({ ...spec, query })} />
-      {spec.view === "graph" ? (
-        <WorkItemGraph spec={spec} onChange={update} />
-      ) : spec.view === "board" ? (
-        <BoardView spec={spec} onChange={update} />
-      ) : spec.view === "plan" ? (
-        <PlanView spec={spec} onChange={update} />
-      ) : (
-        <ListView spec={spec} onChange={update} />
-      )}
+      <ViewToolsContext.Provider value={tools}>
+        <FilterBar query={spec.query} onChange={(query) => update({ ...spec, query })} toolsRef={setTools} />
+        {spec.view === "graph" ? (
+          <WorkItemGraph spec={spec} onChange={update} />
+        ) : spec.view === "board" ? (
+          <BoardView spec={spec} onChange={update} />
+        ) : spec.view === "plan" ? (
+          <PlanView spec={spec} onChange={update} />
+        ) : (
+          <ListView spec={spec} onChange={update} />
+        )}
+      </ViewToolsContext.Provider>
     </div>
   );
 }
