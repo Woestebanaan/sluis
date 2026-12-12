@@ -16,14 +16,19 @@
  * Memories carries one for what the chat agent proposed and I haven't decided on, and for what
  * it saved while I had asking switched off and haven't looked at (memory-settings.tsx).
  *
- * Above the list:
- * - Open settings.jsonc, where sluis can open a file (the desktop app); elsewhere the file's path.
- * - A search: what's typed is looked for in every setting's title, id and description (core's
+ * Above the list, in one row that stays at the top while the page scrolls under it, so a
+ * setting can be looked for from anywhere in the list:
+ * - A search, as wide as the page: what's typed is looked for in every setting's title, id and description (core's
  *   settings-search.ts) and in the sections' own names, and what's found shows in place of the
  *   list. A setting found is a link to its row (?setting=jira.projects), which comes into view
- *   and is marked for a moment. Escape, or the cross, brings the list back.
- * - Changed, with how many: shows, in place of the list, every setting whose value is from the
- *   file, by section.
+ *   and is marked for a moment. Escape, or the cross, brings the list back. What's found
+ *   shows from its start, also when the list was scrolled far down.
+ * - Changed, with how many, at the row's end: shows, in place of the list, every setting whose
+ *   value is from the file, by section.
+ *
+ * The file itself is opened from the command menu (Open settings.jsonc, command-menu.tsx) and
+ * from a row's gear, not from a button here. Where sluis can't open a file (not the desktop
+ * app), the file's path is under the search instead.
  *
  * And above the list, when they apply: the settings whose line was changed outside sluis and
  * that decide where a token is sent, what a change of mine writes, or what the agent may save without asking, which aren't used until I
@@ -50,12 +55,11 @@
  * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
  *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
  */
-import { connectedTools, matchesSearch, searchSettings, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
-import { useMutation } from "@tanstack/react-query";
+import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, Braces, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
 import { Problem } from "@/components/item-actions";
@@ -73,7 +77,7 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
 import { useChangeSettings, useConfirmSettings, useMemories, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
@@ -108,18 +112,18 @@ const TOOL_PARTS: Part[] = [
 
 const SECTIONS: Record<SettingsSection, Section> = {
   connections: {
-    label: "Connections",
+    label: SETTING_SECTION_LABELS.connections,
     icon: Plug,
     title: "Connections",
-    description: "Where sluis reads your work. A token isn't a setting: it's kept in Secrets, and its row here shows which secret it is and takes the token. Setting a connection changes nothing in Jira or Azure DevOps.",
+    description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
     parts: () => TOOL_PARTS,
     content: () => <ConnectionSettings />,
   },
   mapping: {
-    label: "Mapping",
+    label: SETTING_SECTION_LABELS.mapping,
     icon: Shuffle,
     title: "Mapping",
-    description: "Which of your tools' fields hold what, and which boards are read. sluis looks in a tool and fills this in before its first read; change it here when it guessed wrong. A change changes nothing in Jira or Azure DevOps, and reads everything again.",
+    description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
     // A tool's mapping shows once the tool is connected.
     parts: (values) => {
       const connected = connectedTools(values);
@@ -128,10 +132,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     content: () => <MappingSettings />,
   },
   ai: {
-    label: "AI",
+    label: SETTING_SECTION_LABELS.ai,
     icon: Bot,
     title: "AI",
-    description: "Whether sluis uses AI, and the models it asks: one for the agent, its writing and the duplicate judge, and one that compares meanings for duplicate detection. Off until you turn it on.",
+    description: "The models sluis asks. AI is on while a chat model is set, and off without one.",
     parts: () => [
       { key: "chat", label: "Chat model" },
       { key: "agents", label: "Field agents" },
@@ -140,31 +144,31 @@ const SECTIONS: Record<SettingsSection, Section> = {
     content: () => <AiSettings />,
   },
   planning: {
-    label: "Planning",
+    label: SETTING_SECTION_LABELS.planning,
     icon: ChartGantt,
     title: "Planning",
     description: "How the Planning view's critical path counts the room between two items.",
     content: () => <Setting id="planning.days" />,
   },
   notifications: {
-    label: "Notifications",
+    label: SETTING_SECTION_LABELS.notifications,
     icon: Bell,
     title: "Notifications",
-    description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis. A notification only tells you: it changes nothing anywhere.",
+    description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis.",
     content: () => <NotificationSettings />,
   },
   jobs: {
-    label: "Background jobs",
+    label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
-    description: "What the worker does on its own, and when. Every job only reads from Jira and Azure DevOps: none of them changes anything there.",
+    description: "What sluis does on its own, and when. A job only reads from Jira and Azure DevOps.",
     content: () => <JobSettings />,
   },
   secrets: {
     label: "Secrets",
     icon: KeyRound,
     title: "Secrets",
-    description: "The tokens and keys sluis keeps, each under a name. They aren't settings: a setting only says which one it uses. Saving one changes nothing in Jira or Azure DevOps.",
+    description: "The tokens and keys sluis keeps, each under a name. A setting only says which one it uses.",
     words: "token tokens key keys password credentials PAT runs out expires",
     action: () => <NewSecretButton />,
     content: () => <SecretSettings />,
@@ -199,6 +203,11 @@ export const sectionLabel = (key: SettingsSection): string => SECTIONS[key].labe
 /** The first of what isn't a setting: the menu has a line above it. */
 const FIRST_APART = SETTINGS_SECTIONS.find((key) => !isListSection(key));
 
+/** The search row, which stays at the top of the page's scroll: what's under it is out of sight. */
+const BAR = "data-settings-bar";
+/** Where the list's top edge is on the screen: the page's own top edge, and under the search row that stays there. */
+const topEdge = (box: HTMLElement): number => box.getBoundingClientRect().top + (box.querySelector<HTMLElement>(`[${BAR}]`)?.offsetHeight ?? 0);
+
 /** How far under the list's top edge a place the menu brings into view comes to rest. */
 const PLACE_GAP_PX = 16;
 /** How far under the list's top edge a place counts as the one in view. */
@@ -228,7 +237,7 @@ function usePlaces(showing: boolean, ready: boolean) {
     let frame = 0;
     const look = () => {
       frame = 0;
-      const line = box.getBoundingClientRect().top + IN_VIEW_PX;
+      const line = topEdge(box) + IN_VIEW_PX;
       let found: string | null = null;
       for (const place of box.querySelectorAll<HTMLElement>(`[${ANCHOR}]`)) {
         if (place.getBoundingClientRect().top > line) break;
@@ -258,7 +267,7 @@ function usePlaces(showing: boolean, ready: boolean) {
     // The page's own scroll and nothing else: scrollIntoView would move every box around it that can be moved.
     const show = () => {
       const place = document.getElementById(goal.place);
-      if (place) box.scrollTop += place.getBoundingClientRect().top - box.getBoundingClientRect().top - PLACE_GAP_PX;
+      if (place) box.scrollTop += place.getBoundingClientRect().top - topEdge(box) - PLACE_GAP_PX;
     };
     setPicked(goal.place);
     show();
@@ -303,7 +312,6 @@ export function SettingsPage() {
   const view = useSettings().data;
   const values = valuesOf(view);
   const secrets = useSecrets().data?.secrets;
-  const open = useMutation({ mutationFn: api.openSettingsFile });
   const [typed, setTyped] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
   const query = typed.trim();
@@ -332,6 +340,17 @@ export function SettingsPage() {
     // Not on `bring`, which is made anew at each render and does the same.
   }, [current, search.setting]);
 
+  // What a search or the filter shows comes in place of the list, which may be scrolled far down:
+  // it shows from its start, under the search row. Not when the list comes back, which a section
+  // picked in the menu brings into view itself.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || !body.current || (!query && !onlyChanged)) return;
+    const past = topEdge(box) + PLACE_GAP_PX - body.current.getBoundingClientRect().top;
+    if (past > 0) box.scrollTop -= past;
+  }, [query, onlyChanged]);
+
   // The section the menu marks: in the list, the one in view; else the one that shows.
   const inView = at === null ? undefined : LIST_SECTIONS.find((key) => at === sectionAnchor(key) || at.startsWith(`${sectionAnchor(key)}-`));
   const marked = showingList ? (inView ?? (at === null ? LIST_SECTIONS[0] : current)) : onlyChanged || query ? undefined : current;
@@ -349,61 +368,51 @@ export function SettingsPage() {
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
-        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-xl font-semibold">Settings</h1>
-            <p className="text-sm text-muted-foreground">What sluis reads and asks, how it tells you, and what it does on its own.</p>
-          </div>
-          {view?.canOpen && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={open.isPending}
-              title="Every setting is a line of settings.jsonc, which holds only what you changed. Opens it in this computer's editor."
-              onClick={() => open.mutate()}
-            >
-              <Braces />
-              Open settings.jsonc
-            </Button>
-          )}
+        <header className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">Settings</h1>
+          <p className="text-sm text-muted-foreground">What sluis reads and asks, how it tells you, and what it does on its own.</p>
         </header>
-        <Problem text={open.isError ? errorMessage(open.error) : null} />
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchBox value={typed} onChange={setTyped} />
-            <Toggle
-              variant="outline"
-              size="sm"
-              className="h-9"
-              pressed={onlyChanged}
-              onPressedChange={setOnlyChanged}
-              aria-describedby={changed > 0 ? changedId : undefined}
-              title="Shows only the settings you changed: the ones settings.jsonc has a line for"
-            >
-              <PencilLine />
-              Changed
-              {changed > 0 && (
-                <Badge variant="secondary" className="px-1.5 tabular-nums" aria-hidden>
-                  {changed}
-                </Badge>
-              )}
-            </Toggle>
+        {/*
+          The search takes the row's width, and Changed stands at its end. The row stays at the top while the
+          page scrolls under it: it's as wide as the page's column with its padding, and what scrolls fades
+          out under it. Its margins take back the room its own padding adds.
+        */}
+        <div
+          {...{ [BAR]: "" }}
+          className="sticky top-0 z-20 -mx-4 -my-2 flex items-center gap-2 bg-background px-4 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent"
+        >
+          <SearchBox value={typed} onChange={setTyped} />
+          <Toggle
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0"
+            pressed={onlyChanged}
+            onPressedChange={setOnlyChanged}
+            aria-describedby={changed > 0 ? changedId : undefined}
+            title="Shows only the settings you changed: the ones settings.jsonc has a line for"
+          >
+            <PencilLine />
+            Changed
             {changed > 0 && (
-              <span id={changedId} className="sr-only">
-                {changed === 1 ? "One setting is changed" : `${changed} settings are changed`}
-              </span>
+              <Badge variant="secondary" className="px-1.5 tabular-nums" aria-hidden>
+                {changed}
+              </Badge>
             )}
-          </div>
-          {view && !view.canOpen && (
-            <p className="text-xs text-muted-foreground">
-              Every setting is a line of settings.jsonc, which holds only what you changed. It's at <code className="font-mono break-all select-all">{view.file}</code>
-            </p>
+          </Toggle>
+          {changed > 0 && (
+            <span id={changedId} className="sr-only">
+              {changed === 1 ? "One setting is changed" : `${changed} settings are changed`}
+            </span>
           )}
         </div>
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-8">
-          {/* Beside the list on a wide window, where it stays in sight while the list scrolls; across the top on a narrow one. */}
-          <nav aria-label="Settings" className="-mx-1 shrink-0 overflow-x-auto px-1 md:sticky md:top-4 md:mx-0 md:w-48 md:overflow-visible md:px-0">
+        {view && !view.canOpen && (
+          <p className="text-xs text-muted-foreground">
+            Every setting is a line of settings.jsonc. It's at <code className="font-mono break-all select-all">{view.file}</code>
+          </p>
+        )}
+        <div ref={body} className="flex flex-col gap-4 md:flex-row md:items-start md:gap-8">
+          {/* Beside the list on a wide window, where it stays in sight while the list scrolls, under the search row; across the top on a narrow one. */}
+          <nav aria-label="Settings" className="-mx-1 shrink-0 overflow-x-auto px-1 md:sticky md:top-17 md:mx-0 md:w-48 md:overflow-visible md:px-0">
             <ul className="flex gap-1 md:flex-col md:gap-0.5">
               {listed.map((key) => {
                 const { label, icon: Icon, parts } = SECTIONS[key];
@@ -489,7 +498,7 @@ export function SettingsPage() {
                 <SearchResults query={query} listed={listed} onOpen={showSection} />
               ) : showingList ? (
                 // Room under the last section, so it comes further up than the window's bottom edge.
-                <div className="flex flex-col gap-10 pb-24">
+                <div className="flex flex-col gap-8 pb-24">
                   {LIST_SECTIONS.map((key) => (
                     <SectionBlock key={key} section={key} />
                   ))}
@@ -546,7 +555,7 @@ function SectionBlock({ section }: { section: SettingsSection }) {
 
 function SearchBox({ value, onChange }: { value: string; onChange: (text: string) => void }) {
   return (
-    <InputGroup className="max-w-md">
+    <InputGroup className="flex-1">
       <InputGroupAddon>
         <Search aria-hidden />
       </InputGroupAddon>
@@ -776,9 +785,9 @@ function SearchResults({ query, listed, onOpen }: { query: string; listed: reado
 function Block({ id, title, description, action, children }: { id?: string; title: string; description?: string; action?: ReactNode; children: ReactNode }) {
   const titleId = useId();
   return (
-    <section id={id} {...(id ? { [ANCHOR]: "" } : {})} aria-labelledby={titleId} className="flex flex-col gap-5">
+    <section id={id} {...(id ? { [ANCHOR]: "" } : {})} aria-labelledby={titleId} className="flex flex-col gap-4">
       <header className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <h2 id={titleId} className="text-lg font-semibold">
             {title}
           </h2>

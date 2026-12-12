@@ -246,9 +246,9 @@ describe("duplicates.scan-item", () => {
 describe("the models' settings and clients", () => {
   it("leave out what Settings doesn't name, and pass on the chat model's key", () => {
     const chat = { baseUrl: "http://l/v1", model: "m", reasoningEffort: "low" as const, judgeEffort: "off" as const };
-    const on = { ...NO_AI, enabled: true };
+    const on = NO_AI;
     expect(modelSettingsOf({ ...NO_AI, problems: [] })).toEqual({ enabled: false });
-    expect(modelSettingsOf({ enabled: true, chat, embeddings: { baseUrl: "http://e/v1", model: "q" }, duplicates: true, problems: [] })).toEqual({
+    expect(modelSettingsOf({ chat, embeddings: { baseUrl: "http://e/v1", model: "q" }, duplicates: true, problems: [] })).toEqual({
       enabled: true,
       embeddings: { baseUrl: "http://e/v1", model: "q" },
       chat: { baseUrl: "http://l/v1", model: "m", judgeEffort: "off" },
@@ -258,9 +258,15 @@ describe("the models' settings and clients", () => {
     expect(modelSettingsOf({ ...on, chat, problems: [] }).chat).not.toHaveProperty("apiKey");
   });
 
-  it("ask no model while AI is off: duplicate detection goes by words, and nobody judges", () => {
+  it("use each model once it's set, whether or not the other is: there's no switch for AI", () => {
     const chat = { baseUrl: "http://l/v1", model: "m", reasoningEffort: "low" as const, judgeEffort: "off" as const };
-    expect(modelSettingsOf({ enabled: false, chat, embeddings: { baseUrl: "http://e/v1", model: "q" }, duplicates: true, chatKey: "secret", problems: [] })).toEqual({ enabled: true });
+    const embeddings = { baseUrl: "http://e/v1", model: "q" };
+    // The embeddings model alone: a scan compares meanings, and nobody judges.
+    expect(modelSettingsOf({ chat: null, embeddings, duplicates: true, embeddingsKey: "secret", problems: [] })).toEqual({ enabled: true, embeddings: { ...embeddings, apiKey: "secret" } });
+    // The chat model alone: a scan compares words, and the chat model judges.
+    expect(modelSettingsOf({ chat, embeddings: null, duplicates: true, problems: [] })).toEqual({ enabled: true, chat: { baseUrl: "http://l/v1", model: "m", judgeEffort: "off" } });
+    // Neither: by words, and nobody judges.
+    expect(modelSettingsOf({ chat: null, embeddings: null, duplicates: true, problems: [] })).toEqual({ enabled: true });
   });
 
   it("turn the judge's thinking off with Qwen's own settings for that", () => {
@@ -310,6 +316,6 @@ describe("the models' settings and clients", () => {
     expect(sent).toEqual(["Bearer embeddings-key", null]);
     await expect(embeddingsClient({ baseUrl: "http://e/v1", model: "q", apiKey: "embeddings-key" }, answer(401))(["a"])).rejects.toThrow("The embeddings server at http://e/v1 refused the key. Give it one in Settings, under AI.");
     await expect(embeddingsClient({ baseUrl: "http://e/v1", model: "q" }, answer(401))(["a"])).rejects.toThrow("The embeddings server at http://e/v1 asks for a key. Give it one in Settings, under AI.");
-    expect(modelSettingsOf({ ...NO_AI, enabled: true, chat: { baseUrl: "http://l/v1", model: "m", reasoningEffort: "low", judgeEffort: "off" }, embeddings: { baseUrl: "http://e/v1", model: "q" }, embeddingsKey: "embeddings-key", problems: [] }).embeddings).toEqual({ baseUrl: "http://e/v1", model: "q", apiKey: "embeddings-key" });
+    expect(modelSettingsOf({ ...NO_AI, chat: { baseUrl: "http://l/v1", model: "m", reasoningEffort: "low", judgeEffort: "off" }, embeddings: { baseUrl: "http://e/v1", model: "q" }, embeddingsKey: "embeddings-key", problems: [] }).embeddings).toEqual({ baseUrl: "http://e/v1", model: "q", apiKey: "embeddings-key" });
   });
 });

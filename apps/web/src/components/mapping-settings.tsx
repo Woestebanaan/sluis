@@ -90,7 +90,7 @@ export function MappingSettings() {
   const mapping = mappingOf(values);
   const found = view.mappingFound;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
       {!connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira or Azure DevOps under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
       {connected.azureDevOps && (

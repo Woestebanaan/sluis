@@ -2,7 +2,7 @@
  * Exceptions to a view's filters (PLAN.md M21): the query's `also`. An item named there shows
  * whatever the filters say, and so do the children of an item or graph group named there. They
  * live in the view's address with the filters, but aren't filters: they stay when a filter
- * changes, and "Clear filters" takes them away.
+ * changes, and clearing the filters (Escape in the query line, or closing it) takes them away.
  */
 import { ALSO_MAX, cleanQuery, isGroupId, itemRef, parseGroupId, treeGroup, type Query } from "@planner/core";
 

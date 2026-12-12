@@ -6,8 +6,8 @@
  * setting's id is spelled where it's declared, here and on the page.
  *
  * It also holds what goes the other way round: what sluis found in the tools as the layer under
- * the file (foundSettings), which lines a reset takes out, what a change is refused for when
- * two settings don't go together, and what the api tells the page (settingsViewSchema).
+ * the file (foundSettings), which lines a reset takes out, and what the api tells the page
+ * (settingsViewSchema).
  *
  * Pure like the rest of core: whoever calls hands in the values, the secrets' days, the time.
  */
@@ -18,7 +18,7 @@ import type { NotificationSettings, TokenExpiry } from "./notifications";
 import type { ResetPart } from "./reset";
 import type { Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
-import { AI_NEEDS_CHAT_MODEL, type AdoConnection, type AiSettings, type JiraConnection } from "./settings";
+import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import { earliestDate } from "./sync";
@@ -58,16 +58,26 @@ export function connectedTools(values: SettingsValues): Connections {
   };
 }
 
-const list = (words: string[]): string => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+/** A few things in a sentence: "its organization and a project", "its address, the account's email and a project". */
+export const listWords = (words: string[]): string => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+const list = listWords;
+
+/**
+ * What each tool's connection still needs before anything is read from it, in the order its
+ * rows are on the page: nothing for a tool that's connected, all of it for one not begun. A
+ * token isn't among them: a saved token connects nothing by itself, and the page says so
+ * with this where one is saved for a tool that lacks the rest.
+ */
+export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[] } {
+  return {
+    jira: [values["jira.address"] ? undefined : "its address", values["jira.email"] ? undefined : "the account's email", values["jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    azureDevOps: [values["azureDevOps.organization"] ? undefined : "its organization", values["azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+  };
+}
 
 /** A connection I started on and didn't finish: what it still lacks, with where to add it. Nothing for a tool that's connected, or not begun. */
 export function unfinishedConnections(values: SettingsValues): string[] {
-  const jira = [
-    values["jira.address"] ? undefined : "its address",
-    values["jira.email"] ? undefined : "the account's email",
-    values["jira.projects"] ? undefined : "a project",
-  ].flatMap((missing) => missing ?? []);
-  const azureDevOps = [values["azureDevOps.organization"] ? undefined : "its organization", values["azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []);
+  const { jira, azureDevOps } = connectionNeeds(values);
   return [
     ...(jira.length > 0 && jira.length < 3 ? [`Jira isn't connected yet: it still needs ${list(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
     ...(azureDevOps.length === 1 ? [`Azure DevOps isn't connected yet: it still needs ${list(azureDevOps)}. Add it in Settings, under Connections.`] : []),
@@ -202,7 +212,6 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
 export function aiSettingsOf(values: SettingsValues): AiSettings {
   const { "ai.chat.address": chatAddress, "ai.chat.model": chatModel, "ai.embeddings.address": embeddingsAddress, "ai.embeddings.model": embeddingsModel } = values;
   return {
-    enabled: values["ai.enabled"],
     chat: chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["duplicates.judgeEffort"] } : null,
     embeddings: embeddingsAddress && embeddingsModel ? { baseUrl: embeddingsAddress, model: embeddingsModel } : null,
     duplicates: values["duplicates.enabled"],
@@ -229,16 +238,6 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 // ---------------------------------------------------------------------------
 // A change, and a reset
 // ---------------------------------------------------------------------------
-
-/**
- * Why a change of the settings is refused although every value passes its own check: two of
- * them don't go together. Keyed by the setting the page marks. Only a change made in the app's
- * window is refused; the same in the file is said as a problem and AI simply isn't on (aiOn).
- */
-export function settingsTogether(values: SettingsValues): Partial<Record<SettingId, string>> {
-  if (values["ai.enabled"] && aiSettingsOf(values).chat === null) return { "ai.enabled": AI_NEEDS_CHAT_MODEL };
-  return {};
-}
 
 /** The sections of the page a part of Reset puts back as they were on the first start. */
 const RESET_SECTIONS: Partial<Record<ResetPart, readonly Setting["section"][]>> = {

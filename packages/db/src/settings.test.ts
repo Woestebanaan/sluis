@@ -287,44 +287,44 @@ describe("AI and its models", () => {
 
   it("give the worker and the agent the chat model with its key, from the secret the setting names", async () => {
     await secret("chat.key", "read", "llama-key");
-    const values = valuesOf({ "ai.enabled": true, ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
-    expect(await readModelAccess(db(), workerKeys, values)).toEqual({ enabled: true, chat, embeddings, duplicates: true, chatKey: "llama-key", problems: [] });
+    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
+    expect(await readModelAccess(db(), workerKeys, values)).toEqual({ chat, embeddings, duplicates: true, chatKey: "llama-key", problems: [] });
     expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", apiKey: "llama-key" } });
   });
 
   it("take a key from a secret of my own naming once the setting names it", async () => {
     await secret("chat.key", "read", "the-usual-one");
     await secret("openrouter", "read", "mine");
-    const values = valuesOf({ "ai.enabled": true, ...CHAT, "ai.chat.key": "${secret:openrouter}", "ai.chat.effort": "high" });
+    const values = valuesOf({ ...CHAT, "ai.chat.key": "${secret:openrouter}", "ai.chat.effort": "high" });
     expect((await readModelAccess(db(), workerKeys, values)).chatKey).toBe("mine");
     expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "high", apiKey: "mine" } });
   });
 
   it("work without a key, for a server that asks for none", async () => {
-    const values = valuesOf({ "ai.enabled": true, ...CHAT });
+    const values = valuesOf(CHAT);
     expect(await readAgentModel(db(), {}, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low" } });
-    expect(await readModelAccess(db(), {}, values)).toEqual({ enabled: true, chat, embeddings: null, duplicates: false, problems: [] });
+    expect(await readModelAccess(db(), {}, values)).toEqual({ chat, embeddings: null, duplicates: false, problems: [] });
   });
 
-  it("turned off, give the agent no model, and the worker the models and their keys for when it's on again", async () => {
+  it("give the agent its model as soon as the chat model's address and name are both set: nothing else turns AI on", async () => {
     await secret("chat.key", "read", "llama-key");
-    const settings = testSettings({ ...CHAT, "duplicates.enabled": true });
+    const settings = testSettings({ "ai.chat.address": chat.baseUrl, "duplicates.enabled": true });
     expect(await readAgentModel(db(), keys, settings.values())).toEqual({ chat: null });
-    expect(await readModelAccess(db(), workerKeys, settings.values())).toMatchObject({ enabled: false, chat, chatKey: "llama-key" });
-    settings.set({ "ai.enabled": true });
+    settings.set({ "ai.chat.model": chat.model });
     expect(await readAgentModel(db(), keys, settings.values())).toMatchObject({ chat: { model: chat.model, apiKey: "llama-key" } });
   });
 
-  it("give the agent no model while AI is on in the file without a chat model", async () => {
+  it("give the agent no model while only its name is set, or only an embeddings model", async () => {
     await secret("chat.key", "read", "llama-key");
-    expect(await readAgentModel(db(), keys, valuesOf({ "ai.enabled": true, "ai.chat.address": chat.baseUrl }))).toEqual({ chat: null });
+    expect(await readAgentModel(db(), keys, valuesOf({ "ai.chat.model": chat.model }))).toEqual({ chat: null });
+    expect(await readAgentModel(db(), keys, valuesOf(EMBEDDINGS))).toEqual({ chat: null });
   });
 
   it("keep a key for the embeddings server too: opened for the worker, and never the agent's", async () => {
     await secret("chat.key", "read", "llama-key");
     await secret("embeddings.key", "read", "embeddings-key");
-    const values = valuesOf({ "ai.enabled": true, ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
-    expect(await readModelAccess(db(), workerKeys, values)).toEqual({ enabled: true, chat, embeddings, duplicates: true, chatKey: "llama-key", embeddingsKey: "embeddings-key", problems: [] });
+    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
+    expect(await readModelAccess(db(), workerKeys, values)).toEqual({ chat, embeddings, duplicates: true, chatKey: "llama-key", embeddingsKey: "embeddings-key", problems: [] });
     expect(JSON.stringify(await readAgentModel(db(), keys, values))).not.toContain("embeddings-key");
     // Sealed, as every secret is.
     expect(JSON.stringify(await db().select().from(appSecrets))).not.toMatch(/llama-key|embeddings-key/);
@@ -333,15 +333,15 @@ describe("AI and its models", () => {
   it("open no key for a model that isn't set", async () => {
     await secret("chat.key", "read", "llama-key");
     await secret("embeddings.key", "read", "embeddings-key");
-    const access = await readModelAccess(db(), workerKeys, valuesOf({ "ai.enabled": true, ...CHAT }));
-    expect(access).toEqual({ enabled: true, chat, embeddings: null, duplicates: false, chatKey: "llama-key", problems: [] });
+    const access = await readModelAccess(db(), workerKeys, valuesOf(CHAT));
+    expect(access).toEqual({ chat, embeddings: null, duplicates: false, chatKey: "llama-key", problems: [] });
     expect(JSON.stringify(await readModelAccess(db(), workerKeys, DEFAULT_SETTINGS))).not.toMatch(/llama-key|embeddings-key/);
   });
 
   it("don't use a key that's saved for changing or sealed with another key, and say so", async () => {
     await secret("chat.key", "write", "sealed-with-the-write-key");
     await secret("embeddings.key", "read", "embeddings-key");
-    const values = valuesOf({ "ai.enabled": true, ...CHAT, ...EMBEDDINGS });
+    const values = valuesOf({ ...CHAT, ...EMBEDDINGS });
     const access = await readModelAccess(db(), { settings: randomBytes(32), write: keys.write! }, values);
     expect(access).not.toHaveProperty("chatKey");
     expect(access).not.toHaveProperty("embeddingsKey");

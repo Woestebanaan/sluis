@@ -9,8 +9,12 @@
  *   again with the new mapping (a full sync). A tool that got another address or organization
  *   first loses what was found in the old one: other field ids, other people.
  * - "schedules": the jobs on a clock get their new times.
- * - "ai": nothing here. The model clients are built again where they're used, by the settings'
- *   count (packages/db's fromSettings), and so are the readers.
+ * - "ai": nothing is built here. The model clients are built again where they're used, by the
+ *   settings' count (packages/db's fromSettings), and so are the readers. But a change of the
+ *   embeddings model (its address, name or key), or duplicate detection turned on, is tried at
+ *   once, while duplicate detection is on: the embeddings job runs, so the page says within
+ *   seconds when the server won't make embeddings with that model (2026-12-12; until then a
+ *   wrong name failed unseen after the next sync). The job skips what's unchanged.
  * - Every open window hears "settings.changed", whatever changed: also when it's only what's
  *   wrong in the file.
  *
@@ -49,6 +53,9 @@ export interface SettingsFollowing {
   stop(): void;
 }
 
+/** The settings whose change is tried at once by a run of the embeddings job: the model it asks, and whether it runs at all. */
+const forEmbeddings = (id: string): boolean => id.startsWith("ai.embeddings.") || id === "duplicates.enabled";
+
 /** The settings whose change makes what was found in a tool something found elsewhere. */
 const SITE = { "jira.address": "jira", "azureDevOps.organization": "azure-devops" } as const satisfies Partial<Record<SettingId, string>>;
 
@@ -69,12 +76,14 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
     }
   };
 
-  const follow = async (effects: readonly SettingEffect[], options: { read: boolean }): Promise<void> => {
+  const follow = async (effects: readonly SettingEffect[], options: { read: boolean; embeddings: boolean }): Promise<void> => {
     if (effects.includes("connections") || effects.includes("mapping")) await deps.writers?.().catch(warn("Couldn't build the writers for the new settings"));
     if (options.read) {
       // A changed mapping has everything read again with it; a new connection is read at once.
       if (effects.includes("mapping")) await deps.jobs?.runJob("full").catch(() => undefined);
       else if (effects.includes("connections")) await deps.jobs?.runJob("poll").catch(() => undefined);
+      // Another embeddings model, or its key, is tried at once: the job's run says whether the server makes embeddings with it.
+      if (options.embeddings && effects.includes("ai") && store.state().values["duplicates.enabled"]) await deps.jobs?.runJob("embeddings").catch(() => undefined);
     }
     if (effects.includes("schedules")) {
       await deps.jobs?.schedule(jobSchedulesOf(store.state().values), deps.timeZone).catch(warn("The job queue didn't take the new times, so the jobs keep their old ones until sluis starts again"));
@@ -93,13 +102,14 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
       const moved = (Object.keys(SITE) as (keyof typeof SITE)[]).filter((id) => ids.includes(id));
       for (const id of moved) await forgetFound(db, SITE[id], now());
       if (moved.length > 0) await refound();
-      await follow(follows, { read });
+      await follow(follows, { read, embeddings: ids.some(forEmbeddings) });
       await notifyEvent(db, { type: "settings.changed" }).catch(warn("Couldn't announce the new settings"));
     });
   });
 
   return {
-    changed: (effects) => inTurn(() => follow(effects, { read: true })),
+    // A secret under AI is a model's key: the embeddings job tries it, and finds nothing to do when it's the chat model's.
+    changed: (effects) => inTurn(() => follow(effects, { read: true, embeddings: true })),
     refound: () => inTurn(refound),
     followed: async () => {
       // What follows can have something follow in its turn (a tool at another address is looked at anew): until nothing is left.

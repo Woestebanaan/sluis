@@ -166,3 +166,119 @@ describe("changing a line of settings.jsonc", () => {
     expect(text).toContain("/* The VPN is slow */");
   });
 });
+
+describe("a setting's line that waits as a comment, as in a file sluis made", () => {
+  /** A small filled-in file: every setting's line a comment under what's said of it, and the schema's the one line written. */
+  const FILLED = `// The settings.
+{
+  "$schema": "./settings.schema.json",
+
+  // Planning days
+  // Which days count.
+  // "planning.days": "calendar",
+
+  // The fields a finish date is read from
+  // "mapping.azureDevOps.endDateFields": [
+  //   "Microsoft.VSTS.Scheduling.TargetDate",
+  //   "Microsoft.VSTS.Scheduling.DueDate"
+  // ],
+
+  // Where the chat model is. For example:
+  // "ai.chat.address": "http://localhost:8080/v1",
+}
+`;
+  const WAITING: Record<string, string[]> = {
+    "planning.days": ['  // "planning.days": "calendar",'],
+    "mapping.azureDevOps.endDateFields": ['  // "mapping.azureDevOps.endDateFields": [', '  //   "Microsoft.VSTS.Scheduling.TargetDate",', '  //   "Microsoft.VSTS.Scheduling.DueDate"', "  // ],"],
+    "ai.chat.address": ['  // "ai.chat.address": "http://localhost:8080/v1",'],
+  };
+  const waiting = { mark: "// The settings.", waiting: (id: string) => WAITING[id] };
+
+  it("sets nothing while every line waits", () => {
+    expect({ ...readSettingsText(FILLED).values }).toEqual({ $schema: "./settings.schema.json" });
+    expect(readSettingsText(FILLED).problems).toEqual([]);
+  });
+
+  it("writes a setting where its line waited, under what's said of it, and moves nothing else", () => {
+    const set = changeSettingsText(FILLED, { set: { "planning.days": "working" } }, waiting);
+    expect(set).toBe(FILLED.replace('  // "planning.days": "calendar",', '  "planning.days": "working",'));
+    expect({ ...readSettingsText(set).values }).toEqual({ $schema: "./settings.schema.json", "planning.days": "working" });
+    // An address has "//" of its own, and is still the one line.
+    expect(changeSettingsText(FILLED, { set: { "ai.chat.address": "https://llm.example.com/v1" } }, waiting)).toBe(
+      FILLED.replace('  // "ai.chat.address": "http://localhost:8080/v1",', '  "ai.chat.address": "https://llm.example.com/v1",'),
+    );
+  });
+
+  it("takes a waiting line that's written over several lines as one", () => {
+    const set = changeSettingsText(FILLED, { set: { "mapping.azureDevOps.endDateFields": ["Custom.Finish"] } }, waiting);
+    expect(set).toBe(FILLED.replace((WAITING["mapping.azureDevOps.endDateFields"] ?? []).join("\n"), '  "mapping.azureDevOps.endDateFields": [\n    "Custom.Finish"\n  ],'));
+    expect(readSettingsText(set).values["mapping.azureDevOps.endDateFields"]).toEqual(["Custom.Finish"]);
+  });
+
+  it("puts a line back as it waited when it's taken out, so the file is as it was", () => {
+    for (const [id, value] of [
+      ["planning.days", "working"],
+      ["mapping.azureDevOps.endDateFields", ["Custom.Finish", "Custom.Due"]],
+      ["ai.chat.address", "https://llm.example.com/v1"],
+    ] as const) {
+      const set = changeSettingsText(FILLED, { set: { [id]: value } }, waiting);
+      expect(set, id).not.toBe(FILLED);
+      expect(changeSettingsText(set, { remove: [id] }, waiting), id).toBe(FILLED);
+    }
+    // All three, set and taken out together.
+    const all = changeSettingsText(FILLED, { set: { "planning.days": "working", "ai.chat.address": "https://llm.example.com/v1", "mapping.azureDevOps.endDateFields": [] } }, waiting);
+    expect(Object.keys(readSettingsText(all).values)).toEqual(["$schema", "planning.days", "mapping.azureDevOps.endDateFields", "ai.chat.address"]);
+    expect(changeSettingsText(all, { remove: ["ai.chat.address", "planning.days", "mapping.azureDevOps.endDateFields"] }, waiting)).toBe(FILLED);
+  });
+
+  it("changes a value in place once its line is written, as in any file", () => {
+    const set = changeSettingsText(FILLED, { set: { "planning.days": "working" } }, waiting);
+    expect(changeSettingsText(set, { set: { "planning.days": "calendar" } }, waiting)).toBe(FILLED.replace('  // "planning.days": "calendar",', '  "planning.days": "calendar",'));
+  });
+
+  it("puts a setting that has no line waiting below the last of its area, as in any file", () => {
+    const set = changeSettingsText(FILLED, { set: { "planning.days": "working", "planning.weeks": 2 } }, waiting);
+    expect(set).toBe(FILLED.replace('  // "planning.days": "calendar",', '  "planning.days": "working",\n  "planning.weeks": 2,'));
+    // Taken out, it has nothing to go back to: its line goes whole.
+    expect(changeSettingsText(set, { remove: ["planning.weeks"] }, waiting)).toBe(FILLED.replace('  // "planning.days": "calendar",', '  "planning.days": "working",'));
+  });
+
+  it("gives the line above the comma it needs, when that one had none", () => {
+    const bare = FILLED.replace('"./settings.schema.json",', '"./settings.schema.json"');
+    const set = changeSettingsText(bare, { set: { "planning.days": "working" } }, waiting);
+    expect(set).toBe(FILLED.replace('  // "planning.days": "calendar",', '  "planning.days": "working",'));
+    expect(readSettingsText(set).problems).toEqual([]);
+  });
+
+  it("goes by a line I commented out myself, in a file that isn't filled in", () => {
+    const mine = '{\n  "jira.email": "me@example.com",\n  // "planning.days": "working",\n  "ai.enabled": true\n}\n';
+    const set = changeSettingsText(mine, { set: { "planning.days": "calendar" } }, waiting);
+    expect(set).toBe('{\n  "jira.email": "me@example.com",\n  "planning.days": "calendar",\n  "ai.enabled": true\n}\n');
+  });
+
+  it("isn't taken in by a comment that only mentions the id, or by one that's half a line", () => {
+    const text = '{\n  // planning.days is the one to change\n  // "planning.days" and "ai.enabled" go together\n  // "planning.days": \n  "ai.enabled": true\n}\n';
+    expect(changeSettingsText(text, { set: { "planning.days": "working" } }, waiting)).toBe(text.replace('  "ai.enabled": true\n', '  "ai.enabled": true,\n  "planning.days": "working"\n'));
+  });
+
+  it("fills nothing in: a file that holds only what was changed loses a line whole, as before", () => {
+    const sparse = '{\n  // Mine\n  "planning.days": "working",\n  "ai.enabled": true\n}\n';
+    expect(changeSettingsText(sparse, { remove: ["planning.days"] }, waiting)).toBe('{\n  // Mine\n  "ai.enabled": true\n}\n');
+    // Nor without a way to know what a line waits as.
+    const set = changeSettingsText(FILLED, { set: { "planning.days": "working" } });
+    expect(changeSettingsText(set, { remove: ["planning.days"] })).toBe(FILLED.replace('  // "planning.days": "calendar",\n', ""));
+  });
+
+  it("puts no second waiting line where one is there already", () => {
+    // (Known as a filled-in file by its first line alone here: no other line waits.)
+    const twice = FILLED.replace('  // "planning.days": "calendar",', '  // "planning.days": "calendar",\n  "planning.days": "working",');
+    expect(changeSettingsText(twice, { remove: ["planning.days"] }, waiting)).toBe(FILLED);
+  });
+
+  it("keeps a file's own line ends", () => {
+    const windows = FILLED.replaceAll("\n", "\r\n");
+    const set = changeSettingsText(windows, { set: { "mapping.azureDevOps.endDateFields": ["Custom.Finish"] } }, waiting);
+    expect(set).toBe(windows.replace((WAITING["mapping.azureDevOps.endDateFields"] ?? []).join("\r\n"), '  "mapping.azureDevOps.endDateFields": [\r\n    "Custom.Finish"\r\n  ],'));
+    expect(changeSettingsText(set, { remove: ["mapping.azureDevOps.endDateFields"] }, waiting)).toBe(windows);
+  });
+});

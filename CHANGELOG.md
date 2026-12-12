@@ -10,6 +10,88 @@ shown beside it.
 
 ## Unreleased
 
+- **A field can have an agent of its own.** In an item's details, point at a field such as
+  Priority and select the **+** beside it: the agent's sidebar opens with a task proposed for
+  that field, and **Save** gives the field its agent. Its button then suggests a value with its
+  reason. **Use** drafts it, as choosing it yourself does; **Not this** drops it; **For next
+  time** tells the agent what should be different from now on.
+- **Each field's agent has a memory**: its task, and what you told it to keep in mind. The
+  speech balloon at the field opens a conversation about it ("in Dutch", "drop the second
+  one"), and in any conversation you can say how a field should be written from now on. The
+  agent shows the change whole, and it's kept once you select **Save**.
+- **Settings has Memories**, where every field's memory is listed and changed by hand, switched
+  off, reset or removed. Under AI, **Field agents** turns them all off, **Ask before saving a
+  memory** decides whether the agent's changes wait for you, and **Model calls at a field** sets
+  how much it may read before it answers.
+- **An agent that has nothing to go on asks.** Its question opens as a conversation of its own
+  in the sidebar: answer there, and the value comes back at the field with **Use**. The title's
+  and the description's agents ask only with **May ask first** switched on in their memory.
+- **The agent's buttons at the title and the description are such agents now.** They write as
+  before, in the details and in the New item dialog, where Parent has one too.
+
+## 0.61.1 — 2026-12-12
+
+- **Show drafts is in the Filter menu**, as its last row, with its switch. While drafts are
+  hidden, a "Drafts hidden" chip says so; its × shows them again.
+- **Query sits right after Filter** and opens into one text field, with Show and **?** inside
+  it. Enter shows the view, as before.
+- **A query with a mistake** turns the **?** into a red triangle with a question mark, which
+  says right away what's wrong while you go on typing. "How to write a query" is under it.
+- **No more Clear button.** Press Escape in the query field to clear every filter, or close the
+  field with Query, which clears them too. Escape no longer puts back what was typed.
+
+## 0.61.0 — 2026-12-12
+
+- **A shorter filter bar.** One **Filter** button, or the F key, opens the fields: Tool, Project,
+  Kind, Status, Assignee, Sprint and Tags. A field opens its choices, and typing at the fields
+  finds a choice in any of them ("bug", a name, a tag). Each field that's filtering is a chip
+  that says what's picked, not how many: click it to change it, or its × to take it off. The
+  bar was seven dropdowns over up to four rows; with a few filters it's one line now.
+- **Each view's own tools are on that line too**, after Show drafts and Query: the list's count,
+  Group by and Columns, the board's name, Lanes and "To do · In progress · Done", and the
+  Planning view's and the graph's toolbar, which is no longer on the canvas. With many filters
+  or in a narrow window they take a line of their own under the filters.
+- **Options holds the switches that aren't for every day**, each with a sentence that says what
+  it does: on the Planning view Sprints, Critical path and Only planned items, which left the
+  filter bar, and on the board Stack under parents. The chart's zoom is beside Today.
+- **The graph stays where you left it** after Expand one level or Collapse one level. It went
+  back to the whole tree, or to its top-left corner, each time.
+
+## 0.60.1 — 2026-12-12
+
+- **The embeddings model says when it doesn't work.** A model server can list a model it won't
+  make embeddings with, and until now duplicate detection then compared words only without a
+  word about it, except under Background jobs. Now a change of the embeddings model is tried
+  at once, and Settings, AI says under the model why it failed, with Try again.
+- **A background job that fails is in sluis's log**, with the reason.
+
+## 0.60.0 — 2026-12-12
+
+- **No more "Use AI" switch.** AI is on as soon as the chat model has its address and its
+  name, and off without them; Chat model says which beside its heading. If you had a chat model
+  set with AI turned off, AI is on after this update: take the model's name out to keep it off.
+  The embeddings model is used whenever it's set, with or without a chat model. An
+  `"ai.enabled"` line left in your settings.jsonc is ignored, and goes with your next change.
+- **A shorter Settings page.** Each setting shows one sentence of what it does, with the rest
+  behind More, and no longer its id (the gear copies it, the search finds it). Short controls
+  sit beside the title. Duplicate detection keeps its full explanation.
+- **A new settings.jsonc lists every setting.** When sluis makes the file (there's none yet, or
+  you did a factory reset), each setting is in it with what it does and its default, as a
+  comment. Take the `//` off a line to set it, or set it in Settings, which does the same;
+  Reset setting puts the `//` back. A token's setting is there too, showing the secret's name
+  it holds, never the token. Your existing file stays as it is.
+- **A model server that wants a key shows its models.** With its address and key set but no
+  model picked yet, sluis asked the server for its list without the key, so the row kept saying
+  the server asks for a key. Now the saved key goes along, and you pick the model from the list.
+- **A tool given only its tokens says what it still needs.** With a token saved but no
+  organization or project (or, for Jira, no address, email or project), Connections said only
+  "Not connected". Now the tool's part and the token's own row say what's missing and where to
+  fill it in.
+- **Open settings.jsonc is a command now.** Press ⌘K (Ctrl+K) and type "json", "settings file"
+  or its name. The button on the Settings page is gone.
+- **Settings' search is as wide as the page**, with Changed at the end of its row, and both stay
+  at the top while you scroll: look for a setting from anywhere in the list.
+
 ## 0.59.0 — 2026-12-11
 
 - **Your settings are a file now: `settings.jsonc`.** Every setting is one line in it, in sluis's

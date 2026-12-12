@@ -15,9 +15,11 @@
  *
  * What it shows lives in the URL (the filters and the selected item), so a graph can be linked
  * to and back and forward work. Done items show unless the Status filter leaves them out. What's expanded and
- * the zoom are local to the page.
+ * the zoom are local to the page. Opening or closing cards, one or a level of them from the toolbar, leaves the
+ * canvas where I put it: only the first look, an item being opened and the canvas's own buttons move it.
  *
- * The toolbar's "Go to the selected item" also answers the middle mouse button pressed twice.
+ * The toolbar is on the filter bar's line, where every view's own tools are (components/view-tools.tsx,
+ * graph-toolbar.tsx). Its "Go to the selected item" also answers the middle mouse button pressed twice.
  *
  * Changing a parent drafts it, and nothing reaches the tool until I apply it: dragging a
  * card onto another, or Change and Remove in the details, each save a draft. The card moves
@@ -70,6 +72,7 @@ import { DragHint, type DragHintState } from "./drag-hint";
 import { WorkItemGraphContext } from "./graph-context";
 import { useGraphDetails } from "./graph-details";
 import { GraphToolbar } from "./graph-toolbar";
+import { ViewTools } from "@/components/view-tools";
 import { findNodeAt, layoutTree, NODE_HEIGHT, NODE_WIDTH, START_ZOOM, startViewport, toFlowNodes, type GraphFlowNode } from "./layout";
 import { RelationEdge } from "./relation-edge";
 import { relationEdges } from "./relation-lines";
@@ -97,8 +100,11 @@ const FIT_VIEW_OPTIONS: FitViewOptions = { padding: 0.15, maxZoom: 1 };
 /** "Expand one level" stops here: dagre and the browser slow down well before a million cards. */
 const MAX_LOADED_CARDS = 2_000;
 
-/** "overview" fits the whole tree when its cards stay readable, and otherwise starts at its top-left corner. */
-type ViewportRequest = { kind: "overview"; instant?: boolean } | { kind: "focus"; id: string; keepZoom?: boolean; instant?: boolean };
+/**
+ * "overview" is the first look: it fits the whole tree when its cards stay readable, and otherwise starts at its
+ * top-left corner. Opening or closing cards, one or a level of them, asks for nothing: the canvas stays where I put it.
+ */
+type ViewportRequest = { kind: "overview" } | { kind: "focus"; id: string; keepZoom?: boolean; instant?: boolean };
 type Reveal = { id: string; keepZoom?: boolean };
 
 export interface WorkItemGraphProps {
@@ -232,7 +238,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   useEffect(() => {
     if (!current.opened || current.settled || unread.length > 0) return;
     setExpandState((state) => (state.viewKey === viewKey ? { ...state, settled: true } : state));
-    if (!focusId) setViewportRequest({ kind: "overview", instant: true });
+    if (!focusId) setViewportRequest({ kind: "overview" });
   }, [current.opened, current.settled, unread, viewKey, focusId]);
 
   const loadMore = useCallback(
@@ -300,10 +306,9 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     if (viewportRequest.kind === "focus" && !layout.positions.has(viewportRequest.id)) return;
     const frame = requestAnimationFrame(() => {
       if (viewportRequest.kind === "overview") {
-        const duration = viewportRequest.instant ? 0 : 400;
         const { width, height } = store.getState();
         const start = startViewport(layout, width, height, FIT_VIEW_OPTIONS.padding as number);
-        void (start ? setViewport(start, { duration }) : fitView({ ...FIT_VIEW_OPTIONS, duration }));
+        void (start ? setViewport(start) : fitView(FIT_VIEW_OPTIONS));
       } else {
         const position = layout.positions.get(viewportRequest.id)!;
         void setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
@@ -558,7 +563,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   const expandedOneMore = expandOneLevel(graph, expanded);
   const collapsedOneLess = collapseOneLevel(graph, expanded);
 
-  /** Opens the next level, as far as MAX_LOADED_CARDS allows, and says when it stopped short. */
+  /** Opens the next level, as far as MAX_LOADED_CARDS allows, and says when it stopped short. The canvas stays where it is. */
   const onExpandLevel = () => {
     const toOpen = [...expandedOneMore].filter((id) => !expanded.has(id));
     let room = MAX_LOADED_CARDS - graph.loadedCount;
@@ -577,29 +582,57 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     }
     if (opening.length === 0) return;
     setExpanded((prev) => new Set([...prev, ...opening]));
-    setViewportRequest({ kind: "overview" });
   };
 
   const top = pages.levels.get(TOP);
+  // On the filter bar's line, not the canvas (components/view-tools.tsx), and outside the canvas's element, so its
+  // own mouse and keys don't hear the buttons. It's there while the graph loads and with nothing to show too, first
+  // in the same element each time, so it's the same toolbar throughout: the bar doesn't jump with each filter, and a
+  // button keeps the keyboard.
+  const tools = (
+    <ViewTools>
+      <GraphToolbar
+        onExpandLevel={onExpandLevel}
+        onCollapseLevel={() => setExpanded(() => collapsedOneLess)}
+        canExpand={expandedOneMore !== expanded}
+        canCollapse={collapsedOneLess !== expanded}
+        onGoToSelected={goToSelected}
+        canGo={top !== undefined && top.total > 0}
+        selected={focusId === null ? null : tree.items.has(focusId) ? displayId(tree.items.get(focusId)!) : focusId}
+        shownCount={top ? visible.filter((id) => tree.items.has(id)).length : null}
+        linksShown={linksShown}
+        onLinksShownChange={onLinksShownChange}
+        linkCount={!linksShown || (links.isPending && linkIds.length > 1) ? null : linkEdges.length}
+        linksFailed={links.isError}
+      />
+    </ViewTools>
+  );
   if (!top) {
-    return pages.error ? (
-      <div className="m-auto max-w-md p-6">
-        <RequestProblem error={pages.error} onRetry={() => void pages.load([{ parent: null }], [TOP])} />
-      </div>
-    ) : (
-      <Skeleton className="m-4 flex-1" aria-label="Loading" />
+    return (
+      <WorkItemGraphContext.Provider value={graphContext}>
+        {tools}
+        {pages.error ? (
+          <div className="m-auto max-w-md p-6">
+            <RequestProblem error={pages.error} onRetry={() => void pages.load([{ parent: null }], [TOP])} />
+          </div>
+        ) : (
+          <Skeleton className="m-4 flex-1" aria-label="Loading" />
+        )}
+      </WorkItemGraphContext.Provider>
     );
   }
   if (top.total === 0) {
     return (
-      <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">
-        No work items match these filters. Clear them, or run a sync if this is a new setup.
-      </p>
+      <WorkItemGraphContext.Provider value={graphContext}>
+        {tools}
+        <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">No work items match these filters. Clear them, or run a sync if this is a new setup.</p>
+      </WorkItemGraphContext.Provider>
     );
   }
 
   return (
     <WorkItemGraphContext.Provider value={graphContext}>
+      {tools}
       <div className="relative flex min-w-0 flex-1" onMouseDownCapture={onMouseDownCapture}>
         <ReactFlow<GraphFlowNode>
           nodes={nodes}
@@ -628,24 +661,6 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
           <Controls showInteractive={false} fitViewOptions={{ ...FIT_VIEW_OPTIONS, duration: 400 }} />
-          <Panel position="top-left">
-            <GraphToolbar
-              onExpandLevel={onExpandLevel}
-              onCollapseLevel={() => {
-                setExpanded(() => collapsedOneLess);
-                setViewportRequest({ kind: "overview" });
-              }}
-              canExpand={expandedOneMore !== expanded}
-              canCollapse={collapsedOneLess !== expanded}
-              onGoToSelected={goToSelected}
-              selected={focusId === null ? null : tree.items.has(focusId) ? displayId(tree.items.get(focusId)!) : focusId}
-              shownCount={visible.filter((id) => tree.items.has(id)).length}
-              linksShown={linksShown}
-              onLinksShownChange={onLinksShownChange}
-              linkCount={!linksShown || (links.isPending && linkIds.length > 1) ? null : linkEdges.length}
-              linksFailed={links.isError}
-            />
-          </Panel>
           <Panel position="bottom-center">
             <DragHint hint={hint} />
           </Panel>

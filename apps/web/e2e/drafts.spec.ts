@@ -20,6 +20,14 @@ test.afterAll(async ({ request }) => {
 });
 
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
+/** Turns Show drafts on or off: the last row of the filter bar's Filter menu. */
+async function toggleDrafts(page: Page) {
+  await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: /^Show drafts/ }).click();
+  await page.keyboard.press("Escape");
+}
+/** The filter bar's chip that says drafts are hidden. */
+const draftsHidden = (page: Page) => page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Drafts are hidden: show them again" });
 /** The selected item, in the sidebar beside every page. It says whether it's collapsed (`data-state`), and it's hidden while nothing is selected. */
 const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 /** Opens an item's details, beside the list. */
@@ -134,7 +142,7 @@ test.describe("drafts in the views", () => {
     // On unless turned off: the card stays where Jira has it; a faded one shows where the draft takes it. The order is
     // the cell's own with the stacks off.
     await page.goto(`/views/board?query=${search({ sources: ["jira"] })}&unstacked=true`);
-    await expect(page.getByLabel("Show drafts")).toBeChecked();
+    await expect(draftsHidden(page)).toHaveCount(0);
     const ghost = page.locator("[data-ghost='jira:SHOP-14']");
     await expect(ghost).toBeVisible();
     await expect(page.getByRole("list", { name: "Done, All cards" }).locator("[data-ghost='jira:SHOP-14']")).toBeVisible();
@@ -150,12 +158,12 @@ test.describe("drafts in the views", () => {
     expect(await cardsIn(todo)).toEqual(["jira:SHOP-14", "jira:SHOP-25", "jira:SHOP-23", "jira:SHOP-27"]);
 
     // Off, the board is what the tools have, and the address keeps it off.
-    await page.getByLabel("Show drafts").click();
+    await toggleDrafts(page);
     await expect(page).toHaveURL(/includeDrafts%22%3Afalse/);
     await expect(page.locator("[data-ghost]")).toHaveCount(0);
     expect(await cardsIn(todo)).toEqual(["jira:SHOP-25", "jira:SHOP-14", "jira:SHOP-23", "jira:SHOP-27"]);
     await page.reload();
-    await expect(page.getByLabel("Show drafts")).not.toBeChecked();
+    await expect(draftsHidden(page)).toBeVisible();
     await expect(page.locator("[data-card='jira:SHOP-14']")).not.toContainText("a draft moves it");
 
     // With a filter that takes none off: a view opened without any would get the last ones back.
@@ -198,7 +206,7 @@ test.describe("a drafted link, on the graph", () => {
     await expect(page.locator('[data-relation="link:jira:SHOP-15|blocks|jira:SHOP-14"]')).toBeAttached();
     await expect(removed).toHaveCount(0);
 
-    await page.getByLabel("Show drafts").click();
+    await toggleDrafts(page);
     await expect(removed).toBeAttached();
     await expect(added).toHaveCount(0);
   });

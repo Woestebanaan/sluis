@@ -8,9 +8,12 @@
  * - commands whose names have the words: Go to and Create (the views and the activity keep the
  *   filters and the selected item, like the menu on the left); Sync now, as the top bar's
  *   button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
- *   Settings' sections (Settings: Secrets); What's new, and in the app's own window Check for
- *   updates and, once a new version is downloaded, Restart to update (lib/updates.ts); Report
- *   a bug (components/bug-report.tsx);
+ *   Settings' sections (Settings: Secrets); Open settings.jsonc, which hands the file to this
+ *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
+ *   place it's started from, and a row's gear opens it at that setting's line
+ *   (setting-row.tsx); What's new, and in the app's own window Check for updates and, once a
+ *   new version is downloaded, Restart to update (lib/updates.ts); Report a bug
+ *   (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
  *   asking the agent them, while AI is on;
  * - items whose title, description or id match, from both tools, which open in the details;
@@ -24,7 +27,7 @@
  */
 import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
@@ -42,7 +45,8 @@ import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
-import { useAiOn, useMeta } from "@/lib/queries";
+import { api } from "@/lib/api";
+import { useAiOn, useMeta, useSettings } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
@@ -74,6 +78,8 @@ export function CommandMenu() {
   const focusId = useFocusId();
   const updates = useUpdates();
   const report = updates?.report;
+  // Whether this sluis can hand a file to the computer's editor: the desktop app can.
+  const canOpenFile = useSettings().data?.canOpen ?? false;
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
@@ -170,6 +176,19 @@ export function CommandMenu() {
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       }),
     ),
+    // The file itself, in this computer's editor. Only where sluis can open one; the page says where the file is elsewhere.
+    ...(canOpenFile
+      ? [
+          {
+            id: "open-settings-file",
+            label: "Open settings.jsonc",
+            group: "Settings",
+            icon: FileJson,
+            keywords: ["preferences", "file", "json", "editor", "edit", "text"],
+            run: () => void api.openSettingsFile().catch((error: unknown) => toast.add({ type: "error", title: "settings.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
+          } satisfies MenuCommand,
+        ]
+      : []),
     { id: "whats-new", label: "What's new", group: "Updates", icon: Sparkles, keywords: ["release notes", "changelog", "version", "changes"], run: showWhatsNew },
     // The menu closes first; the screenshot waits until it's gone (lib/screenshot.ts).
     { id: "report-bug", label: "Report a bug", group: "Help", icon: Bug, keywords: ["bug", "issue", "problem", "broken", "error", "feedback", "github", "screenshot"], run: startBugReport },

@@ -484,7 +484,12 @@ export function MemorySettings() {
   const { agentsOn, fields, fromAgent } = query.data;
   const withMemory = fields.flatMap((agent) => (agent.memory ? [{ agent, memory: agent.memory }] : []));
   // Why no field shows its button, whatever its memory says.
-  const off = !ai ? { why: "AI is off, so no field shows its agent's button.", to: "ai.enabled" as const } : !agentsOn ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const } : undefined;
+  // AI has no switch: it's on while the chat model has its address and its name (PLAN.md M28).
+  const off = !ai
+    ? { why: "AI is off, so no field shows its agent's button.", to: "ai.chat.address" as const, link: "Name a chat model under AI" }
+    : !agentsOn
+      ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const, link: "Turn it on under AI" }
+      : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -492,7 +497,7 @@ export function MemorySettings() {
         <p role="status" className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
           {off.why} The memories wait as they are.{" "}
           <Link to="/settings" search={settingsSearch("ai", off.to)} className={LINK}>
-            Turn it on under AI
+            {off.link}
           </Link>
         </p>
       )}

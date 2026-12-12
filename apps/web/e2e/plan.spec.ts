@@ -10,6 +10,18 @@ const bar = (page: Page, id: string) => page.locator(`[data-bar="${id}"]`);
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
 const arrow = (page: Page, from: string, to: string) => page.locator(`[data-arrow="${from} ${to}"]`);
 const pathNote = (page: Page) => page.getByTestId("critical-path");
+/** Turns Show drafts on or off: the last row of the filter bar's Filter menu. */
+async function toggleDrafts(page: Page) {
+  await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: /^Show drafts/ }).click();
+  await page.keyboard.press("Escape");
+}
+/** Turns one of the chart's switches, under Options in its toolbar. */
+async function turn(page: Page, name: string) {
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("switch", { name }).click();
+  await page.keyboard.press("Escape");
+}
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
@@ -100,7 +112,7 @@ test("the sprints with dates are bands, a strip per project, and the switch turn
   expect(Math.abs(band.x - planned.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(band.width - planned.width)).toBeLessThanOrEqual(2);
 
-  await page.getByRole("switch", { name: "Sprints" }).click();
+  await turn(page, "Sprints");
   await expect(page).toHaveURL(/hideSprints=true/);
   await expect(page.locator("[data-sprint]")).toHaveCount(0);
   await expect(page.locator("[data-sprint-band]")).toHaveCount(0);
@@ -112,8 +124,9 @@ test("the sprints with dates are bands, a strip per project, and the switch turn
 
 test("the filter bar narrows the rows, and Only planned items lets the rest in", async ({ page }) => {
   await page.goto("/views/plan");
-  await page.getByRole("button", { name: "Tool" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Jira" }).click();
+  await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: "Tool" }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: "Jira" }).click();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/query=/);
   await expect(page.getByText("4 shown")).toBeVisible();
@@ -121,7 +134,7 @@ test("the filter bar narrows the rows, and Only planned items lets the rest in",
   await expect(row(page, "jira:SHOP-14")).toBeVisible();
 
   // Off: every Jira item, most without a bar.
-  await page.getByRole("switch", { name: "Only planned items" }).click();
+  await turn(page, "Only planned items");
   await expect(page).toHaveURL(/allItems=true/);
   await expect(row(page, "jira:SHOP-23")).toBeVisible();
   await expect(bar(page, "jira:SHOP-23")).toHaveCount(0);
@@ -130,6 +143,25 @@ test("the filter bar narrows the rows, and Only planned items lets the rest in",
   // The filters carry to the next view, as between the other views.
   await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "List" }).click();
   await expect(page).toHaveURL(/\/views\/list\?query=/);
+});
+
+test("with no planned item to chart, Options is still there to let the rest in", async ({ page }) => {
+  await page.goto(`/views/plan?query=${search({ where: { not: { field: "planned", is: true } } })}`);
+  await expect(page.getByText("No planned items match these filters")).toBeVisible();
+  await turn(page, "Only planned items");
+  await expect(page).toHaveURL(/allItems=true/);
+  await expect(row(page, "jira:SHOP-23")).toBeVisible();
+});
+
+test("Options stays open from one switch to the next, while the chart loads what the first one changed", async ({ page }) => {
+  await page.goto("/views/plan");
+  await expect(row(page, "jira:SHOP-14")).toBeVisible();
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("switch", { name: "Only planned items" }).click();
+  await expect(page).toHaveURL(/allItems=true/);
+  await page.getByRole("switch", { name: "Sprints" }).click();
+  await expect(page).toHaveURL(/hideSprints=true/);
+  await expect(row(page, "jira:SHOP-23")).toBeVisible();
 });
 
 test("rows open and close; a link to an item opens the outline down to its bar", async ({ page }) => {
@@ -202,7 +234,7 @@ test("blocking links are arrows, red when the blocked item starts before its blo
 
 test("the critical path: the chain without room, to the last end or the selected item, in the Settings page's days", async ({ page }) => {
   await page.goto("/views/plan");
-  await page.getByRole("switch", { name: "Critical path" }).click();
+  await turn(page, "Critical path");
   await expect(page).toHaveURL(/criticalPath=true/);
   // In calendar days the weekend between #1220 and #1211 is room.
   await expect(pathNote(page)).toHaveText(/Nothing holds up “Refund API for partial refunds”.*counted in calendar days/);
@@ -462,7 +494,7 @@ test("with drafts shown, the critical path counts a dragged bar's dates before t
   await expect(pathNote(page)).toHaveText(/2 items decide when “Refund API for partial refunds” ends/);
   await expect(bar(page, "ado:1220")).toHaveAttribute("data-critical", "");
   // With drafts off, the path is the tools' own again.
-  await page.getByRole("switch", { name: "Show drafts" }).click();
+  await toggleDrafts(page);
   await expect(pathNote(page)).toHaveText(/Nothing holds up “Refund API for partial refunds”/);
   await expect(bar(page, "ado:1220")).toHaveAttribute("title", /9 Feb to 20 Feb/);
 });

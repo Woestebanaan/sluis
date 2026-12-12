@@ -93,7 +93,7 @@ that means for the name of sluis's file, is in `settings-json-schema.md`.
 | One list in groups, its contents beside it, a search box | The same, built from the one list of settings |
 | The bar left of a changed setting; `@modified` | The same bar; the **Changed** filter |
 | The gear: reset, copy ID, copy as JSON | The same, and **Show in settings.jsonc** |
-| Open Settings (JSON) | **Open settings.jsonc**, in the computer's own editor: sluis has none |
+| Open Settings (JSON), a command and a button in the editor's title | **Open settings.jsonc**, a command in the command menu alone (the page's button was taken off on 2026-12-12), in the computer's own editor: sluis has none |
 | A folder's settings that aren't applied until it's trusted | A restricted line changed outside the app waits for a yes |
 | `${input:id}` in the file, the value asked for where it's first needed, kept in a store of its own | `${secret:name}` in the file, the token given where the setting that names it is, saved in Secrets |
 | Nowhere to see what's stored | **Secrets**: a side of the page of its own, with every secret, what uses it, and when it runs out |

@@ -50,7 +50,7 @@ Settings page. Nothing restarts.
      next poll without a failure;
    - a write token: the banner is gone, and a small edit from the app reaches the tool;
    - the chat model's key: the chat answers a question;
-   - the embeddings model's key: **Background jobs** shows the embeddings job without a failure
+   - the embeddings model's key: **AI** shows no failure under **Embeddings model**, and **Background jobs** shows the embeddings job without one
      after the next sync.
 4. Revoke the old token in Jira or Azure DevOps.
 
@@ -74,14 +74,17 @@ tokens themselves.
 
 ## settings.jsonc
 
-Every setting is a line of `settings.jsonc` in the data folder, and only what differs from its
-default is there. Settings writes it; you can change it in an editor too (**Open settings.jsonc**
-on the Settings page), and sluis follows the file while it runs. `settings.schema.json` beside it
+Every setting is a line of `settings.jsonc` in the data folder, and only the lines that aren't
+comments are set. Settings writes it; you can change it in an editor too (press ⌘K or Ctrl+K and
+type **Open settings.jsonc**), and sluis follows the file while it runs. `settings.schema.json` beside it
 names every setting, for an editor's completion and checks.
 
 It's JSON with comments, which is what the `c` in its name says: write `//` and `/* */` where you
 like, and sluis leaves every comment where it is when it changes a line. A file sluis makes
-starts with a few lines that say what it is. A `settings.json` from an earlier build is renamed
+(when there's none yet, or none any more after a factory reset) lists every setting as a comment,
+with what it does and its default: take the `//` off a line to set it, and Reset setting in the app
+puts it back. A file from before 2026-12-12 holds only what was changed and stays that way; to get
+the filled-in one, move it aside while sluis is closed and set your lines again in the new one. A `settings.json` from an earlier build is renamed
 when sluis next starts.
 
 - **Open settings.jsonc opens the wrong app, or TextEdit.** Few Macs have an app for `.jsonc`.
@@ -131,7 +134,7 @@ first, with the word typed, since nothing of it comes back.
 | Part | What goes |
 |---|---|
 | Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.jsonc` |
-| AI | Whether AI is on, the chat and embeddings models with the keys their settings name, and whether field agents and duplicate detection run: their lines go out of `settings.jsonc` |
+| AI | The chat and embeddings models with the keys their settings name, and whether field agents and duplicate detection run: their lines go out of `settings.jsonc`. With the chat model gone, AI is off |
 | Work items | Everything read from your tools; read again when sluis starts, while a tool is connected |
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |

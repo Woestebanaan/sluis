@@ -1,6 +1,6 @@
-import { DEFAULT_SETTINGS, type SettingId, type SettingsView } from "@planner/core";
+import { DEFAULT_SETTINGS, SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
+import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
 
 /** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
@@ -22,7 +22,7 @@ describe("controlOf", () => {
       "mapping.azureDevOps.storyPointsField": "list",
       "mapping.azureDevOps.endDateFields": "list",
       "mapping.azureDevOps.resolvedStatus": "choice",
-      "ai.enabled": "switch",
+      "duplicates.enabled": "switch",
       "ai.chat.effort": "text",
       "planning.days": "choice",
       "notifications.commentPreview": "switch",
@@ -84,9 +84,9 @@ describe("settingOf", () => {
   });
 
   it("takes the default for a value that isn't one for the setting", () => {
-    const view = viewOf({ values: { "planning.days": "fortnights", "ai.enabled": "yes" } });
+    const view = viewOf({ values: { "planning.days": "fortnights", "duplicates.enabled": "yes" } });
     expect(settingOf(view, "planning.days").value).toBe("calendar");
-    expect(valuesOf(view)["ai.enabled"]).toBe(false);
+    expect(valuesOf(view)["duplicates.enabled"]).toBe(false);
   });
 
   it("says when its line waits for my yes, with what the line says", () => {
@@ -124,7 +124,7 @@ describe("a value as text", () => {
   it("says a value in words", () => {
     expect(valueWords("jira.address", undefined)).toBe("not set");
     expect(valueWords("mapping.jira.startDateField", null)).toBe("none");
-    expect(valueWords("ai.enabled", true)).toBe("on");
+    expect(valueWords("duplicates.enabled", true)).toBe("on");
     expect(valueWords("notifications.sync", false)).toBe("off");
     expect(valueWords("jira.writeToken", "${secret:work.jira}")).toBe("the secret work.jira");
     expect(valueWords("planning.days", "working")).toBe("Working days");
@@ -145,7 +145,7 @@ describe("a value as text", () => {
 
 describe("what the page lists", () => {
   it("has the settings whose value is from the file, by section, in the list's order", () => {
-    const view = viewOf({ from: { "sync.full.at": "file", "jira.projects": "file", "jira.address": "file", "mapping.jira.kinds": "found", "ai.enabled": "default", "planning.days": "file" } });
+    const view = viewOf({ from: { "sync.full.at": "file", "jira.projects": "file", "jira.address": "file", "mapping.jira.kinds": "found", "duplicates.enabled": "default", "planning.days": "file" } });
     expect(changedBySection(view)).toEqual([
       { section: "connections", ids: ["jira.address", "jira.projects"] },
       { section: "planning", ids: ["planning.days"] },
@@ -215,11 +215,33 @@ describe("what the page lists", () => {
   });
 });
 
+describe("what a row shows of what a setting does", () => {
+  it("is its first sentence, with the rest kept behind More", () => {
+    expect(briefOf("The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.")).toEqual({
+      first: "The organization's name: the part after dev.azure.com/ in its address.",
+      rest: "Its tokens are saved in Settings, under Secrets.",
+    });
+    // A full stop inside an address or a number ends no sentence.
+    expect(briefOf("Where your Jira site is, such as https://your-site.atlassian.net. sluis reads it from there.").first).toBe("Where your Jira site is, such as https://your-site.atlassian.net.");
+    expect(briefOf("One sentence only.")).toEqual({ first: "One sentence only.", rest: "" });
+    expect(briefOf("No full stop")).toEqual({ first: "No full stop", rest: "" });
+  });
+
+  it("gives every setting a first sentence that says something by itself, and loses none of the words", () => {
+    for (const [id, setting] of Object.entries(SETTINGS)) {
+      const { first, rest } = briefOf(setting.description);
+      expect(first.length, id).toBeGreaterThan(30);
+      expect(first, id).toMatch(/[.!?]$/);
+      expect(rest === "" ? first : `${first} ${rest}`, id).toBe(setting.description);
+    }
+  });
+});
+
 describe("what a row's gear copies, and how its title is shown", () => {
   it("gives a setting as the line the file has for it, or would have", () => {
     expect(jsonLineOf("jira.address", "https://example.atlassian.net")).toBe('"jira.address": "https://example.atlassian.net"');
     expect(jsonLineOf("jira.projects", ["SHOP", "OPS"])).toBe('"jira.projects": ["SHOP","OPS"]');
-    expect(jsonLineOf("ai.enabled", false)).toBe('"ai.enabled": false');
+    expect(jsonLineOf("duplicates.enabled", false)).toBe('"duplicates.enabled": false');
     expect(jsonLineOf("jira.readToken", "${secret:jira.read}")).toBe('"jira.readToken": "${secret:jira.read}"');
     // One that isn't set: its example, to fill in.
     expect(jsonLineOf("jira.address", undefined)).toBe('"jira.address": "https://your-site.atlassian.net"');
@@ -231,7 +253,7 @@ describe("what a row's gear copies, and how its title is shown", () => {
   });
 
   it("counts the settings that have a line in the file", () => {
-    expect(changedCount(viewOf({ from: { "jira.address": "file", "ai.enabled": "file", "planning.days": "default", "jira.me": "found" } }))).toBe(2);
+    expect(changedCount(viewOf({ from: { "jira.address": "file", "duplicates.enabled": "file", "planning.days": "default", "jira.me": "found" } }))).toBe(2);
     expect(changedCount(viewOf())).toBe(0);
   });
 });

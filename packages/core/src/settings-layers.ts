@@ -45,6 +45,8 @@ export interface SettingsLayers {
    * for a reading nobody has to say yes to, such as a test's.
    */
   confirmed?: Readonly<Record<string, unknown>>;
+  /** Settings there once were, by id (settings-list.ts, GONE_SETTINGS): each says what's wrong with a line of that value, or nothing, and then the line is passed over. */
+  gone?: Readonly<Record<string, (value: unknown) => string | undefined>>;
 }
 
 export interface ResolvedSettings<List extends SettingList> {
@@ -162,6 +164,12 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
 
   for (const key of Object.keys(file)) {
     if (read.has(key)) continue;
+    const gone = layers.gone && Object.hasOwn(layers.gone, key) ? layers.gone[key] : undefined;
+    if (gone) {
+      const message = gone(file[key]);
+      if (message !== undefined) problems.push({ kind: "unknown", id: key, message });
+      continue;
+    }
     if (looksSecret(key)) {
       problems.push({
         kind: "secret",

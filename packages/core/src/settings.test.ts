@@ -57,17 +57,16 @@ describe("AI and its models", () => {
     expect(messages({ baseUrl: "http://localhost:8080/v1", model: " " })[0]).toMatch(/Name the model/);
   });
 
-  it("is off until it's turned on, with no model and no duplicate detection", () => {
-    const chat = { baseUrl: "http://localhost:8080/v1", model: "m" };
-    expect(aiSettingsSchema.parse({ chat, embeddings: null, duplicates: true }).enabled).toBe(false);
-    expect(NO_AI).toEqual({ enabled: false, chat: null, embeddings: null, duplicates: false });
+  it("starts with no model and no duplicate detection, and has no switch of its own", () => {
+    expect(NO_AI).toEqual({ chat: null, embeddings: null, duplicates: false });
+    expect(Object.keys(aiSettingsSchema.shape)).toEqual(["chat", "embeddings", "duplicates"]);
   });
 
-  it("is on only when it's turned on and has a chat model", () => {
+  it("is on while it has a chat model, and off without one", () => {
     const chat = aiSettingsSchema.shape.chat.parse({ baseUrl: "http://localhost:8080/v1", model: "m" });
-    expect(aiOn({ enabled: true, chat })).toBe(true);
-    expect(aiOn({ enabled: false, chat })).toBe(false);
-    expect(aiOn({ enabled: true, chat: null })).toBe(false);
+    expect(aiOn({ chat })).toBe(true);
+    expect(aiOn({ chat: null })).toBe(false);
+    expect(aiOn(NO_AI)).toBe(false);
   });
 });
 

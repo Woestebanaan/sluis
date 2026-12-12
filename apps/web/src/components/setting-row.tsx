@@ -1,16 +1,22 @@
 /**
  * One setting as a row of the Settings page (PLAN.md milestone 28), made from the list of
- * settings (core's settings-list.ts): its title as the control's label, what it does and its id
- * as settings.jsonc has it. While its value is from the file a coloured bar runs down its left
- * side, as in VS Code's settings. A gear beside the title opens what else there is to do with
- * it: Reset setting, which takes its line out so it goes back to the default or to what sluis
- * found; Copy setting ID; Copy as JSON, the line the file has for it or would have; and, where
- * sluis can open the file, Show in settings.jsonc with the line it's on.
+ * settings (core's settings-list.ts): its title as the control's label, and what it does. While
+ * its value is from the file a coloured bar runs down its left side, as in VS Code's settings.
+ * A gear beside the title opens what else there is to do with it: Reset setting, which takes
+ * its line out so it goes back to the default or to what sluis found; Copy setting ID; Copy as
+ * JSON, the line the file has for it or would have; and, where sluis can open the file, Show in
+ * settings.jsonc with the line it's on.
+ *
+ * A row is short (2026-12-12, at my request: "a bit more compact", "a bit too verbose. Except
+ * where it really matters"): of what a setting does it shows the first sentence, small, with
+ * the rest behind "More"; its id isn't shown (the gear copies it, and the search finds it); and
+ * a control that's short (a switch, a time, a pick from a list) sits beside the title. A row
+ * that's `whole` shows all of what it does, as duplicate detection's do (setting.tsx).
  *
  * A row saves by itself, as VS Code's do: a switch or a choice at once, a text field when I
  * leave it or press Enter (Escape puts back what was there; emptied, its line is taken out),
- * and says "Saved." after. Under the control: why the last change of it was refused, else
- * what's wrong with its line in the file. Changing a setting changes nothing in Jira or Azure
+ * and says "Saved." beside its gear after. Under the control: why the last change of it was
+ * refused, else what's wrong with its line in the file. Changing a setting changes nothing in Jira or Azure
  * DevOps.
  *
  * The control follows from what the setting is (lib/setting-rows.ts): a switch, a choice, a
@@ -36,7 +42,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSetting, useSettings } from "@/lib/queries";
-import { controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, type Choice } from "@/lib/setting-rows";
+import { briefOf, controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, type Choice } from "@/lib/setting-rows";
 
 // ---------------------------------------------------------------------------
 // The setting the address names: its row comes into view, marked for a moment
@@ -125,19 +131,28 @@ const DEFAULT_CONTROLS: Record<ReturnType<typeof controlOf>["kind"], SettingCont
   other: InTheFile,
 };
 
-/** `control`: the setting's own, in place of the one that follows from what it is. */
-export function SettingRow({ id, control }: { id: SettingId; control?: SettingControl | undefined }) {
+/** Whether a choice shows side by side with what the chosen one means (a few, each with its meaning), not as a list to pick from. */
+const sideBySide = (choices: readonly Choice[]): boolean => choices.every((choice) => choice.meaning) && choices.length <= 3;
+
+/**
+ * `control`: the setting's own, in place of the one that follows from what it is. `whole`: all
+ * of what it does shows, not its first sentence with the rest behind "More".
+ */
+export function SettingRow({ id, control, whole = false }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean }) {
   const setting = settingOfId(id);
   const state = useSetting(id);
   const change = useChangeSettings();
   const { ref, marked } = useSettingMark(id);
   const base = useId();
   const [controlId, labelId, describedBy] = [`${base}-control`, `${base}-label`, `${base}-description`];
-  const kind = controlOf(id).kind;
+  const shape = controlOf(id);
+  const kind = shape.kind;
   const Control = control ?? DEFAULT_CONTROLS[kind];
-  // A switch sits beside its words; everything else under them.
-  const beside = !control && kind === "switch";
+  // A short control sits beside its words: a switch, a time, a pick from a list. Everything else under them.
+  const beside = !control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices)));
   const changed = state.from === "file";
+  const { first, rest } = briefOf(setting.description);
+  const [more, setMore] = useState(false);
 
   const sending = change.isPending ? change.variables : undefined;
   const pending = sending?.set && Object.hasOwn(sending.set, id) ? { value: sending.set[id] } : sending?.reset?.includes(id) ? { value: state.withoutFile } : undefined;
@@ -170,12 +185,12 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
       data-marked={marked}
       data-changed={changed}
       // Every row keeps the bar's room, so nothing moves when one changes.
-      className={cn("relative flex scroll-mt-4 flex-col gap-2 pl-4", MARK)}
+      className={cn("relative flex scroll-mt-4 flex-col gap-1.5 pl-4", MARK)}
     >
       {/* The bar of a changed setting, as VS Code's settings have it. A box of its own, not the row's border: a border follows the row's rounded corners, and WebKit draws it round them. */}
       {changed && <span aria-hidden title="Changed: settings.jsonc has a line for it" className="absolute inset-y-0 left-0 w-2 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-sky-500" />}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
+        <div className="flex min-w-48 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <Label id={labelId} htmlFor={controlId} className="gap-1 text-sm font-medium">
               {/* The space is for the label's name as it's read out; the gap is what shows. */}
@@ -186,11 +201,35 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
             {changed && <span className="sr-only">Changed</span>}
             {state.held && <Badge variant="outline">Waits for your yes</Badge>}
           </div>
-          <p id={describedBy} className="text-sm text-muted-foreground">
-            {setting.description}
-          </p>
+          {whole || !rest ? (
+            <p id={describedBy} className={cn("text-muted-foreground", whole ? "text-sm" : "text-xs")}>
+              {setting.description}
+            </p>
+          ) : (
+            <div className="text-xs text-muted-foreground">
+              {/* All of it is the control's description, also while only its first sentence shows. */}
+              <p id={describedBy} className="inline">
+                {first}
+                <span className={more ? undefined : "sr-only"}>{` ${rest}`}</span>
+              </p>{" "}
+              <button
+                type="button"
+                aria-expanded={more}
+                aria-label={`${more ? "Less" : "More"} about ${setting.title}`}
+                className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                onClick={() => setMore(!more)}
+              >
+                {more ? "Less" : "More"}
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {change.isSuccess && (
+            <span role="status" className="text-xs text-muted-foreground">
+              Saved.
+            </span>
+          )}
           {beside && <Control {...props} />}
           <RowMenu id={id} title={setting.title} value={state.value} changed={changed} withoutFile={state.withoutFile} busy={change.isPending} onReset={() => props.reset()} />
         </div>
@@ -204,10 +243,6 @@ export function SettingRow({ id, control }: { id: SettingId; control?: SettingCo
         state.problem && <p className="text-xs text-destructive">{state.problem}</p>
       )}
       {state.held && <p className="text-xs text-muted-foreground">settings.jsonc says {valueWords(id, state.heldValue)} here, which isn't used until you say so, above.</p>}
-      <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-        <code className="font-mono">{id}</code>
-        {change.isSuccess && <span role="status">Saved.</span>}
-      </p>
     </div>
   );
 }
@@ -295,7 +330,7 @@ function ChoiceControl({ id, value, pending, controlId, labelId, describedBy, in
     const choice = choices.find((one) => String(one.value) === next);
     if (choice && next !== shown) save(choice.value);
   };
-  if (choices.every((choice) => choice.meaning) && choices.length <= 3) {
+  if (sideBySide(choices)) {
     return (
       <div className="flex flex-col gap-1.5">
         <ToggleGroup type="single" variant="outline" size="sm" value={shown} aria-labelledby={labelId} aria-describedby={describedBy} className="self-start" onValueChange={pick}>
@@ -305,7 +340,7 @@ function ChoiceControl({ id, value, pending, controlId, labelId, describedBy, in
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <p className="text-sm text-muted-foreground">{choices.find((choice) => String(choice.value) === shown)?.meaning}</p>
+        <p className="text-xs text-muted-foreground">{choices.find((choice) => String(choice.value) === shown)?.meaning}</p>
       </div>
     );
   }

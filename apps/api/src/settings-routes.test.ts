@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AI_NEEDS_CHAT_MODEL, DEFAULT_SETTINGS, settingsViewSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, settingsViewSchema } from "@planner/core";
 import { confirmedSettings, readFoundSettings, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
@@ -216,24 +216,20 @@ describe("PATCH /api/settings", () => {
     expect(lines()).toEqual({ "jira.readToken": "${secret:work.jira}" });
   });
 
-  it("turns AI on only with a chat model, and keeps the model while AI is on", async () => {
-    const alone = await change({ set: { "ai.enabled": true } });
-    expect(alone.status).toBe(409);
-    expect(await refusal(alone)).toEqual({ error: `${AI_NEEDS_CHAT_MODEL} Nothing was saved.`, fields: { "ai.enabled": AI_NEEDS_CHAT_MODEL } });
-    // An address without the model's name isn't a model yet.
-    expect((await change({ set: { "ai.enabled": true, "ai.chat.address": chat.baseUrl } })).status).toBe(409);
-    expect(existsSync(store.file)).toBe(false);
+  it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
+    // Nothing has to be turned on first, or off before the model is taken away.
+    expect((await change({ set: { "ai.chat.address": chat.baseUrl } })).status).toBe(200);
+    expect((await change({ set: { "ai.chat.model": chat.model } })).status).toBe(200);
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model });
+    expect((await change({ reset: ["ai.chat.model"] })).status).toBe(200);
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl });
 
-    const together = await change({ set: { "ai.enabled": true, "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model } });
-    expect(together.status).toBe(200);
-    expect((await viewOf(together)).values).toMatchObject({ "ai.enabled": true, "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model });
-
-    // Taking the model away while AI is on is the same mistake from the other side.
-    const without = await change({ reset: ["ai.chat.model"] });
-    expect(without.status).toBe(409);
-    expect((await refusal(without)).fields).toEqual({ "ai.enabled": AI_NEEDS_CHAT_MODEL });
-    expect(lines()).toMatchObject({ "ai.enabled": true, "ai.chat.model": chat.model });
-    expect((await change({ set: { "ai.enabled": false }, reset: ["ai.chat.model"] })).status).toBe(200);
+    // The switch there was isn't a setting any more.
+    const gone = await change({ set: { "ai.enabled": true } });
+    expect(gone.status).toBe(400);
+    expect((await refusal(gone)).fields).toEqual({ "ai.enabled": expect.stringMatching(/isn't a setting|no setting/) });
+    expect(Object.keys((await viewOf(await app().request("/api/settings"))).values)).not.toContain("ai.enabled");
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl });
   });
 
   it("takes as me only someone the sync has seen, and whoever the read token belongs to once I let go", async () => {
@@ -464,9 +460,11 @@ describe("POST /api/settings/open", () => {
     const response = await send(app({ open }), "POST", "/api/settings/open", { file: "/etc/hosts" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ file: store.file });
-    // There was something to open by the time it was opened: the line that names the schema.
-    // A new file: the comments that say what it is, then the line that names its schema.
-    expect(opened).toEqual([{ file: store.file, text: expect.stringMatching(/^\/\/ sluis's settings, as JSON with comments\.[\s\S]*\n\{\n {2}"\$schema": "\.\/settings\.schema\.json"\n\}\n$/) }]);
+    // There was something to open by the time it was opened. A new file, filled in: the comments
+    // that say what it is, the line that names its schema, and every setting as a comment with its default.
+    expect(opened).toEqual([{ file: store.file, text: expect.stringMatching(/^\/\/ sluis's settings, as JSON with comments\.[\s\S]*\n\{\n {2}"\$schema": "\.\/settings\.schema\.json",\n[\s\S]*\n {2}\/\/ "planning\.days": "calendar",\n[\s\S]*\n\}\n$/) }]);
+    // Nothing is set by it.
+    expect(lines()).toEqual({});
 
     // A file that's there is opened as it is.
     await change({ set: { "duplicates.enabled": true } });
@@ -537,6 +535,33 @@ describe("asking a model server for its models", () => {
     const { asked: without, send: askWithout } = server();
     await list(app({ send: askWithout, keys: {} }), { baseUrl: chat.baseUrl, savedKey: "chat" });
     expect(without[0]?.authorization).toBeNull();
+  });
+
+  it("tries the saved key before the model has a name: the list is what the name is picked from", async () => {
+    // As someone sets a server up that wants a key: the address, then the key, and no name yet.
+    await change({ set: { "ai.chat.address": "https://llm.example.com/v1" } });
+    await saveNamedSecret(db, keys, { name: "chat.key", use: "read", value: "saved-key" }, new Date());
+    const { asked, send: ask } = server();
+    const target = app({ send: ask });
+    const response = await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "chat" });
+    expect(await response.json()).toEqual({ models: ["qwen3.8-27b", "qwen3-embedding-0.6b"] });
+    // Still at that address alone, and only when the page names the key.
+    await list(target, { baseUrl: "https://elsewhere.example.com/v1", savedKey: "chat" });
+    await list(target, { baseUrl: "https://llm.example.com/v1" });
+    await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "embeddings" });
+    expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer saved-key", null, null, null]);
+    // The embeddings model's server the same, with its own key.
+    await change({ set: { "ai.embeddings.address": "https://embed.example.com/v1" } });
+    await saveNamedSecret(db, keys, { name: "embeddings.key", use: "read", value: "embeddings-key" }, new Date());
+    asked.length = 0;
+    await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "embeddings" });
+    await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "chat" });
+    expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer embeddings-key", null]);
+    // No address set: nothing to send a key to.
+    await change({ reset: ["ai.chat.address"] });
+    asked.length = 0;
+    await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "chat" });
+    expect(asked.map((ask) => ask.authorization)).toEqual([null]);
   });
 
   it("takes the saved key from the secret the setting names", async () => {

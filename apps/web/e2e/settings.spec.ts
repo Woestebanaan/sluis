@@ -12,7 +12,7 @@
  * (apps/api/src/e2e-server.ts); its tools stay pretend, so nothing leaves the machine.
  */
 import { readFileSync } from "node:fs";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
 
@@ -49,6 +49,14 @@ async function reset(page: Page, title: string) {
   await resetItem(page).click();
 }
 /** A secret in Secrets' table. */
+/** The command menu, from the top bar's search field: where Open settings.jsonc is started. */
+const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
+async function openCommandMenu(page: Page) {
+  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await expect(commandMenu(page)).toBeVisible();
+  return commandMenu(page);
+}
+const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const secretRow = (page: Page, name: string) => page.getByRole("region", { name: "Secrets", exact: true }).getByRole("rowgroup", { name, exact: true });
 
 /** settings.jsonc as it is on disk, and written the way an editor outside the app would. */
@@ -78,8 +86,16 @@ test.describe("the connections on the Settings page", () => {
     await expect(control(page, "Jira's address")).toHaveValue("https://example.atlassian.net");
     await expect(control(page, "Jira account's email")).toHaveValue("sanne@example.com");
     await expect(control(page, "Jira projects")).toHaveValue("SHOP");
-    // A row has what the setting does, its id as the file has it, and says when its value is from the file.
-    await expect(row(page, "jira.projects")).toContainText("jira.projects");
+    // A row is short: what the setting does, and not its id, which its gear copies. It says when its value is from the file.
+    await expect(row(page, "jira.projects")).toContainText("The Jira projects sluis reads, each by its key.");
+    await expect(row(page, "jira.projects")).not.toContainText("jira.projects");
+    // Of a longer one the first sentence shows, with the rest behind More.
+    const more = row(page, "jira.address").getByRole("button", { name: "More about Jira's address", exact: true });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(row(page, "jira.address").getByRole("button", { name: "Less about Jira's address", exact: true })).toHaveAttribute("aria-expanded", "true");
+    // All of it is the field's description either way.
+    await expect(control(page, "Jira projects")).toHaveAccessibleDescription("The Jira projects sluis reads, each by its key.");
     await expect(row(page, "jira.projects")).toContainText("Changed");
     await expect(row(page, "jira.projects")).toHaveAttribute("data-changed", "true");
     await expect(row(page, "jira.readToken")).not.toContainText("Changed");
@@ -197,6 +213,33 @@ test.describe("the connections on the Settings page", () => {
     await expect(secretRow(page, "azure-devops.write")).toContainText("Not saved");
   });
 
+  test("a tool given only its tokens says what it still needs, in its part and under the token, until it has the rest", async ({ page, request }) => {
+    // Azure DevOps as someone has it who pasted the tokens first: both saved, and neither its organization nor a project set.
+    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["azureDevOps.organization", "azureDevOps.projects", "azureDevOps.me"] } })).ok()).toBe(true);
+    expect((await request.put(`${API}/api/secrets/azure-devops.write`, { data: { value: "not-a-token", use: "write" } })).ok()).toBe(true);
+    await page.goto("/settings");
+    const ado = tool(page, "Azure DevOps");
+    await expect(ado).toContainText("Not connected");
+    await expect(ado).toContainText("Nothing is read from it. A token is saved, but it still needs its organization and a project: fill them in here.");
+    for (const id of ["azureDevOps.readToken", "azureDevOps.writeToken"]) {
+      await expect(row(page, id)).toContainText("Saved, but not in use yet: Azure DevOps isn't connected. It still needs its organization and a project, above.");
+    }
+    // Jira is connected: its tokens say nothing of the kind.
+    await expect(row(page, "jira.readToken")).not.toContainText("not in use yet");
+
+    // One of the two given: what's left is said, and the token's row follows.
+    await control(page, "Azure DevOps organization").fill("example");
+    await control(page, "Azure DevOps organization").press("Enter");
+    await expect(ado).toContainText("Azure DevOps isn't connected yet: it still needs a project.");
+    await expect(row(page, "azureDevOps.readToken")).toContainText("It still needs a project, above.");
+    // Both given: it's connected, and nothing more is said under the tokens.
+    await control(page, "Azure DevOps projects").fill("Phoenix");
+    await control(page, "Azure DevOps projects").press("Enter");
+    await expect(ado).toContainText("Connected");
+    await expect(ado).toContainText("Project Phoenix. Read by the sync, and changed when you save, drag, create, delete or apply.");
+    await expect(row(page, "azureDevOps.readToken")).not.toContainText("not in use yet");
+  });
+
   test("a token is added right in its setting's row, which saves it in Secrets and nowhere else", async ({ page, request }) => {
     await page.goto("/settings");
     const slot = row(page, "azureDevOps.writeToken");
@@ -260,7 +303,9 @@ test.describe("the connections on the Settings page", () => {
     await jira.getByRole("button", { name: "Remove connection" }).click();
     await asked.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(jira).toContainText("Not connected");
-    await expect(jira).toContainText("Nothing is read from it.");
+    // Its tokens are still saved, and a token alone connects nothing: the part says what does, and so does the token's row.
+    await expect(jira).toContainText("Nothing is read from it. A token is saved, but it still needs its address, the account's email and a project: fill them in here.");
+    await expect(row(page, "jira.readToken")).toContainText("Saved, but not in use yet: Jira isn't connected. It still needs its address, the account's email and a project, above.");
     await expect(control(page, "Jira's address")).toHaveValue("");
     await expect(control(page, "Jira projects")).toHaveValue("");
     // Nothing of it is left to remove, or in the file: neither the connection nor its part of the mapping. Azure DevOps is as it was.
@@ -655,7 +700,7 @@ test.describe("settings.jsonc and the page", () => {
     await expect(changed(page)).toContainText(`${count} settings have a line in settings.jsonc.`);
     await expect(changed(page).locator("[data-setting]")).toHaveCount(count);
     await expect(changed(page).getByRole("region", { name: "Changed in Connections" }).locator("[data-setting]")).toHaveCount(6);
-    await expect(changed(page).getByRole("region", { name: "Changed in AI" }).locator("[data-setting]")).toHaveCount(4);
+    await expect(changed(page).getByRole("region", { name: "Changed in AI" }).locator("[data-setting]")).toHaveCount(3);
     await expect(changed(page).getByRole("region", { name: "Changed in Planning" })).toHaveCount(0);
 
     // Reset takes one out of the file, and out of the list.
@@ -741,14 +786,18 @@ test.describe("settings.jsonc and the page", () => {
     await expect.poll(copied).toBe('"jira.readToken": "${secret:jira.read}"');
   });
 
-  test("says where settings.jsonc is, and opens it where sluis can open a file", async ({ page, request }) => {
-    // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy.
+  test("says where settings.jsonc is, and opens it from the command menu where sluis can open a file", async ({ page, request }) => {
+    // The e2e api can't open a file, as a sluis in a browser can't: the path is there to copy, and no command offers to open it.
     await page.goto("/settings");
-    await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.jsonc, which holds only what you changed.");
+    await expect(page.getByRole("main")).toContainText("Every setting is a line of settings.jsonc. It's at");
     await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open settings.jsonc" })).toHaveCount(0);
+    const menu = await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("settings.jsonc");
+    await expect(menu.getByRole("option", { name: "Open settings.jsonc" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-    // The desktop app can: the button asks the api to open it, and says so when that fails.
+    // The desktop app can: the command asks the api to open it, and says so when that fails.
     await page.route("**/api/settings", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
@@ -761,12 +810,21 @@ test.describe("settings.jsonc and the page", () => {
       else await route.fulfill({ status: 500, json: { error: "settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc." } });
     });
     await page.reload();
-    const open = page.getByRole("button", { name: "Open settings.jsonc" });
-    await open.click();
-    await expect.poll(() => opened).toBe(1);
-    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
-    // The path isn't spelled out where the file opens at a click.
+    // The page itself has no button for it, and doesn't spell the path out where the file opens from the menu.
+    await expect(connections(page)).toBeVisible();
+    await expect(page.getByRole("main").getByRole("button", { name: "Open settings.jsonc" })).toHaveCount(0);
     await expect(page.getByRole("main").locator("code").filter({ hasText: /settings\.jsonc$/ })).toHaveCount(0);
+    // Not among what the menu opens with; a few letters find it, by its name or by what it is.
+    await openCommandMenu(page);
+    await expect(menu.getByRole("option", { name: "Open settings.jsonc" })).toHaveCount(0);
+    for (const typed of ["json", "settings file", "open settings"]) {
+      await menu.getByRole("combobox").fill(typed);
+      await expect(menu.getByRole("option", { name: "Open settings.jsonc" }), typed).toBeVisible();
+    }
+    await menu.getByRole("option", { name: "Open settings.jsonc" }).click();
+    await expect(menu).toBeHidden();
+    await expect.poll(() => opened).toBe(1);
+    await expect(toast(page, "settings.jsonc didn't open")).toHaveCount(0);
 
     // A row's gear opens the file too, and says which line is the setting's own.
     const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"jira.projects"')) + 1;
@@ -781,8 +839,40 @@ test.describe("settings.jsonc and the page", () => {
     await expect(show).toHaveText("Show in settings.jsonc");
     await page.keyboard.press("Escape");
 
-    await open.click();
-    await expect(page.getByRole("main")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
+    await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("settings.jsonc");
+    await page.keyboard.press("Enter");
+    await expect(toast(page, "settings.jsonc didn't open")).toContainText("settings.jsonc couldn't be opened: no program is set to open it. It's at /somewhere/settings.jsonc.");
+  });
+
+  test("the search takes the width of the page, with Changed at the end of its row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/settings");
+    await expect(connections(page)).toBeVisible();
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      if (!found) throw new Error("It isn't on the page.");
+      return found;
+    };
+    const field = await box(page.getByRole("main").getByRole("group").filter({ has: page.getByRole("searchbox", { name: "Search settings" }) }).first());
+    const changed = await box(page.getByRole("button", { name: /^Changed/ }));
+    const list = await box(connections(page));
+    const menuBox = await box(sections(page));
+    // One row: the field starts where the menu does, and Changed ends where the list does.
+    expect(Math.abs(field.y + field.height / 2 - (changed.y + changed.height / 2))).toBeLessThan(2);
+    expect(Math.abs(field.x - menuBox.x)).toBeLessThan(6);
+    expect(Math.abs(changed.x + changed.width - (list.x + list.width))).toBeLessThan(2);
+    // Nothing but the gap between them.
+    expect(changed.x - (field.x + field.width)).toBeLessThan(12);
+    expect(changed.x - (field.x + field.width)).toBeGreaterThan(0);
+
+    // A narrow window: still one row, and neither is cut off.
+    await page.setViewportSize({ width: 420, height: 800 });
+    const narrowField = await box(page.getByRole("searchbox", { name: "Search settings" }));
+    const narrowChanged = await box(page.getByRole("button", { name: /^Changed/ }));
+    expect(Math.abs(narrowField.y + narrowField.height / 2 - (narrowChanged.y + narrowChanged.height / 2))).toBeLessThan(2);
+    expect(narrowField.width).toBeGreaterThan(100);
+    expect(narrowChanged.x + narrowChanged.width).toBeLessThanOrEqual(420);
   });
 });
 
@@ -831,6 +921,69 @@ test.describe("the Settings page's sections", () => {
     await sections(page).getByRole("link", { name: "Planning" }).click();
     await expect(title("Planning")).toBeInViewport();
     await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(6);
+  });
+
+  test("the search and Changed stay at the top while the list scrolls, and what's found shows from its start", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/settings");
+    const search = page.getByRole("searchbox", { name: "Search settings" });
+    const changed = page.getByRole("button", { name: /^Changed/ });
+    const title = (name: string) => page.getByRole("main").getByRole("heading", { name, exact: true, level: 2 });
+    const edges = async (locator: Locator) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("It isn't on the page.");
+      return { top: box.y, bottom: box.y + box.height };
+    };
+    await expect(connections(page)).toBeVisible();
+    const atFirst = await edges(search);
+
+    // A section far down, picked in the menu: its title comes to rest under the row, not behind it.
+    await sections(page).getByRole("link", { name: "Notifications" }).click();
+    await expect(title("Notifications")).toBeInViewport();
+    await expect(sections(page).getByRole("link", { name: "Notifications" })).toHaveAttribute("aria-current", "page");
+    await expect(search).toBeInViewport();
+    await expect(changed).toBeInViewport();
+    const row = await edges(search);
+    expect(row.top).toBeLessThan(atFirst.top);
+    const picked = await edges(title("Notifications"));
+    expect(picked.top).toBeGreaterThan(row.bottom);
+    expect(picked.top - row.bottom).toBeLessThan(40);
+    // The menu beside the list is under the row too, and still whole.
+    expect((await edges(sections(page))).top).toBeGreaterThan(row.bottom);
+    await expect(sections(page).getByRole("link", { name: "Connections" })).toBeInViewport();
+
+    // Scrolled on by hand, to the end of the list: the row hasn't moved, and the menu follows.
+    await title("Notifications").hover();
+    await page.mouse.wheel(0, 20_000);
+    await expect(sections(page).getByRole("link", { name: "Background jobs" })).toHaveAttribute("aria-current", "page");
+    expect((await edges(search)).top).toBe(row.top);
+    await expect(changed).toBeInViewport();
+    // What scrolls goes under the row: nothing of the list is over the field.
+    expect(await search.evaluate((field) => {
+      const box = field.getBoundingClientRect();
+      const on = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return on === field || field.contains(on);
+    })).toBe(true);
+
+    // Looked for from down there: what's found shows from its start, under the row.
+    await search.fill("time zone");
+    const results = page.getByRole("region", { name: "Search results" });
+    await expect(results.getByRole("heading", { name: "Search results" })).toBeInViewport();
+    expect((await edges(results.getByRole("heading", { name: "Search results" }))).top).toBeGreaterThan((await edges(search)).bottom);
+    await expect(search).toBeFocused();
+    // And Changed, from down the list again.
+    await search.fill("");
+    await sections(page).getByRole("link", { name: "Background jobs" }).click();
+    await expect(title("Background jobs")).toBeInViewport();
+    await changed.click();
+    const list = page.getByRole("region", { name: "Changed settings", exact: true });
+    await expect(list.getByRole("heading", { name: "Changed settings" })).toBeInViewport();
+    expect((await edges(list.getByRole("heading", { name: "Changed settings" }))).top).toBeGreaterThan((await edges(search)).bottom);
+
+    // What isn't a setting has the row too: Secrets' table scrolls under it.
+    await sections(page).getByRole("link", { name: /^Secrets/ }).click();
+    await expect(page.getByRole("region", { name: "Secrets", exact: true })).toBeVisible();
+    await expect(search).toBeInViewport();
   });
 
   test("the menu follows the list as it scrolls, and the address stays as it was", async ({ page }) => {
@@ -938,7 +1091,8 @@ test.describe("AI on the Settings page", () => {
   const chat = (page: Page) => ai(page).getByRole("region", { name: "Chat model" });
   const duplicates = (page: Page) => ai(page).getByRole("region", { name: "Duplicate detection" });
   const embeddings = (page: Page) => ai(page).getByRole("region", { name: "Embeddings model" });
-  const useAi = (page: Page) => ai(page).getByRole("switch", { name: "Use AI", exact: true });
+  /** There's no switch for AI: the chat model's heading says whether it's on. */
+  const aiState = (page: Page) => chat(page).getByText(/^AI is (on|off)$/);
 
   test("shows the chat model, and takes another one by name, with its key named as a secret", async ({ page, request }) => {
     await page.goto("/settings?section=ai");
@@ -974,7 +1128,10 @@ test.describe("AI on the Settings page", () => {
 
   test("say on top that any server with OpenAI's API works, suggest llama.cpp, and have the key right under the address", async ({ page }) => {
     await page.goto("/settings?section=ai");
-    const note = ai(page).getByRole("complementary", { name: "Which server to use" });
+    // Folded away while there's a chat model, which the sample data has.
+    const note = ai(page).locator("details").filter({ hasText: "Which server can I use?" });
+    await expect(note.getByText("Any server that speaks OpenAI's API works here")).toBeHidden();
+    await note.getByText("Which server can I use?").click();
     await expect(note).toContainText("Any server that speaks OpenAI's API works here");
     await expect(note).toContainText("A suggestion: llama.cpp's llama-server on your own machine.");
     await expect(note.getByRole("link", { name: "llama.cpp" })).toHaveAttribute("href", "https://github.com/ggml-org/llama.cpp");
@@ -1090,7 +1247,7 @@ test.describe("AI on the Settings page", () => {
     expect(await fileLines(request)).toMatchObject({ "ai.embeddings.model": "fake" });
   });
 
-  test("say in three steps how a scan goes, and who does each", async ({ page }) => {
+  test("say in three steps how a scan goes, and who does each", async ({ page, request }) => {
     await page.goto("/settings?section=ai");
     const steps = ai(page).getByRole("list", { name: "How a scan works" }).getByRole("listitem");
     await expect(steps).toHaveCount(3);
@@ -1109,10 +1266,10 @@ test.describe("AI on the Settings page", () => {
     await name.fill("qwen3-embedding-0.6b");
     await name.press("Enter");
     await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b");
-    // And with AI off no model does anything.
-    await useAi(page).click();
-    await expect(steps.nth(0)).toContainText("By words only: AI is off");
-    await expect(steps.nth(1)).toContainText("Nobody: AI is off, so they show by how alike their titles are");
+    // Each model is used once it's set: without the chat model nobody judges, and the first step still compares meanings.
+    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["ai.chat.model"] } })).ok()).toBe(true);
+    await expect(steps.nth(1)).toContainText("Nobody: no chat model yet, so they show by how alike their titles are");
+    await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b");
   });
 
   test("refuse an address that isn't one, at its row", async ({ page, request }) => {
@@ -1144,42 +1301,108 @@ test.describe("AI on the Settings page", () => {
     await expect(job).not.toContainText("Duplicate detection is off.");
   });
 
-  test("is off until it's turned on, and turned on only with a chat model", async ({ page, request }) => {
-    // A new installation: AI off and no model, so the app has no agent.
-    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["ai.enabled", "ai.chat.address", "ai.chat.model"] } })).ok()).toBe(true);
+  test("say under the embeddings model when its server won't make embeddings with it, and no longer once it does", async ({ page }) => {
     await page.goto("/settings?section=ai");
-    await expect(useAi(page)).not.toBeChecked();
-    await expect(chat(page)).toContainText("AI needs one: give its server's address and the model's name.");
+    const steps = ai(page).getByRole("list", { name: "How a scan works" }).getByRole("listitem");
+    const making = embeddings(page).getByRole("status").filter({ hasText: "Making the embeddings now" });
+    const failed = embeddings(page).getByRole("alert").filter({ hasText: "The embeddings couldn't be made" });
+    await expect(failed).toHaveCount(0);
+
+    // A model the server has but doesn't make embeddings with: nothing answers at this address, so its name is typed.
+    const address = control(page, "Embeddings model: address");
+    await address.fill("http://127.0.0.1:9/v1");
+    await address.press("Enter");
+    const name = embeddings(page).getByRole("textbox", { name: "Embeddings model: name", exact: true });
+    await name.fill("listed-but-not-for-embeddings");
+    await name.press("Enter");
+    // The change is tried at once, with nothing to click: first it says they're being made, then why they couldn't be.
+    await expect(making).toBeVisible({ timeout: 10_000 });
+    await expect(failed).toContainText("so scans compare words only.", { timeout: 15_000 });
+    await expect(failed).toContainText("doesn't make embeddings with listed-but-not-for-embeddings. llama.cpp makes them only with a model it starts with --embeddings");
+    await expect(steps.nth(0)).toContainText("By words only for now: the embeddings couldn't be made");
+
+    // Try again runs it again: to the same end, while nothing changed.
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(making).toBeVisible({ timeout: 10_000 });
+    await expect(failed).toBeVisible({ timeout: 15_000 });
+
+    // Another name is tried at once too, and what the last try said is gone once this one worked.
+    await name.fill("qwen3-embedding-0.6b");
+    await name.press("Enter");
+    await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b", { timeout: 15_000 });
+    await expect(failed).toHaveCount(0);
+    await expect(making).toHaveCount(0);
+  });
+
+  test("is on while a chat model is set and off without one: there's no switch for it", async ({ page, request }) => {
+    // A new installation: no model, so AI is off and the app has no agent.
+    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["ai.chat.address", "ai.chat.model"] } })).ok()).toBe(true);
+    await page.goto("/settings?section=ai");
+    await expect(ai(page).getByRole("switch", { name: "Use AI" })).toHaveCount(0);
+    await expect(aiState(page)).toHaveText("AI is off");
+    await expect(chat(page)).toContainText("AI is on once this model is set: its server's address, and its name.");
+    // Which server to use is open while there's no chat model.
+    await expect(ai(page).getByText("Any server that speaks OpenAI's API works here")).toBeVisible();
     // Duplicate detection stays, by words.
     const steps = ai(page).getByRole("list", { name: "How a scan works" }).getByRole("listitem");
-    await expect(steps.nth(0)).toContainText("By words only: AI is off");
-    await expect(steps.nth(1)).toContainText("Nobody: AI is off");
+    await expect(steps.nth(0)).toContainText("By words only: no embeddings model yet");
+    await expect(steps.nth(1)).toContainText("Nobody: no chat model yet");
+    await page.goto("/views/list");
+    await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Agent" })).toHaveCount(0);
 
-    // Turned on without a chat model, it's refused, and says what it needs under the switch.
-    await useAi(page).click();
-    await expect(row(page, "ai.enabled").getByRole("alert")).toHaveText("AI needs a chat model: give its server's address and the model's name, or turn AI off.");
-    await expect(useAi(page)).not.toBeChecked();
-    expect(await fileLines(request)).not.toHaveProperty(["ai.enabled"]);
-
-    // With one, it's on, and the agent is there.
+    // The address alone is no model yet.
+    await page.goto("/settings?section=ai");
     const address = control(page, "Chat model: address");
     await address.fill("http://127.0.0.1:18099/v1");
     await address.press("Enter");
+    await expect(saved(page, "ai.chat.address")).toHaveText("Saved.");
+    await expect(aiState(page)).toHaveText("AI is off");
+
+    // With its name it's a model: AI is on with nothing else to turn, and the agent is there.
     await chat(page).getByRole("combobox", { name: "Chat model: name", exact: true }).click();
     await page.getByRole("option", { name: "fake", exact: true }).click();
     await expect(saved(page, "ai.chat.model")).toHaveText("Saved.");
-    await useAi(page).click();
-    await expect(useAi(page)).toBeChecked();
-    await expect(saved(page, "ai.enabled")).toHaveText("Saved.");
+    await expect(aiState(page)).toHaveText("AI is on");
+    expect(await fileLines(request)).not.toHaveProperty(["ai.enabled"]);
+    // The suggestion is folded away once there's a model, and opens when asked.
+    await expect(ai(page).getByText("Any server that speaks OpenAI's API works here")).toBeHidden();
+    await ai(page).getByText("Which server can I use?").click();
+    await expect(ai(page).getByText("Any server that speaks OpenAI's API works here")).toBeVisible();
     await page.goto("/views/list");
     await expect(page.getByRole("complementary", { name: "Agent" })).toBeVisible();
   });
 
-  test("turned off, hides the agent everywhere and keeps the chat model for when it's on again", async ({ page }) => {
+  test("passes over the line the switch there was left in the file, and takes it out with the next change", async ({ page, request }) => {
+    // As a file from before 2026-12-12 has it: sluis wrote the line itself, when AI was turned on.
+    const before = await fileLines(request);
+    await writeFile(request, { ...before, "ai.enabled": true });
+    await openListening(page, "/settings?section=ai");
+    await expect(aiState(page)).toHaveText("AI is on");
+    await expect(page.getByRole("region", { name: "What's wrong in settings.jsonc" })).toHaveCount(0);
+    expect(await fileLines(request)).toHaveProperty(["ai.enabled"], true);
+
+    await control(page, "Agent effort").click();
+    await page.getByRole("option", { name: "High", exact: true }).click();
+    await expect(saved(page, "ai.chat.effort")).toHaveText("Saved.");
+    const after = await fileLines(request);
+    expect(after).not.toHaveProperty(["ai.enabled"]);
+    expect(after).toMatchObject({ ...before, "ai.chat.effort": "high" });
+
+    // One that says false no longer keeps AI off, and that is said.
+    await writeFile(request, { ...before, "ai.enabled": false });
+    await expect(page.getByRole("region", { name: "What's wrong in settings.jsonc" })).toContainText("ai.enabled is no longer a setting, so this line doesn't keep AI off");
+    await expect(aiState(page)).toHaveText("AI is on");
+  });
+
+  test("without a chat model, hides the agent everywhere, and has it again once the model is back", async ({ page }) => {
     await page.goto("/settings?section=ai");
-    await useAi(page).click();
-    await expect(useAi(page)).not.toBeChecked();
-    await expect(saved(page, "ai.enabled")).toHaveText("Saved.");
+    await expect(aiState(page)).toHaveText("AI is on");
+    // The model's name reset from its gear: AI is off, with the address kept.
+    await gear(page, "Chat model: name").click();
+    await resetItem(page).click();
+    await expect(aiState(page)).toHaveText("AI is off");
+    await expect(control(page, "Chat model: address")).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
 
     // No sidebar, no Ask the agent, and no button that has it write.
     await page.goto(`/views/list?focus=${encodeURIComponent("jira:SHOP-14")}`);
@@ -1200,12 +1423,11 @@ test.describe("AI on the Settings page", () => {
     await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // On again: the chat model it had, and the agent with it.
+    // The model picked again: AI is on, and the agent with it.
     await page.goto("/settings?section=ai");
-    await expect(chat(page).getByRole("combobox", { name: "Chat model: name", exact: true })).toHaveText("fake");
-    await useAi(page).click();
-    await expect(useAi(page)).toBeChecked();
-    await expect(saved(page, "ai.enabled")).toHaveText("Saved.");
+    await chat(page).getByRole("combobox", { name: "Chat model: name", exact: true }).click();
+    await page.getByRole("option", { name: "fake", exact: true }).click();
+    await expect(aiState(page)).toHaveText("AI is on");
     await page.goto("/views/list");
     await expect(page.getByRole("complementary", { name: "Agent" })).toBeVisible();
   });

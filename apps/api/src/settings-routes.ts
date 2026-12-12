@@ -27,13 +27,12 @@ import {
   SETTINGS,
   settingsChangeSchema,
   settingsConfirmSchema,
-  settingsTogether,
   type ModelEfforts,
   type SettingId,
   type SettingsValues,
   type SettingsView,
 } from "@planner/core";
-import { isKnownPerson, readMappingFound, readModelAccess, readModelEfforts, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
+import { isKnownPerson, readMappingFound, readModelEfforts, readModelKeyFor, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
 import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -146,7 +145,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     }
     if (Object.keys(fields).length > 0) return refused(c, fields, 400);
 
-    // Then what only two settings together, or the database, can say.
+    // Then what only the database can say.
     const candidate = after as SettingsValues;
     for (const id of ME) {
       const person = Object.hasOwn(set, id) ? candidate[id] : undefined;
@@ -155,7 +154,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       }
     }
     if (Object.keys(fields).length > 0) return refused(c, fields, 400);
-    const together = settingsTogether(candidate);
+    // What's refused although every value passes its own check.
+    const together: Partial<Record<SettingId, string>> = {};
     const organization = await otherOrganization(state.values, candidate["azureDevOps.organization"]);
     if (organization) together["azureDevOps.organization"] = organization;
     if (Object.keys(together).length > 0) return refused(c, together, 409);
@@ -192,8 +192,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     return answer(c);
   });
 
-  // Open settings.jsonc: the file itself, in this computer's editor, made first when there's none
-  // yet. Which file is the store's to say; nothing in the request names one.
+  // Open settings.jsonc (the command menu's, and a row's gear on the page): the file itself, in
+  // this computer's editor, made first when there's none yet. Which file is the store's to say; nothing in the request names one.
   app.post("/api/settings/open", async (c) => {
     if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.jsonc is at ${store.file}.` }, 404);
     try {
@@ -206,15 +206,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
   });
 
   /**
-   * A model's saved key, for the address it was saved with and no other: an address I'm only
-   * trying out gets the key I type for it, or none.
+   * A model's saved key, for the address the settings have for that model and no other: any
+   * other address gets the key I type for it, or none. The model's name needn't be set yet,
+   * since the list asked for here is what it's picked from.
    */
-  const savedKeyFor = async (which: "chat" | "embeddings" | undefined, baseUrl: string): Promise<string | undefined> => {
-    if (!which) return undefined;
-    const models = await readModelAccess(db, keys, store.state().values);
-    if (which === "chat") return models.chat?.baseUrl === baseUrl ? models.chatKey : undefined;
-    return models.embeddings?.baseUrl === baseUrl ? models.embeddingsKey : undefined;
-  };
+  const savedKeyFor = async (which: "chat" | "embeddings" | undefined, baseUrl: string): Promise<string | undefined> =>
+    which ? readModelKeyFor(db, keys, store.state().values, which, baseUrl) : undefined;
 
   // A model server's own list, for the page to pick from. Saves nothing; a server that has no list is a 200 with why.
   app.post("/api/settings/ai/models", async (c) => {

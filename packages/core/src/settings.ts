@@ -85,30 +85,25 @@ const chatModelSchema = z.object({
 const embeddingsModelSchema = z.object({ baseUrl: modelAddressSchema, model: modelNameSchema });
 
 /**
- * AI, as Settings keeps it (the AI section). `enabled` says whether sluis asks a model at all:
- * off, there's no agent and no writing help in the app, the duplicate judge and the embeddings
- * aren't asked, and the models stay saved for when it's on again. It's off until I turn it on,
- * and on only with a chat model.
+ * AI, as Settings keeps it (the AI section). There's no switch for it: AI is on while a chat
+ * model is set, its address and its name, and off without one (decided 2026-12-12; until then
+ * a setting of its own, `ai.enabled`, turned it on). Off, there's no agent and no writing help
+ * in the app, and the duplicate judge and the embeddings aren't asked.
  */
 export const aiSettingsSchema = z.object({
-  /** Whether AI is on. Off until I turn it on. */
-  enabled: z.boolean().default(false),
-  /** The agent's model, its writing help's, and the duplicate judge's. AI is on only with one. */
+  /** The agent's model, its writing help's, and the duplicate judge's. AI is on with one, and only then. */
   chat: chatModelSchema.nullable(),
-  /** For duplicate detection. Without it, or with AI off, a scan compares words only. */
+  /** For duplicate detection. Without it, or without a chat model, a scan compares words only. */
   embeddings: embeddingsModelSchema.nullable(),
-  /** Whether duplicate detection runs: scans, and the embeddings job after a sync. It runs with AI off too, by words. */
+  /** Whether duplicate detection runs: scans, and the embeddings job after a sync. It runs without a chat model too, by words. */
   duplicates: z.boolean(),
 });
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 
-export const NO_AI: AiSettings = { enabled: false, chat: null, embeddings: null, duplicates: false };
+export const NO_AI: AiSettings = { chat: null, embeddings: null, duplicates: false };
 
-/** Whether AI is on: turned on, with a chat model to ask. */
-export const aiOn = (ai: Pick<AiSettings, "enabled" | "chat">): boolean => ai.enabled && ai.chat !== null;
-
-/** Why AI can't be turned on, as the page shows it on the chat model's address. */
-export const AI_NEEDS_CHAT_MODEL = "AI needs a chat model: give its server's address and the model's name, or turn AI off.";
+/** Whether AI is on: there's a chat model to ask. */
+export const aiOn = (ai: Pick<AiSettings, "chat">): boolean => ai.chat !== null;
 
 /**
  * What the settings page sends to ask a model server which models it has, before anything is
@@ -201,7 +196,7 @@ export interface ToolAccess {
 
 /**
  * The models as the worker uses them, with each one's key opened. `problems` says when a saved
- * key can't be. The models are there with AI off too: what uses them asks aiOn first.
+ * key can't be. Each model is used once it's set: the embeddings model needs no chat model.
  */
 export interface ModelAccess extends AiSettings {
   chatKey?: string;
@@ -209,7 +204,7 @@ export interface ModelAccess extends AiSettings {
   problems: string[];
 }
 
-/** The chat model as the agent gets it from the api's internal port. Null: AI is off. */
+/** The chat model as the agent gets it from the api's internal port. Null: none is set, so AI is off. */
 export const agentModelSchema = z.object({
   chat: z
     .object({ baseUrl: z.string(), model: z.string(), reasoningEffort: z.string(), apiKey: z.string().optional() })

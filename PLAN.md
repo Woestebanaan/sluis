@@ -517,7 +517,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.jsonc` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
 | `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
 | `POST /api/settings/open` | Opens `settings.jsonc` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
-| `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address it was saved with only. 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
+| `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address the settings have for that model only, whether or not the model has a name yet: the list is what the name is picked from (`readModelKeyFor`; until 2026-12-12 the key went along only once a name was set, so a server that wants a key never gave its list). 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
 | `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
 | `GET /api/secrets`, `PUT /api/secrets/:name`, `PUT /api/secrets/:name/expires`, `DELETE /api/secrets/:name` | The tokens and keys by name (M28): the list (never a value), save one for reading or for changing with the day it runs out, change only that day, take one away. A setting names the one it uses as `${secret:name}` |
 | `GET /api/memories`, `GET /api/memories/:field` | The fields' agents and their memories (M30): every field of a work item that can have an agent, with its memory where it has one (its task, on or off, May ask first, and what it keeps in mind with who wrote each and when), or one of them. The list also says whether fields have their agents at all (`agentsOn`, "Field agents" under AI) and the chat agent's changes to a memory that want looking at (`fromAgent`). A memory is no setting: none of it is in `settings.jsonc` |
@@ -691,8 +691,9 @@ gives: a narrower one gets zeros, a wider one keeps its first 1,024 at length 1,
 trained for that (Qwen3-Embedding is, up to 4,096). A refusal is said in the app's words, and a 501
 means a llama.cpp server that didn't start that model with `--embeddings` (issue 9,
 `docs/notes/embeddings.md`). Off, the details' Links have no Possible duplicates, and scans and the
-agent's `analyze_item` say it's off. With AI off it still runs when it's on, by words only: neither
-the embeddings model nor the judge is asked (`modelSettingsOf` in `apps/worker/src/models.ts`).
+agent's `analyze_item` say it's off. Each model is used once it's set (`modelSettingsOf` in
+`apps/worker/src/models.ts`): without an embeddings model a scan compares words only, and without
+a chat model nobody judges.
 
 1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
    no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each tool so one tool
@@ -1090,8 +1091,10 @@ activity page.
   with each item by triggers, migration 0009): the top level's first 50 cards, and each card's
   children as it opens, 50 at a time, in the tools' backlog order. A level with more ends in a
   "Show 50 more" card. It opens two levels deep; each card opens or closes its children, and the
-  toolbar collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
-  so, and goes back to the selected item (the one in the details: it pans there, and opens the
+  toolbar (on the filter bar's line since 2026-12-12, not on the canvas: "The filter bar" below)
+  collapses (left) or expands (right) a level, stopping at 2,000 loaded cards and saying
+  so, and leaving the canvas where I panned and zoomed it, as a card's own button does; it goes
+  back to the selected item (the one in the details: it pans there, and opens the
   graph down to it when its level is closed); pressing the middle mouse button twice on the
   canvas does the same. Done items show unless the filter bar's Status
   leaves them out; the toolbar's own "Hide done" is gone, and a link with `hideDone` opens
@@ -1142,10 +1145,12 @@ activity page.
   first lanes and their cells' first pages; without lanes a column loads 25 more as its end comes
   near, with lanes each cell shows 8 and ends in "Show more", and lanes (by assignee, up to
   hundreds of thousands) load 50 at a time as the board scrolls. A cell stops at 2,000 cards and
-  says to filter. Only the lanes and cards on screen are in the page. The toolbar, left to right:
-  Go to the selected item, Lanes, the status switch, Stack under parents, and the one board's name,
+  says to filter. Only the lanes and cards on screen are in the page. The toolbar, on the filter
+  bar's line ("The filter bar" below), left to right: the one board's name,
   a link to that board in its tool (`config.url`, built by the connectors at sync;
-  `docs/notes/board-links.md`), or "2 boards, by status" for several. "Go to the
+  `docs/notes/board-links.md`), or "2 boards, by status" for several; Go to the selected item;
+  Lanes; the status switch; and "Options", with Stack under parents and, for several boards, why
+  the columns are the three. "Go to the
   selected item" (as on the graph) finds the card of the item in the details: loaded already, or
   `POST /api/board/reveal` says its lane, column and how many lanes and cards come before it (or why
   the board doesn't show it, in a toast: the filters, no board, past the 2,000). The board then
@@ -1154,7 +1159,7 @@ activity page.
   apply it immediately, with an optimistic update and rollback on failure. Only rank against cards
   from the same tool. Within a column, each tool's cards follow that tool's rank, Jira's first, so
   a drag up or down shows where the card now sits; over another cell, that cell is ringed.
-  **Stacks.** On unless "Stack under parents" beside Lanes is off (`unstacked: true` in the URL):
+  **Stacks.** On unless "Stack under parents" under Options is off (`unstacked: true` in the URL):
   items on no board (in Azure DevOps tasks, features and epics, as only
   the Stories boards are read) come onto the board in the first column of their status (`NO_BOARD`
   in `packages/core/src/board.ts`, read from `work_items_loose_card_idx`, migration 0021), and each
@@ -1184,7 +1189,8 @@ activity page.
   Sorting and grouping happen in Postgres over every matching item (milestone 12, `POST /api/list`,
   `/api/list/pages`), in the order each column had in the table; rows load 100 at a time as the
   list scrolls, up to 10,000, and groups 100 at a time, each open with its count. A word search
-  ranks by relevance, or newest first above 20,000 matches, and says so.
+  ranks by relevance, or newest first above 20,000 matches, and says so. How many items match,
+  Group by and Columns are on the filter bar's line ("The filter bar" below).
 - **Planning.** A Gantt chart on the full site only (`components/plan`, M20): the tree as an
   outline with a bar per planned item on a time axis, the sprints as bands, blocking links as
   arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
@@ -1192,35 +1198,72 @@ activity page.
   screen is in the page; pressed again, it leaves the browser's find to the browser.
 - **Show drafts** on every view, on unless I turn it off (only "off" goes in the URL,
   `includeDrafts: false`): open drafts appear as ghosts (dashed links, faded card in its target
-  column, draft items with a "Draft" badge).
+  column, draft items with a "Draft" badge). It's the last row of the filter bar's Filter menu
+  ("The filter bar" below).
 
 ### The filter bar
 
-One component over every view (`components/filter-bar.tsx`): Tool, Project, Kind, Status,
-Assignee, Sprint and Tags as dropdowns, Show drafts, a view's own switches, the words from the
-command menu as a chip, and Clear filters. All of it is the query in the view's address.
+One component over every view (`components/filter-bar.tsx`), on one line while it fits (redone
+on 2026-12-12, asked for as "rethink the design and make it more compact while still easy to
+use": it was seven dropdowns that said how many were picked, not what, with every switch among
+them, and took up to four rows). All of it is the query in the view's address.
 
+- **Filter** (`components/filter-fields.tsx`): one button, and the F key, opens the fields: Tool,
+  Project, Kind, Status, Assignee, Sprint and Tags, each saying what's picked. A field opens its
+  choices to tick, which stay open for more; Backspace in the empty box goes back. Typing at the
+  fields finds a choice of any of them ("bug", a person's name, a tag) to tick right there.
+  Assignee has my name and Unassigned at the top; Sprint is grouped by state, Project by tool;
+  Tags are as M17 has them.
+- **A chip for each field that's filtering**, in the fields' order, with what's picked by name:
+  "Status To do, In progress +1", "Tags all of ux, cart". A click opens that field's choices; its
+  × takes the filter away. It stays while its choices are open, also with the last one unticked.
+- The words from the command menu are a chip too ("Words “checkout”").
+- **Show drafts** is the last row of the Filter menu, with its switch and how many drafts wait
+  (since 2026-12-12, asked for as "make 'show drafts' part of the filter"); typing "drafts" there
+  finds it. While drafts are hidden, a chip says "Drafts hidden", beside the query line too; its ×
+  shows them again.
+- **No Clear button** (removed on 2026-12-12, at my request): Escape in the query line clears
+  every filter, the words and the exceptions with them, and so does closing the line with
+  "Query". Show drafts stays as it is. With the line closed, each chip has its own ×.
+- **The view's own tools come after the filters, on the same line** (2026-12-12,
+  `components/view-tools.tsx`): the list's count, Group by and Columns; the board's name, Go to
+  the selected item, Lanes and Options; the chart's toolbar (M20); the graph's toolbar, which was
+  on the canvas. The bar holds the place and the view under it draws its tools there, first how
+  many items show, with room kept for it, so nothing moves when it changes. The tools are there
+  while the view loads and when it shows nothing, so the bar doesn't jump with each filter and
+  "Options" stays open from one switch to the next. They share the line while everything fits on
+  it; when it doesn't (many filters, the query line, a narrow window), they take a line of their
+  own under the filters, at the same edge: never more rows than before. To take less of the line,
+  Group by and Lanes carry their name inside the dropdown, as a chip does ("Group by None"), and a
+  view's switches that aren't for every day are under its "Options", each with a sentence that
+  says what it does (the board's Stack under parents, the chart's three).
 - **Also showing** (M21, `components/also-showing.tsx`): a chip with the count of the view's
   exceptions (`Query.also`). It opens a list of them with id and title ("SHOP-14 …", "Children of
   #140 …"), a × on each and "Remove all". The graph and the Planning view add exceptions; the
-  list and the board show the ones in the address. Exceptions stay when a filter changes, go with
-  Clear filters, and aren't remembered for the next view.
-- **The query line** (M22, `components/query-line.tsx`): a "Query" button at the bar's end opens
-  a line under it with the view's filters as text, to read and to type:
-  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. Enter (or
-  Show) shows the view for what's typed; Escape puts back what was there; a mistake shows under
-  the line, with the cursor where it is, and changes nothing. The line and the dropdowns are two
-  views of one query, so each follows the other: what a dropdown can show goes to its flat field,
-  the rest to `where`. Whether the line is open is remembered in the browser. A "?" beside it
-  says how to write one.
-- **The condition chip**: what the dropdowns can't show (`Query.where`) is a chip with its text
-  beside them; a click opens the line, its × takes the condition away.
+  list and the board show the ones in the address. Exceptions stay when a filter changes, go when
+  the filters are cleared, and aren't remembered for the next view.
+- **The query line** (M22, `components/query-line.tsx`): "Query", right after Filter, opens the
+  view's filters as one field of text in the chips' place, to read and to type:
+  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. The field
+  starts with "Query", which closes it, and ends with Show and "?" (since 2026-12-12, asked for as
+  "make the query button expand into a text field ... and put the 'show' and '?' button inside").
+  Enter (or Show) shows the view for what's typed. Escape clears every filter and leaves the field
+  open and empty; with nothing to clear it's the page's. Closing the field with "Query" clears
+  too, so no chips come back. A mistake changes nothing and leaves the cursor where it is: the "?"
+  turns into a red triangle with a question mark, which opens at once with what's wrong (the
+  field keeps the keyboard), and "How to write a query" under it; the triangle and the field's red
+  stay until the text changes. The line and the chips are two views of one query, one at a time:
+  a tick in the Filter menu changes the line. What a field can show goes to its flat field, the
+  rest to `where`. Whether the line is open is remembered in the browser. The "?" says how to
+  write one.
+- **The condition chip**: what the fields can't show (`Query.where`) is a chip with its text
+  among theirs; a click opens the line, its × takes the condition away.
 
 ### Agent sidebar
 
 On the right edge of every page (`components/agent-sidebar.tsx`), built like the details sidebar,
 while AI is on (Settings, under AI; `meta.ai`, `useAiOn`; what the api said last is kept in the
-window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until I turn it on with a chat model, nothing of the agent
+window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until a chat model is set (there's no switch: M28), nothing of the agent
 shows anywhere: no sidebar, no Ask
 the agent in the command menu, and no field's agent (the buttons at an item's fields and in the
 New item dialog, "A field's agent" below).
@@ -1607,9 +1650,10 @@ the work items on screen.
   setting, Copy setting ID, Copy as JSON and Show in settings.jsonc. A setting that takes a
   token or a key only names a secret, and its row is a frame marked "Kept in Secrets" that
   shows the secret as Secrets has it and takes the token. A search above the list finds a
-  setting by a word of its title, id or description and opens its row; Changed beside it shows
-  only what the file holds, and how many that is; Open settings.jsonc, at the top right, opens
-  the file. A line of the file that decides where a token is sent or what
+  setting by a word of its title, id or description and opens its row, and takes the width of
+  the page; Changed at its end shows only what the file holds, and how many that is. That row
+  stays at the top while the page scrolls under it. The file
+  itself is opened from the command menu (Open settings.jsonc), not from the page. A line of the file that decides where a token is sent or what
   a change of mine writes, changed outside the app, is listed at the top and isn't used until
   I say so there. Its Background jobs (section 12) list the jobs with Run now and their schedules; its
   About shows the version (the root `package.json`'s, which each release sets), the commit and
@@ -1676,7 +1720,7 @@ PGlite only, as the app ships (M27): no Postgres server, no Docker.
   that seal them are files in the data folder; `.env` holds no tool, token, model or key.
 - `pnpm sync:check`, `pnpm sync:verify`, `pnpm fixtures:record` and `pnpm eval:duplicates` open
   the same folder (`apps/desktop/src/cli/data-folder.ts`), so `pnpm dev` is stopped first.
-- For the agent, turn AI on under Settings, AI, and name a model server there, or run
+- For the agent, name a chat model under Settings, AI, or run
   `apps/agent/test/fake-llm.ts`, an OpenAI-compatible fake that returns scripted tool calls (used
   by e2e tests).
 - The tests run on PGlite in memory (`packages/db/src/test-support.ts`); Playwright starts an
@@ -1781,8 +1825,9 @@ Still open:
       answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
-- [ ] M28: settings in a `settings.jsonc` (below; issue #8), in `main` and released in v0.59.0
-      (2026-12-11; built on the branch `settings-json`, which is merged and gone): the
+- [x] M28: settings in a `settings.jsonc` (below; issue #8, which I had closed on 2026-12-12),
+      in `main` and released in v0.59.0 (2026-12-11; built on the branch `settings-json`, which
+      is merged and gone), with what I asked for after my look at it in v0.60.0 (2026-12-12): the
       list of settings, the file's schema and the store that reads, watches and writes it, and,
       since 2026-12-11, the file in use: sluis reads every setting from it, the window writes
       it, what depends on a setting follows a change while the app runs, a restricted line
@@ -1791,7 +1836,12 @@ Still open:
       every token and key has a name that a setting names as `${secret:name}`, a search
       over the list of settings, and every setting as a row made from that list, saved as
       it's changed. The page is one list to scroll with Secrets apart in its menu. Every box
-      below is ticked. Open: my look at it, and the built app tried with a real connection.
+      below is ticked. My look at it was on 2026-12-11 and 12, in the built app on my own
+      data with Azure DevOps connected, and what it brought is below: a tool that says what it
+      still needs, the search row, Open settings.jsonc as a command, a model server's key, a
+      filled-in new file, no switch for AI, and short rows. Not built from the issue: an editor
+      for the file in the app, a read-only view of the defaults (the filled-in new file shows
+      them), and `SYNC_DONE_DAYS` as a setting. Not tried in the built app: a real Jira connection.
 - [ ] M29: skills, and files for the agent (below), asked and planned 2026-12-11 on the branch
       `skills`; nothing built. Skills (`SKILL.md`) in a fixed folder the agent reads and
       writes, a working folder where it reaches what I gave it in an explorer on the settings
@@ -1800,15 +1850,18 @@ Still open:
       Azure DevOps" and rule 8 bounds the files, both since 2026-12-11. First box: whether
       the model uses a skill at all, measured against the real model.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
-      Built so far: the table and its store, and today's two buttons run from their memory,
-      with the request to the model held to what it was; measured on the chat model, what a
-      memory keeps in mind is followed; Settings has Memories, where a memory is changed by
-      hand, and a switch for all field agents under AI. A field of a work item whose memory I defined gets the agent's button,
-      which does that field's task, and beside it a chat balloon that starts a conversation
-      about its memory in the agent's sidebar: its task and what it should keep in mind. A
-      field without one shows a + under the pointer. Today's two buttons become the first
-      two memories, and it works when they behave as they do now. All memories are on a
-      Memories page in Settings, like Secrets. Kept in the database, so no hard rule changes.
+      A field of a work item whose memory I defined gets the agent's button, which does that
+      field's task, and beside it a chat balloon that starts a conversation about its memory
+      in the agent's sidebar: its task and what it should keep in mind. A field without one
+      shows a + under the pointer. Today's two buttons became the first two memories, and
+      behave as they did. All memories are on a Memories page in Settings, like Secrets.
+      Kept in the database, so no hard rule changes. Built, of its thirteen boxes, eleven:
+      the table and its store, the two writing buttons run from their memory, a memory
+      measured on the chat model, Settings › Memories, the chat agent's `remember` with my
+      click on Save, the conversation about a memory, the button at a field I choose or set
+      with Use, the buttons in the New item dialog and at a draft item, a question asked in
+      the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
+      tests with my look, and a memory for the chat, for me and for the duplicate judge.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -1924,7 +1977,7 @@ matches tags, grouping the list by tag, bulk tagging, a tags page, tags in the d
   the children's progress on Jira's) and the phone's item page and list rows. A chip in the
   details or the list shows the view with only its tag's items.
 - **The filter**: `labels`, `labelsMatch` and `unlabeled` in the query (section 6), on a GIN index
-  (`work_items_labels_idx`, migration 0019). The filter bar's Tags picker (`components/tag-filter.tsx`)
+  (`work_items_labels_idx`, migration 0019). The filter bar's Tags field (`components/filter-fields.tsx`)
   finds tags by typing, shows their counts and colors, has "No tags", and "any of them" or "all
   of them" for two or more; the phone's filter screen has the most used tags to tap (any of them).
   The agent's `search_work_items` takes the same fields.
@@ -2024,9 +2077,12 @@ four are built; the open boxes are things only I can try.
   criticalPath?; hideSprints?; allItems? }`, so the route (`/views/plan`), the remembered filters,
   the menu (a Planning icon after the list), the command menu and the agent's `show_view` get it
   from the one schema. Each switch is named for what isn't the first look, since a view's address
-  leaves out what's false. **The filter bar is the same component**; the chart's switches (Week,
-  Month, Quarter; Sprints; Critical path; Only planned items) sit in its `extra` slot
-  (`components/plan/plan-switches.tsx`).
+  leaves out what's false. **The filter bar is the same component**; the chart's switches are in
+  the chart's own toolbar (`components/plan/plan-switches.tsx`): Week, Month, Quarter beside
+  Today, and Sprints, Critical path and Only planned items under "Options", each with a sentence
+  that says what it does. (They sat in the filter bar until 2026-12-12, where they made it two
+  rows wide.) The toolbar itself is on the filter bar's line, with every view's own tools
+  (section 15, "The filter bar"), also while the chart loads and with nothing to chart.
 - [x] **Rows are the graph's tree as an outline** (`components/plan/plan-view.tsx`): read through
   the tree routes with `spans: true` and the graph's own loader (`use-tree-pages.ts`,
   `loaded-tree.ts`), so there's no second tree reader. Each tool's top level, each row opening its
@@ -2180,7 +2236,8 @@ when a filter changes and aren't remembered with the filters. What it does is in
   anyway." with Undo. The address is replaced, not added to, so Back doesn't stop on the view
   without it. An item that's gone from its tool still gets its own notice; at 100 exceptions a
   notice says to remove some in the filter bar (`use-exceptions.ts`).
-- [x] Exceptions are in the URL, stay when a filter changes, go with "Clear filters", and aren't
+- [x] Exceptions are in the URL, stay when a filter changes, go when the filters are cleared
+  (a "Clear filters" button until 2026-12-12, Escape in the query line since), and aren't
   remembered for a view opened without filters (`rememberedFilters`).
 - [x] The list and the board show the exceptions of the URL, with the same chip. Opening an item
   there doesn't add one: its details open beside the view as before.
@@ -2233,10 +2290,10 @@ project in (SHOP) and status in (todo, "in progress") and (assignee = me or tag 
 also SHOP-14, children of #1207
 ```
 
-It adds what the dropdowns can't say: `or` between fields, `not`, and brackets. The `also` part is
+It adds what the filter bar's fields can't say: `or` between fields, `not`, and brackets. The `also` part is
 M21's exceptions and this app's own; nothing in JQL or WIQL stands for it. It's not JQL or WIQL
 themselves: no functions, no custom fields, no `order by`, none of WIQL's link queries. Free SQL
-was weighed and dropped: the dropdowns couldn't read it back, drafts are overlaid in memory and
+was weighed and dropped: the filter bar's fields couldn't read it back, drafts are overlaid in memory and
 need the filter as a structure, and it could read every table. The query stays a structure
 (`Query`); the text is a way to read and write it. What it does is in sections 6 (`Query.where`)
 and 15 ("The filter bar").
@@ -2263,8 +2320,8 @@ and 15 ("The filter bar").
 **Part 2. The structure** (sections 6 and 7)
 
 - [x] `Query.where`: a tree of `and`, `or` and `not` over conditions on the same fields, at most 4
-  deep and 50 conditions. The flat fields stay what the dropdowns edit: typed text puts what a
-  dropdown can show into its flat field (also "no assignee", "no tags" and "all of these tags")
+  deep and 50 conditions. The flat fields stay what the filter bar's fields edit: typed text puts what a
+  field can show into its flat field (also "no assignee", "no tags" and "all of these tags")
   and the rest into `where`. The URL holds the structure, so every link that existed still works.
 - [x] `filtersOf`, `matchesQuery` and `isFiltered` read it: the three places every view's filters
   go through.
@@ -2276,9 +2333,11 @@ and 15 ("The filter bar").
 **Part 3. The line in the filter bar** (section 15)
 
 - [x] A "Query" button opens the line; Enter shows the view, Escape puts back what was there, an
-  error shows under the line and changes nothing; the line and the dropdowns follow each other
-  (`components/query-line.tsx`).
-- [x] What the dropdowns can't show is a chip with its text and a ×; a click opens the line.
+  error shows under the line and changes nothing; the line and the filter bar's fields follow
+  each other (`components/query-line.tsx`). Since 2026-12-12 the line shows in the chips' place,
+  not under them, as one field with Show and "?" inside; Escape clears the filters, and an error
+  is a warning on the "?" (section 15, "The filter bar").
+- [x] What the fields can't show is a chip with its text and a ×; a click opens the line.
 
 **Part 4. The agent** (section 14)
 
@@ -2438,6 +2497,8 @@ the chart or the ExternalSecrets. Hard rule 7 was reworded for it. Built that da
   chat and writing routes (`AI_OFF`); and the worker asks neither the embeddings model nor the
   judge, so duplicate detection, which keeps its own switch, compares words only. The MCP
   endpoint is left as it was: it asks no model of its own, and only a client I set up reaches it.
+  **The switch is gone since 2026-12-12** (M28, "No switch for AI"): AI is on while a chat
+  model is set.
 - [x] **A change is used without a restart.** Every change counts up a revision, and what a
   process built from the settings is built again when it moved (`fromSettings`): the worker's
   readers and model clients when a job starts (`apps/worker/src/live.ts`), the api's writers at
@@ -3303,7 +3364,7 @@ file, so only a choice made in the window ever writes the file; the day a token 
 with the token (it's the secret's: "a secret's own day" below); a restricted setting changed
 outside the app waits for a yes in the window; the shell's `updates.json` stays as it is for now. Built without my saying, and mine to change: a
 change saves by itself, one setting at a time, as VS Code's do, with no Save button per card;
-and there's no editor for the file in the app: Open settings.jsonc hands it to the computer's own.
+and there's no editor for the file in the app: Open settings.jsonc, a command in the command menu, hands it to the computer's own.
 
 - [x] **The list of settings** (`packages/core/src/settings-list.ts`, 2026-12-11): 47 settings
   (41, and the six that name a secret) in six of the page's sections, each with an id, a title, a description, its check, what has
@@ -3355,7 +3416,19 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
   file holds only what differs; every other line stays as I wrote it, comments and blank lines
   included (jsonc-parser's own insert and remove move a line's trailing comment, so those two
   are done here). It writes `settings.schema.json` beside the file, and a new file's first
-  line points at it. The agent's code may not import the package (`.dependency-cruiser.cjs`,
+  line points at it. **A new file is filled in** (2026-12-12, at my request: "can you also
+  provide a filled settings.jsonc file with default settings and comments?", "filled json
+  should only be provided when settings.jsonc doesnt exists yet or is resetted"): when
+  there's none yet, or none any more after a factory reset, the store starts it with every
+  setting in it, by section, each with its title, what it does, its choices, and its line as
+  a comment with its default or an example (`packages/core/src/settings-new-file.ts`;
+  `docs/settings.new.jsonc` is what it makes). The lines are comments, also those with a
+  default, so the file still sets only what I changed: a written default would count as
+  changed, stay when a later version's default differs, and stand in front of what sluis
+  finds in a tool. Setting one, in the app or by hand, takes the "//" off where the line is;
+  a reset puts it back as it waited (`file.ts`), so set and reset leave the file to the
+  letter as it was. A file that's there is never filled in: one that holds only what was
+  changed keeps losing a reset line whole. The agent's code may not import the package (`.dependency-cruiser.cjs`,
   `agent-no-settings-file`).
 - [x] **Secrets by name, and the settings that name them** (`packages/core/src/secrets.ts`,
   2026-12-11). A name is letters, digits, dots, dashes and underscores, at most 64. A reference
@@ -3459,8 +3532,8 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
   mapping, AI, Background jobs) and the secrets those lines name out of the database
   (`secretsResetBy`); a factory reset takes `settings.jsonc` and its schema with the rest.
 - [x] **The page** (2026-12-11; `apps/web/src/components/setting-row.tsx`, `setting.tsx`,
-  `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does,
-  its id as the file has it, **Changed** while its value is from the file, and **Reset** then
+  `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does
+  (short since 2026-12-12: "Short rows", below), **Changed** while its value is from the file, and **Reset** then
   (which says what it goes back to: the default, or what sluis found). A row saves by itself:
   a switch or a choice at once, a text field when I leave it or press Enter (Escape puts back
   what was there; emptied, its line is taken out). Under it: why the last change was refused,
@@ -3475,8 +3548,20 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     (`ai-controls.tsx`).
   - Above the sections: the search, whose results for a setting open its row
     (`?section=…&setting=<id>`: it comes into view, marked for a moment; the command menu's
-    results too); **Changed**, which shows every setting with a line in the file, by section;
-    and **Open settings.jsonc** in the desktop app, the file's path elsewhere.
+    results too), as wide as the page; and at its end **Changed**, which shows every setting
+    with a line in the file, by section. Where sluis can't open a file, the file's path is
+    under them. **The row stays at the top while the page scrolls** (2026-12-12, at my request:
+    "the searchbar and changed button in the settingspage should be visable when you scroll
+    down"): the list goes under it and fades out there; the menu beside the list stays under
+    it; a place the menu brings into view comes to rest under it, and what's in view is counted
+    from there (`topEdge` in `settings-page.tsx`); and what a search or Changed finds shows
+    from its start, however far down the list was.
+  - **Open settings.jsonc is a command, not a button** (2026-12-12, at my request: "open
+    settings.jsonc should be an action searchable in the action bar. remove it from the
+    settings screen"): in the command menu (`command-menu.tsx`), under Settings, found by
+    "json", "file", "open" or its name, and only in the desktop app, which can open a file. A
+    failure is a message that stays until it's closed. A row's gear still opens the file at
+    its setting's line.
   - Two notices above the section when they apply: the lines that wait for my yes, each with
     what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
     what's wrong in the file, with the line.
@@ -3554,13 +3639,66 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     to it in Secrets. A token typed there is saved in Secrets ("Save in Secrets") and nowhere
     else, and the frame says under the field that it's kept encrypted, never shown again and
     never written in settings.jsonc. So a connection is still set up in one place, and nothing
-    about the row suggests the token is a setting's value.
+    about the row suggests the token is a setting's value. **A token saved for a tool that
+    isn't connected says so** (2026-12-12, after "I entered devops tokens but it doesnt work":
+    the organization and the project weren't set, and the page said only "Not connected"):
+    under the token, "Saved, but not in use yet", with what the tool still needs
+    (`connectionNeeds` in `packages/core/src/settings-values.ts`), and the tool's part says
+    the same in place of "Nothing is read from it."
   - **The Secrets section is a table** (`components/secret-settings.tsx`), not rows like the
     settings': name, opened for, saved when, runs out (a calendar at a click), used by (each a
     way back to the setting's row), Replace and Remove, with what's being typed or asked under
     the secret's own row. New secret, beside the title, opens the form in a dialog. At the top
     is what keeps secrets apart. The table's last column stays in sight when the window is
     narrower than the table.
+- [x] **No switch for AI** (asked 2026-12-12: "can you remove the ai enabled toggle? If a chat
+  model is correctly configured it should enable otherwise it should not"). The setting
+  `ai.enabled` is gone: AI is on while the chat model has its address and its name (`aiOn` in
+  `packages/core/src/settings.ts`), and off without them. "Correctly configured" is read as
+  set, not as answering: a server that sleeps or is restarted doesn't make the agent come and
+  go. Nothing is refused any more because two settings don't go together (`settingsTogether`
+  and "AI needs a chat model" are gone): the address and the name are saved and taken away
+  one at a time. On the page the chat model's heading has the badge **AI is on** or **AI is
+  off**, and says what turns it on.
+  - **Each model is used once it's set** (mine to decide, and decided so): the switch also
+    kept the embeddings model from being asked, and without it that would hang on the chat
+    model, which has nothing to do with comparing meanings. So an embeddings model alone makes
+    a scan compare meanings, with nobody to judge; duplicate detection keeps its own switch.
+  - **The line the switch left in a file** (`GONE_SETTINGS` in `settings-list.ts`): sluis
+    wrote `"ai.enabled": true` itself, so it isn't called a mistake. It's passed over, and the
+    store takes it out with the next change made in the window; reading alone never writes.
+    One that says `false` no longer keeps AI off, which could have a model asked that wasn't
+    before, so that one is said where the file's problems are, and stays until I take it out.
+- [x] **Short rows** (asked 2026-12-12: "make the right side of the settingspage ui a bit more
+  compact? its a bit too verbose. Except where it really matters (for example the duplicate
+  detection)"). A row shows the first sentence of what its setting does, small, with the rest
+  behind **More** (`briefOf` in `lib/setting-rows.ts`; all of it stays the control's
+  description for a screen reader). Its id is no longer shown: the gear copies it and the
+  search finds it. A short control (a switch, a time, a pick from a list) sits beside the
+  title, and "Saved." beside the gear. The sections' opening lines are a sentence or two, and
+  no longer each say that nothing changes in Jira or Azure DevOps. The note on which model
+  server to use is folded away once there's a chat model. **What stays whole** (`WHOLE` in
+  `setting.tsx`): duplicate detection's rows with its three steps, the write tokens' (without
+  one the app only reads) and the time zone's.
+- [x] **The embeddings model says when it fails** (2026-12-12, v0.60.1; after "yes can you
+  fix it?", when duplicate detection was on with an embeddings model set and made nothing).
+  My server lists its embeddings model under two names and makes embeddings under one; the
+  other answers 501, so every run of the embeddings job failed, and the only sign was a line
+  under Background jobs. Three things, so that it's seen where the model is set and within
+  seconds:
+  - **A change is tried at once** (`followSettings`): while duplicate detection is on, a
+    change of the embeddings model's address, name or key (the setting, or the secret it
+    names), or duplicate detection turned on, runs the embeddings job. Until then it ran after
+    the next sync that changed something, or at the next start. It skips what's unchanged.
+  - **The page says how it went** (`embeddingsState`, `EmbeddingsDoing`): under the embeddings
+    model's heading, "Making the embeddings now…" while a run goes or waits, and when the last
+    one failed, why, in the job's own words, with **Try again**; the first of the three steps
+    says "By words only for now". Nothing while all is well, duplicate detection is off, or no
+    model is named.
+  - **A failed run is in the log** (`apps/worker/src/recorded.ts`): "embeddings.update failed:"
+    and why, for every job. Before, backend.log had no line for it at all.
+  Not built: asking the server which of its models make embeddings before one is picked.
+  llama.cpp's list doesn't say, and a try of each model would load each.
 
 ### M29. Skills, and files for the agent
 Asked on 2026-12-11, on the branch `skills`: "do research how sluis can support skills", then,

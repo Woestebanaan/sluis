@@ -5,7 +5,8 @@
  * notifications; the desktop app's shell shows them, PLAN.md M27 step 8). After
  * each sync it tells the api, which tells open browsers. Every job run is a span and a
  * measurement (telemetry.ts), and the log is OpenTelemetry's (docs/notes/observability.md).
- * Each run is also recorded with what it did, for the settings page (job_runs), and the
+ * Each run is also recorded with what it did, for the settings page (job_runs; recorded.ts,
+ * which writes a failed run in the log too), and the
  * scheduled jobs run when the settings say, in this machine's time zone (packages/db/src/jobs.ts).
  *
  * Which tools it reads and which models it uses come from the settings page (live.ts, PLAN.md
@@ -19,7 +20,6 @@ import type { ToolReader } from "@planner/connectors";
 import { JOB_QUEUES as QUEUES, jobSchedulesOf, myIdsOf, SETTINGS_AI, tokenDatesOf } from "@planner/core";
 import {
   dropFinishedCandidates,
-  finishJobRun,
   interruptJobRuns,
   notifyEvent,
   listSecrets,
@@ -27,7 +27,6 @@ import {
   rebuildTags,
   safeErrorText,
   scheduleJobs,
-  startJobRun,
   type Db,
   type SettingsKeys,
 } from "@planner/db";
@@ -38,6 +37,7 @@ import { scanItem, ScanItemError, ScanJudgeError } from "./duplicates";
 import { updateEmbeddings } from "./embeddings";
 import { liveModels, liveReaders, lookForMapping, type WorkerSettings } from "./live";
 import { embeddingsCall } from "./models";
+import { recordedRun, type RunNote } from "./recorded";
 import { detectMe, failureMessage, rebuildPlacements, reconcileDrafts, syncFull, syncLine, syncPoll, type JobDeps, type SyncSummary } from "./jobs";
 import { chatJudge } from "./judge";
 import { dailyCheck, notifyRunSchema, ONCE_A_DAY, showNotification, SyncTrouble, type NotificationShower } from "./notify";
@@ -51,11 +51,6 @@ const SCAN_POLLING_SECONDS = 0.5;
 const FULL_SYNC_LIMIT_SECONDS = 4 * 60 * 60;
 
 const itemJobSchema = z.object({ itemId: z.string().min(1) });
-
-/** What a run did, in a few words, for the settings page. A job's handler fills it in as it goes. */
-interface RunNote {
-  summary?: string;
-}
 
 
 function logSummary(job: string, summary: SyncSummary): void {
@@ -135,28 +130,9 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
   });
   if (interrupted > 0) log.info(`${interrupted} job runs ended with the worker before this one.`);
 
-  /** A run recorded for the settings page. Recording it never fails the job: the job is what matters. */
-  const recorded = async <R>(queue: string, run: (note: RunNote) => Promise<R>): Promise<R> => {
-    const id = await startJobRun(db, queue, new Date()).catch((error: unknown) => {
-      warnFailed(`Couldn't record a run of ${queue}`)(error);
-      return undefined;
-    });
-    const note: RunNote = {};
-    const finish = (end: { outcome: "succeeded" | "failed"; problem?: string }) =>
-      id ? finishJobRun(db, id, { ...end, summary: note.summary, now: new Date() }).catch(warnFailed(`Couldn't record how a run of ${queue} ended`)) : Promise.resolve();
-    try {
-      const result = await run(note);
-      await finish({ outcome: "succeeded" });
-      return result;
-    } catch (error) {
-      await finish({ outcome: "failed", problem: safeErrorText(error) });
-      throw error;
-    }
-  };
-
   // Every job run in a span of its own, measured and recorded, named by its queue.
   const work = <T, R = void>(queue: string, handler: (jobs: { data?: T }[], note: RunNote) => Promise<R>, options: { pollingIntervalSeconds?: number } = {}) =>
-    boss.work<T>(queue, options, (jobs) => observe.job(queue, () => recorded(queue, (note) => handler(jobs, note))));
+    boss.work<T>(queue, options, (jobs) => observe.job(queue, () => recordedRun(db, queue, (note) => handler(jobs, note))));
   boss.on("error", warnFailed("Job queue error"));
   await boss.start();
 

@@ -203,14 +203,16 @@ the app shows a banner "Nothing is connected yet".
 list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
 down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
 isn't a setting, each on a page of its own: **Secrets**, **About** (with updates: Check for updates, and Look for new
-versions) and **Reset**. Above the list, the search field finds a setting by a word, **Changed** shows only the
-settings you changed, and **Open settings.jsonc**, at the top right, opens the file itself.
+versions) and **Reset**. Above the list, the search field finds a setting by a word, and **Changed**, at its end,
+shows only the settings you changed; both stay at the top while you scroll. To open the file itself, press ⌘K (Ctrl+K) and type **Open settings.jsonc**.
 
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
 **Reset setting**, which puts it back to its default, **Copy setting ID**, **Copy as JSON** and **Show in
-settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting, and only
-what differs from the defaults is there. No token is ever in that file.
+settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting. A file
+sluis makes lists every setting with what it does and its default, each as a comment (`//`) until you set it:
+[docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
+No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
 
 **Connections**, which is first, has one part per tool. Using only one of the two tools? Leave the other one's
 part as it is.
@@ -233,7 +235,7 @@ Setting a connection starts the tool's first read by itself, and changes nothing
 needs a restart: the background jobs use the connection from their next run.
 
 You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
-beside it names every setting for the editor. One thing differs from changing it in the app: a line that decides where
+beside it names every setting for the editor. To set one there, take the `//` off its line and change its value. One thing differs from changing it in the app: a line that decides where
 a token is sent, what a change of yours writes, or what the agent may save without asking (a tool's address, its
 projects, which secret is a token, the mapping, a model's address, whether the agent asks before it saves a field's
 memory) isn't used until you say yes to it in Settings, which lists such lines at the top with
@@ -478,9 +480,10 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    field says why and you type the name. A server that asks for a key (such as a `llama-server` started with
    `--api-key`) gets it under **Secrets**: select **Add** beside `chat.key`. **Agent effort** is one of the levels
    the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
-   It stays on Low unless you've measured better. Then turn **Use AI** on: it's off until you do, while it's off
-   the app shows no agent at all, and it can't be turned on without a chat model. Each row saves by itself. No
-   restart: the agent asks which chat model before each answer, and its sidebar appears on the right of every page.
+   It stays on Low unless you've measured better. There's no switch for AI: it's on once the chat model has its
+   address and its name, which **Chat model** says beside its heading (**AI is on**), and off without them, when
+   the app shows no agent at all. Each row saves by itself. No restart: the agent asks which chat model before each
+   answer, and its sidebar appears on the right of every page.
 3. **Give a field an agent.** A field of a work item can have an agent of its own: a button at the field that
    writes it or suggests a value for it. Each has a memory, which is its task and what you told it to keep in mind.
    The title and the description come with one; the other ten (Type, Status, Assignee, Priority, Sprint, Labels,
@@ -549,8 +552,8 @@ closest after about a second, and the AI judge gives them a verdict a few second
 searches in the background, and nothing changes in the tools until you decide.
 
 They're off by default, because comparing by meaning needs an embeddings model. On the Settings page, in **AI**,
-with AI on, turn **Duplicate detection** on and fill in the embeddings model (with AI off, duplicate detection
-compares words only): its **address**, its **name**, and its key under **Secrets** (`embeddings.key`) when the
+turn **Duplicate detection** on and fill in the embeddings model (without one, duplicate detection
+compares words only; without a chat model, nobody judges what it finds): its **address**, its **name**, and its key under **Secrets** (`embeddings.key`) when the
 server asks for one. A `llama-server` that has several models answers for an embeddings model too, at the chat model's
 address; or run a second one with `--embedding --pooling last`. Type the address and pick the model from the list.
 The model has to make 1,024-wide vectors, as Qwen3-Embedding 0.6B does. Without an embeddings model a scan compares
@@ -914,8 +917,8 @@ signed in (`gh auth login`) with the right to write the repository's releases.
 | The board says items aren't on a board | No boards switched on yet. **Settings**, **Mapping** lists them under **Boards to read**. Saving reads everything again |
 | Nothing syncs, and the app says "Nothing is connected yet" | No connection is saved. Open Settings and connect a tool: step 5c |
 | A token "was sealed with another key" | `settings.key` or `write.key` in the data folder changed or was lost. Nothing else is lost: paste the token again on the Settings page. To keep the old ones, put the old file back with sluis stopped |
-| There's no agent: no sidebar, no Ask the agent | AI is off, which it is until you turn it on: Settings, AI, with a chat model (step 12) |
-| The agent says "AI is off" | AI was turned off on the Settings page meanwhile. Turn it on there, in AI (step 12) |
+| There's no agent: no sidebar, no Ask the agent | AI is off, which it is until a chat model is set, its address and its name: Settings, AI (step 12) |
+| The agent says "AI is off" | The chat model was taken out on the Settings page meanwhile. Set it again there, in AI (step 12) |
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
 | `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |

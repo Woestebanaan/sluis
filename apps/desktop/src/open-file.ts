@@ -1,6 +1,7 @@
 /**
  * Opens a file of the data folder in whatever this computer opens such a file with (PLAN.md
- * milestone 28, the settings page's "Open settings.jsonc"): the system's own way to open a file,
+ * milestone 28: the command menu's "Open settings.jsonc", and a setting's "Show in
+ * settings.jsonc" on the Settings page): the system's own way to open a file,
  * handed the one path and nothing else. Only the public port's settings route calls it, for the
  * file the settings store names, so nothing a request sends decides what is opened.
  *

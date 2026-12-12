@@ -29,8 +29,8 @@ export function SettingsPart({
   children: ReactNode;
 }) {
   return (
-    <section id={partAnchor(section, part)} {...{ [ANCHOR]: "" }} aria-label={name ?? title} className="flex flex-col gap-5">
-      <header className="flex flex-col gap-1 border-b pb-2">
+    <section id={partAnchor(section, part)} {...{ [ANCHOR]: "" }} aria-label={name ?? title} className="flex flex-col gap-4">
+      <header className="flex flex-col gap-0.5 border-b pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold">{title}</h3>
           {badge}

@@ -2,7 +2,7 @@
  * The worker's jobs in the words the settings page and the activity use (PLAN.md section 12):
  * each one's name, what it does and when it runs. The icons are in components/job-icon.tsx.
  */
-import type { JobKey, JobSchedules, VersionJob } from "@planner/core";
+import type { JobKey, JobSchedules, JobStatus, VersionJob } from "@planner/core";
 
 export interface JobWords {
   name: string;
@@ -24,11 +24,25 @@ export const JOB_WORDS: Record<JobKey, JobWords> = {
   notify: { name: "Notifications", does: "Shows what sluis tells you as your system's own notification, if Settings, Notifications has its kind on." },
 };
 
+/**
+ * How the embeddings are doing, for where their model is set (Settings, AI): being made now, or
+ * why the last run failed. Quiet while duplicate detection is off or no model is named: the job
+ * has nothing to make then, and what an earlier run said was about other settings.
+ */
+export type EmbeddingsState = { state: "quiet" } | { state: "working" } | { state: "failed"; problem: string };
+
+export function embeddingsState(job: Pick<JobStatus, "running" | "queued" | "last"> | undefined, uses: { on: boolean; model: string }): EmbeddingsState {
+  if (!job || !uses.on || !uses.model) return { state: "quiet" };
+  if (job.running || job.queued > 0) return { state: "working" };
+  if (job.last?.outcome === "failed") return { state: "failed", problem: job.last.problem ?? "sluis's log says why." };
+  return { state: "quiet" };
+}
+
 /** When a job runs that isn't on a clock. */
 export const JOB_TRIGGERS: Partial<Record<JobKey, string>> = {
   placements: "After a sync that changed something.",
   reconcile: "After the board places.",
-  embeddings: "After the board places, and when the worker starts.",
+  embeddings: "After the board places, when sluis starts, and when you change the embeddings model.",
   scanItem: "When you click Scan for duplicates on an item, or the agent asks.",
   notify: "When a sync spots something for you, after an agent's answer you didn't see, after the daily check, and when you send a test.",
 };
