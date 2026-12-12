@@ -14,19 +14,27 @@
  *
  * Duplicate detection has its embeddings model under three steps that say how a scan goes and
  * who does each: the embeddings model, the chat model, and me. The judge's effort is there
- * too, since it's a setting of the scan; its levels are the chat model's.
+ * too, since it's a setting of the scan; its levels are the chat model's. Under the embeddings
+ * model's heading is how its embeddings are doing (lib/jobs.ts, embeddingsState): being made
+ * now, or why the last run failed, with Try again. A model a server lists but won't make
+ * embeddings with failed unseen until 2026-12-12; the job runs when the model changes, so this
+ * says so within seconds.
  *
  * No key is here: a model's key is a secret, saved under Secrets, and its row names which.
  */
 import type { SettingsValues } from "@planner/core";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, ChevronRight, RotateCw } from "lucide-react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useSettings } from "@/lib/queries";
+import { embeddingsState, type EmbeddingsState } from "@/lib/jobs";
+import { queryKeys, useJobs, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { cn } from "@/lib/utils";
 
@@ -34,13 +42,13 @@ import { cn } from "@/lib/utils";
  * How a scan goes, in three steps, and who does each: the embeddings model, the chat model, and
  * me. A step whose model isn't named says what happens without it (PLAN.md section 13).
  */
-function ScanSteps({ embeddings, chat }: { embeddings: string; chat: string }) {
+function ScanSteps({ embeddings, chat, failed }: { embeddings: string; chat: string; failed: boolean }) {
   const steps = [
     {
       title: "Finds the closest",
       text: "Compares the item with every open item, and keeps the ten most alike.",
-      by: embeddings ? `By meaning and by words: ${embeddings}` : "By words only: no embeddings model yet",
-      missing: !embeddings,
+      by: !embeddings ? "By words only: no embeddings model yet" : failed ? "By words only for now: the embeddings couldn't be made" : `By meaning and by words: ${embeddings}`,
+      missing: !embeddings || failed,
     },
     {
       title: "Judges each one",
@@ -108,17 +116,50 @@ function Suggestion({ open }: { open: boolean }) {
   );
 }
 
+/**
+ * How the embeddings are doing, under the embeddings model's heading: nothing while all is
+ * well, a line while they're made, and why the last run failed, with a way to try again (after
+ * the server was started otherwise, say, which changes no setting here).
+ */
+function EmbeddingsDoing({ doing }: { doing: EmbeddingsState }) {
+  const client = useQueryClient();
+  const again = useMutation({ mutationFn: () => api.runJob("embeddings"), onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.jobs }) });
+  if (doing.state === "quiet") return null;
+  if (doing.state === "working") {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Making the embeddings now…
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+      <p className="min-w-48 flex-1">The embeddings couldn't be made, so scans compare words only. {doing.problem}</p>
+      <Button type="button" size="sm" variant="outline" className="shrink-0 text-foreground" disabled={again.isPending} onClick={() => again.mutate()}>
+        <RotateCw />
+        Try again
+      </Button>
+      {again.isError && <p className="basis-full text-xs">{errorMessage(again.error)}</p>}
+    </div>
+  );
+}
+
 /** A model's name, once its server's address is set too: a model is there with both. */
 const named = (values: SettingsValues, model: "chat" | "embeddings"): string => (values[`ai.${model}.address`] ? (values[`ai.${model}.model`] ?? "") : "");
 
 export function AiSettings() {
   const settings = useSettings();
+  const jobs = useJobs();
   if (!settings.data) {
     if (settings.isError) return <Problem text={errorMessage(settings.error, "Couldn't read the AI settings.")} />;
     return <Skeleton className="h-72" aria-label="Loading the AI settings" />;
   }
   const values = valuesOf(settings.data);
   const [chat, embeddings] = [named(values, "chat"), named(values, "embeddings")];
+  const doing = embeddingsState(
+    jobs.data?.jobs.find((job) => job.key === "embeddings"),
+    { on: values["duplicates.enabled"], model: embeddings },
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -138,12 +179,13 @@ export function AiSettings() {
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">
         <Setting id="duplicates.enabled" />
-        <ScanSteps embeddings={embeddings} chat={chat} />
+        <ScanSteps embeddings={embeddings} chat={chat} failed={doing.state === "failed"} />
         <section aria-label="Embeddings model" className="flex flex-col gap-5">
           <header className="flex flex-col gap-1">
             <h4 className="text-sm font-medium">Embeddings model</h4>
             <p className="text-sm text-muted-foreground">{embeddings ? "Compares items by meaning, for the first step." : "None yet, so the first step compares words only."}</p>
           </header>
+          <EmbeddingsDoing doing={doing} />
           <Setting id="ai.embeddings.address" />
           <Setting id="ai.embeddings.key" />
           <Setting id="ai.embeddings.model" />

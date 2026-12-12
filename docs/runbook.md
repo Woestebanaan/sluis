@@ -50,7 +50,7 @@ Settings page. Nothing restarts.
      next poll without a failure;
    - a write token: the banner is gone, and a small edit from the app reaches the tool;
    - the chat model's key: the chat answers a question;
-   - the embeddings model's key: **Background jobs** shows the embeddings job without a failure
+   - the embeddings model's key: **AI** shows no failure under **Embeddings model**, and **Background jobs** shows the embeddings job without one
      after the next sync.
 4. Revoke the old token in Jira or Azure DevOps.
 

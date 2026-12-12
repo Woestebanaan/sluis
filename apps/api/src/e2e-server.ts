@@ -231,6 +231,8 @@ const JOB_START_MS = 300;
 /** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
+/** The embeddings model's name whose run of the embeddings job fails here, for the browser tests. */
+const NOT_FOR_EMBEDDINGS = "listed-but-not-for-embeddings";
 let schedulesTaken = 0;
 /** While the settings are put back for a test: what follows that starts no job and counts no schedule. */
 let preparing = false;
@@ -244,7 +246,13 @@ const jobs: JobControl = {
       void (async () => {
         const id = await startJobRun(db, JOB_QUEUES[key], new Date());
         setTimeout(() => {
-          void finishJobRun(db, id, { outcome: "succeeded", summary: key === "poll" || key === "full" ? "Read 3, changed 0." : "Done.", now: new Date() }).then(() => {
+          // A model its server lists but makes no embeddings with: the run fails as the worker's does, in its words.
+          const embeddingsModel = store.state().values["ai.embeddings.model"];
+          const end =
+            key === "embeddings" && embeddingsModel === NOT_FOR_EMBEDDINGS
+              ? { outcome: "failed" as const, problem: `The embeddings server at ${store.state().values["ai.embeddings.address"] ?? "its address"} doesn't make embeddings with ${embeddingsModel}. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.` }
+              : { outcome: "succeeded" as const, summary: key === "poll" || key === "full" ? "Read 3, changed 0." : "Done." };
+          void finishJobRun(db, id, { ...end, now: new Date() }).then(() => {
             if (key === "poll" || key === "full") events.publish({ type: "sync.finished", changed: false });
           });
         }, JOB_RUN_MS);

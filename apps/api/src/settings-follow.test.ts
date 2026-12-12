@@ -148,14 +148,48 @@ describe("a change of the settings", () => {
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
   });
 
-  it("to AI, or to what nothing is built from, builds and reads nothing here, and the windows still hear", async () => {
+  it("to the chat model, or to what nothing is built from, builds and reads nothing here, and the windows still hear", async () => {
     await follow();
-    await store.change({ set: { "duplicates.enabled": true, "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b" } });
+    await store.change({ set: { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b", "ai.chat.effort": "high", "duplicates.judgeEffort": "high" } });
     await store.change({ set: { "planning.days": "working", "notifications.sync": false } });
     await settled();
     expect(asked).toEqual([]);
     expect(scheduled).toEqual([]);
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }, { type: "settings.changed" }]);
+  });
+
+  it("to the embeddings model is tried at once while duplicate detection is on: the embeddings job runs, and says whether the server makes them", async () => {
+    await follow();
+    // Off, which it is at first: nothing would be made, so nothing runs.
+    await store.change({ set: { "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "listed-but-not-for-embeddings" } });
+    await settled();
+    expect(asked).toEqual([]);
+    // Turned on, it runs; and again for another name, another address, or the name of another secret as its key.
+    await store.change({ set: { "duplicates.enabled": true } });
+    await settled();
+    expect(asked).toEqual(["run embeddings"]);
+    await store.change({ set: { "ai.embeddings.model": "qwen3-embedding-0.6b" } });
+    await store.change({ set: { "ai.embeddings.address": "http://localhost:8082/v1" } });
+    await store.change({ set: { "ai.embeddings.key": "${secret:chat.key}" } });
+    await settled();
+    expect(asked).toEqual(["run embeddings", "run embeddings", "run embeddings", "run embeddings"]);
+    // What isn't about the embeddings starts no run, and turning duplicate detection off doesn't either.
+    asked = [];
+    await store.change({ set: { "ai.chat.effort": "high", "duplicates.judgeEffort": "medium" } });
+    await store.change({ set: { "duplicates.enabled": false } });
+    await settled();
+    expect(asked).toEqual([]);
+  });
+
+  it("to the embeddings model made in the file follows after my yes to its address, as one made in the window", async () => {
+    await follow();
+    await store.change({ set: { "duplicates.enabled": true } });
+    await settled();
+    asked = [];
+    // Its name isn't restricted: written in an editor, it counts at once and is tried at once.
+    await writeOutside({ "duplicates.enabled": true, "ai.embeddings.model": "qwen3-embedding-0.6b" });
+    await settled();
+    expect(asked).toEqual(["run embeddings"]);
   });
 
   it("made in the file itself follows as one made in the window does", async () => {
@@ -306,12 +340,22 @@ describe("a secret that changed", () => {
     const { changed } = await follow();
     await changed(["connections"]);
     expect(asked).toEqual(["writers", "run poll"]);
-    // A model's key: its clients are built again where they're used, not here.
+    // A model's key: its clients are built again where they're used, not here, and nothing runs while duplicate detection is off.
     asked = [];
     await changed(["ai"]);
     expect(asked).toEqual([]);
     await changed(["connections", "ai"]);
     expect(asked).toEqual(["writers", "run poll"]);
+    // On, a key that was saved or replaced is tried at once: the embeddings job runs with it.
+    asked = [];
+    await store.change({ set: { "duplicates.enabled": true } });
+    await settled();
+    // That change of a setting is one the windows heard of; the secret's isn't.
+    await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
+    events = [];
+    asked = [];
+    await changed(["ai"]);
+    expect(asked).toEqual(["run embeddings"]);
     // The secrets' route tells the windows itself.
     await settled();
     expect(events).toEqual([]);

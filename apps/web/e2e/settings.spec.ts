@@ -1300,6 +1300,39 @@ test.describe("AI on the Settings page", () => {
     await expect(job).not.toContainText("Duplicate detection is off.");
   });
 
+  test("say under the embeddings model when its server won't make embeddings with it, and no longer once it does", async ({ page }) => {
+    await page.goto("/settings?section=ai");
+    const steps = ai(page).getByRole("list", { name: "How a scan works" }).getByRole("listitem");
+    const making = embeddings(page).getByRole("status").filter({ hasText: "Making the embeddings now" });
+    const failed = embeddings(page).getByRole("alert").filter({ hasText: "The embeddings couldn't be made" });
+    await expect(failed).toHaveCount(0);
+
+    // A model the server has but doesn't make embeddings with: nothing answers at this address, so its name is typed.
+    const address = control(page, "Embeddings model: address");
+    await address.fill("http://127.0.0.1:9/v1");
+    await address.press("Enter");
+    const name = embeddings(page).getByRole("textbox", { name: "Embeddings model: name", exact: true });
+    await name.fill("listed-but-not-for-embeddings");
+    await name.press("Enter");
+    // The change is tried at once, with nothing to click: first it says they're being made, then why they couldn't be.
+    await expect(making).toBeVisible({ timeout: 10_000 });
+    await expect(failed).toContainText("so scans compare words only.", { timeout: 15_000 });
+    await expect(failed).toContainText("doesn't make embeddings with listed-but-not-for-embeddings. llama.cpp makes them only with a model it starts with --embeddings");
+    await expect(steps.nth(0)).toContainText("By words only for now: the embeddings couldn't be made");
+
+    // Try again runs it again: to the same end, while nothing changed.
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(making).toBeVisible({ timeout: 10_000 });
+    await expect(failed).toBeVisible({ timeout: 15_000 });
+
+    // Another name is tried at once too, and what the last try said is gone once this one worked.
+    await name.fill("qwen3-embedding-0.6b");
+    await name.press("Enter");
+    await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b", { timeout: 15_000 });
+    await expect(failed).toHaveCount(0);
+    await expect(making).toHaveCount(0);
+  });
+
   test("is on while a chat model is set and off without one: there's no switch for it", async ({ page, request }) => {
     // A new installation: no model, so AI is off and the app has no agent.
     expect((await request.patch(`${API}/api/settings`, { data: { reset: ["ai.chat.address", "ai.chat.model"] } })).ok()).toBe(true);

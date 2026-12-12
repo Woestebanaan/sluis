@@ -3447,6 +3447,25 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   server to use is folded away once there's a chat model. **What stays whole** (`WHOLE` in
   `setting.tsx`): duplicate detection's rows with its three steps, the write tokens' (without
   one the app only reads) and the time zone's.
+- [x] **The embeddings model says when it fails** (2026-12-12, v0.60.1; after "yes can you
+  fix it?", when duplicate detection was on with an embeddings model set and made nothing).
+  My server lists its embeddings model under two names and makes embeddings under one; the
+  other answers 501, so every run of the embeddings job failed, and the only sign was a line
+  under Background jobs. Three things, so that it's seen where the model is set and within
+  seconds:
+  - **A change is tried at once** (`followSettings`): while duplicate detection is on, a
+    change of the embeddings model's address, name or key (the setting, or the secret it
+    names), or duplicate detection turned on, runs the embeddings job. Until then it ran after
+    the next sync that changed something, or at the next start. It skips what's unchanged.
+  - **The page says how it went** (`embeddingsState`, `EmbeddingsDoing`): under the embeddings
+    model's heading, "Making the embeddings now…" while a run goes or waits, and when the last
+    one failed, why, in the job's own words, with **Try again**; the first of the three steps
+    says "By words only for now". Nothing while all is well, duplicate detection is off, or no
+    model is named.
+  - **A failed run is in the log** (`apps/worker/src/recorded.ts`): "embeddings.update failed:"
+    and why, for every job. Before, backend.log had no line for it at all.
+  Not built: asking the server which of its models make embeddings before one is picked.
+  llama.cpp's list doesn't say, and a try of each model would load each.
 
 ## 20. Questions to ask me along the way
 

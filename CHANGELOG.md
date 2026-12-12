@@ -10,6 +10,12 @@ shown beside it.
 
 ## Unreleased
 
+- **The embeddings model says when it doesn't work.** A model server can list a model it won't
+  make embeddings with, and until now duplicate detection then compared words only without a
+  word about it, except under Background jobs. Now a change of the embeddings model is tried
+  at once, and Settings, AI says under the model why it failed, with Try again.
+- **A background job that fails is in sluis's log**, with the reason.
+
 ## 0.60.0 — 2026-12-12
 
 - **No more "Use AI" switch.** AI is on as soon as the chat model has its address and its
