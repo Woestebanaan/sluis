@@ -3663,6 +3663,10 @@ shows Improve and its pencil today:
   agent"): at a field the agent's icon is 14 pixels where the other small icons, as the
   pencil, are 12, with or without the +; the balloon is 11, close beside it, so it's as
   tall as the agent's head and the two read as a pair.
+- **Their line** ("the line thickness of the icons is not similar the balloon looks
+  thinner"): lucide draws a line of 2 in a box of 24, so it grows and shrinks with the icon.
+  Each of these gets a line of 24 over its size (`strokeWidth`), which draws 1 pixel for
+  the agent's icon, the balloon and the + alike: the line the pencil has at 12.
 
 **The agent's button does the field's task.**
 
