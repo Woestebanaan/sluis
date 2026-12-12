@@ -1,11 +1,12 @@
 /**
  * The filter bar's query line (PLAN.md M22): the view's filters as one line of text, to read and
- * to type, with what the dropdowns can't say: "or" between fields, "not", brackets. Enter shows
- * the view for what's typed; Escape puts back what was there; a mistake shows under the line and
- * changes nothing. The line and the dropdowns are two views of the same query (the address), so
- * each follows the other. packages/core/src/query-text.ts reads and writes the text.
+ * to type, with what the fields' lists can't say: "or" between fields, "not", brackets. It shows
+ * in the chips' place, and under the bar's buttons when the bar is narrow. Enter shows the view
+ * for what's typed; Escape puts back what was there; a mistake shows under the line and changes
+ * nothing. The line and the chips are two views of the same query (the address), so each says
+ * what the other did. packages/core/src/query-text.ts reads and writes the text.
  *
- * Beside the dropdowns, the part they can't show is a chip with its text (WhereChip).
+ * Among the chips, the part the fields can't show is a chip with its text (WhereChip).
  */
 import { parseQueryText, printQueryText, QUERY_TEXT_FIELDS, QueryTextError, type Query } from "@planner/core";
 import { CircleHelp, CornerDownLeft, X } from "lucide-react";
@@ -65,7 +66,7 @@ export function QueryLine({ query, onChange, focus }: { query: Query; onChange: 
   const [typed, setTyped] = useState<{ text: string; over: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  // The view changed under the line (a dropdown, Back): it follows.
+  // The view changed under the line (a tick in the Filter menu, Back): it follows.
   const text = typed && typed.over === written ? typed.text : written;
   const dirty = text !== written;
 
@@ -90,7 +91,7 @@ export function QueryLine({ query, onChange, focus }: { query: Query; onChange: 
   };
 
   return (
-    <div className="flex basis-full flex-col gap-1">
+    <div className="flex min-w-80 flex-1 flex-col gap-1 @max-3xl:order-last @max-3xl:basis-full">
       <div className="flex items-center gap-1">
         <Input
           ref={input}
@@ -135,7 +136,7 @@ export function QueryLine({ query, onChange, focus }: { query: Query; onChange: 
   );
 }
 
-/** The part of the filters the dropdowns can't show, as text: a click opens the query line, the × takes it away. */
+/** The part of the filters the fields can't show, as text: a click opens the query line, the × takes it away. */
 export function WhereChip({ query, onChange, onEdit }: { query: Query; onChange: (query: Query) => void; onEdit: () => void }) {
   const names = useQueryNames();
   if (!query.where) return null;

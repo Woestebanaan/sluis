@@ -9,7 +9,6 @@ import { useCallback, useEffect, useMemo } from "react";
 import { BoardView } from "@/components/board/board-view";
 import { FilterBar } from "@/components/filter-bar";
 import { ListView } from "@/components/list/list-view";
-import { PlanSwitches } from "@/components/plan/plan-switches";
 import { PlanView } from "@/components/plan/plan-view";
 import { WorkItemGraph } from "@/components/work-item-graph/work-item-graph";
 import { ProblemNotice } from "@/components/problem-notice";
@@ -71,7 +70,7 @@ function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
   // and a view's least height (min-h-48), the page scrolls here, never the window (index.css).
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <FilterBar query={spec.query} onChange={(query) => update({ ...spec, query })} extra={spec.view === "plan" ? <PlanSwitches spec={spec} onChange={update} /> : undefined} />
+      <FilterBar query={spec.query} onChange={(query) => update({ ...spec, query })} />
       {spec.view === "graph" ? (
         <WorkItemGraph spec={spec} onChange={update} />
       ) : spec.view === "board" ? (

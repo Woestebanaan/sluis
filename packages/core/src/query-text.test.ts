@@ -40,7 +40,7 @@ describe("parseQueryText", () => {
     expect(parse("   ")).toEqual({});
   });
 
-  it("puts what the dropdowns show into the flat fields", () => {
+  it("puts what the filter bar's fields show into the flat fields", () => {
     expect(parse('project in (SHOP) and status in (todo, "in progress") and kind = bug')).toEqual({ projects: ["SHOP"], status: ["todo", "in_progress"], kinds: ["bug"] });
     expect(parse("tool = jira")).toEqual({ sources: ["jira"] });
     expect(parse('tool = "Azure DevOps" and status = "To do"')).toEqual({ sources: ["azure-devops"], status: ["todo"] });
@@ -68,7 +68,7 @@ describe("parseQueryText", () => {
     expect(parse('tag = "tech debt"')).toEqual({ labels: ["tech debt"] });
   });
 
-  it("keeps what the dropdowns can't show as conditions, and takes each flat field once", () => {
+  it("keeps what the filter bar's fields can't show as conditions, and takes each flat field once", () => {
     expect(parse("status = todo and (assignee = me or tag = urgent)")).toEqual({
       status: ["todo"],
       where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { field: "tag", in: ["urgent"] }] },
@@ -98,7 +98,7 @@ describe("parseQueryText", () => {
     expect(() => parse("end in (2026-12-05)")).toThrow(/end doesn't take a list/);
   });
 
-  it("reads blocked and blocking as yes or no, which no dropdown shows", () => {
+  it("reads blocked and blocking as yes or no, which no field of the filter bar shows", () => {
     expect(parse("blocked = yes")).toEqual({ where: { field: "blocked", is: true } });
     expect(parse("status = todo and blocked = true")).toEqual({ status: ["todo"], where: { field: "blocked", is: true } });
     expect(parse("blocking = yes and blocked != yes")).toEqual({ where: { and: [{ field: "blocking", is: true }, { not: { field: "blocked", is: true } }] } });
@@ -230,7 +230,7 @@ describe("the text and the query, back and forth", () => {
     { status: ["todo"], where: { or: [{ field: "end", compare: "<", day: "2026-12-05" }, { not: { field: "end", compare: "=", day: "2026-12-24" } }, { not: { field: "start", compare: ">=", day: "2026-11-01" } }, { field: "start", empty: true }] } },
   ];
 
-  // Queries as the parser makes them: what a dropdown can show is in its flat field.
+  // Queries as the parser makes them: what a field of the filter bar can show is in its flat field.
   it("reads back what it wrote as the same query", () => {
     for (const query of queries) {
       const text = print(query);

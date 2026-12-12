@@ -1108,25 +1108,40 @@ activity page.
 
 ### The filter bar
 
-One component over every view (`components/filter-bar.tsx`): Tool, Project, Kind, Status,
-Assignee, Sprint and Tags as dropdowns, Show drafts, a view's own switches, the words from the
-command menu as a chip, and Clear filters. All of it is the query in the view's address.
+One component over every view (`components/filter-bar.tsx`), on one line while it fits (redone
+on 2026-12-12, asked for as "rethink the design and make it more compact while still easy to
+use": it was seven dropdowns that said how many were picked, not what, with every switch among
+them, and took up to four rows). All of it is the query in the view's address.
 
+- **Filter** (`components/filter-fields.tsx`): one button, and the F key, opens the fields: Tool,
+  Project, Kind, Status, Assignee, Sprint and Tags, each saying what's picked. A field opens its
+  choices to tick, which stay open for more; Backspace in the empty box goes back. Typing at the
+  fields finds a choice of any of them ("bug", a person's name, a tag) to tick right there.
+  Assignee has my name and Unassigned at the top; Sprint is grouped by state, Project by tool;
+  Tags are as M17 has them.
+- **A chip for each field that's filtering**, in the fields' order, with what's picked by name:
+  "Status To do, In progress +1", "Tags all of ux, cart". A click opens that field's choices; its
+  × takes the filter away. It stays while its choices are open, also with the last one unticked.
+- The words from the command menu are a chip too ("Words “checkout”"), and **Clear** takes every
+  filter away but the words.
+- **Show drafts** and **Query** sit at the bar's end. A view's own switches aren't in the bar:
+  the Planning view's are in its chart's toolbar (M20).
 - **Also showing** (M21, `components/also-showing.tsx`): a chip with the count of the view's
   exceptions (`Query.also`). It opens a list of them with id and title ("SHOP-14 …", "Children of
   #140 …"), a × on each and "Remove all". The graph and the Planning view add exceptions; the
   list and the board show the ones in the address. Exceptions stay when a filter changes, go with
-  Clear filters, and aren't remembered for the next view.
-- **The query line** (M22, `components/query-line.tsx`): a "Query" button at the bar's end opens
-  a line under it with the view's filters as text, to read and to type:
-  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. Enter (or
-  Show) shows the view for what's typed; Escape puts back what was there; a mistake shows under
-  the line, with the cursor where it is, and changes nothing. The line and the dropdowns are two
-  views of one query, so each follows the other: what a dropdown can show goes to its flat field,
-  the rest to `where`. Whether the line is open is remembered in the browser. A "?" beside it
-  says how to write one.
-- **The condition chip**: what the dropdowns can't show (`Query.where`) is a chip with its text
-  beside them; a click opens the line, its × takes the condition away.
+  Clear, and aren't remembered for the next view.
+- **The query line** (M22, `components/query-line.tsx`): "Query" at the bar's end shows the
+  view's filters as one line of text in the chips' place, to read and to type:
+  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. In a bar
+  narrower than 48rem the line has a row of its own under the buttons. Enter (or Show) shows the
+  view for what's typed; Escape puts back what was there; a mistake shows under the line, with the
+  cursor where it is, and changes nothing. The line and the chips are two views of one query, one
+  at a time: a tick in the Filter menu changes the line, and what's typed shows as chips once the
+  line is closed. What a field can show goes to its flat field, the rest to `where`. Whether the
+  line is open is remembered in the browser. A "?" beside it says how to write one.
+- **The condition chip**: what the fields can't show (`Query.where`) is a chip with its text
+  among theirs; a click opens the line, its × takes the condition away.
 
 ### Agent sidebar
 
@@ -1754,7 +1769,7 @@ matches tags, grouping the list by tag, bulk tagging, a tags page, tags in the d
   the children's progress on Jira's) and the phone's item page and list rows. A chip in the
   details or the list shows the view with only its tag's items.
 - **The filter**: `labels`, `labelsMatch` and `unlabeled` in the query (section 6), on a GIN index
-  (`work_items_labels_idx`, migration 0019). The filter bar's Tags picker (`components/tag-filter.tsx`)
+  (`work_items_labels_idx`, migration 0019). The filter bar's Tags field (`components/filter-fields.tsx`)
   finds tags by typing, shows their counts and colors, has "No tags", and "any of them" or "all
   of them" for two or more; the phone's filter screen has the most used tags to tap (any of them).
   The agent's `search_work_items` takes the same fields.
@@ -1854,9 +1869,11 @@ four are built; the open boxes are things only I can try.
   criticalPath?; hideSprints?; allItems? }`, so the route (`/views/plan`), the remembered filters,
   the menu (a Planning icon after the list), the command menu and the agent's `show_view` get it
   from the one schema. Each switch is named for what isn't the first look, since a view's address
-  leaves out what's false. **The filter bar is the same component**; the chart's switches (Week,
-  Month, Quarter; Sprints; Critical path; Only planned items) sit in its `extra` slot
-  (`components/plan/plan-switches.tsx`).
+  leaves out what's false. **The filter bar is the same component**; the chart's switches are in
+  the chart's own toolbar (`components/plan/plan-switches.tsx`): Week, Month, Quarter beside
+  Today, and Sprints, Critical path and Only planned items under "Options", each with a sentence
+  that says what it does. (They sat in the filter bar until 2026-12-12, where they made it two
+  rows wide.)
 - [x] **Rows are the graph's tree as an outline** (`components/plan/plan-view.tsx`): read through
   the tree routes with `spans: true` and the graph's own loader (`use-tree-pages.ts`,
   `loaded-tree.ts`), so there's no second tree reader. Each tool's top level, each row opening its
@@ -2063,10 +2080,10 @@ project in (SHOP) and status in (todo, "in progress") and (assignee = me or tag 
 also SHOP-14, children of #1207
 ```
 
-It adds what the dropdowns can't say: `or` between fields, `not`, and brackets. The `also` part is
+It adds what the filter bar's fields can't say: `or` between fields, `not`, and brackets. The `also` part is
 M21's exceptions and this app's own; nothing in JQL or WIQL stands for it. It's not JQL or WIQL
 themselves: no functions, no custom fields, no `order by`, none of WIQL's link queries. Free SQL
-was weighed and dropped: the dropdowns couldn't read it back, drafts are overlaid in memory and
+was weighed and dropped: the filter bar's fields couldn't read it back, drafts are overlaid in memory and
 need the filter as a structure, and it could read every table. The query stays a structure
 (`Query`); the text is a way to read and write it. What it does is in sections 6 (`Query.where`)
 and 15 ("The filter bar").
@@ -2093,8 +2110,8 @@ and 15 ("The filter bar").
 **Part 2. The structure** (sections 6 and 7)
 
 - [x] `Query.where`: a tree of `and`, `or` and `not` over conditions on the same fields, at most 4
-  deep and 50 conditions. The flat fields stay what the dropdowns edit: typed text puts what a
-  dropdown can show into its flat field (also "no assignee", "no tags" and "all of these tags")
+  deep and 50 conditions. The flat fields stay what the filter bar's fields edit: typed text puts what a
+  field can show into its flat field (also "no assignee", "no tags" and "all of these tags")
   and the rest into `where`. The URL holds the structure, so every link that existed still works.
 - [x] `filtersOf`, `matchesQuery` and `isFiltered` read it: the three places every view's filters
   go through.
@@ -2106,9 +2123,10 @@ and 15 ("The filter bar").
 **Part 3. The line in the filter bar** (section 15)
 
 - [x] A "Query" button opens the line; Enter shows the view, Escape puts back what was there, an
-  error shows under the line and changes nothing; the line and the dropdowns follow each other
-  (`components/query-line.tsx`).
-- [x] What the dropdowns can't show is a chip with its text and a ×; a click opens the line.
+  error shows under the line and changes nothing; the line and the filter bar's fields follow
+  each other (`components/query-line.tsx`). Since 2026-12-12 the line shows in the chips' place,
+  not under them (section 15).
+- [x] What the fields can't show is a chip with its text and a ×; a click opens the line.
 
 **Part 4. The agent** (section 14)
 

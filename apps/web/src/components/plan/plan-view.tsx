@@ -23,8 +23,9 @@
  * an open row, one more row stands for its children that are left out ("Show 2 that aren't
  * planned"), and shows them.
  *
- * What it shows lives in the URL: the filters, the selected item, the zoom and the switches.
- * What's expanded and where it's scrolled to are local to the page.
+ * What it shows lives in the URL: the filters, the selected item, the zoom and the switches,
+ * which are in the toolbar over the chart (plan-switches.tsx). What's expanded and where it's
+ * scrolled to are local to the page.
  */
 import { dayNumber, itemRef, planSpan, roomBetween, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -49,6 +50,7 @@ import { dayKey } from "@/lib/format";
 import { DAY_COUNT_LABELS, usePlanDays } from "@/lib/plan-settings";
 import { queryKeys, useMeta } from "@/lib/queries";
 import { cleanQuery, showsDrafts, type PlanSpec } from "@/lib/view-spec";
+import { PlanSwitches } from "./plan-switches";
 import { arrowPath, BAR_HEIGHT, barOf, bracketOf, draggedDates, ROW_HEIGHT, sprintStrips, type Bar, type DragMode } from "./plan-layout";
 import { dayWords, headerTicks, timeScale, xOfDay, type Tick, type TimeScale } from "./time-scale";
 
@@ -774,7 +776,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
       <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">
         {spec.allItems
           ? "No work items match these filters. Clear them, or run a sync if this is a new setup."
-          : "No planned items match these filters: nothing has a start or end date, or a sprint with dates. Turn off “Only planned items” to see every item."}
+          : "No planned items match these filters: nothing has a start or end date, or a sprint with dates. Turn off “Only planned items”, under Options, to see every item."}
       </p>
     );
   }
@@ -819,6 +821,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
             <CalendarDays />
             Today
           </Button>
+          <PlanSwitches spec={spec} onChange={onChange} />
           <span className="px-1.5 text-xs text-muted-foreground tabular-nums">{shownCount.toLocaleString()} shown</span>
         </div>
         {spec.criticalPath && (

@@ -6,8 +6,8 @@
  *   also SHOP-14, children of #1207
  *
  * The query stays a structure (Query); this reads and writes it. parseQueryText puts what the
- * filter bar's dropdowns can show into the flat fields and the rest into `where`, so the line and
- * the dropdowns stay in step; `also` is the exceptions (PLAN.md M21). printQueryText writes any
+ * filter bar's fields can show into the flat fields and the rest into `where`, so the line and
+ * the chips stay in step; `also` is the exceptions (PLAN.md M21). printQueryText writes any
  * query so that parsing it gives the same query back.
  *
  * What it takes from JQL and WIQL, and where it differs, is in docs/notes/query-language.md. The
@@ -438,7 +438,7 @@ function allTags(where: Where): string[] | undefined {
 }
 
 /**
- * What the filter bar's dropdowns can show goes to the flat fields, each at most once; the rest
+ * What the filter bar's fields can show goes to the flat fields, each at most once; the rest
  * stays conditions. Together they say what `where` said: the top level is an "and", and its
  * parts can be taken in any order.
  */
@@ -639,7 +639,7 @@ export function conditionsFromText(text: string, names: QueryNames = {}): Where 
 }
 
 /**
- * Text as a query: the flat fields the dropdowns show, `where` for the rest, and `also`.
+ * Text as a query: the flat fields the filter bar shows, `where` for the rest, and `also`.
  * Throws a QueryTextError that says what's wrong and where. Empty text is no filters.
  */
 export function parseQueryText(text: string, names: QueryNames = {}): Query {

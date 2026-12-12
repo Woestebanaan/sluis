@@ -22,6 +22,13 @@ test.afterAll(async ({ request }) => {
 const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const rows = (page: Page) => page.locator("[data-row]");
 const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
+/** The filter bar's tags to tick: Filter, then Tags. */
+async function tagPicker(page: Page) {
+  await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Filter" });
+  await picker.getByRole("option", { name: /^Tags/ }).click();
+  return picker;
+}
 /** The list's query, as the address has it. */
 const listQuery = (page: Page) => JSON.parse(new URL(page.url()).searchParams.get("query") ?? "{}") as Record<string, unknown>;
 const labelsOf = async (page: Page, id: string) => ((await (await page.request.get(`${API}/api/items/${id}`)).json()) as { item: { labels: string[] } }).item.labels;
@@ -113,12 +120,11 @@ test("a chip in the list shows only that tag's items, and the filter bar picks a
   await page.locator('[data-row="jira:SHOP-18"]').getByRole("button", { name: "Show only items tagged coupons" }).click();
   await expect.poll(() => listQuery(page)).toMatchObject({ labels: ["coupons"] });
   await expect(rows(page)).toHaveCount(3);
-  await expect(filters(page).getByRole("button", { name: /^Tags/ })).toContainText("1");
+  await expect(filters(page).getByRole("button", { name: "Tags: coupons" })).toBeVisible();
 
   // Two tags from the filter bar: any of them, then all of them.
   await page.goto(`/views/list?query=${search({})}`);
-  await filters(page).getByRole("button", { name: /^Tags/ }).click();
-  const picker = page.getByRole("dialog");
+  const picker = await tagPicker(page);
   await picker.getByPlaceholder("Find a tag").fill("pay");
   await picker.getByRole("option", { name: /payments/ }).click();
   await picker.getByPlaceholder("Find a tag").fill("refunds");
@@ -129,12 +135,12 @@ test("a chip in the list shows only that tag's items, and the filter bar picks a
   await expect(rows(page)).toHaveCount(1);
   await expect(page.locator('[data-row="ado:1211"]')).toBeVisible();
   expect(listQuery(page)).toMatchObject({ labels: ["payments", "refunds"], labelsMatch: "all" });
+  await expect(filters(page).getByRole("button", { name: "Tags: all of payments, refunds" })).toBeVisible();
 });
 
 test("No tags shows the items without any", async ({ page }) => {
   await page.goto(`/views/list?query=${search({ status: ["todo", "in_progress"] })}`);
-  await filters(page).getByRole("button", { name: /^Tags/ }).click();
-  await page.getByRole("dialog").getByRole("option", { name: "No tags" }).click();
+  await (await tagPicker(page)).getByRole("option", { name: "No tags" }).click();
   await expect(rows(page).first()).toBeVisible();
   await expect(rows(page).locator("[data-tag]")).toHaveCount(0);
   expect(listQuery(page)).toMatchObject({ unlabeled: true });

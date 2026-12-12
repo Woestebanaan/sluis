@@ -18,6 +18,16 @@ const cards = (page: Page) => page.locator("[data-card]");
 const openStack = (page: Page, column: string, parentId: string) =>
   page.getByRole("list", { name: `${column}, All cards` }).locator(`[data-stack="${parentId}"]`).getByRole("button", { expanded: false }).click();
 const rows = (page: Page) => page.locator("[data-row]");
+/** The filter bar: "Filter", a chip for each field that's filtering, and what belongs with them. */
+const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
+/** What "Filter" opens: the fields, then a field's choices. */
+const filterMenu = (page: Page) => page.getByRole("dialog", { name: "Filter" });
+/** Ticks a choice of a field: Filter, the field, the choice. The choices stay open for more. */
+async function pickFilter(page: Page, field: string, choice: string) {
+  await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+  await filterMenu(page).getByRole("option", { name: new RegExp(`^${field}`) }).click();
+  await filterMenu(page).getByRole("option", { name: choice, exact: true }).click();
+}
 
 /** Fails the test on any error the page logs, apart from what a test expects. */
 test.beforeEach(({ page }) => {
@@ -338,11 +348,11 @@ test.describe("opening views from their URLs", () => {
     await expect(agent).toHaveAttribute("data-state", "expanded");
 
     // A menu that's open closes first, and the sidebars stay.
-    await page.getByRole("button", { name: "Tool", exact: true }).click();
-    const jira = page.getByRole("menuitemcheckbox", { name: "Jira" });
-    await expect(jira).toBeVisible();
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    const tool = filterMenu(page).getByRole("option", { name: "Tool" });
+    await expect(tool).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(jira).toBeHidden();
+    await expect(tool).toBeHidden();
     // So does a list cell's edit, put back.
     const row = page.locator('[data-row="jira:SHOP-14"]');
     await row.hover();
@@ -636,14 +646,13 @@ test.describe("opening views from their URLs", () => {
     // Kind is the second column, after the id.
     const kinds = await rows(page).locator("td:nth-child(2)").allTextContents();
     expect(new Set(kinds)).toEqual(new Set(["Bug"]));
-    await expect(page.getByRole("button", { name: "Kind 1" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Kind: Bug" })).toBeVisible();
   });
 });
 
 test.describe("exceptions to the filters", () => {
   // Only the cards on screen are in the page, so these look at a level's cards on one big screen.
   test.use({ viewport: { width: 1920, height: 1600 } });
-  const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
   const alsoShowing = (page: Page) => filters(page).getByRole("button", { name: /Also showing/ });
 
   test("an item the filters hide, opened from the command menu, shows anyway under its real parent", async ({ page }) => {
@@ -722,8 +731,7 @@ test.describe("exceptions to the filters", () => {
     await expect(feature.getByRole("button", { name: "Collapse 4 children of #140" })).toBeVisible();
 
     // The exceptions stay when a filter changes, and go with Clear filters.
-    await filters(page).getByRole("button", { name: "Status" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "In progress" }).click();
+    await pickFilter(page, "Status", "In progress");
     await page.keyboard.press("Escape");
     await expect(alsoShowing(page)).toHaveText(/Also showing\s*1/);
     // Another filter starts the graph from the top again: #140 is closed, and still has all four to show.
@@ -754,10 +762,9 @@ test.describe("exceptions to the filters", () => {
 });
 
 test.describe("the query line", () => {
-  const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
   const line = (page: Page) => filters(page).getByRole("textbox", { name: "Query" });
 
-  test("shows the filters as text, takes what the dropdowns can't say, and each follows the other", async ({ page }) => {
+  test("shows the filters as text in the chips' place, takes what the fields can't say, and each follows the other", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["story"] })}`);
     await expect(line(page)).toHaveCount(0);
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
@@ -770,13 +777,15 @@ test.describe("the query line", () => {
     await expect(rows(page)).toHaveCount(4);
     await expect(page.locator('[data-row="ado:1232"]')).toBeVisible();
     await expect(page).toHaveURL(/where/);
-    // The Kind dropdown has its one kind; the rest is a chip beside it.
-    await expect(filters(page).getByRole("button", { name: /^Kind\s*1$/ })).toBeVisible();
+    // The line is in the chips' place. Without it, Kind's chip has its one kind, and the rest is a chip beside it.
+    await expect(filters(page).getByRole("button", { name: /^Kind/ })).toHaveCount(0);
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(filters(page).getByRole("button", { name: "Kind: Story" })).toBeVisible();
     await expect(filters(page).getByRole("button", { name: "tag = ux or sprint is not empty", exact: true })).toBeVisible();
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
 
-    // A dropdown changes the view, and the line follows.
-    await filters(page).getByRole("button", { name: /^Kind/ }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Bug" }).click();
+    // A tick in the Filter menu changes the view, and the line follows.
+    await pickFilter(page, "Kind", "Bug");
     await page.keyboard.press("Escape");
     await expect(line(page)).toHaveValue("kind in (story, bug) and (tag = ux or sprint is not empty)");
 
@@ -790,9 +799,11 @@ test.describe("the query line", () => {
     await expect(filters(page).getByRole("alert")).toHaveCount(0);
     await expect(line(page)).toHaveValue("kind in (story, bug) and (tag = ux or sprint is not empty)");
 
-    // The chip's × takes the condition away, and the line stays open the next time.
+    // The chip's × takes the condition away, and the line is open the next time.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
     await filters(page).getByRole("button", { name: /^Remove the condition/ }).click();
     await expect(page).not.toHaveURL(/where/);
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
     await expect(line(page)).toHaveValue("kind in (story, bug)");
     await page.reload();
     await expect(line(page)).toHaveValue("kind in (story, bug)");
@@ -832,38 +843,39 @@ test.describe("the filters are remembered", () => {
 
   test("from the activity, the menu opens a view with the filters it had", async ({ page }) => {
     await page.goto(`/views/graph?query=${open}`);
-    await expect(page.getByRole("button", { name: "Status 2" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
     await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Activity/ }).click();
     await expect(page).toHaveURL(/\/activity/);
     await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "List" }).click();
     await expect(page).toHaveURL(/\/views\/list\?query=/);
-    await expect(page.getByRole("button", { name: "Status 2" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
   });
 
   test("a view opened without filters gets the last ones, until I clear them", async ({ page }) => {
     await page.goto(`/views/graph?query=${open}`);
-    await expect(page.getByRole("button", { name: "Status 2" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
     // A bookmark without filters, and a link to an item.
     await page.goto("/views/board");
-    await expect(page.getByRole("button", { name: "Status 2" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
     await page.goto("/views/list?focus=jira:SHOP-14");
-    await expect(page.getByRole("button", { name: "Status 2" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
     await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
 
     // Cleared, they stay off: in this view, and the next time.
     await page.getByRole("button", { name: "Clear filters" }).click();
-    await expect(page.getByRole("button", { name: "Status", exact: true })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: /^Status/ })).toHaveCount(0);
     await expect(page).not.toHaveURL(/query=/);
     await page.goto("/views/graph");
-    await expect(page.getByRole("button", { name: "Status", exact: true })).toBeVisible();
+    await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
+    await expect(filters(page).getByRole("button", { name: /^Status/ })).toHaveCount(0);
     await expect(page).not.toHaveURL(/query=/);
   });
 
   test("words searched for aren't remembered", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ text: "checkout", kinds: ["story"] })}`);
-    await expect(page.getByRole("button", { name: "Kind 1" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Kind: Story" })).toBeVisible();
     await page.goto("/views/list");
-    await expect(page.getByRole("button", { name: "Kind 1" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Kind: Story" })).toBeVisible();
     await expect(page).not.toHaveURL(/checkout/);
   });
 });
@@ -937,31 +949,35 @@ test.describe("back and forward", () => {
     await expect(details(page)).toBeHidden();
   });
 
-  test("my name and Unassigned, at the top of the Assignee menu, pick me (MY_EMAILS) and no one", async ({ page }) => {
+  test("my name and Unassigned, at the top of the assignees, pick me (MY_EMAILS) and no one", async ({ page }) => {
     await page.goto("/views/list");
     const count = page.getByRole("status").filter({ hasText: /^\d+ items/ });
     await expect(count).toHaveText(/^24 items/);
-    const assignee = page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^Assignee/ });
-    await assignee.click();
-    const myself = page.getByRole("menuitemcheckbox").nth(0);
-    const unassigned = page.getByRole("menuitemcheckbox").nth(1);
-    await expect(myself).toHaveText("Sanne de Vries");
-    await expect(unassigned).toHaveText("Unassigned");
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    await filterMenu(page).getByRole("option", { name: "Assignee" }).click();
+    await expect(filterMenu(page).getByRole("option").nth(0)).toHaveText("Sanne de Vries");
+    await expect(filterMenu(page).getByRole("option").nth(1)).toHaveText("Unassigned");
     // I'm not in the list under them a second time.
-    await expect(page.getByRole("menuitemcheckbox", { name: "Sanne de Vries" })).toHaveCount(1);
-    await myself.click();
-    // The menu stays open for more.
-    await expect(myself).toHaveAttribute("aria-checked", "true");
+    await expect(filterMenu(page).getByRole("option", { name: "Sanne de Vries" })).toHaveCount(1);
+    await filterMenu(page).getByRole("option").nth(0).click();
+    // The list stays open for more, and the bar says who's picked.
+    await expect(filterMenu(page).getByRole("option").nth(0)).toHaveAttribute("aria-checked", "true");
+    const assignee = filters(page).getByRole("button", { name: /^Assignee: / });
+    await expect(assignee).toHaveAccessibleName("Assignee: Sanne de Vries");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/assigneeIds.*sanne/);
     await expect(count).not.toHaveText(/^24 items/);
     await expect(page.getByRole("row").filter({ hasText: "Show the delivery date on the cart page" })).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: "Gift wrapping option at checkout" })).toHaveCount(0);
 
-    // Unassigned instead: the items without anyone.
+    // Unassigned instead: the items without anyone. The chip opens the same list, and stays while nobody's picked.
     await assignee.click();
+    const myself = page.getByRole("dialog", { name: "Assignee" }).getByRole("option").nth(0);
+    const unassigned = page.getByRole("dialog", { name: "Assignee" }).getByRole("option").nth(1);
     await myself.click();
+    await expect(assignee).toHaveAccessibleName("Assignee: any");
     await unassigned.click();
+    await expect(assignee).toHaveAccessibleName("Assignee: Unassigned");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/assigneeIds.*unassigned/);
     await expect(page.getByRole("row").filter({ hasText: "Gift wrapping option at checkout" })).toBeVisible();
@@ -972,7 +988,43 @@ test.describe("back and forward", () => {
     await unassigned.click();
     await expect(unassigned).toHaveAttribute("aria-checked", "false");
     await page.keyboard.press("Escape");
+    await expect(assignee).toHaveCount(0);
     await expect(page).not.toHaveURL(/assigneeIds/);
+    await expect(count).toHaveText(/^24 items/);
+  });
+
+  test("F opens Filter, typing finds a choice of any field, and a chip says what's picked and takes it away", async ({ page }) => {
+    await page.goto("/views/list");
+    const count = page.getByRole("status").filter({ hasText: /^\d+ items/ });
+    await expect(count).toHaveText(/^24 items/);
+    const kind = filters(page).getByRole("button", { name: /^Kind: / });
+    await expect(kind).toHaveCount(0);
+
+    await page.keyboard.press("f");
+    await filterMenu(page).getByPlaceholder("Filter by…").fill("bug");
+    await filterMenu(page).getByRole("option", { name: "Bug", exact: true }).click();
+    await expect(kind).toHaveAccessibleName("Kind: Bug");
+    await expect(count).toHaveText(/^4 items/);
+    await page.keyboard.press("Escape");
+
+    // The chip opens its field's choices.
+    await kind.click();
+    await page.getByRole("dialog", { name: "Kind" }).getByRole("option", { name: "Story", exact: true }).click();
+    await expect(kind).toHaveAccessibleName("Kind: Story, Bug");
+    await page.keyboard.press("Escape");
+
+    // From a field's choices, Backspace in the empty box goes back to the fields, which say what's picked.
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    await filterMenu(page).getByRole("option", { name: /^Kind/ }).click();
+    await expect(filterMenu(page).getByPlaceholder("Find a kind")).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(filterMenu(page).getByRole("option", { name: /^Kind/ })).toContainText("Story, Bug");
+    await page.keyboard.press("Escape");
+
+    // The chip's × takes the filter away.
+    await filters(page).getByRole("button", { name: "Remove the kind filter" }).click();
+    await expect(kind).toHaveCount(0);
+    await expect(page).not.toHaveURL(/kinds/);
     await expect(count).toHaveText(/^24 items/);
   });
 
@@ -980,8 +1032,7 @@ test.describe("back and forward", () => {
     await page.goto("/views/list");
     await expect(page.getByRole("status").filter({ hasText: "24 items" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Tool", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Jira" }).click();
+    await pickFilter(page, "Tool", "Jira");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/sources/);
     const filtered = page.getByRole("status").filter({ hasText: /^\d+ items/ });
@@ -1224,12 +1275,13 @@ test.describe("the top bar", () => {
 
   test("groups sprints from both tools into one set of states", async ({ page }) => {
     await page.goto("/views/list");
-    await page.getByRole("button", { name: "Sprint", exact: true }).click();
-    const menu = page.getByRole("menu");
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    const menu = filterMenu(page);
+    await menu.getByRole("option", { name: "Sprint" }).click();
     await expect(menu.getByText("Active", { exact: true })).toBeVisible();
     await expect(menu.getByText("Future", { exact: true })).toBeVisible();
     await expect(menu.getByText("Closed", { exact: true })).toBeVisible();
-    await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Sprint 12", "Sprint 37", "Sprint 38", "Sprint 11"]);
+    await expect(menu.getByRole("option")).toHaveText(["Sprint 12", "Sprint 37", "Sprint 38", "Sprint 11"]);
   });
 });
 
