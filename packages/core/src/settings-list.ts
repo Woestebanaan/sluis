@@ -19,6 +19,7 @@
  *   else; any other line that looks like a token is refused where the file is read.
  */
 import { z } from "zod";
+import { DEFAULT_FIELD_AGENT_CALLS, FIELD_AGENT_CALLS } from "./field-agents";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { adoMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
 import { NOTIFICATION_KIND_LABELS } from "./notifications";
@@ -375,7 +376,7 @@ export const SETTINGS = {
     section: "ai",
     title: "Field agents",
     description:
-      "Whether a field of a work item can have an agent: the button that writes its title or improves its description, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
+      "Whether a field of a work item can have an agent: the button that writes its title, improves its description or suggests a value for it, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
     schema: z.boolean().default(true),
   }),
   "ai.memories.askBeforeSaving": setting({
@@ -385,6 +386,13 @@ export const SETTINGS = {
       "Whether a change the chat agent proposes to a field's memory waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says what it changed. A memory is said to the model at every later press of that field's button.",
     schema: z.boolean().default(true),
     restricted: true,
+  }),
+  "ai.fieldAgents.calls": setting({
+    section: "ai",
+    title: "Model calls at a field",
+    description:
+      "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers.",
+    schema: z.literal(FIELD_AGENT_CALLS).default(DEFAULT_FIELD_AGENT_CALLS),
   }),
   "duplicates.enabled": setting({
     section: "ai",

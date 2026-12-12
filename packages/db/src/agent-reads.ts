@@ -26,6 +26,7 @@ import {
   type CompactCandidate,
   type CompactItem,
   type CompactRow,
+  type ItemDetail,
   type CountGroup,
   type CountMeasure,
   type CountResponse,
@@ -87,8 +88,16 @@ const trim = (text: string | undefined, limit: number) => (text && text.length >
  */
 export async function agentItem(db: Db, id: string): Promise<CompactItem | null> {
   const detail = isTempId(id) ? await readDraftItemDetail(db, id) : await readItemDetail(db, id);
-  if (!detail) return null;
-  const { item, linked, relations } = detail;
+  return detail ? compactItemOf(db, detail) : null;
+}
+
+/**
+ * An item's details as the agent reads one item. `item`: the item to say, which is the stored
+ * one unless a field's agent is given it as the details show it, with what's drafted
+ * (field-presses.ts).
+ */
+export async function compactItemOf(db: Db, detail: ItemDetail, item: WorkItem = detail.item): Promise<CompactItem> {
+  const { linked, relations } = detail;
   const titles = new Map(linked.map((other) => [other.id, other.title]));
   const parent = item.parentId ? linked.find((other) => other.id === item.parentId) : undefined;
   const description = trim(item.description?.trim(), AGENT_DESCRIPTION_LIMIT);

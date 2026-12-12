@@ -11,7 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, splitQuestionNotes } from "@planner/core";
+import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -66,6 +66,86 @@ export function toolResults(messages: FakeMessage[]): { name: string; result: un
   return results;
 }
 
+/** How a press of a field's agent starts what it says to the model (core's field-suggestions.ts): the same for every field. */
+const FIELD_PRESS_START = fieldPressPrompt("priority", { task: "", entries: [] }).slice(0, 60);
+
+/**
+ * A press of a field's agent at a field the person chooses or sets, read back from what the app
+ * said to the model: the field's label, what it has now, the values it takes, the tags in use,
+ * and what its memory says to do always, if anything.
+ */
+function fieldPressOf(messages: FakeMessage[]) {
+  const system = textOf(messages.find((m) => m.role === "system")?.content);
+  if (!system.startsWith(FIELD_PRESS_START)) return undefined;
+  const user = textOf(messages.find((m) => m.role === "user")?.content);
+  const field = /^Your field: (.+?)\. It has now: (.*)\.$/m.exec(user);
+  const takes = user.slice(user.indexOf(" takes "));
+  return {
+    label: field?.[1] ?? "",
+    now: field?.[2] ?? "",
+    options: [...takes.matchAll(/^- (.+?)(?:: .*)?$/gm)].map((match) => match[1]!),
+    tagsInUse: (/In use here, the most used first: (.+)\.$/m.exec(takes)?.[1] ?? "").split(", ").filter(Boolean),
+    always: /^- always (?:suggest )?(.+?)\.?$/im.exec(system.slice(system.indexOf("Your task for it:")))?.[1],
+  };
+}
+
+type FieldPressRead = NonNullable<ReturnType<typeof fieldPressOf>>;
+
+/** The answer to a press in the form the app asks for: a key that doesn't apply is null. */
+const fieldAnswer = (answer: { value: unknown; reason: string } | { question: string } | { nothing: string }) =>
+  JSON.stringify(
+    "value" in answer
+      ? { answer: "value", reason: answer.reason, question: null, value: answer.value }
+      : "question" in answer
+        ? { answer: "question", reason: null, question: answer.question, value: null }
+        : { answer: "nothing", reason: answer.nothing, question: null, value: null },
+  );
+
+/**
+ * What the scripted model does at a press. Parent's agent searches for epics before it answers,
+ * with the first one found that isn't the parent already (and the next one, when that was sent
+ * back); every other field answers from what it was sent. What its memory
+ * says to do "always" wins ("Always suggest Low."). Otherwise: Points asks, the end date has
+ * nothing to suggest, the start date is 2 February 2026, Labels adds the most used tag the item
+ * hasn't got, and a field with a list takes the first value that isn't the one it has.
+ */
+function fieldPressReply(press: FieldPressRead, messages: FakeMessage[], request: Record<string, unknown>): FakeReply {
+  // Everything it read, also before a value was sent back to it.
+  const results = toolResults(messages.filter((m) => m.role !== "user"));
+  // The reading: only Parent's agent reads, once.
+  if (!request.response_format) {
+    if (press.label === "Parent" && results.length === 0) return { toolCalls: [{ name: "search_work_items", arguments: { kinds: ["epic"] } }] };
+    return { text: "I have what I need." };
+  }
+  if (press.always) {
+    const option = press.options.find((one) => one.toLowerCase() === press.always!.toLowerCase());
+    return { text: fieldAnswer({ value: press.label === "Labels" ? [press.always] : press.label === "Points" ? Number(press.always) : (option ?? press.always), reason: "You told me to, for next time." }) };
+  }
+  switch (press.label) {
+    case "Points":
+      return { text: fieldAnswer({ question: "How many points is a story like this one here?" }) };
+    case "End date":
+      return { text: fieldAnswer({ nothing: "Nothing in its sprint or its links points to a day." }) };
+    case "Start date":
+      return { text: fieldAnswer({ value: "2026-02-02", reason: "Its sprint starts then." }) };
+    case "Labels": {
+      const has = press.now.split(", ");
+      const tag = press.tagsInUse.find((one) => !has.includes(one));
+      return { text: tag ? fieldAnswer({ value: [tag], reason: "Items like it have that tag." }) : fieldAnswer({ nothing: "It has every tag in use already." }) };
+    }
+    case "Parent": {
+      // The first epic that isn't its parent already; sent back, the one after it.
+      const rows = ((results.at(-1)?.result as { rows?: { id: string }[] } | undefined)?.rows ?? []).filter((row) => row.id !== press.now);
+      const epic = rows[messages.filter((m) => m.role === "user" && textOf(m.content).startsWith("That value can't be used")).length];
+      return { text: epic ? fieldAnswer({ value: epic.id, reason: "The first epic there is." }) : fieldAnswer({ nothing: "No epic was found to put it under." }) };
+    }
+    default: {
+      const other = press.options.find((one) => one.toLowerCase() !== press.now.toLowerCase());
+      return { text: other ? fieldAnswer({ value: other, reason: "It reads like one, from its title." }) : fieldAnswer({ nothing: "There's nothing else it could be." }) };
+    }
+  }
+}
+
 const ITEM = /\b([A-Z][A-Z0-9]+-\d+)\b|#(\d+)/;
 const itemIdIn = (text: string): string | undefined => {
   const match = ITEM.exec(text);
@@ -87,8 +167,13 @@ const itemIdIn = (text: string): string | undefined => {
  * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
  * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
  * or, for a field that has no agent yet, as its task.
+ *
+ * A press of a field's agent at a field I choose or set answers as fieldPressReply says.
  */
-export const defaultScript: FakeScript = (messages) => {
+export const defaultScript: FakeScript = (messages, request) => {
+  // A press at a field the person chooses or sets (field.ts).
+  const press = fieldPressOf(messages);
+  if (press) return fieldPressReply(press, messages, request);
   // A title for a description (title.ts): its first sentence, quoted the way a model might.
   if (messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS.title.task))) {
     const sentence = lastUserText(messages).trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";

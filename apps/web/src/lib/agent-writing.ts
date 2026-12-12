@@ -1,26 +1,28 @@
 /**
- * Writing help from the chat model, for the agent buttons (apps/agent/src/writing.ts):
+ * What a field's agent gives when its button is pressed (apps/agent/src/writing.ts and field.ts):
  *
  * - suggestTitle: a title for a new item from its description (the New item dialog);
  * - improveDescription: a description improved in its wording (beside the pencil on an item's
- *   description in the details).
+ *   description in the details);
+ * - suggestField: at a field I choose or set, such as Priority, a value with its reason, a
+ *   question, or nothing to suggest (PLAN.md M30).
  *
- * They draft and change nothing: the text goes into the field or the editor, for me to keep,
- * edit or throw away.
+ * They draft and change nothing: the text goes into the field or the editor, and a value shows
+ * at its field, for me to keep, edit, use or throw away.
  */
-import { descriptionImprovementResponseSchema, titleSuggestionResponseSchema } from "@planner/core";
+import { descriptionImprovementResponseSchema, fieldPressResponseSchema, titleSuggestionResponseSchema, type FieldAnswer, type FieldPressRequest } from "@planner/core";
 import { z } from "zod";
 import { ApiError, BACKEND_GONE } from "./api";
 
 const errorBodySchema = z.object({ error: z.string() });
 
-async function askAgent<T>(path: string, description: string, schema: z.ZodType<T>, what: string, signal?: AbortSignal): Promise<T> {
+async function askAgent<T>(path: string, input: Record<string, unknown>, schema: z.ZodType<T>, what: string, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ description }),
+      body: JSON.stringify(input),
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
@@ -38,11 +40,16 @@ async function askAgent<T>(path: string, description: string, schema: z.ZodType<
 }
 
 export async function suggestTitle(description: string, signal?: AbortSignal): Promise<string> {
-  return (await askAgent("/agent/chat/title", description, titleSuggestionResponseSchema, "a title", signal)).title;
+  return (await askAgent("/agent/chat/title", { description }, titleSuggestionResponseSchema, "a title", signal)).title;
 }
 
 export async function improveDescription(description: string, signal?: AbortSignal): Promise<string> {
-  return (await askAgent("/agent/chat/description", description, descriptionImprovementResponseSchema, "a description", signal)).description;
+  return (await askAgent("/agent/chat/description", { description }, descriptionImprovementResponseSchema, "a description", signal)).description;
+}
+
+/** A press of a field's agent at an item's field I choose or set. */
+export async function suggestField(press: FieldPressRequest, signal?: AbortSignal): Promise<FieldAnswer> {
+  return (await askAgent("/agent/field", press, fieldPressResponseSchema, "a suggestion", signal)).answer;
 }
 
 /**

@@ -378,6 +378,7 @@ describe("what a reset takes out", () => {
       "ai.embeddings.key",
       "ai.memories.enabled",
       "ai.memories.askBeforeSaving",
+      "ai.fieldAgents.calls",
       "duplicates.enabled",
       "duplicates.judgeEffort",
     ]);

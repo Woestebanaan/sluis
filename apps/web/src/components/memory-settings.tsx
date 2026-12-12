@@ -8,7 +8,9 @@
  * and whether its agent is on; switching it off takes the field's button away and keeps the
  * memory. The row opens its form in place: the task to change, what it keeps in mind with who
  * wrote each and when, to remove one and to add one, and how full both are. The title's and the
- * description's memory come with sluis: they can be reset to how they came, not removed.
+ * description's memory come with sluis: they can be reset to how they came, not removed. New
+ * memory, beside the section's title as New secret is, defines one for a field that has none,
+ * starting from the task proposed for it; Remove, in a memory's form, takes it away again.
  *
  * What's kept in mind is said to the chat model after the task every time the field's button is
  * pressed, so it's short: the rules and their words are core's (field-agents.ts), and the api
@@ -31,7 +33,10 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { Problem } from "@/components/item-actions";
 import { MemoryChangeView } from "@/components/memory-change";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -338,6 +343,118 @@ function FromTheAgent({ changes }: { changes: FieldAgentsResponse["fromAgent"] }
         </div>
       )}
     </section>
+  );
+}
+
+/** What a field's agent gives, by its kind, for New memory's hint. */
+const KIND_WORDS = {
+  write: "Its agent writes the field's text, for you to keep or drop.",
+  choose: "Its agent suggests one for you to use, from what it reads of the item and of others like it.",
+  set: "Its agent suggests one for you to use, from what it reads of the item and of others like it.",
+} as const satisfies Record<FieldAgent["kind"], string>;
+
+/** A memory for a field that has none: the form in the dialog New memory opens. `onSaved`: it's in the table now. */
+function NewMemory({ fields, onSaved }: { fields: FieldAgent[]; onSaved: () => void }) {
+  const show = useShowMemory();
+  const [field, setField] = useState(fields[0]?.field);
+  const agent = fields.find((one) => one.field === field) ?? fields[0];
+  // The task proposed for the field, until I type my own; another field brings its own.
+  const [typed, setTyped] = useState<string | null>(null);
+  const task = typed ?? agent?.proposedTask ?? "";
+  const fieldId = useId();
+  const taskId = useId();
+  const save = useMutation({
+    mutationFn: api.changeMemory,
+    onSuccess: (saved) => {
+      show(saved);
+      onSaved();
+    },
+  });
+  if (!agent) return <p className="text-sm text-muted-foreground">Every field has a memory already.</p>;
+  const tooLong = task.length > FIELD_MEMORY_LIMITS.task;
+  const ready = task.trim() !== "" && !tooLong && !save.isPending;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={fieldId}>Field</Label>
+        <Select
+          value={agent.field}
+          onValueChange={(next) => {
+            save.reset();
+            setTyped(null);
+            setField(fields.find((one) => one.field === next)?.field);
+          }}
+        >
+          <SelectTrigger id={fieldId} className="w-full" aria-describedby={`${fieldId}-hint`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {fields.map((one) => (
+              <SelectItem key={one.field} value={one.field}>
+                {one.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p id={`${fieldId}-hint`} className="text-xs text-muted-foreground">
+          {KIND_WORDS[agent.kind]}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={taskId} className="flex items-baseline justify-between gap-2">
+          Its task
+          <Fill used={task.length} room={FIELD_MEMORY_LIMITS.task} />
+        </Label>
+        <Textarea
+          id={taskId}
+          value={task}
+          rows={4}
+          aria-describedby={`${taskId}-hint`}
+          aria-invalid={tooLong || undefined}
+          className="text-sm"
+          onChange={(event) => {
+            save.reset();
+            setTyped(event.target.value);
+          }}
+        />
+        <p id={`${taskId}-hint`} className="text-xs text-muted-foreground">
+          What its agent does when you press its button at {agent.label}. This is the task proposed for it: change it here, or later in the table or with the agent.
+        </p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Problem text={save.isError ? errorMessage(save.error) : null} />
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" size="sm" disabled={!ready} onClick={() => save.mutate({ field: agent.field, change: { task: task.trim() } })}>
+            {save.isPending ? "Saving…" : "Add memory"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** New memory, beside the section's title as New secret is: for a field that has none yet. The form closes once its memory is in the table. */
+export function NewMemoryButton() {
+  const view = useMemories().data;
+  const [open, setOpen] = useState(false);
+  const without = view?.fields.filter((agent) => !agent.memory) ?? [];
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" size="sm" disabled={!view || without.length === 0} title={view && without.length === 0 ? "Every field has a memory already" : undefined}>
+          <Plus />
+          New memory
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>A new memory</DialogTitle>
+          <DialogDescription>For a field that has no agent yet. Once it's saved, the field has its agent's button in an item's details.</DialogDescription>
+        </DialogHeader>
+        {/* Made anew each time it opens, so it starts from the fields that have none now. */}
+        {open && <NewMemory fields={without} onSaved={() => setOpen(false)} />}
+      </DialogContent>
+    </Dialog>
   );
 }
 

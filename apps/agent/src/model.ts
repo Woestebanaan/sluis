@@ -75,7 +75,13 @@ export function llamaAdapter(baseUrl: string, model: string, options: { apiKey?:
     // Only propose_changes was ever sent plain, for its union of changes; now every tool is, on purpose.
     strictFallbackWarning: false,
   });
-  return llama(model);
+  const adapter = llama(model);
+  // llama.cpp refuses a request that has tools and an answer form together ("Cannot use
+  // response_format or json_schema with tools"), where the adapter takes its backend to allow
+  // it. Said here, TanStack AI reads with the tools first and asks for the answer in its form in
+  // a call of its own after, which is what a field's agent does (field.ts).
+  adapter.supportsCombinedToolsAndSchema = () => false;
+  return adapter;
 }
 
 /** The chat model for one answer: the adapter to call it with, and how much it thinks. */

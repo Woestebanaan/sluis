@@ -20,6 +20,9 @@ import { useAskAgent } from "@/lib/ask-agent";
 import { useFieldAgent } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
+/** A field's agent buttons show with the pointer over the field or the focus in it: the field is the `group/field` around them. */
+export const ON_FIELD = "opacity-0 group-hover/field:opacity-100 group-focus-within/field:opacity-100";
+
 /** The line that draws 1 px at this size, as the app's 12 px icons have. */
 const line = (size: number) => 24 / size;
 

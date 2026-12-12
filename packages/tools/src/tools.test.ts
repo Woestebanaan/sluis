@@ -1,7 +1,7 @@
 import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, modelQuerySchema, rememberDef, rememberTool, serverTools, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, serverTools, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -19,6 +19,8 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     model: async () => ({ chat: null }),
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
+    fieldPress: async () => ({ error: "No press in this test." }),
+    checkFieldValue: async () => ({ error: "No press in this test." }),
     proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: fieldAgentOf(field, null).label, words: `${request.action} at ${field}`, waits: true }),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
@@ -394,5 +396,23 @@ describe("remember", () => {
     });
     expect(await remember({ action: "remove", field: "title", entry: 3 })).toEqual({ error: expect.stringMatching(/there's no number 3/) });
     expect(await remember({ action: "show" })).toEqual({ error: expect.stringMatching(/didn't answer/) });
+  });
+});
+
+describe("what a field's agent may read (PLAN.md M30)", () => {
+  it("is what the chat reads of items and tags, and nothing that drafts, remembers or opens a view", () => {
+    const names = fieldAgentTools(fakeApi()).map((tool) => tool.name);
+    expect(names).toEqual(["search_work_items", "count_work_items", "get_work_item", "traverse", "list_tags"]);
+    // Each is one the chat has too, so it's sent with its own schema (toolParameters) and described as there.
+    for (const name of names) expect(TOOL_NAMES).toContain(name);
+    for (const name of names) expect(name).not.toMatch(/propose|edit|remember|show|draft|analyze/);
+  });
+
+  it("asks the api as the chat's tools do", async () => {
+    const api = fakeApi();
+    const [search] = fieldAgentTools(api);
+    await search.execute?.({ text: "coupon", limit: 5 } as never, undefined as never);
+    expect(api.queries).toEqual([{ text: "coupon", limit: 5 }]);
+    expect(api.proposed).toEqual([]);
   });
 });

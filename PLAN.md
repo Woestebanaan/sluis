@@ -3706,6 +3706,19 @@ For a field I choose or set:
   with a reason of at most 15 words; a question; or that it has nothing to suggest, with why.
   A value has to be what the field takes (the last column above). One that isn't goes back
   once with what's wrong; after that the button says it couldn't.
+- **The check is the one a choice of mine gets.** The agent's process hands the value to the
+  api's agent port, which reads it as the field would be set (a person by id or name, a
+  priority by its word, a type with a state of that type) and runs the checks a field edit
+  runs, on the item with what's drafted. It drafts nothing. So a suggestion that shows can be
+  used: a state the type hasn't, an end before the start, a parent of the wrong kind or in the
+  other tool never reach the field.
+- **A value the field has already is no suggestion**: the button says there's nothing to
+  suggest, and that what's there fits, with the agent's reason.
+- **Tags are added.** The agent of Labels suggests tags to add to the ones the item has, and
+  Use adds them; one in use is written as it's in use. Taking a tag off stays mine.
+- An answer that leaves out what its kind needs (a value without its reason, nothing to
+  suggest without a why) goes back once too. A reason that's still missing after that is let
+  be: the value, or that there's nothing to suggest, shows without it.
 - **A value shows at the field as a suggestion**: what it is, why, **Use** and **Not this**.
   Use is the same as choosing it myself: it goes into my draft for the item, which waits for
   Apply as every draft does.
@@ -3813,7 +3826,9 @@ copied, and asks for words in rule 8.
 **Settings** (lines of `settings.jsonc`, rows under AI, a part "Field agents"):
 `ai.memories.enabled` (a switch, on: off takes every field's button away),
 `ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
-press may take, for a field I choose or set).
+press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, and 3 as sluis comes. One
+is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
+answers from the item alone).
 
 **Taken as proposed, for me to confirm:**
 
@@ -3844,7 +3859,10 @@ press may take, for a field I choose or set).
 
 Budgets: a press at the title or the description takes what it takes today (the two timeouts
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
-when measured. What a memory keeps in mind adds at most about 300 tokens to its prompt.
+when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.fieldAgents.calls`), of
+which a press mostly uses 2; median 6.5 s and slowest 10.1 s over 105 presses (with 4 calls:
+9.1 s and 14.7 s, and no better answers). The press gives up after 60 s.
+What a memory keeps in mind adds at most about 300 tokens to its prompt.
 
 - [x] **The table and its store** (2026-12-12): `packages/core/src/field-agents.ts` (the
   fields and their kind, the two memories there are from the start with the prompts the
@@ -3942,12 +3960,34 @@ when measured. What a memory keeps in mind adds at most about 300 tokens to its 
   **Until the next box, a memory for a field I choose or set has no button that uses it:**
   the + defines it, the balloon and the Memories page change it, and its agent's button
   comes with `POST /agent/field`.
-- [ ] **The agent's button at a field I choose or set**: `POST /agent/field`, the typed
+- [x] **The agent's button at a field I choose or set** (2026-12-12): `POST /agent/field`, the typed
   answer and its check per field, the suggestion with Use, Not this and For next time. With
   it: New memory and Remove on the Memories page (the form has Remove for a field that
   didn't come with a memory already), and the setting `ai.fieldAgents.calls`. Eval
   cases a field on the fixture data: the answer passes its check, what the memory keeps in
   mind is followed, and with nothing to go on it asks.
+  **Built**: `apps/agent/src/field.ts` (the reading with the chat's five reads, the answer in
+  its form, one answer sent back, the count of model calls); what a field takes, the form,
+  the value an answer stands for and the words to the model in
+  `packages/core/src/field-suggestions.ts`; the item as drafted and the check, which is a field
+  edit's own and drafts nothing, in `packages/db/src/field-presses.ts`, behind
+  `POST /internal/field-agents/:field/press` and `…/check`. On the page
+  `apps/web/src/components/field-suggestion.tsx`: the agent's button left of the + or the
+  balloon at each field of the details and at Parent in "Parent and children", the answer
+  under the field, Use into my draft, and For next time, which adds what I type to the
+  field's memory as mine and offers Try again. New memory beside the Memories page's title.
+  A question shows under the field until "Asking in the sidebar" is built, with For next time
+  beside it. An item that's still a draft has no agent's button yet: that comes with the New
+  item dialog's.
+  **Found on the way**: llama.cpp refuses tools and an answer's form in one request, so the
+  form is asked for in a call of its own (`docs/notes/llama-settings.md`).
+  **Measured** (`pnpm eval:fields`, 21 cases, five presses each, `docs/notes/memories.md`):
+  95 of 105 right at 3 calls, median 6.5 s a press and slowest 10.1 s. What a memory keeps in
+  mind was followed 25 of 25. With nothing to go on, Priority's agent asked or said so every
+  time; the end date's and the points' guessed about half the time (a date after an item that's
+  only related, an estimate no item has), which an entry in the end date's memory stopped
+  15 of 15. Four presses gave up after two answers; a reason that's still missing the second
+  time no longer counts as one.
 - [ ] **The buttons in their other places**: the title's in the details, the description's
   in the New item dialog, and the agent's button at the dialog's other fields.
 - [ ] **Asking in the sidebar**: a question's conversation, `suggest_field`, and May ask

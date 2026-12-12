@@ -132,9 +132,10 @@ export function AiSettings() {
         <Setting id="ai.chat.effort" />
       </SettingsPart>
 
-      <SettingsPart section="ai" part="agents" title="Field agents" detail="The agent at a field of a work item: it writes a title from the description and improves a description's wording. What each one does and keeps in mind is in Memories.">
+      <SettingsPart section="ai" part="agents" title="Field agents" detail="The agent at a field of a work item: it writes a title from the description, improves a description's wording, and suggests a value at a field you choose or set once you gave that field a memory. What each one does and keeps in mind is in Memories.">
         <Setting id="ai.memories.enabled" />
         <Setting id="ai.memories.askBeforeSaving" />
+        <Setting id="ai.fieldAgents.calls" />
       </SettingsPart>
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">

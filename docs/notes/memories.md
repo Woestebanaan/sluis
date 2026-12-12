@@ -331,3 +331,125 @@ has an agent now, since saving the proposed task then would replace the task tha
 and the answer that's still coming belongs to the one on screen (it's stored by the page when
 it ends). So a click on a + or a balloon while the agent answers expands the sidebar and
 starts once it's done, as `/clear` does.
+
+## The agent's button at a field I choose or set (built and measured 2026-12-12)
+
+`POST /agent/field` (`apps/agent/src/field.ts`), for Type, Status, Assignee, Priority, Sprint,
+Labels, Points, both dates and Parent. What was decided while building, and what was measured.
+
+**The check is the api's, and it's the check a choice of mine gets.** The plan says a value has
+to be what the field takes, "checked by code". The agent's process has no database, so it can't
+know the item's type's states or which kinds a parent may be. It asks the api's agent port twice:
+`POST /internal/field-agents/:field/press` hands over the field's memory, the item as drafted,
+what the field takes and how many model calls the press may make, and
+`POST /internal/field-agents/:field/check` reads the model's value as the field would be set
+(`suggestionOf` in core) and runs `planFieldEdit` and `checkDrafts` on it, as `editItemFields`
+does before it drafts (`fieldEditProblem` in `draft-store.ts`). It writes nothing: no draft, no
+row. What the page gets back is `fields`, the same object Use hands to the item's draft
+(`ItemDrafts.set`), so Use is a field edit of mine in every way, and a suggestion that shows is
+one that can be drafted. Both routes are in the port's route table test, which holds that
+nothing there applies, edits or decides.
+
+**Three things that follow from "Use is choosing it myself":**
+
+- A value the field already has would draft nothing. The press says so in the page's words
+  ("Priority is High already, and that fits: …") as nothing to suggest.
+- Labels' agent adds. Its value is the tags to add; `suggestionOf` puts them after the ones the
+  item has, written as they're in use (`tagMeaning`), and shows "payments, refunds (new)".
+- A new type brings a state of that type (`stateForNewType`), as the Type field does, and the
+  suggestion says "Bug, in New" when the state changes with it.
+
+**What goes back to the model, once.** A value the field doesn't take, with the check's own
+sentence; and an answer that left out what its kind needs: a value without its reason, nothing
+to suggest without a why, a question without the question. After a second value the field
+doesn't take, the press says it couldn't (502, in words); a reason that's still missing the
+second time is let be. An answer went back in 9 of 101 presses.
+
+**The model calls** (`ai.fieldAgents.calls`, 2 to 8, 3 as sluis comes): llama.cpp takes tools or
+an answer's form in one request, not both (`llama-settings.md`), so a press is calls that read,
+then one call for the answer, and one kept for an answer sent back. The reading gets the
+setting less two. With 2 the press sends no tools at all.
+
+**The model doesn't see the form**, so the prompt names the answer's keys and says what goes in
+each. With a key `text` for "the reason, the question or the why", reasons came back as "High —
+customers lose money" and "(payments)"; with `reason`, `question` and `value` they don't.
+
+### Measured
+
+`pnpm eval:fields` (`evals/agent/fields.ts`): 21 cases in `fields.yaml` (20 until the last run), each a field, an item of
+the sample data, sometimes a draft of mine for it and something its memory keeps in mind, and
+what a right answer is. Every field has at least one. The press runs through `pressField` and an
+in-memory database behind the api's agent port; the eval's day is 4 February 2026, inside the
+sample data's sprints. The model: `qwen4-35b-a3b` on the cluster's llama.cpp, least thinking.
+
+**3 calls against 4**, three presses a case each (60 a side), before the fixes below:
+
+| | passed | median | slowest | model calls, median |
+| --- | --- | --- | --- | --- |
+| 4 calls (reads twice) | 50 of 60 | 9.1 s | 14.7 s | 3 |
+| 3 calls (reads once) | 52 of 60 | 6.5 s | 11.2 s | 2 |
+
+No case needed the second round of reading: where the model reads twice, the second call is
+mostly "I have what I need", which costs about 2.5 s and is thrown away. So the setting starts
+at 3. Both are inside the plan's budget (4 calls, 20 s).
+
+**Five presses a case at 3 calls: 83 of 100**, median 6.7 s, slowest 14.3 s. What the misses
+showed, and what changed:
+
+- **A date's agent couldn't see its sprint's days** ("when does Sprint 12 end?", 5 of 10
+  presses at the two date cases). The item names its sprint only. A press now says "The item's
+  sprint: Sprint 12 (runs now, 2026-02-02 to 2026-02-13)." (`itemSprintWords`).
+- Two cases had more than one right answer and were widened: a start date on the sprint's first
+  day or the first day it can still start; the sprint of a story whose one sibling is dated in
+  the next sprint.
+- **It asked whether its value was right** ("should the type be Bug instead of User Story?",
+  "Should the parent be the epic Checkout redesign?"), 3 times. See below: the first sentence
+  written against it did harm.
+
+With the sprint's days and the first sentence against asking ("Never ask whether a value would
+be right: give it as a value, since the person decides"): 90 of 100, median 6.4 s, slowest
+10.8 s. But 4 of the 10 misses were one case, `end-nothing-to-go-on`: a story with no sprint
+and no blocker, and a link that only relates to a story dated until 20 February. The answer was
+"27 Feb 2026", for "the related SDK upgrade runs until the 20th, so removal follows". Told not
+to ask, it guessed. Ten presses a side on the three cases the sentence touches:
+
+| the prompt's words | nothing to go on: asks or says so | a bug: says Bug | an epic: names it |
+| --- | --- | --- | --- |
+| "Never ask whether a value would be right: give it as a value, since the person decides." | 3 of 10 | 10 of 10 | 10 of 10 |
+| without it | 7 of 10 | 9 of 10 | 9 of 10 |
+| ""Should it be X?" is no question: when what you read points to X, X is your value." and "Never guess: a value needs something your task names, in the item or in what you read, that points to it." | 8 of 10 | 10 of 10 | 8 of 10 |
+
+A guessed date with a good-sounding reason is worse than a question I can answer, so the first
+sentence went. The third row is what the prompt says now. It isn't told apart from the second
+by ten presses; it's kept for the rule on guessing, which names what a value has to rest on.
+
+**What the memory does about that miss** (`end-memory-related-says-nothing`): the same press,
+with what I'd type under For next time kept in mind ("An item that is only related says nothing
+about when this one ends. Go by the sprint and by what blocks it, and with neither, say that
+you have nothing to suggest"), under the first sentence, the one that guessed most: 10 of 10
+said there was nothing to suggest. That's the loop M30 is for.
+
+**After those, on the prompt as it is: 95 of 105** (21 cases with the memory's, five presses
+each), median 6.5 s a press, slowest 10.1 s. 92 presses took two model calls and 9 took three;
+4 gave up after two answers.
+
+What the memory keeps in mind was followed in every press of the cases that have one
+(25 of 25 in that run): a floor for a kind of bug, the reason in Dutch, a person named for coupon work, a
+tag never to suggest.
+
+**Not fixed, and why:**
+
+- **With nothing to go on it doesn't always ask.** Priority's agent asked or said so 5 of 5.
+  The end date's (`end-nothing-to-go-on`) gave a date after the related story in about half of
+  all presses on this prompt (it asked or said so 8 of 10, then 0 of 5, then 3 of 6: that's how
+  far ten presses are from telling two wordings apart). Points' agent names an estimate that
+  "the only finished story carried" about one time in three, and no item of the sample data
+  has points. Code can't catch either: the value is one the field takes. What's measured to
+  stop it is the memory (15 of 15 for the end date, over two runs).
+- **A press that gives up** ("couldn't come up with a value the field takes"): 4 of 105. Since
+  then a reason that's still missing in the second answer is let be, and the value or "nothing
+  to suggest" shows without it; 18 more presses at the three cases that had given up, none did.
+  Two values in a row that the field doesn't take still give up, as the plan has it. The eval
+  prints what was wrong with both answers (`FieldPressError.detail`); the agent's log doesn't,
+  since the check's sentence can quote a value.
+- **A press that reads nothing still takes two model calls** (`docs/refactor-backlog.md`).

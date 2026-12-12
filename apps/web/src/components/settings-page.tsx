@@ -62,7 +62,7 @@ import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
-import { MemorySettings } from "@/components/memory-settings";
+import { MemorySettings, NewMemoryButton } from "@/components/memory-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
@@ -175,7 +175,8 @@ const SECTIONS: Record<SettingsSection, Section> = {
     title: "Memories",
     description:
       "What each field's agent does and keeps in mind. They aren't settings, and are kept apart from them: the agent in the sidebar can propose a change to one, which is saved when you click Save. A memory changes nothing in Jira or Azure DevOps.",
-    words: "memory memories agent agents field task remember keep in mind title description prompt",
+    words: "memory memories agent agents field task remember keep in mind title description prompt suggest suggestion",
+    action: () => <NewMemoryButton />,
     content: () => <MemorySettings />,
   },
   about: { label: "About", icon: Info, title: "About sluis", words: "version release commit built update updates new versions check restart", content: () => <About /> },

@@ -437,6 +437,36 @@ function withNote<T extends { note?: string | undefined }>(result: T | ApiProble
 const DRAFT_NOTE = "Drafted. They change nothing until the person applies them in the app, from each item's details.";
 const EDITED_NOTE = "The draft is changed. It changes nothing until the person applies it in the app, from the item's details.";
 
+/** The tools that read items and tags and do nothing else, bound to the internal api. */
+function readTools(api: InternalApi) {
+  return {
+    // A model can fill in a field it means nothing by, with "" or []: modelQuery leaves those out.
+    search: searchWorkItemsDef.server(async (query) => withNote(await api.query(modelQuery(query)), unlabeledFalseNote(query))),
+    count: countWorkItemsDef.server(async ({ groupBy, measure, order, top, ...query }) =>
+      withNote(
+        await api.count({ query: modelQuery(query), ...(groupBy?.length ? { groupBy } : {}), ...(measure ? { measure } : {}), ...(order ? { order } : {}), ...(top ? { limit: top } : {}) }),
+        unlabeledFalseNote(query),
+      ),
+    ),
+    item: getWorkItemDef.server(async ({ id }) => api.item(id)),
+    traverse: traverseDef.server(async (request) => api.traverse(request)),
+    tags: listTagsDef.server(async ({ text }) => {
+      const list = await api.tags();
+      return isProblem(list) ? list : shownTags(list, meansNothing(text) ? undefined : text);
+    }),
+  };
+}
+
+/**
+ * What a field's agent may read at a field the person chooses or sets (PLAN.md M30): what the
+ * chat reads of items and tags, and nothing else. It gets no tool that drafts, proposes a change
+ * to a memory or opens a view: what it answers is shown at the field, for the person to use.
+ */
+export function fieldAgentTools(api: InternalApi) {
+  const read = readTools(api);
+  return [read.search, read.count, read.item, read.traverse, read.tags] as const;
+}
+
 /** The tools about work items that run in the agent, bound to the internal api and this turn's batch. The MCP endpoint offers these. */
 export function serverTools(api: InternalApi, turn: AgentTurn) {
   const propose = async (reason: string, ops: AgentOp[]) => {
@@ -446,23 +476,15 @@ export function serverTools(api: InternalApi, turn: AgentTurn) {
     return { batchId: result.batchId, drafts: result.drafts, note: DRAFT_NOTE };
   };
 
+  const read = readTools(api);
   return [
-    // A model can fill in a field it means nothing by, with "" or []: modelQuery leaves those out.
-    searchWorkItemsDef.server(async (query) => withNote(await api.query(modelQuery(query)), unlabeledFalseNote(query))),
-    countWorkItemsDef.server(async ({ groupBy, measure, order, top, ...query }) =>
-      withNote(
-        await api.count({ query: modelQuery(query), ...(groupBy?.length ? { groupBy } : {}), ...(measure ? { measure } : {}), ...(order ? { order } : {}), ...(top ? { limit: top } : {}) }),
-        unlabeledFalseNote(query),
-      ),
-    ),
-    getWorkItemDef.server(async ({ id }) => api.item(id)),
-    traverseDef.server(async (request) => api.traverse(request)),
+    read.search,
+    read.count,
+    read.item,
+    read.traverse,
     analyzeItemDef.server(async ({ id }) => api.analyze(id)),
     listDraftsDef.server(async ({ itemId }) => api.drafts(itemId && !meansNothing(itemId) ? itemId : undefined)),
-    listTagsDef.server(async ({ text }) => {
-      const list = await api.tags();
-      return isProblem(list) ? list : shownTags(list, meansNothing(text) ? undefined : text);
-    }),
+    read.tags,
     proposeChangesDef.server(async ({ reason, ops }) => propose(reason, ops.map(toDraftOp))),
     // The api gives the new item its id.
     proposeWorkItemDef.server(async ({ reason, target, fields }) => propose(reason, [{ kind: "create", target, fields }])),

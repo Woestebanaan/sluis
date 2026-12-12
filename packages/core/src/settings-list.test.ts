@@ -74,6 +74,7 @@ describe("the list of settings", () => {
       "ai.chat.effort": "low",
       "ai.memories.enabled": true,
       "ai.memories.askBeforeSaving": true,
+      "ai.fieldAgents.calls": 3,
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
       "planning.days": "calendar",

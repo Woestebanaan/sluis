@@ -3,13 +3,16 @@
  * the drafts that wait would leave them, the "Parent and children" category that shows and
  * changes them, draft first and in place (PLAN.md, M14), and the path of its ancestors. Add a
  * child opens the New item dialog under it, as a graph card's + does; Add an existing child
- * searches for one to move under it.
+ * searches for one to move under it. The parent has its agent as a field in Fields has (PLAN.md
+ * M30, field-suggestion.tsx): its button, what a press gives, and the + or the balloon.
  */
 import { compareItems, isWaitingDraft, SOURCE_LABELS, type DraftRow, type ItemDetail, type Kind, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Plus, Search, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { DRAFT_OUTLINE, shownId } from "@/components/draft-mark";
+import { MemoryButton, ON_FIELD } from "@/components/field-agent";
+import { FieldPressAnswer, FieldPressButton, useFieldPress } from "@/components/field-suggestion";
 import { draftedBy, UndoDraftButton } from "@/components/item-fields";
 import { ItemLink } from "@/components/item-link";
 import { Section } from "@/components/item-section";
@@ -87,6 +90,7 @@ export function Hierarchy({ item, hierarchy, edit, parentDraft }: { item: WorkIt
   const [creating, setCreating] = useState(false);
   // As a graph card's +: only where a type of its project can go under it.
   const canCreate = !!edit && edit.childKinds.length > 0 && childChoice(meta, item) !== undefined;
+  const press = useFieldPress("parentId", edit?.drafts);
 
   const childAction = (child: WorkItem, draft: DraftRow | undefined) => {
     if (!edit) return undefined;
@@ -116,10 +120,17 @@ export function Hierarchy({ item, hierarchy, edit, parentDraft }: { item: WorkIt
   return (
     <Section title="Parent and children">
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
+        <div className="group/field flex flex-col gap-1.5">
           <h4 className="flex items-center gap-1 px-2 text-xs font-medium text-muted-foreground">
             Parent
             {parentDraft?.keep}
+            {/* Parent's agent, as a field in Fields has its own: its button once it has a memory, and the + or the balloon (PLAN.md M30). */}
+            {edit && (
+              <span className="-my-0.5 flex items-center">
+                {press && <FieldPressButton press={press} className={ON_FIELD} />}
+                <MemoryButton field="parentId" className={cn("text-foreground", ON_FIELD)} />
+              </span>
+            )}
           </h4>
           <div className={cn("rounded-sm", parentDraft && DRAFT_OUTLINE)} data-field="parentId" data-drafted={parentDraft ? "" : undefined} title={parentDraft?.title}>
             {parent ? (
@@ -158,6 +169,7 @@ export function Hierarchy({ item, hierarchy, edit, parentDraft }: { item: WorkIt
               </div>
             )
           )}
+          {press && <FieldPressAnswer press={press} className="mx-2" />}
         </div>
         <div className="flex flex-col gap-1.5">
           <h4 className="flex items-baseline gap-1.5 px-2 text-xs font-medium text-muted-foreground">

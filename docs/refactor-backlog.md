@@ -63,6 +63,8 @@ entry when it's done.
   start: split the scale tests into files of their own, each seeding its own 3,000 items, so
   vitest runs them side by side; or page fewer of the combinations, if fewer prove as much.
 
+- **A press of a field's agent that reads nothing still takes two model calls** (M30, `apps/agent/src/field.ts`; seen 2026-12-12). llama.cpp takes tools or an answer's form, not both (`docs/notes/llama-settings.md`), so the reading is a call with tools and the answer a call without. When the model reads nothing, the first call's text ("I have what I need") is thrown away: about 2 s of a 6.5 s press. Two ways out, neither tried: a field whose task needs no other item (Type, Priority from the description) skips the reading by its kind or by a switch in its memory; or the first call offers a tool `answer` with the form as its arguments, which the model can call instead of reading.
+
 ## Simpler
 
 - **`usePageQueue` (`apps/web/src/lib/page-queue.ts`) keeps an old oddity**: pages asked for

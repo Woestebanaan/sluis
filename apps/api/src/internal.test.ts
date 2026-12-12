@@ -12,13 +12,13 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, readDrafts, readFieldAgent, readMemoryChange, removeFieldMemory, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { duplicateCandidates, listDrafts, readDrafts, readFieldAgent, readMemoryChange, removeFieldMemory, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { FIELD_AGENTS, fieldAgentPressSchema, fieldAgentsResponseSchema, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { FIELD_AGENTS, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 
@@ -80,6 +80,55 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
   it("can't be changed from here: the agent's port has no route for it", async () => {
     for (const method of ["PATCH", "PUT", "POST", "DELETE"]) expect([method, (await call(method, "/internal/memories/title", { on: false })).status]).toEqual([method, 404]);
     expect((await read("title")).memory).toMatchObject({ on: true, changedBy: null });
+  });
+});
+
+describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", () => {
+  const press = (field: string, itemId: string) => call("POST", `/internal/field-agents/${field}/press`, { itemId });
+  const check = (field: string, itemId: string, value: unknown) => call("POST", `/internal/field-agents/${field}/check`, { itemId, value });
+
+  it("hands over the field's agent, the item, what the field takes and how many model calls the press may take", async () => {
+    await saveFieldMemory(db, "priority", { task: "Say how urgent it is.", entries: [{ text: "A security bug is at least High." }] }, "me", new Date("2026-12-12T09:00:00Z"));
+    try {
+      const told = fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json());
+      expect(told.agent).toMatchObject({ field: "priority", agentsOn: true, memory: { task: "Say how urgent it is.", on: true, entries: [{ text: "A security bug is at least High." }] } });
+      expect(told.item).toMatchObject({ id: "jira:SHOP-14", priority: 3 });
+      expect(told.now).toBe("Medium");
+      expect(told.takes).toMatchObject({ kind: "choice" });
+      expect(told.calls).toBe(3);
+      settings.set({ "ai.fieldAgents.calls": 2, "ai.memories.enabled": false });
+      try {
+        expect(fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json())).toMatchObject({ calls: 2, agent: { agentsOn: false } });
+      } finally {
+        settings.set({ "ai.fieldAgents.calls": 3, "ai.memories.enabled": true });
+      }
+    } finally {
+      await removeFieldMemory(db, "priority");
+    }
+    // A field without a memory is handed over as that: the agent's app says it has none.
+    expect(fieldPressSchema.parse(await (await press("points", "jira:SHOP-14")).json()).agent.memory).toBeNull();
+  });
+
+  it("checks the model's value by the check a draft gets, and drafts nothing", async () => {
+    const drafts = async () => (await listDrafts(db, {})).drafts.length;
+    const before = await drafts();
+    expect(fieldCheckSchema.parse(await (await check("priority", "jira:SHOP-14", "High")).json())).toEqual({ ok: true, fields: { priority: 2 }, shown: "High", same: false });
+    expect(fieldCheckSchema.parse(await (await check("priority", "jira:SHOP-14", "Medium")).json())).toMatchObject({ ok: true, same: true });
+    expect(fieldCheckSchema.parse(await (await check("state", "jira:SHOP-14", "Closed")).json())).toEqual({ ok: false, problem: `"Closed" isn't a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.` });
+    expect(fieldCheckSchema.parse(await (await check("endDate", "jira:SHOP-14", "2026-01-01")).json())).toMatchObject({ ok: false });
+    expect(await drafts()).toBe(before);
+  });
+
+  it("says in words what it can't be asked", async () => {
+    const said = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
+    expect(await said(await press("title", "jira:SHOP-14"))).toEqual([409, "Title's agent writes its text where the field is edited. It has no value to suggest."]);
+    expect(await said(await check("description", "jira:SHOP-14", "text"))).toEqual([409, "Description's agent writes its text where the field is edited. It has no value to suggest."]);
+    expect((await press("mood", "jira:SHOP-14")).status).toBe(404);
+    expect(await said(await press("priority", "jira:SHOP-999"))).toEqual([404, "There's no item jira:SHOP-999, so Priority's agent has nothing to look at. Open the item again."]);
+    expect((await press("priority", "new:dft_1")).status).toBe(409);
+    expect((await call("POST", "/internal/field-agents/priority/press", { item: "jira:SHOP-14" })).status).toBe(400);
+    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:SHOP-14" }, null)).status).toBe(401);
+    expect((await call("POST", "/internal/field-agents/priority/check", { itemId: "jira:SHOP-14", value: "High" }, null)).status).toBe(401);
   });
 });
 
@@ -168,6 +217,8 @@ describe("the internal port's route table", () => {
         "POST /internal/analyze",
         "POST /internal/count",
         "POST /internal/drafts",
+        "POST /internal/field-agents/:field/check",
+        "POST /internal/field-agents/:field/press",
         "PATCH /internal/drafts/:id",
         "POST /internal/query",
         "POST /internal/traverse",
@@ -178,6 +229,8 @@ describe("the internal port's route table", () => {
     // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
     for (const route of routes.filter((one) => one.includes("memories"))) expect(route).not.toMatch(/save|drop|seen|forget/);
     expect(routes.filter((route) => route.includes("memories") && !route.startsWith("GET "))).toEqual(["POST /internal/memories/:field/proposals"]);
+    // A press of a field's agent is handed its item and has its value checked; using it is my click on the public port (M30).
+    expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press"]);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });

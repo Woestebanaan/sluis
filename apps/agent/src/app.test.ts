@@ -50,6 +50,8 @@ function fakeApi() {
     // Every field's memory as sluis comes with it: the title's and the description's, and no other.
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
+    fieldPress: async () => ({ error: "No press in this test." }),
+    checkFieldValue: async () => ({ error: "No press in this test." }),
     proposeMemoryChange: async (field, request) => {
       remembered.push({ field, request });
       return { id: "mch_1", field, label: FIELD_AGENTS[field].label, words: `Keep in mind for ${FIELD_AGENTS[field].label}: "${request.text ?? ""}"`, waits: true };

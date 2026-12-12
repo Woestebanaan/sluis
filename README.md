@@ -491,6 +491,13 @@ and with each one listed there, and says how often a memory was followed and whe
 still held (`-- --runs 5 --field title --out results.json`). It takes the model from the shell as `pnpm eval:agent`
 does, opens no database and reaches no tool. `docs/notes/memories.md` has what was measured.
 
+`pnpm eval:fields` presses the agent's button at a field you choose or set, such as Priority, on the sample data. A
+case in `evals/agent/fields.yaml` names the field, the item, what the field's memory keeps in mind and what a right
+answer is; the press runs through the agent's own code and the api's agent port, on an in-memory database
+(`-- --runs 5 --only priority-outage --calls 4 --out results.json`, and `--show` prints what one press says to the
+model without calling it). It takes the model from the shell as the other two do, and `docs/notes/memories.md` has
+what was measured.
+
 **The MCP endpoint** has the same tools for another MCP client, through sluis's own port. Point the client at
 `http://127.0.0.1:8780/agent/mcp` with the header `Cookie: sluis_key=<the run's key>`: the key in the address
 `pnpm desktop` printed (step 14), which changes at every start, or one of your own that stays, given with

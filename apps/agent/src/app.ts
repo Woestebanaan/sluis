@@ -7,6 +7,9 @@
  *   description, and a description improved in its wording, for the agent buttons (writing.ts).
  *   They read and draft nothing. What each says to the model is that field's memory, read from
  *   the api before the call (PLAN.md M30).
+ * - POST /agent/field: the agent's button at a field I choose or set, such as Priority
+ *   (field.ts). It reads what the chat reads and answers with a value the api checked, a
+ *   question, or nothing to suggest; the page shows it, and it drafts nothing.
  * - /agent/mcp: the same tools over MCP (Streamable HTTP).
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
@@ -16,12 +19,13 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, serverTools, showViewDef, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import type { z } from "zod";
 import { requireAppToken } from "./auth";
+import { FieldPressError, pressField } from "./field";
 import type { AgentEnv } from "./env";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
@@ -188,6 +192,32 @@ export function createAgentApp(deps: AgentDeps): Hono {
   writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => {
     const model = await writingModel();
     return { description: await improveDescription(model, await writingPrompt("description"), description, tracing) };
+  });
+
+  // The agent's button at a field I choose or set (PLAN.md M30, field.ts): it reads, and answers
+  // with a value the api checked, a question, or nothing to suggest. It drafts nothing.
+  app.post("/agent/field", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const parsed = fieldPressRequestSchema.safeParse(body);
+    if (!parsed.success) return c.json({ error: "Send the field and the item as { field, itemId }." }, 400);
+    const { field, itemId } = parsed.data;
+    const label = FIELD_AGENTS[field].label;
+    if (!isSuggestedField(field)) return c.json({ error: `${label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409);
+    try {
+      const model = await writingModel();
+      const press = await deps.api.fieldPress(field, itemId);
+      if (!("value" in press)) throw new FieldPressError(press.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : press.error, press.status === undefined ? 503 : 409);
+      const { agent } = press.value;
+      if (!agent.agentsOn) throw new FieldPressError(FIELD_AGENTS_OFF, 409);
+      if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or in Settings, under Memories.`, 409);
+      if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
+      // The day in UTC, as the chat's prompt has it.
+      return c.json(await pressField(model, deps.api, field, itemId, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing }));
+    } catch (error) {
+      if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
+      if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);
+      return c.json({ error: error.message }, error.status);
+    }
   });
 
   const mcp = createMcpHandler({

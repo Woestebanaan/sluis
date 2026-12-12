@@ -454,7 +454,7 @@
     },
     "ai.memories.enabled": {
       "title": "Field agents",
-      "description": "Whether a field of a work item can have an agent: the button that writes its title or improves its description, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
+      "description": "Whether a field of a work item can have an agent: the button that writes its title, improves its description or suggests a value for it, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
       "default": true,
       "type": "boolean"
     },
@@ -463,6 +463,20 @@
       "description": "Whether a change the chat agent proposes to a field's memory waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says what it changed. A memory is said to the model at every later press of that field's button.",
       "default": true,
       "type": "boolean"
+    },
+    "ai.fieldAgents.calls": {
+      "title": "Model calls at a field",
+      "description": "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers.",
+      "default": 3,
+      "type": "number",
+      "enum": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
+      ]
     },
     "duplicates.enabled": {
       "title": "Duplicate detection",

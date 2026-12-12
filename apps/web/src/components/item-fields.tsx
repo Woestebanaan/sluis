@@ -20,7 +20,9 @@
  * Every field that can have an agent shows, with the pointer over it or the focus in it, the
  * button that starts a conversation about its memory in the agent's sidebar (PLAN.md M30,
  * field-agent.tsx): a + while it has none, the balloon once it has one. The description has it
- * right of its agent's button.
+ * right of its agent's button. A field I choose or set has its agent's button left of the
+ * balloon once its memory is on, and what a press gives shows under the field
+ * (field-suggestion.tsx).
  */
 import { END_DATE_LABELS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
@@ -28,7 +30,8 @@ import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { DatePicker } from "@/components/date-picker";
 import { DRAFT_OUTLINE } from "@/components/draft-mark";
-import { AgentIcon, MemoryButton } from "@/components/field-agent";
+import { AgentIcon, MemoryButton, ON_FIELD } from "@/components/field-agent";
+import { FieldPressAnswer, FieldPressButton, useFieldPress } from "@/components/field-suggestion";
 import { Markdown } from "@/components/markdown";
 import { ItemTypeIcon, StateBadge } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
@@ -118,9 +121,6 @@ export function KeepButton({ fields, field, label, also = [], className }: { fie
   );
 }
 
-/** A field's agent buttons show with the pointer over the field or the focus in it (PLAN.md M30). */
-const ON_FIELD = "opacity-0 group-hover/field:opacity-100 group-focus-within/field:opacity-100";
-
 /** One field: its label, its control, and when a draft changes it, the outline and Keep. */
 function Field({
   label,
@@ -139,17 +139,25 @@ function Field({
   children: ReactNode;
 }) {
   const drafted = field && fields?.byField.has(field) ? { field, fields } : null;
+  // Its agent's button, once the field has a memory that's on (field-suggestion.tsx).
+  const press = useFieldPress(field, fields);
   return (
     <div className={cn("group/field flex min-w-0 flex-col gap-0.5", className)} data-field={field} data-drafted={drafted ? "" : undefined}>
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {drafted && <KeepButton fields={drafted.fields} field={drafted.field} label={label} {...(keepAlso ? { also: keepAlso } : {})} />}
-        {/* Its agent's + or balloon: with the pointer over the field or the focus in it. As high as the label, so no row moves. */}
-        {field && <MemoryButton field={field} className={cn("-my-0.5 text-foreground", ON_FIELD)} />}
+        {/* Its agent's button, and right of it the + or the balloon: with the pointer over the field or the focus in it. As high as the label, so no row moves. */}
+        {(press || field) && (
+          <span className="-my-0.5 flex items-center">
+            {press && <FieldPressButton press={press} className={ON_FIELD} />}
+            {field && <MemoryButton field={field} className={cn("text-foreground", ON_FIELD)} />}
+          </span>
+        )}
       </dt>
       <dd className={cn("min-w-0 rounded-sm text-sm break-words", drafted && DRAFT_OUTLINE)} title={drafted ? draftedTitle(drafted.fields, drafted.field) : undefined}>
         {children}
       </dd>
+      {press && <FieldPressAnswer press={press} />}
     </div>
   );
 }

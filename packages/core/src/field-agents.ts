@@ -76,6 +76,14 @@ export const FIELD_AGENTS: Record<FieldName, FieldAgentSpec> = {
   endDate: { label: "End date", kind: "set", task: "Say when it should be finished, from its sprint's days and what blocks it.", fromStart: false },
 };
 
+/**
+ * How many times one press at a field I choose or set may call the model (the setting
+ * `ai.fieldAgents.calls`): its reading, one call for the answer in its form, and one more when
+ * that answer wasn't something the field takes. So the reading gets two fewer than this.
+ */
+export const FIELD_AGENT_CALLS = [2, 3, 4, 5, 6, 8] as const;
+export const DEFAULT_FIELD_AGENT_CALLS = 3;
+
 /** How much a memory holds, in characters. The description's task is 1,312; what it keeps in mind stays small, since it's said every time. */
 export const FIELD_MEMORY_LIMITS = { task: 2_000, entries: 1_000, entry: 300, entryCount: 40 } as const;
 

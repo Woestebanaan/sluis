@@ -33,7 +33,9 @@ import {
   type DraftOpInput,
   type DraftProblem,
   type DraftState,
+  type EditableFields,
   type EditDraftRequest,
+  type FieldEditPlan,
   type FieldEditRequest,
   type ReconcileUpdate,
   type WorkItem,
@@ -294,6 +296,30 @@ export interface FieldEditResult {
   discarded: string[];
 }
 
+/** The update drafts that wait for an item, failed ones among them. */
+const waitingUpdates = async (tx: Db, itemId: string) =>
+  (
+    await tx
+      .select()
+      .from(drafts)
+      .where(and(inArray(drafts.state, ["open", "failed"]), sql`${drafts.op} ->> 'kind' = 'update'`, sql`${drafts.op} ->> 'itemId' = ${itemId}`))
+  ).map(rowToDraft);
+
+/** The drafts a field edit's plan would leave, as the checks read them. */
+const plannedOps = (plan: FieldEditPlan, itemId: string) =>
+  [...plan.updates.map(({ fields }) => fields), ...(plan.create ? [plan.create] : [])].map((fields): DraftOp => ({ kind: "update", itemId, fields }));
+
+/**
+ * What's wrong with an edit in an item's details, without storing it, or null: the plan and the
+ * checks editItemFields runs. For a value a field's agent suggests (field-presses.ts), so what
+ * I'm shown at the field is something Use can draft.
+ */
+export async function fieldEditProblem(db: Db, item: WorkItem, fields: EditableFields): Promise<string | null> {
+  const ops = plannedOps(planFieldEdit(item, await waitingUpdates(db, item.id), { fields }), item.id);
+  const problems = checkDrafts(ops, await loadDraftFacts(db, ops));
+  return problems.length > 0 ? [...new Set(problems.map((problem) => problem.message))].join("\n") : null;
+}
+
 /**
  * POST /api/items/:id/draft: an edit in an item's details, draft first (PLAN.md, M14). The
  * fields go into the drafts that wait for the item by core's rules (planFieldEdit): into
@@ -306,21 +332,14 @@ export async function editItemFields(db: Db, itemId: string, request: FieldEditR
   const item = rowToItem(row);
   if (item.status === "removed") return { ok: false, status: 409, error: `${displayId(item)} is gone from its tool, so there's nothing to change.` };
 
-  const waitingFor = async (tx: Db) =>
-    (
-      await tx
-        .select()
-        .from(drafts)
-        .where(and(inArray(drafts.state, ["open", "failed"]), sql`${drafts.op} ->> 'kind' = 'update'`, sql`${drafts.op} ->> 'itemId' = ${itemId}`))
-    ).map(rowToDraft);
   const reason = request.reason?.trim();
   const at = clock.now();
   return db.transaction(async (tx): Promise<StoreResult<FieldEditResult>> => {
     // One edit of an item at a time: a second one waits here, then plans from what the first left.
     await tx.select({ id: workItems.id }).from(workItems).where(eq(workItems.id, itemId)).for("update");
-    const waiting = await waitingFor(tx);
+    const waiting = await waitingUpdates(tx, itemId);
     const plan = planFieldEdit(item, waiting, request);
-    const ops = [...plan.updates.map(({ fields }) => fields), ...(plan.create ? [plan.create] : [])].map((fields): DraftOp => ({ kind: "update", itemId, fields }));
+    const ops = plannedOps(plan, itemId);
     const facts = await loadDraftFacts(tx, ops);
     const problems = checkDrafts(ops, facts);
     if (problems.length > 0) return { ok: false, status: 400, error: [...new Set(problems.map((p) => p.message))].join("\n") };
