@@ -11,6 +11,12 @@
  * --field title|description, --only <memory ids>, --cases <file>, and --out results.json,
  * which keeps every text written.
  *
+ * `--ask` runs the cases under `asking` in place of those: the two fields with May ask first
+ * switched on. With nothing to go on the agent should ask one question; with enough, and after
+ * my answer to its question, it should write, as it does without the switch. A case that names
+ * one of the inputs is also written without the switch, and both texts are held to what the
+ * field's task asks, so the run says whether the sentence costs the writing anything.
+ *
  * It writes as the app does: the memory is made by the rules a change goes through
  * (changeFieldMemory), the prompt is fieldMemoryPrompt's, and the call is the agent's own
  * (apps/agent/src/writing.ts). Nothing is read from or sent to Jira or Azure DevOps, and no
@@ -19,7 +25,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { changeFieldMemory, fieldAgentOf, fieldMemoryPrompt } from "@planner/core";
+import { changeFieldMemory, fieldAgentOf, fieldAskedSchema, fieldMemoryPrompt } from "@planner/core";
 import { parse } from "yaml";
 import { z } from "zod";
 import { llamaAdapter } from "../../apps/agent/src/model";
@@ -39,6 +45,19 @@ const casesSchema = z.strictObject({
       cases: z.array(z.strictObject({ inputs: z.array(z.string()).min(1), expect: expectSchema })).min(1),
     }),
   ),
+  /** May ask first: a description of its own (`text`) or one of the inputs, what was asked and answered before, and what should come back. */
+  asking: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        field: fieldSchema,
+        text: z.string().min(1).optional(),
+        input: z.string().optional(),
+        asked: fieldAskedSchema.optional(),
+        expect: z.enum(["question", "text"]),
+      }),
+    )
+    .default([]),
 });
 
 const { values } = parseArgs({
@@ -49,6 +68,7 @@ const { values } = parseArgs({
     field: { type: "string" },
     only: { type: "string" },
     out: { type: "string" },
+    ask: { type: "boolean", default: false },
     cases: { type: "string", default: new URL("./field-memories.yaml", import.meta.url).pathname },
   },
 });
@@ -71,10 +91,11 @@ for (const memory of memories) for (const one of memory.cases) for (const id of 
 
 const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
-/** What the field's button says to the model with these entries kept in mind: none is the prompt it had before M30. */
-function promptOf(field: Field, entries: readonly string[]): string {
+/** What the field's button says to the model with these entries kept in mind: none is the prompt it had before M30. `mayAsk`: with May ask first switched on. */
+function promptOf(field: Field, entries: readonly string[], mayAsk = false): string {
   let ids = 0;
-  const changed = entries.length === 0 ? { stored: null } : changeFieldMemory(field, null, { entries: entries.map((text) => ({ text })) }, "me", new Date(), () => `mem_eval${(ids += 1)}`);
+  const change = { ...(entries.length > 0 ? { entries: entries.map((text) => ({ text })) } : {}), ...(mayAsk ? { mayAsk } : {}) };
+  const changed = Object.keys(change).length === 0 ? { stored: null } : changeFieldMemory(field, null, change, "me", new Date(), () => `mem_eval${(ids += 1)}`);
   if ("problem" in changed) throw new Error(`The memory's entries aren't kept as they are: ${changed.problem}`);
   const memory = fieldAgentOf(field, changed.stored).memory;
   if (!memory) throw new Error(`${field} has no memory to write from.`);
@@ -101,7 +122,9 @@ async function write(field: Field, memory: { id: string; entries: string[] } | n
   const started = Date.now();
   const base = { field, memory: memory?.id ?? null, input: input.id, run };
   try {
-    const text = field === "title" ? await suggestTitle(adapter, prompt, input.text) : await improveDescription(adapter, prompt, input.text);
+    const answer = field === "title" ? await suggestTitle(adapter, prompt, input.text) : await improveDescription(adapter, prompt, input.text);
+    // Without May ask first there's no question to come back.
+    const text = "title" in answer ? answer.title : "description" in answer ? answer.description : answer.question;
     // The language the task keeps, unless the memory asks for another.
     const language = expect?.language ?? input.language;
     return {
@@ -125,6 +148,95 @@ const say = (written: Written) => {
   for (const problem of problems) console.log(`        ${problem}`);
   for (const what of new Set(unsure)) console.log(`        can't tell: ${what}`);
 };
+
+// ---------------------------------------------------------------------------
+// May ask first (--ask)
+// ---------------------------------------------------------------------------
+
+interface Asked {
+  id: string;
+  field: Field;
+  run: number;
+  ms: number;
+  expect: "question" | "text";
+  got?: "question" | "text";
+  said?: string;
+  error?: string;
+  /** Whether the field's task held in what was written, for a case on one of the inputs. */
+  kept?: Checked;
+  /** The same text asked for without the switch: `said` and whether the task held. */
+  without?: { said?: string; kept?: Checked; error?: string };
+}
+
+async function askFirst(): Promise<void> {
+  const asking = cases.asking.filter((one) => fields.includes(one.field) && (!only || only.has(one.id)));
+  console.log(`May ask first: ${asking.length} cases, ${runs} runs each, model ${model}.\n`);
+  const asked: Asked[] = [];
+  for (let run = 1; run <= runs; run++) {
+    for (const one of asking) {
+      const input = one.text ? undefined : inputs.get(one.input ?? "");
+      const text = one.text ?? input?.text;
+      if (!text) throw new Error(`Asking case ${one.id} has no text: give it one, or the id of an input.`);
+      const keptOf = (written: string) => (input ? (one.field === "title" ? titleKept(written, input.language) : descriptionKept(input.text, written, input.language)) : undefined);
+      const prompt = promptOf(one.field, [], true);
+      const options = { mayAsk: true, ...(one.asked?.length ? { asked: one.asked } : {}) };
+      const started = Date.now();
+      const row: Asked = { id: one.id, field: one.field, run, ms: 0, expect: one.expect };
+      try {
+        const answer = one.field === "title" ? await suggestTitle(adapter, prompt, text, options) : await improveDescription(adapter, prompt, text, options);
+        row.got = "question" in answer ? "question" : "text";
+        row.said = "question" in answer ? answer.question : "title" in answer ? answer.title : answer.description;
+        const kept = row.got === "text" ? keptOf(row.said) : undefined;
+        if (kept) row.kept = kept;
+      } catch (thrown) {
+        row.error = thrown instanceof Error ? thrown.message : String(thrown);
+      }
+      row.ms = Date.now() - started;
+      // The same input without the switch, which is what the button sends as sluis comes: the writing to compare with.
+      if (input && one.expect === "text") {
+        try {
+          const plain = one.field === "title" ? await suggestTitle(adapter, promptOf(one.field, []), text) : await improveDescription(adapter, promptOf(one.field, []), text);
+          const said = "title" in plain ? plain.title : "description" in plain ? plain.description : plain.question;
+          const kept = keptOf(said);
+          row.without = { said, ...(kept ? { kept } : {}) };
+        } catch (thrown) {
+          row.without = { error: thrown instanceof Error ? thrown.message : String(thrown) };
+        }
+      }
+      asked.push(row);
+      const mark = row.error ? "ERROR" : row.got === row.expect ? "ok   " : "FAIL ";
+      console.log(`${mark} ${row.id.padEnd(34)} ${(row.ms / 1000).toFixed(1).padStart(5)} s  ${row.got === "question" ? "asks: " : "writes: "}${oneLine(row.error ?? row.said ?? "", 100)}`);
+    }
+  }
+  console.log("");
+  for (const one of asking) {
+    const rows = asked.filter((row) => row.id === one.id);
+    console.log(`  ${one.id.padEnd(34)} ${one.expect === "question" ? "asked" : "wrote"} ${rows.filter((row) => row.got === one.expect).length} of ${rows.length}`);
+  }
+  const right = (expect: "question" | "text") => `${asked.filter((row) => row.expect === expect && row.got === expect).length} of ${asked.filter((row) => row.expect === expect).length}`;
+  console.log(`\nWith nothing to go on it asked ${right("question")} times; with enough, or after my answer, it wrote ${right("text")} times.`);
+  // Of what it wrote from one of the inputs: did the field's task hold as often as without the switch?
+  const held = (checks: (Checked | undefined)[]) => {
+    const told = checks.filter((check): check is Checked => check !== undefined);
+    const unsure = told.filter((check) => check.failures.length === 0 && check.unsure.length > 0).length;
+    return `${told.filter((check) => check.failures.length === 0 && check.unsure.length === 0).length} of ${told.length - unsure}${unsure > 0 ? ` (${unsure} can't tell)` : ""}`;
+  };
+  for (const field of fields) {
+    const compared = asked.filter((row) => row.field === field && row.without);
+    if (compared.length === 0) continue;
+    console.log(`${field}: the task held in ${held(compared.map((row) => row.kept))} texts with the switch on, and in ${held(compared.map((row) => row.without?.kept))} of the same without it.`);
+    const off = (rows: (Checked | undefined)[]) => [...new Set(rows.flatMap((check) => check?.failures ?? []).map((failure) => failure.replace(/^lost .*/, "lost a fact").replace(/^\d[\d.]*\s/, "")))].join("; ") || "nothing";
+    console.log(`  off the task with it: ${off(compared.map((row) => row.kept))}. Without it: ${off(compared.map((row) => row.without?.kept))}.`);
+  }
+  const seconds = asked.map((row) => row.ms / 1000).sort((a, b) => a - b);
+  console.log(`Median ${(seconds[Math.floor(seconds.length / 2)] ?? 0).toFixed(1)} s a press, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
+  if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, runs, asked }, null, 2));
+}
+
+if (values.ask) {
+  await askFirst();
+  process.exit(0);
+}
 
 console.log(`Field memories: ${memories.length} memories on ${cases.inputs.length} descriptions, ${runs} runs each, model ${model}.\n`);
 const results: Written[] = [];

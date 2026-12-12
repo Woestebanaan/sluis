@@ -18,7 +18,9 @@
  * description's improves the wording of what I wrote, in the field, and Put mine back undoes it.
  * Parent's suggests an item to put it under (field-suggestion.tsx): the item goes to the agent
  * as it stands here, nothing is stored for it, and Use picks the parent as I would. A question
- * it asks is answered under the field. With AI off, or a field's agent, the button isn't there.
+ * it asks is answered under the field, and so is the one question the title's or the
+ * description's agent asks first while its memory says it may: the agent then writes from my
+ * answer. With AI off, or a field's agent, the button isn't there.
  *
  * A long description scrolls inside its field, so the title and Save draft stay on screen: the
  * field grows with its text up to half the window's height.
@@ -36,6 +38,7 @@ import {
   newItemId,
   SOURCE_LABELS,
   type AttachmentFile,
+  type FieldAsked,
   type HierarchyOptions,
   type WorkItem,
 } from "@planner/core";
@@ -45,7 +48,7 @@ import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { draftOf } from "@/components/draft-mark";
 import { AgentIcon } from "@/components/field-agent";
-import { FieldPressAnswer, useFieldPressAt, type FieldPress, type PressPlace } from "@/components/field-suggestion";
+import { FieldPressAnswer, useFieldPressAt, WrittenQuestion, type FieldPress, type PressPlace } from "@/components/field-suggestion";
 import { ParentList } from "@/components/parent-list";
 import { PickedItem, PICKER_BUTTON } from "@/components/parent-search";
 import { Button } from "@/components/ui/button";
@@ -187,6 +190,9 @@ export function NewItemDialog({
   const [missing, setMissing] = useState<ReadonlySet<FieldName>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
   const suggestion = useRef<AbortController | null>(null);
+  // What the title's or the description's agent asks first, while its memory says it may: answered
+  // under the field, since this dialog lies over the sidebar. `asked` is what it asked before.
+  const [question, setQuestion] = useState<{ field: "title" | "description"; question: string; asked: FieldAsked } | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -258,6 +264,7 @@ export function NewItemDialog({
       setMissing(new Set());
       setFiles([]);
       setMine(null);
+      setQuestion(null);
       setParent(fitsUnder(startParent) ? startParent : null);
     }
     return () => {
@@ -303,10 +310,14 @@ export function NewItemDialog({
   }, [open, target, parentField, parent]);
   const parentPress = useFieldPressAt("parentId", parentPlace);
 
-  /** The agent's title for the description, in the title field. One typed in the meantime stays. */
-  const writeTitle = async () => {
+  /** What it asked so far with my answer to the last of it: the last three, as the agent's port takes them. */
+  const answered = (field: "title" | "description", answer: string): FieldAsked => (question?.field === field ? [...question.asked, { question: question.question.slice(0, 600), answer }].slice(-3) : []);
+
+  /** The agent's title for the description, in the title field. One typed in the meantime stays. `asked`: my answers to what it asked first. */
+  const writeTitle = async (asked: FieldAsked = []) => {
     const description = form.state.values.description.trim();
     setProblem(null);
+    setQuestion(null);
     if (!description) {
       setMissing((was) => new Set([...was, "description"]));
       setProblem("Write the description first: the agent makes the title from it.");
@@ -319,10 +330,11 @@ export function NewItemDialog({
     const before = form.state.values.title;
     setSuggesting(true);
     try {
-      const title = await suggestTitle(description, controller.signal);
+      const written = await suggestTitle(description, controller.signal, asked);
       if (controller.signal.aborted) return;
+      if ("question" in written) return setQuestion({ field: "title", question: written.question, asked });
       if (form.state.values.title === before) {
-        form.setFieldValue("title", title);
+        form.setFieldValue("title", written.text);
         filled("title");
       }
       titleRef.current?.focus();
@@ -338,9 +350,10 @@ export function NewItemDialog({
   };
 
   /** The agent's wording of the description, in the field. What I wrote is kept, to put back. */
-  const improve = async () => {
+  const improve = async (asked: FieldAsked = []) => {
     const description = form.state.values.description;
     setProblem(null);
+    setQuestion(null);
     if (!description.trim()) {
       setMissing((was) => new Set([...was, "description"]));
       setProblem("Write the description first: the agent improves the wording of what's there.");
@@ -352,9 +365,10 @@ export function NewItemDialog({
     improvement.current = controller;
     setImproving(true);
     try {
-      const better = await improveDescription(description, controller.signal);
+      const written = await improveDescription(description, controller.signal, asked);
       if (controller.signal.aborted) return;
-      form.setFieldValue("description", better);
+      if ("question" in written) return setQuestion({ field: "description", question: written.question, asked });
+      form.setFieldValue("description", written.text);
       // Asked again of its own version: what I wrote first is still mine.
       setMine((was) => was ?? description);
       descriptionRef.current?.focus();
@@ -457,6 +471,9 @@ export function NewItemDialog({
                 </InputGroupAddon>
               )}
             </InputGroup>
+            {question?.field === "title" && !suggesting && (
+              <WrittenQuestion field="title" question={question.question} onAnswer={(answer) => void writeTitle(answered("title", answer))} onClose={() => setQuestion(null)} />
+            )}
           </Field>
         )}
       </form.Field>
@@ -502,6 +519,9 @@ export function NewItemDialog({
                 </InputGroupAddon>
               )}
             </InputGroup>
+            {question?.field === "description" && !improving && (
+              <WrittenQuestion field="description" question={question.question} onAnswer={(answer) => void improve(answered("description", answer))} onClose={() => setQuestion(null)} />
+            )}
             {mine !== null && !improving && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
                 The agent's wording. Change it as you like, or

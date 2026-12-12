@@ -2,11 +2,14 @@
  * The agent's routes on :8090 (PLAN.md section 14):
  * - POST /agent/chat: the chat panel. A turn goes on when
  *   its page goes away, and the api hears when it ends unseen (turns.ts); POST /agent/chat/stop
- *   is Stop.
+ *   is Stop. In a conversation a field's agent started with a question (PLAN.md M30) the turn
+ *   has one part of the prompt and one tool more, suggest_field, which hands the field a value
+ *   to show and drafts nothing; no other turn has them.
  * - POST /agent/chat/title and /agent/chat/description: a title for a new item from its
  *   description, and a description improved in its wording, for the agent buttons (writing.ts).
  *   They read and draft nothing. What each says to the model is that field's memory, read from
- *   the api before the call (PLAN.md M30).
+ *   the api before the call (PLAN.md M30). While that memory says its agent may ask first, the
+ *   answer can be one question in place of the text.
  * - POST /agent/field: the agent's button at a field I choose or set, such as Priority
  *   (field.ts). It reads what the chat reads and answers with a value the api checked, a
  *   question, or nothing to suggest; the page shows it, and it drafts nothing.
@@ -18,8 +21,8 @@
  * which only reads and drafts, and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
-import { agentTools, serverTools, showViewDef, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
+import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -32,7 +35,7 @@ import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
-import { withQuestionNotes } from "./notes";
+import { fieldQuestionOf, withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
 import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
 import { turnOf } from "./turn";
@@ -105,6 +108,9 @@ export function createAgentApp(deps: AgentDeps): Hono {
     }
     if (!model) return c.json({ error: AI_OFF }, 409);
     const turn = turnOf(params.threadId, params.messages);
+    // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
+    // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
+    const fieldQuestion = fieldQuestionOf(params.messages) !== null;
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
@@ -115,9 +121,10 @@ export function createAgentApp(deps: AgentDeps): Hono {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
       ...(params.resume ? { resume: params.resume } : {}),
-      systemPrompts: [prompt],
+      // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
+      systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: agentTools(deps.api, turn),
+      tools: fieldQuestion ? [...agentTools(deps.api, turn), suggestFieldTool(deps.api)] : agentTools(deps.api, turn),
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
@@ -177,21 +184,24 @@ export function createAgentApp(deps: AgentDeps): Hono {
    * next press. A field whose agent is off, by its memory or by the setting for all of them, has
    * no button on the page; asked anyway, this says so.
    */
-  const writingPrompt = async (field: "title" | "description"): Promise<string> => {
+  const writingPrompt = async (field: "title" | "description"): Promise<{ prompt: string; mayAsk: boolean }> => {
     const agent = await deps.api.fieldAgent(field).catch(() => {
       throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
     });
     if (!agent.agentsOn) throw new NoChatModelError(FIELD_AGENTS_OFF, 409);
     if (!agent.memory?.on) throw new NoChatModelError(fieldAgentOff(agent.label), 409);
-    return fieldMemoryPrompt(agent.memory);
+    // With May ask first, a sentence after the task says it may; without, the request is what it was.
+    return { prompt: fieldMemoryPrompt(agent.memory), mayAsk: agent.memory.mayAsk };
   };
-  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description }) => {
+  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description, asked }) => {
     const model = await writingModel();
-    return { title: await suggestTitle(model, await writingPrompt("title"), description, tracing) };
+    const { prompt, mayAsk } = await writingPrompt("title");
+    return suggestTitle(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
   });
-  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => {
+  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description, asked }) => {
     const model = await writingModel();
-    return { description: await improveDescription(model, await writingPrompt("description"), description, tracing) };
+    const { prompt, mayAsk } = await writingPrompt("description");
+    return improveDescription(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
   });
 
   // The agent's button at a field I choose or set (PLAN.md M30, field.ts): it reads, and answers

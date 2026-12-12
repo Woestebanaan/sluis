@@ -8,9 +8,11 @@
  * - a value, with its reason, and **Use** and **Not this**. Use is the same as choosing it
  *   myself: it goes into my draft for the item, which waits for Apply as every draft does. The
  *   button itself drafts nothing;
- * - a question, in the agent's words. In the New item dialog, which lies over the sidebar, I
- *   answer it under the field and the agent goes on from my answer. In the details, answering
- *   comes with asking in the sidebar; until then what I'd answer can be said for next time;
+ * - a question, in the agent's words. In the details it's asked in the agent's sidebar, in a
+ *   new conversation that opens with it (lib/ask-agent.tsx): I answer there, the chat agent
+ *   goes on with the field's task, and what it hands the field (`suggest_field`) shows here as a
+ *   press's value does, with Use and Not this. In the New item dialog, which lies over the
+ *   sidebar, I answer it under the field and the agent goes on from my answer;
  * - that it has nothing to suggest, with why.
  *
  * After any of them: **For next time**, a field to type what should be different, which adds it
@@ -21,25 +23,31 @@
  * read from its create draft, and Use changes that draft. And in the New item dialog, at an item
  * that isn't saved yet (useFieldPressAt, with the dialog as the place): it's sent as it stands
  * there, and Use fills in the dialog's field.
+ *
+ * WrittenQuestion is the same answering under a field for the two fields I write, in that
+ * dialog, while their memory says their agent may ask first.
  */
-import { FIELD_AGENTS, isSuggestedField, type FieldAgentsResponse, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
+import { alreadyHas, FIELD_AGENTS, isSuggestedField, type FieldAgentsResponse, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { shownId } from "@/components/draft-mark";
 import { AgentIcon } from "@/components/field-agent";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { suggestField } from "@/lib/agent-writing";
 import { api } from "@/lib/api";
+import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { errorMessage } from "@/lib/format";
 import type { ItemDrafts } from "@/lib/item-drafts";
-import { queryKeys, useFieldAgentOn } from "@/lib/queries";
+import { queryKeys, useFieldAgent, useFieldAgentOn } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 type Step =
   | { step: "idle" }
   | { step: "asking" }
-  | { step: "answer"; answer: FieldAnswer }
+  /** `inSidebar`: its question was asked in the agent's sidebar, where I answer it. */
+  | { step: "answer"; answer: FieldAnswer; inSidebar?: boolean }
   | { step: "problem"; message: string }
   /** For next time. `problem`: why what I typed wasn't kept. */
   | { step: "next"; saving: boolean; problem?: string }
@@ -62,6 +70,11 @@ export interface PressPlace {
   useTitle: string;
   /** A question is answered under the field here, and the agent goes on from the answer. */
   answers?: boolean;
+  /**
+   * The item as a conversation in the sidebar names it. With it, a question is asked there, and
+   * what the chat agent hands this field of that item shows here.
+   */
+  sidebar?: { itemId: string; itemLabel: string; itemTitle: string };
   busy: boolean;
 }
 
@@ -107,6 +120,29 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
     [key],
   );
 
+  // A question goes to the sidebar with the field's memory as it is, so the chat agent does the same task.
+  const memory = useFieldAgent(field ?? "title")?.memory;
+  const memoryNow = useRef(memory);
+  memoryNow.current = memory;
+  const { askFieldQuestion } = useAskAgent();
+  const settle = useCallback(
+    (answer: FieldAnswer) => {
+      const sidebar = at.current?.sidebar;
+      const known = memoryNow.current;
+      if (answer.kind !== "question" || !sidebar || !known || !field) return setState({ step: "answer", answer });
+      askFieldQuestion({ field, ...sidebar, itemTitle: sidebar.itemTitle.slice(0, 300), question: answer.question.slice(0, ASKED_LIMIT), task: known.task, entries: known.entries.map((entry) => entry.text) });
+      setState({ step: "answer", answer, inSidebar: true });
+    },
+    [askFieldQuestion, field],
+  );
+  // What the chat agent came to there, as a press's own answer: the api checked it the same way.
+  useHandedSuggestion(place?.sidebar?.itemId, field, (handed) => {
+    if (!field || handed.kind === "text") return;
+    asking.current?.abort();
+    const label = FIELD_AGENTS[field].label;
+    setState({ step: "answer", answer: handed.kind === "value" ? { kind: "value", fields: handed.fields, shown: handed.shown, reason: handed.reason } : { kind: "nothing", why: alreadyHas(label, handed.shown, handed.reason) } });
+  });
+
   // What this press asked and I answered so far; a press of the button starts over.
   const asked = useRef<FieldAsked>([]);
   const ask = useCallback(() => {
@@ -119,12 +155,12 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
     setState({ step: "asking" });
     suggestField({ field, ...subject, ...(asked.current.length > 0 ? { asked: asked.current } : {}) }, controller.signal)
       .then((answer) => {
-        if (!controller.signal.aborted) setState({ step: "answer", answer });
+        if (!controller.signal.aborted) settle(answer);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setState({ step: "problem", message: errorMessage(error, "Try again in a minute.") });
       });
-  }, [field]);
+  }, [field, settle]);
   const press = useCallback(() => {
     asked.current = [];
     ask();
@@ -188,18 +224,21 @@ export function useFieldPress(named: FieldName | undefined, fields: ItemDrafts |
   const set = fields?.set;
   const setTarget = fields?.setTarget;
   const busy = fields?.busy ?? false;
+  const itemLabel = fields ? shownId(fields.item) : "";
+  const itemTitle = fields?.drafted.title ?? "";
   const place = useMemo<PressPlace | undefined>(
     () =>
       itemId && set
         ? {
             key: itemId,
             subject: () => ({ itemId }),
+            sidebar: { itemId, itemLabel, itemTitle },
             use: ({ fields: suggested }) => (setTarget && suggested.type !== undefined ? setTarget({ type: suggested.type }) : set(suggested)),
             useTitle: "Puts it into your draft for the item, as choosing it yourself does. Nothing reaches the tool until you apply the draft.",
             busy,
           }
         : undefined,
-    [itemId, set, setTarget, busy],
+    [itemId, itemLabel, itemTitle, set, setTarget, busy],
   );
   return useFieldPressAt(named, place);
 }
@@ -373,7 +412,7 @@ export function FieldPressAnswer({ press, className }: { press: FieldPress; clas
           <p className="flex items-start gap-1.5">
             <AgentIcon className="mt-px" />
             <span className="min-w-0 wrap-anywhere">
-              <span className="font-medium">{answer.kind === "question" ? "It asks: " : "Nothing to suggest. "}</span>
+              <span className="font-medium">{answer.kind === "question" ? (state.inSidebar ? "It asks, in the sidebar: " : "It asks: ") : "Nothing to suggest. "}</span>
               {answer.kind === "question" ? answer.question : answer.why}
             </span>
           </p>
@@ -392,6 +431,49 @@ export function FieldPressAnswer({ press, className }: { press: FieldPress; clas
           )}
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * The question of a field I write, answered under the field (the New item dialog): what I type
+ * goes back to its agent, which writes from it. Shown only while the field's memory says its
+ * agent may ask first.
+ */
+export function WrittenQuestion({ field, question, onAnswer, onClose, className }: { field: "title" | "description"; question: string; onAnswer: (text: string) => void; onClose: () => void; className?: string }) {
+  const { label } = FIELD_AGENTS[field];
+  const [text, setText] = useState("");
+  const send = () => {
+    if (text.trim()) onAnswer(text.trim().slice(0, ASKED_LIMIT));
+  };
+  return (
+    <section className={cn("mt-1 flex flex-col gap-1.5 rounded-md border bg-card p-2 text-xs", className)} data-written-question={field} aria-label={`${label}'s agent`} role="status">
+      <p className="flex items-start gap-1.5">
+        <AgentIcon className="mt-px" />
+        <span className="min-w-0 wrap-anywhere">
+          <span className="font-medium">It asks: </span>
+          {question}
+        </span>
+      </p>
+      <Input
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onEnter(send)}
+        aria-label={`Your answer to ${label}'s agent`}
+        placeholder="Your answer"
+        maxLength={ASKED_LIMIT}
+        autoFocus
+        className="h-7 text-xs md:text-xs"
+      />
+      <div className="flex items-center gap-1.5">
+        <Button type="button" size="xs" disabled={!text.trim()} onClick={send}>
+          Answer
+        </Button>
+        <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={onClose}>
+          <X aria-hidden />
+          Close
+        </Button>
+      </div>
     </section>
   );
 }

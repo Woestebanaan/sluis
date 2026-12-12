@@ -2,12 +2,13 @@
  * The agent's tool calls as short steps in its answer ("Searched 12 items", "Drafted 3
  * changes" with a link to the item): what it did, not how (PLAN.md section 15). A change it
  * proposed to a field's memory is a step too, and shows whole under the answer
- * (memoryChangeIdsOf; memory-change.tsx).
+ * (memoryChangeIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
+ * agent started with a question is one as well, with the way to the item (suggest_field).
  */
-import { newItemId, showViewInputSchema, viewSpecFromInput, type QueryNames } from "@planner/core";
+import { FIELD_AGENTS, fieldSuggestionSchema, isTempId, newItemId, showViewInputSchema, viewSpecFromInput, type QueryNames } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, TriangleAlert } from "lucide-react";
+import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
@@ -107,6 +108,18 @@ export function stepOf(call: ToolCall, names?: QueryNames): Step {
       }
       if (running) return { icon: <NotebookPen />, text: "Proposing a change to a memory…" };
       return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${label ?? "a field"}'s memory` : `Proposed a change to ${label ?? "a field"}'s memory`, link: { to: "/settings", search: settingsSearch("memories"), label: "Memories" } };
+    }
+    case "suggest_field": {
+      if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };
+      const handed = fieldSuggestionSchema.safeParse(output);
+      if (!handed.success) return { icon: <Sparkles />, text: "Handed a field its value" };
+      const { field, itemId } = handed.data;
+      const { label } = FIELD_AGENTS[field];
+      const at = isTempId(itemId) ? "the new item" : shortItemId(itemId);
+      const link = { link: { focusId: itemId, label: "Open the item" } };
+      if (handed.data.kind === "same") return { icon: <Sparkles />, text: `${label} of ${at} is ${handed.data.shown} already`, ...link };
+      if (handed.data.kind === "text") return { icon: <Sparkles />, text: `Wrote ${field === "title" ? "a title" : "a description"} for ${at}: it's open at the field`, ...link };
+      return { icon: <Sparkles />, text: `Suggested ${handed.data.shown} for ${label} of ${at}: use it at the field`, ...link };
     }
     default:
       return { icon: <Check />, text: call.name };

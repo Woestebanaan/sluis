@@ -11,7 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes } from "@planner/core";
+import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -160,6 +160,10 @@ function fieldPressReply(press: FieldPressRead, messages: FakeMessage[], request
   }
 }
 
+/** The tools a request offers, by name. */
+const toolNames = (request: Record<string, unknown>): string[] =>
+  (Array.isArray(request.tools) ? (request.tools as { function?: { name?: unknown } }[]) : []).flatMap((tool) => (typeof tool.function?.name === "string" ? [tool.function.name] : []));
+
 const ITEM = /\b([A-Z][A-Z0-9]+-\d+)\b|#(\d+)/;
 const itemIdIn = (text: string): string | undefined => {
   const match = ITEM.exec(text);
@@ -182,20 +186,28 @@ const itemIdIn = (text: string): string | undefined => {
  * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
  * or, for a field that has no agent yet, as its task.
  *
- * A press of a field's agent at a field I choose or set answers as fieldPressReply says.
+ * A press of a field's agent at a field I choose or set answers as fieldPressReply says. In a
+ * conversation such an agent started with a question, what I answer is handed to the field with
+ * suggest_field, as I said it.
  */
 export const defaultScript: FakeScript = (messages, request) => {
   // A press at a field the person chooses or sets (field.ts).
   const press = fieldPressOf(messages);
   if (press) return fieldPressReply(press, messages, request);
-  // A title for a description (title.ts): its first sentence, quoted the way a model might.
-  if (messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS.title.task))) {
-    const sentence = lastUserText(messages).trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";
-    return { reasoning: "A short title.", text: `Title: "${sentence}"` };
-  }
-  // A description improved (writing.ts): "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
-  if (messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS.description.task))) {
-    const fixed = lastUserText(messages).trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+  // A field the person writes (writing.ts). While its memory says it may ask first (the sentence after
+  // its task names "QUESTION:"), a description that says "somewhere" gets a question, once: after the
+  // person's answer it writes, with the answer where "somewhere" stood.
+  const written = (["title", "description"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
+  if (written) {
+    const system = textOf(messages.find((m) => m.role === "system")?.content);
+    const given = textOf(messages.find((m) => m.role === "user")?.content).trim();
+    const answered = messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(WRITTEN_QUESTION));
+    if (system.includes(`"${WRITTEN_QUESTION}"`) && !answered && /\bsomewhere\b/i.test(given)) return { reasoning: "It doesn't say where.", text: `${WRITTEN_QUESTION} Where does it happen?` };
+    const text = answered ? given.replace(/\bsomewhere\b/i, lastUserText(messages).trim().replace(/[.!?]+$/, "")) : given;
+    // A title: the description's first sentence, quoted the way a model might.
+    if (written === "title") return { reasoning: "A short title.", text: `Title: "${text.split(/(?<=[.!?])\s|\n/)[0] ?? ""}"` };
+    // A description improved: "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
+    const fixed = text.replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
     return { reasoning: "Fix the spelling.", text: `\`\`\`markdown\n${fixed}\n\`\`\`` };
   }
   const results = toolResults(messages);
@@ -210,6 +222,12 @@ export const defaultScript: FakeScript = (messages, request) => {
     if (last.name === "show_view") return { text: typeof result.items === "number" ? `I opened it for you: ${result.items} items.` : "I opened it for you." };
     if (last.name === "edit_draft") return { text: result.error ? `That didn't work: ${result.error}` : "I changed the draft. Review and apply it in the item's details." };
     if (last.name === "search_work_items") return { text: `I found ${result.rows?.length ?? 0} items.` };
+    if (last.name === "suggest_field") {
+      const handed = last.result as { error?: string; kind?: string; shown?: string };
+      if (handed.error) return { text: `That didn't work: ${handed.error}` };
+      if (handed.kind === "text") return { text: "I wrote it. It's open at the field, for you to keep or drop." };
+      return { text: handed.kind === "same" ? `It's ${handed.shown} already, and that fits.` : `I suggested ${handed.shown}. Use it at the field, or don't.` };
+    }
     if (last.name === "remember") {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
@@ -220,6 +238,14 @@ export const defaultScript: FakeScript = (messages, request) => {
   const question = lastQuestion(messages);
   const about = lastAboutNote(messages);
   const aboutField = about ? /\(field (\w+)\)/.exec(about)?.[1] : undefined;
+  // A conversation a field's agent started with a question (PLAN.md M30): what the person answers is
+  // handed to the field as its value, as they said it. "I don't know" leaves it with nothing to suggest.
+  if (about?.startsWith("[About a question from ") && aboutField) {
+    const itemId = / at item (\S+) "/.exec(about)?.[1] ?? "";
+    if (/^what is this about\b/i.test(question)) return { text: `About this: ${about} My tools: ${toolNames(request).join(", ")}.` };
+    if (/^i don't know\b/i.test(question)) return { text: "Then I have nothing to suggest for it." };
+    return { reasoning: "The person answered the field's question.", toolCalls: [{ name: "suggest_field", arguments: { field: aboutField, itemId, value: question.replace(/[.!?]+$/, ""), reason: "You said so." } }] };
+  }
   if (about && aboutField) {
     const propose = (action: string, text = "", entry = 0) => ({ toolCalls: [{ name: "remember", arguments: { action, field: aboutField, text, entry, reason: "Asked for in the conversation about it." } }] });
     if (/^what is this about\b/i.test(question)) return { text: `About this: ${about} I was sent: ${messages.map((m) => m.role).join(", ")}.` };

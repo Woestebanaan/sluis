@@ -7,7 +7,8 @@
  * buttons had in the code before (they live here now, and nowhere else). The database keeps
  * only what I changed (packages/db/src/field-memories.ts): a field sluis comes with a memory
  * for and that has no row is as sluis came with it, and a task I never changed follows a later
- * version's. Those two can be switched off or reset, not removed.
+ * version's. Those two can be switched off or reset, not removed. They ask only when their
+ * memory says they may (May ask first): one sentence after the task, said only then.
  *
  * Pure: who changed it, when, and a new entry's id are given. A memory holds no token
  * (CLAUDE.md, hard rule 7): text that reads like one is refused.
@@ -219,14 +220,26 @@ export const FIELD_AGENTS_OFF = "Field agents are switched off, so no field's bu
  */
 const KEEP_IN_MIND = "The person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:";
 
+/** How the answer of a field I write starts when it's a question and not the text (May ask first). */
+export const WRITTEN_QUESTION = "QUESTION:";
+
+/**
+ * Said after the task of a field I write while its memory says it may ask first (PLAN.md M30,
+ * "A field I write asks only when its memory says it may"). Without it the request is what it
+ * was. Change it only with `pnpm eval:memories` beside it: its cases say when it asks.
+ */
+const MAY_ASK = `If what you are given doesn't say enough to do this, don't guess and don't make something up: answer with one line that starts with "${WRITTEN_QUESTION}" and asks the person the one thing you need to know, and write nothing else. When it says enough, never ask.`;
+
 /**
  * What's said to the model first when the field's button is pressed: the task, and after it what
  * the memory keeps in mind. With nothing kept in mind it's the task alone, to the byte, so the
- * title's and the description's buttons send what they sent before M30.
+ * title's and the description's buttons send what they sent before M30. `mayAsk` is for a field
+ * I write: a field I choose or set can always ask, in the form its answer has.
  */
-export function fieldMemoryPrompt(memory: Pick<FieldMemory, "task" | "entries">): string {
-  if (memory.entries.length === 0) return memory.task;
-  return `${memory.task}\n\n${KEEP_IN_MIND}\n${memory.entries.map((entry) => `- ${entry.text}`).join("\n")}`;
+export function fieldMemoryPrompt(memory: Pick<FieldMemory, "task" | "entries"> & { mayAsk?: boolean }): string {
+  const task = memory.mayAsk ? `${memory.task}\n\n${MAY_ASK}` : memory.task;
+  if (memory.entries.length === 0) return task;
+  return `${task}\n\n${KEEP_IN_MIND}\n${memory.entries.map((entry) => `- ${entry.text}`).join("\n")}`;
 }
 
 /** Where a token belongs instead. */

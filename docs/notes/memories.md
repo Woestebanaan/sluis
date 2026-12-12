@@ -519,3 +519,109 @@ With nothing to go on its questions named the two epics there are ("Checkout red
 (SHOP-1) or Payment platform improvements (SHOP-26)?"), which is the question I'd want. None
 of the 40 presses at an unsaved item read one item by its id: each searched, once or twice.
 
+
+## Asking in the sidebar, and May ask first (built and measured 2026-12-12)
+
+A field's agent that can't do its task asks in the agent's sidebar, in a conversation of its
+own; and the two fields I write ask at all only when their memory says they may.
+
+**Where the question's first words live.** As a conversation about a memory has them
+(above): a message of the page's own in the conversation, role `activity`, kind
+`sluis.field-question`, which TanStack AI shows and never sends to the model. It holds the
+field, the item, the question, and the field's task and what it kept in mind when it asked.
+Each thing I say there carries the same, and the agent's process writes it as one line in
+front of my words: `[About a question from Priority's agent (field priority) at item
+jira:SHOP-14 "…": it asked the person "…" Its task: "…" It keeps in mind: 1. "…"]`. The
+task goes in up to 1,200 characters, more than a note on a memory has (200), because here
+the chat agent has to do that task. `splitQuestionNotes` takes the note off again as it
+takes a memory's off: both start with `[About `.
+
+**Why `suggest_field` isn't a tool of the page.** The plan said it would be one, as
+`show_view` is. A value shown at a field has to be something Use can draft, and whether it
+is one is the api's to say: the field's own check, then the check a draft gets
+(`checkFieldValue`, which a press already uses). A tool that runs on the page would have
+needed that check on the public port too, or would have shown what the model wrote
+unchecked. As a tool in the agent's process it asks the check that's there, and its answer
+is in the stored conversation, where the page reads it (`handedIn`). It takes the value as
+text, since the chat model writes one tool call for every field: tags are split on commas,
+points become a number, and everything else goes to the check as said, which takes a
+priority by its word, a person or a sprint by name or id, and "nobody" or "none". A refused
+value comes back with what the field takes for that item (`fieldTakesWords`, the sentence a
+press is told up front), read only then. It drafts nothing; `.dependency-cruiser.cjs` is
+unchanged and passes.
+
+**Only a question's conversation has the tool and its part of the prompt.** The chat route
+looks at my last message: when it carries a field's question, the turn gets
+`FIELD_QUESTION_PROMPT` after the chat's own prompt and `suggest_field` after its tools.
+Every other turn sends what it sent before, which a test holds it to, so the chat's other
+cases weren't put at risk and weren't run again. TanStack's OpenAI adapter joins system
+prompts with one newline; the two parts are joined here with a blank line and sent as one.
+
+**What's handed over reaches the field once.** The sidebar remembers which `suggest_field`
+calls the conversation held when it opened and hands on only what comes after, so opening an
+earlier conversation shows nothing at a field again. What's handed over waits in the window
+(`lib/ask-agent.tsx`), by item and field, until that field shows: at once when the item is
+open, or when I open it from the step's link. It isn't stored: a reload drops what wasn't
+shown yet, and the conversation still says what it was. A description waits while I'm
+writing in its editor, and opens when I'm done.
+
+**May ask first is a line of text, not a form.** A field I choose or set answers in a JSON
+form with a question as one of three answers. The title's and the description's requests
+have no form: their answer is the text. So the question is an answer that starts with
+`QUESTION:`, said by one sentence after the task and before what's kept in mind, which
+stays last where it was measured to hold. It's read as a question only while the switch is
+on (`writtenQuestion`): a description may well start with "Question:". With the switch off
+the request is what it was to the byte (`writing-requests.json` still holds both). What was
+asked and answered under the field in the New item dialog goes with the next request as the
+turns they were: the description, then `QUESTION: …` as the model's own turn, then my
+answer.
+
+### Measured
+
+`qwen4-35b-a3b`, effort low, ten runs of everything.
+
+**The chat agent in a question's conversation** (`pnpm eval:agent --only asked-…`, ten cases
+in `cases.yaml`): **100 of 100**, median 4.0 s a turn, slowest 8.5 s. 115 tool calls, none
+refused. One turn of the first single pass took 14.6 s; none of the hundred after it did.
+
+| Case: what was asked, and what I answered | Right | It handed over |
+| --- | --- | --- |
+| Priority, "It blocks the release next week: …" | 10 of 10 | Critical, every time |
+| Priority, "Make it High." | 10 of 10 | High, and no draft |
+| Assignee, "Daan does." | 10 of 10 | Daan Bakker, by his id |
+| Points, "About half of SHOP-15, so 3." | 10 of 10 | 3; it read an item first 3 times |
+| Labels, "Checkout, and it touches payments too." | 10 of 10 | payments; with a new tag checkout 4 times. It listed the tags in use first, every time |
+| Parent, "Under the payment platform improvements." | 10 of 10 | SHOP-26, after one search |
+| Sprint, "The one after the sprint that runs now." | 10 of 10 | Sprint 38 |
+| Title, "Customers can pick gift wrapping when they pay, …" | 10 of 10 | a title with it |
+| The same with "Titles are in Dutch." kept in mind | 10 of 10 | a Dutch title; twice it handed over two in one turn |
+| Priority, "No idea, and it doesn't matter now. Leave it as it is." | 10 of 10 | nothing, and said so |
+
+It drafted nothing in any of them. Two titles in one turn is a loose end: the field shows
+the last one, and the conversation lists both.
+
+**May ask first** (`pnpm eval:memories -- --ask --runs 10`, twelve cases under `asking` in
+`field-memories.yaml`), run twice: **120 of 120** both times. With "fix it", "todo", "make
+it better" or "tbd" as the whole description it asked, 40 of 40 a run; with a description
+that says enough, a one-line one among them, and after my answer to its question, it wrote,
+80 of 80 a run. Median 1.1 s and 1.0 s a press; slowest 4.2 s in the first run and 12.8 s,
+once, in the second. Its questions were one line, 56 characters at the median and 109 at most ("What
+exactly needs fixing, and where?"). A few asked for the description itself ("Please paste
+the work item text"), which is fair for "tbd" and reads oddly in the sidebar.
+
+Does the sentence cost the writing anything? The second run wrote each input that has
+enough both ways and held both to what the field's task asks (`writing-checks.ts`):
+
+| Field | With the switch on | Without, same inputs |
+| --- | --- | --- |
+| Title | the task held in 28 of 30 | 25 of 30 |
+| Description | 30 of 30 | 30 of 30 |
+
+Off the task were titles of 11 to 13 words where 10 is the most (1 with, 5 without), and
+one title with the switch on that came out half English for a Dutch description
+("Zoekfunctie webshop should tolerate small typos in search queries"). None of the 30
+without the switch did that; one in 30 is too few to say the sentence causes it.
+
+**Not measured:** the chat's 80 other cases after this change (see above for why), a
+question's conversation that goes on for more than one answer, and the press itself asking
+more or less often than before: nothing in a press changed.

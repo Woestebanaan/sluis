@@ -24,14 +24,16 @@
  * balloon once its memory is on, and what a press gives shows under the field
  * (field-suggestion.tsx), for a draft item too. The title has its agent's button as well, left
  * of its balloon: the title it writes from the description opens in the title's field, to change
- * and keep or to drop, as the description's improved wording opens in its editor.
+ * and keep or to drop, as the description's improved wording opens in its editor. While their
+ * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
+ * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
-import { END_DATE_LABELS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
+import { END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { DatePicker } from "@/components/date-picker";
-import { DRAFT_OUTLINE } from "@/components/draft-mark";
+import { DRAFT_OUTLINE, shownId } from "@/components/draft-mark";
 import { AgentIcon, MemoryButton, ON_FIELD } from "@/components/field-agent";
 import { FieldPressAnswer, FieldPressButton, useFieldPress } from "@/components/field-suggestion";
 import { Markdown } from "@/components/markdown";
@@ -47,7 +49,8 @@ import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/
 import type { ItemDraftRow, ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
-import { useFieldAgentOn, useMeta } from "@/lib/queries";
+import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
+import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useFilterByTag } from "@/lib/tags";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
@@ -388,6 +391,32 @@ const pointsProblem = (text: string) => {
   return Number.isFinite(points) && points >= 0 ? null : "Points have to be a number, 0 or more.";
 };
 
+
+const AGENTS_TITLE = "The agent's title: Enter keeps it, Esc keeps yours.";
+
+/**
+ * The question of a field I write, asked in the agent's sidebar (PLAN.md M30, May ask first): a
+ * new conversation opens there with it, and a note here says where it went.
+ */
+function useWrittenQuestion(field: "title" | "description", fields: ItemDrafts): (question: string) => void {
+  const memory = useFieldAgent(field)?.memory;
+  const { askFieldQuestion } = useAskAgent();
+  const { label } = FIELD_AGENTS[field];
+  return (question) => {
+    if (!memory) return;
+    askFieldQuestion({
+      field,
+      itemId: fields.item.id,
+      itemLabel: shownId(fields.item),
+      itemTitle: (fields.drafted.title ?? "").slice(0, 300),
+      question: question.slice(0, 600),
+      task: memory.task,
+      entries: memory.entries.map((entry) => entry.text),
+    });
+    toast.add({ type: "info", title: `${label}'s agent has a question`, description: "It's in the agent's sidebar. Answer it there, and what it writes opens here.", timeout: 8_000, priority: "low" });
+  };
+}
+
 /** The title in the header, in place, with Keep at its end while a draft changes it. */
 export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
   const drafted = fields.byField.has("title");
@@ -409,6 +438,13 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
     [itemId],
   );
 
+  // While its memory says it may ask first, it asks in the sidebar, and what the chat agent writes
+  // from my answer opens here as its own title does.
+  const askInSidebar = useWrittenQuestion("title", fields);
+  useHandedSuggestion(itemId, "title", (handed) => {
+    if (handed.kind === "text") setOffer({ text: handed.text, note: AGENTS_TITLE });
+  });
+
   /** The agent's title for the description, in the title's field: nothing is drafted until I keep it there. */
   const write = async () => {
     const description = fields.drafted.description?.trim() ?? "";
@@ -421,9 +457,10 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
     asked.current = controller;
     setWriting(true);
     try {
-      const title = await suggestTitle(description, controller.signal);
+      const written = await suggestTitle(description, controller.signal);
       if (controller.signal.aborted) return;
-      setOffer({ text: title, note: "The agent's title: Enter keeps it, Esc keeps yours." });
+      if ("question" in written) askInSidebar(written.question);
+      else setOffer({ text: written.text, note: AGENTS_TITLE });
     } catch (error) {
       if (controller.signal.aborted) return;
       toast.add({ type: "error", title: "The agent couldn't write a title", description: errorMessage(error, "Try again in a minute."), timeout: 10_000, priority: "high" });
@@ -730,18 +767,30 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
     return () => document.removeEventListener("paste", onPaste);
   }, []);
 
+  /** The agent's wording, open in the editor: nothing is drafted until I save it there. */
+  const openImproved = (better: string) => {
+    finished.current = false;
+    setText(better);
+    setImproved(true);
+    setEditing(true);
+  };
+  // As the title's: a question goes to the sidebar, and what the chat agent writes from my answer opens here.
+  const askInSidebar = useWrittenQuestion("description", fields);
+  // Not while I'm writing in it: what was handed over waits until I'm done, and opens then.
+  useHandedSuggestion(editing ? undefined : fields.item.id, "description", (handed) => {
+    if (handed.kind === "text") openImproved(handed.text);
+  });
+
   const improve = async () => {
     improvement.current?.abort();
     const controller = new AbortController();
     improvement.current = controller;
     setImproving(true);
     try {
-      const better = await improveDescription(shown, controller.signal);
+      const written = await improveDescription(shown, controller.signal);
       if (controller.signal.aborted) return;
-      finished.current = false;
-      setText(better);
-      setImproved(true);
-      setEditing(true);
+      if ("question" in written) askInSidebar(written.question);
+      else openImproved(written.text);
     } catch (error) {
       if (controller.signal.aborted) return;
       toast.add({

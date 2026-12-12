@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { AGENT_TOKEN_HEADER, changeFieldMemory, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type ReasoningEffort } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startFakeLlm, type FakeLlm, type FakeScript } from "../test/fake-llm";
+import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
 import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./app";
 import { LAST_STEP_NOTE } from "./last-step";
 import { loadAgentEnv } from "./env";
@@ -364,6 +364,64 @@ describe("POST /agent/chat", () => {
     expect(remembered).toEqual([{ field: "title", request: expect.objectContaining({ action: "remove", entry: 2, threadId: "thread-1" }) }]);
   });
 
+  describe("a conversation a field's agent started with a question (PLAN.md M30)", () => {
+    const asked = { field: "priority", itemId: "jira:SHOP-14", itemLabel: "SHOP-14", itemTitle: "Show the delivery date", question: "Is it urgent?", task: "Suggest how urgent it is.", entries: ["Outages are Critical."] };
+    const note = `[About a question from Priority's agent (field priority) at item jira:SHOP-14 "Show the delivery date": it asked the person "Is it urgent?" Its task: "Suggest how urgent it is." It keeps in mind: 1. "Outages are Critical."]`;
+    const said = (text: string, metadata?: Record<string, unknown>) => ({
+      ...runInput(text),
+      messages: [
+        // The opening words, as the page keeps them: never sent to the model.
+        { id: "open-1", role: "activity", activityType: "sluis.field-question", content: asked },
+        { id: "u1", role: "user", content: text, ...(metadata ? { metadata } : {}) },
+      ],
+    });
+    const chat = async (api: InternalApi, input: unknown) => events(await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }));
+    type Sent = { messages: { role: string; content: string }[]; tools: { function: { name: string } }[] };
+    /** What the tool answered, as the model got it back in the turn's second request. */
+    const handedBack = () => toolResults((llm.requests[1] as { messages: FakeMessage[] }).messages);
+
+    it("tells the model what was asked, gives it suggest_field, and hands the field what the api checked", async () => {
+      const { api, proposed } = fakeApi();
+      const checks: unknown[] = [];
+      api.checkFieldValue = async (field, item, value) => {
+        checks.push({ field, item, value });
+        return { value: { ok: true, fields: { priority: 2 }, shown: "High", same: false } };
+      };
+      llm.requests.length = 0;
+      const stream = await chat(api, said("High", { fieldQuestion: asked, screen: { page: "board" } }));
+      const [first] = llm.requests as Sent[];
+      // Its part of the prompt comes after the chat's own, in the one system message the model gets.
+      expect(first?.messages.map((message) => message.role)).toEqual(["system", "user"]);
+      expect(first?.messages[0]?.content).toContain("\n\nA field's question:\n");
+      expect(first?.messages[1]?.content).toBe(`${note}\n\n[On screen: the board]\n\nHigh`);
+      expect(JSON.stringify(first?.messages)).not.toContain("sluis.field-question");
+      expect(first?.tools.map((tool) => tool.function.name)).toContain("suggest_field");
+      // The value as the model said it, checked for that item by the check a press gets, and nothing drafted.
+      expect(checks).toEqual([{ field: "priority", item: { itemId: "jira:SHOP-14" }, value: "High" }]);
+      expect(proposed).toEqual([]);
+      expect(handedBack()).toEqual([{ name: "suggest_field", result: expect.objectContaining({ kind: "value", field: "priority", itemId: "jira:SHOP-14", fields: { priority: 2 }, shown: "High", reason: "You said so." }) }]);
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I suggested High. Use it at the field, or don't.");
+    });
+
+    it("says what the field takes when the value isn't one of them, for the model to give another", async () => {
+      const { api } = fakeApi();
+      api.checkFieldValue = async () => ({ value: { ok: false, problem: `"Soon" isn't a priority. Use one of: Critical, High, Medium, Low.` } });
+      api.fieldPress = async () => ({ value: { agent: { ...fieldAgentOf("priority", null), agentsOn: true }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "High", label: "High" }, { value: "Low", label: "Low" }] }, now: "Medium", calls: 3 } });
+      llm.requests.length = 0;
+      await chat(api, said("Soon", { fieldQuestion: asked }));
+      expect(handedBack()).toEqual([{ name: "suggest_field", result: { error: `That value can't be used: "Soon" isn't a priority. Use one of: Critical, High, Medium, Low.\nPriority takes one of these:\n- High\n- Low` } }]);
+    });
+
+    it("leaves every other conversation as it was: no such tool, and one prompt", async () => {
+      llm.requests.length = 0;
+      await chat(fakeApi().api, said("High"));
+      const [first] = llm.requests as Sent[];
+      expect(first?.messages.map((message) => message.role)).toEqual(["system", "user"]);
+      expect(first?.messages[0]?.content).not.toContain("A field's question:");
+      expect(first?.tools.map((tool) => tool.function.name)).not.toContain("suggest_field");
+    });
+  });
+
   it("answers only the app that started it, which sends the internal token, on every route", async () => {
     const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const agent = createApp({ env, api: fakeApi().api, model: fixedModel(llm.url, "m") });
@@ -549,6 +607,56 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     await press(app(api), "description");
     const [sent] = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
     expect(sent?.messages[0]).toEqual({ role: "system", content: "Translate the description to Dutch. Answer with the description only." });
+  });
+
+  describe("May ask first", () => {
+    const systemSent = (index: number) => (llm.requests[index] as { messages: { role: string; content: string }[] }).messages;
+
+    it("says after the task that it may ask, and gives the question in place of the text", async () => {
+      const api = withMemory({ title: { mayAsk: true }, description: { mayAsk: true } });
+      for (const field of ["title", "description"] as const) {
+        const before = llm.requests.length;
+        const response = await press(app(api), field, "teh checkout breaks somewhere");
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ question: "Where does it happen?" });
+        const [system] = systemSent(before);
+        expect(system?.content.startsWith(`${FIELD_AGENTS[field].task}\n\nIf what you are given doesn't say enough to do this`)).toBe(true);
+      }
+    });
+
+    it("writes when there's enough to go on, as it does without the switch", async () => {
+      const api = withMemory({ title: { mayAsk: true } });
+      const response = await press(app(api), "title", "The checkout breaks on the cart page. It happens in Safari.");
+      expect(await response.json()).toEqual({ title: "The checkout breaks on the cart page" });
+    });
+
+    it("goes on from my answer, sent as the turns they were", async () => {
+      const api = withMemory({ description: { mayAsk: true } });
+      const before = llm.requests.length;
+      const response = await app(api).request("/agent/chat/description", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ description: "teh checkout breaks somewhere", asked: [{ question: "Where does it happen?", answer: "on the cart page" }] }),
+      });
+      expect(await response.json()).toEqual({ description: "The checkout breaks on the cart page." });
+      expect(systemSent(before).slice(1)).toEqual([
+        { role: "user", content: "teh checkout breaks somewhere" },
+        { role: "assistant", content: "QUESTION: Where does it happen?" },
+        { role: "user", content: "on the cart page" },
+      ]);
+    });
+
+    it("never reads an answer as a question while the switch is off", async () => {
+      const { api } = fakeApi();
+      const script: FakeScript = () => ({ text: "QUESTION: Where does it happen?" });
+      const asking = await startFakeLlm({ script });
+      try {
+        const target = app(api, { model: fixedModel(asking.url, "m") });
+        expect(await (await press(target, "title", "It breaks somewhere.")).json()).toEqual({ title: "QUESTION: Where does it happen?" });
+      } finally {
+        await asking.close();
+      }
+    });
   });
 
   it("reads the memory at each press, so a change counts at the next one", async () => {

@@ -2,9 +2,12 @@
  * The agent's tools (PLAN.md section 14). They read, count and draft; I apply. There is
  * no apply tool, and none may be added (CLAUDE.md, hard rule 3).
  *
- * One tool is about the app itself and not about work items: `remember` (PLAN.md M30) shows
+ * Two tools are about the app itself and not about work items (PLAN.md M30). `remember` shows
  * the fields' memories and proposes a change to one, which waits for my click in the app as a
- * draft does. The chat has it; the MCP endpoint doesn't (serverTools is without it).
+ * draft does. `suggest_field` hands a field of an item a value to show there as a suggestion,
+ * which becomes a draft only at my click on Use: the chat has it only in a conversation a
+ * field's agent started with a question. The MCP endpoint has neither (serverTools is without
+ * them).
  *
  * The schemas come from packages/core, so a view the agent opens and a draft it makes
  * are checked by the same definitions as the web app's. The model fills small typed
@@ -25,9 +28,17 @@ import {
   draftTargetSchema,
   edgeTypeSchema,
   editableFieldsSchema,
+  cleanDescription,
+  cleanTitle,
   FIELD_AGENTS,
   FIELD_MEMORY_LIMITS,
   fieldNameSchema,
+  fieldSuggestionSchema,
+  fieldTakesWords,
+  fieldValueFromText,
+  isSuggestedField,
+  shortReason,
+  suggestFieldInputSchema,
   MEMORY_PROPOSAL_ACTIONS,
   newItemFieldsSchema,
   FIELD_NAMES,
@@ -415,6 +426,48 @@ export function rememberTool(api: InternalApi, turn: AgentTurn) {
 }
 
 // ---------------------------------------------------------------------------
+// suggest_field: a value handed to a field, for the person to use
+// ---------------------------------------------------------------------------
+
+export const suggestFieldDef = toolDefinition({
+  name: "suggest_field",
+  description:
+    "Hands a field of a work item a value to show there as a suggestion: the person sees it at the field and uses it with one click, or doesn't. It drafts nothing and changes nothing. Use it in a conversation that a field's agent started with a question, once the person's answer gives you the value. A value the field doesn't take comes back as an error that says what it takes: give one it takes.",
+  inputSchema: suggestFieldInputSchema,
+  outputSchema: orProblem(fieldSuggestionSchema),
+});
+
+const SUGGESTED_NOTE = "Shown at the field for the person to use. Nothing is drafted, and you don't draft it: say in one sentence what you suggested.";
+const WRITTEN_NOTE = "The text opens where the field is edited, for the person to change and keep or to drop. Nothing is drafted: say in one sentence that it's there.";
+
+/**
+ * `suggest_field`, bound to the internal api. A value for a field I choose or set is checked
+ * there by the check a draft gets, as a press's is (field-presses.ts), and nothing is drafted.
+ * A text for a field I write is cleaned as the writing buttons clean theirs. Not among
+ * serverTools: the chat offers it in a field's question alone (apps/agent/src/app.ts).
+ */
+export function suggestFieldTool(api: InternalApi) {
+  return suggestFieldDef.server(async ({ field, itemId, value, reason }) => {
+    const { label } = FIELD_AGENTS[field];
+    if (!isSuggestedField(field)) {
+      const text = field === "title" ? cleanTitle(value) : cleanDescription(value);
+      if (!text) return { error: `That leaves ${label} without words. Give the text itself in value.` };
+      return { kind: "text" as const, field, itemId, text, note: WRITTEN_NOTE };
+    }
+    const checked = await api.checkFieldValue(field, { itemId }, fieldValueFromText(field, value));
+    if (!("value" in checked)) return { error: checked.error };
+    if (!checked.value.ok) {
+      // What the field takes for this item, which a press is told up front: here only once a value was refused.
+      const press = await api.fieldPress(field, { itemId });
+      return { error: `That value can't be used: ${checked.value.problem}${"value" in press ? `\n${fieldTakesWords(field, press.value.takes)}` : ""}` };
+    }
+    const why = shortReason(reason ?? "");
+    if (checked.value.same) return { kind: "same" as const, field, itemId, shown: checked.value.shown, reason: why, note: `${label} is ${checked.value.shown} already. Tell the person that what's there fits.` };
+    return { kind: "value" as const, field, itemId, fields: checked.value.fields, shown: checked.value.shown, reason: why, note: SUGGESTED_NOTE };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Server tools, bound to one agent turn
 // ---------------------------------------------------------------------------
 
@@ -506,7 +559,7 @@ export function agentTools(api: InternalApi, turn: AgentTurn) {
   return [...serverTools(api, turn), showViewDef, rememberTool(api, turn)] as const;
 }
 
-const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef] as const;
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, suggestFieldDef] as const;
 
 /**
  * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left

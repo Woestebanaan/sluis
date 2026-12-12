@@ -30,20 +30,27 @@
  * (memory-talk.tsx). Each question in it tells the agent what the memory holds as it's sent.
  * It waits for the agent to be free, as /clear does.
  *
+ * A field's agent that can't do its task asks here too, in a conversation of its own (M30): it
+ * opens with the question under a line that says which field of which item it's about
+ * (field-question.tsx). What I answer goes to the chat agent with a note on the question, and
+ * what it hands the field with suggest_field goes on to that field (lib/ask-agent.tsx), once,
+ * as it comes in: a conversation opened again later hands nothing over.
+ *
  * This file is the shell: the sidebar, its header and history, the conversation and the message
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { memoryTalkOf, QueryTextError, screenContextSchema, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type FieldName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type FieldName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUp, Book, Bot, Check, Loader2, Square, SquarePen, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AssistantMessage, ShareScreenButton, UserMessage } from "@/components/agent-messages";
 import { QueuedMessages } from "@/components/agent-queue";
+import { FieldQuestionLine, FieldQuestionOpening } from "@/components/field-question";
 import { MemoryOpeningMessage, MemoryTalkLine } from "@/components/memory-talk";
 import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
@@ -57,10 +64,11 @@ import { errorText, fresh, fromStored, startingConversation, THREAD_KEY, useSave
 import { messageContent, nextToSend, withText, without, type QueuedMessage } from "@/lib/agent-queue";
 import { stopAgentTurn } from "@/lib/agent-writing";
 import { api, ApiError } from "@/lib/api";
-import { useAskAgent } from "@/lib/ask-agent";
+import { useAskAgent, useHandToField } from "@/lib/ask-agent";
 import { useChanges } from "@/lib/changes";
 import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
+import { fieldQuestionIn, handedIn, questionOpening } from "@/lib/field-question";
 import { openingMessage, talkOf } from "@/lib/memory-talk";
 import { queryKeys, useItem, useMemories, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
@@ -196,11 +204,18 @@ function useAgentConversation() {
     }
   };
 
+  /** A new conversation that opens with what a field's agent asked. */
+  const startQuestion = (asked: FieldQuestion) => {
+    const next = fresh();
+    choose({ ...next, messages: [questionOpening(asked, `question-${next.threadId}`)], focus: true });
+  };
+
   return {
     conversation,
     problem,
     startNew: (focus = false) => choose({ ...fresh(), focus }),
     startTalk: (field: FieldName) => void startTalk(field),
+    startQuestion,
     openStored: (id: string) => void openStored(id),
     onHold: setHolding,
     onSaving,
@@ -214,14 +229,15 @@ export function AgentSidebar() {
     remember(OPEN_KEY, String(next));
   }, []);
   const [busy, setBusy] = useState(false);
-  const { conversation, problem, startNew, startTalk, openStored, onHold, onSaving } = useAgentConversation();
+  const { conversation, problem, startNew, startTalk, startQuestion, openStored, onHold, onSaving } = useAgentConversation();
   const navigate = useNavigate();
   // A question from elsewhere on the page (the command menu) expands it; the conversation sends it.
   // So does a conversation about a memory, asked for at a field or on the Memories page.
-  const { question, talk, talkTaken } = useAskAgent();
+  // And a question of a field's agent, whose button was pressed in the details.
+  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken } = useAskAgent();
   useEffect(() => {
-    if (question || talk) setOpen(true);
-  }, [question, talk, setOpen]);
+    if (question || talk || fieldQuestion) setOpen(true);
+  }, [question, talk, fieldQuestion, setOpen]);
   // It starts once the last conversation has loaded and the agent is free, as /clear does: an answer
   // that's still coming would be lost with the conversation it's in.
   const free = conversation !== null && !busy;
@@ -231,6 +247,12 @@ export function AgentSidebar() {
     startTalk(talk.field);
     // `startTalk` is this render's: it reads which conversations there are now.
   }, [talk, free, talkTaken]);
+  useEffect(() => {
+    if (!fieldQuestion || !free) return;
+    fieldQuestionTaken(fieldQuestion.id);
+    startQuestion(fieldQuestion.asked);
+    // `startQuestion` is this render's, as `startTalk` is.
+  }, [fieldQuestion, free, fieldQuestionTaken]);
   const showView = useCallback((spec: ViewSpec) => void navigate({ to: "/views/$type", params: { type: spec.view }, search: toSearch(spec) }), [navigate]);
 
   return (
@@ -486,11 +508,32 @@ function ChatConversation({
   }, [talk, memories]);
   const memoryNow = useRef(memory);
   memoryNow.current = memory;
+  // A conversation a field's agent started with a question (lib/field-question.ts): each thing I say
+  // there carries the question, as it was asked.
+  const asked = useMemo(() => fieldQuestionIn(messages), [messages]);
+  const askedNow = useRef(asked);
+  askedNow.current = asked;
+  // What the chat agent hands a field goes on to that field as it comes in. What the conversation
+  // held when it opened is history: it was handed over then, or never will be.
+  const handToField = useHandToField();
+  const handedOver = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const handed = handedIn(messages);
+    if (handedOver.current === null) {
+      handedOver.current = new Set(handed.map((one) => one.id));
+      return;
+    }
+    for (const { id, suggestion } of handed) {
+      if (handedOver.current.has(id)) continue;
+      handedOver.current.add(id);
+      handToField(suggestion);
+    }
+  }, [messages, handToField]);
   /** To the agent now. A message of mine that was open to change is closed: the conversation goes on from here. */
   const start = useCallback(
     (text: string, screen?: ScreenContext | null) => {
       setEditingId((id) => (id?.startsWith(QUEUED) ? id : null));
-      void sendMessage(messageContent(text, screen, memoryNow.current));
+      void sendMessage(messageContent(text, screen, memoryNow.current, askedNow.current));
     },
     [sendMessage],
   );
@@ -647,6 +690,7 @@ function ChatConversation({
         </>,
       )}
       {talk && <MemoryTalkLine field={talk.field} />}
+      {asked && <FieldQuestionLine asked={asked} />}
 
       {/* Up and down only: nothing in it is wider than it (index.css), and it never moves sideways. */}
       <SidebarContent className="gap-4 overflow-x-hidden px-3 py-3" aria-live="polite">
@@ -683,8 +727,12 @@ function ChatConversation({
             ) : message.role === "assistant" ? (
               <AssistantMessage key={message.id} message={message} thinking={thinking && index === messages.length - 1} />
             ) : message.role === "activity" ? (
-              // The page's own words, which the model never gets: what a conversation about a memory opens with.
-              <MemoryOpeningMessage key={message.id} message={message} />
+              // The page's own words, which the model never gets: what a conversation about a memory opens with,
+              // or one a field's agent started with a question. Each draws nothing for the other's.
+              <Fragment key={message.id}>
+                <MemoryOpeningMessage message={message} />
+                <FieldQuestionOpening message={message} />
+              </Fragment>
             ) : null,
           )
         )}
@@ -735,7 +783,7 @@ function ChatConversation({
               onChange={setInput}
               onSend={() => send(input)}
               autoFocus={conversation.focus}
-              placeholder={busy ? "Queue a message for when it's done" : talk ? "Say what should change" : "Ask, or have something drafted"}
+              placeholder={busy ? "Queue a message for when it's done" : talk ? "Say what should change" : asked ? "Answer its question" : "Ask, or have something drafted"}
               rows={2}
               className="max-h-40 min-h-12 rounded-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
             />

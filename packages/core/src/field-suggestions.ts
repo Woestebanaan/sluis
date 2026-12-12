@@ -383,7 +383,7 @@ export type FieldPressSubject = z.infer<typeof fieldPressSubjectSchema>;
  * What a press asked me and what I answered, where a question is answered under its field (the
  * New item dialog). The press that follows is told, so it goes by my answer.
  */
-const fieldAskedSchema = z.array(z.strictObject({ question: z.string().trim().min(1).max(600), answer: z.string().trim().min(1).max(600) })).max(3);
+export const fieldAskedSchema = z.array(z.strictObject({ question: z.string().trim().min(1).max(600), answer: z.string().trim().min(1).max(600) })).max(3);
 export type FieldAsked = z.infer<typeof fieldAskedSchema>;
 
 export const fieldPressRequestSchema = z.union([
@@ -457,7 +457,8 @@ A key that doesn't apply is null. Never guess: a value needs something your task
 
 /** The system prompt of a press: the frame, then the field, its task and what its memory keeps in mind. */
 export function fieldPressPrompt(field: SuggestedField, memory: Pick<FieldMemory, "task" | "entries">): string {
-  return `${FRAME}\n\nYour field is ${FIELD_AGENTS[field].label}. Your task for it:\n${fieldMemoryPrompt(memory)}`;
+  // The task and the rules alone: a field I choose or set asks in the form its answer has, not by May ask first.
+  return `${FRAME}\n\nYour field is ${FIELD_AGENTS[field].label}. Your task for it:\n${fieldMemoryPrompt({ task: memory.task, entries: memory.entries })}`;
 }
 
 function takesWords(takes: FieldTakes): string {
@@ -479,6 +480,9 @@ function takesWords(takes: FieldTakes): string {
   }
 }
 
+/** What the field takes for an item, in a sentence for a model: said at a press, and by suggest_field when it refuses a value. */
+export const fieldTakesWords = (field: SuggestedField, takes: FieldTakes) => `${FIELD_AGENTS[field].label} takes ${takesWords(takes)}`;
+
 /** The person's side of a press: the item, the field, what it has and what it takes, and the day. */
 export function fieldPressMessage(
   field: SuggestedField,
@@ -492,7 +496,7 @@ export function fieldPressMessage(
     ...(press.isNew ? ["The item is new: it isn't in its tool yet, so reading it by its id finds nothing more than this. Other items can be read as always."] : []),
     ...(press.sprint ? [`The item's sprint: ${press.sprint}.`] : []),
     `Your field: ${label}. It has now: ${press.now}.`,
-    `${label} takes ${takesWords(press.takes)}`,
+    fieldTakesWords(field, press.takes),
     `Today is ${today}.`,
     // Last, where it's read just before the answer.
     ...(asked.length > 0

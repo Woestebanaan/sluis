@@ -1,7 +1,7 @@
 import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, serverTools, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -127,7 +127,8 @@ describe("the tools' own schemas, as the chat model gets them", () => {
   const required = (tool: string) => (parameters[tool]?.required as string[] | undefined) ?? [];
 
   it("are there for every tool", () => {
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember"]);
+    // And suggest_field, which a conversation has only when a field's agent started it with a question.
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "suggest_field"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -270,6 +271,102 @@ describe("the server tools", () => {
 
   it("pass the api's problems on as they are", async () => {
     expect(await run(serverTools(fakeApi(), { batchId: "b" }), "get_work_item", { id: "jira:SHOP-999" })).toEqual({ error: "There's no item jira:SHOP-999." });
+  });
+});
+
+describe("suggest_field", () => {
+  const hand = (api: InternalApi, input: unknown) => run([suggestFieldTool(api)], "suggest_field", input);
+
+  it("isn't among the chat's tools or the MCP endpoint's: only a field's question has it", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
+    expect(suggestFieldDef.description).toContain("It drafts nothing");
+    expect(toolParameters().suggest_field?.required).toEqual(["field", "itemId", "value"]);
+  });
+
+  it("hands over a value the api checked for that item, as Use would draft it, and drafts nothing", async () => {
+    const checks: unknown[] = [];
+    const api = fakeApi({
+      checkFieldValue: async (field, item, value) => {
+        checks.push({ field, item, value });
+        return { value: { ok: true, fields: { assigneeId: "sanne@example.com" }, shown: "Sanne de Vries", same: false } };
+      },
+    });
+    const reason = "She built the cart page and knows the delivery dates better than anyone else on the whole team does.";
+    expect(await hand(api, { field: "assigneeId", itemId: "jira:SHOP-14", value: " Sanne de Vries ", reason })).toEqual({
+      kind: "value",
+      field: "assigneeId",
+      itemId: "jira:SHOP-14",
+      fields: { assigneeId: "sanne@example.com" },
+      shown: "Sanne de Vries",
+      // Cut to the words a press's reason gets.
+      reason: expect.stringMatching(/^She built the cart page .*…$/),
+      note: expect.stringContaining("Nothing is drafted"),
+    });
+    expect(checks).toEqual([{ field: "assigneeId", item: { itemId: "jira:SHOP-14" }, value: "Sanne de Vries" }]);
+    expect(api.proposed).toEqual([]);
+  });
+
+  it("sends tags as a list and points as a number", async () => {
+    const values: unknown[] = [];
+    const api = fakeApi({
+      checkFieldValue: async (_field, _item, value) => {
+        values.push(value);
+        return { value: { ok: true, fields: {}, shown: "x", same: false } };
+      },
+    });
+    await hand(api, { field: "labels", itemId: "ado:1207", value: "checkout, payments" });
+    await hand(api, { field: "points", itemId: "ado:1207", value: "5" });
+    expect(values).toEqual([["checkout", "payments"], 5]);
+  });
+
+  it("says that the field has the value already", async () => {
+    const api = fakeApi({ checkFieldValue: async () => ({ value: { ok: true, fields: { priority: 2 }, shown: "High", same: true } }) });
+    expect(await hand(api, { field: "priority", itemId: "jira:SHOP-14", value: "High", reason: "Customers can't pay." })).toEqual({
+      kind: "same",
+      field: "priority",
+      itemId: "jira:SHOP-14",
+      shown: "High",
+      reason: "Customers can't pay.",
+      note: "Priority is High already. Tell the person that what's there fits.",
+    });
+  });
+
+  it("gives a refused value back with what the field takes for that item", async () => {
+    const api = fakeApi({
+      checkFieldValue: async () => ({ value: { ok: false, problem: `There's no person "Sam" that Jira can assign. Use an id from the list you were given, or "nobody".` } }),
+      fieldPress: async () => ({
+        value: { agent: { ...fieldAgentOf("assigneeId", null), agentsOn: true }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "sanne@example.com", label: "Sanne de Vries" }], none: "nobody" }, now: "Nobody", calls: 3 },
+      }),
+    });
+    expect(await hand(api, { field: "assigneeId", itemId: "jira:SHOP-14", value: "Sam" })).toEqual({
+      error: `That value can't be used: There's no person "Sam" that Jira can assign. Use an id from the list you were given, or "nobody".\nAssignee takes one of these, by what stands before the colon:\n- sanne@example.com: Sanne de Vries\n- nobody: to leave it empty`,
+    });
+    // Without a press to read, the problem alone.
+    const bare = fakeApi({ checkFieldValue: async () => ({ value: { ok: false, problem: "Not that." } }) });
+    expect(await hand(bare, { field: "priority", itemId: "jira:SHOP-14", value: "Soon" })).toEqual({ error: "That value can't be used: Not that." });
+  });
+
+  it("says in words what the api refused: an item that's gone, a field whose agent is off", async () => {
+    const api = fakeApi({ checkFieldValue: async () => ({ error: "There's no item jira:SHOP-99." }) });
+    expect(await hand(api, { field: "priority", itemId: "jira:SHOP-99", value: "High" })).toEqual({ error: "There's no item jira:SHOP-99." });
+  });
+
+  it("hands a field I write its text, cleaned as the writing buttons clean theirs, without asking the api", async () => {
+    const api = fakeApi({
+      checkFieldValue: async () => {
+        throw new Error("A text isn't checked as a value.");
+      },
+    });
+    expect(await hand(api, { field: "title", itemId: "jira:SHOP-14", value: 'Title: "Show the delivery date on the cart page."' })).toEqual({
+      kind: "text",
+      field: "title",
+      itemId: "jira:SHOP-14",
+      text: "Show the delivery date on the cart page",
+      note: expect.stringContaining("opens where the field is edited"),
+    });
+    expect(await hand(api, { field: "description", itemId: "new:dft_1", value: "```markdown\nThe checkout breaks.\n\n- On the cart page\n```" })).toMatchObject({ kind: "text", text: "The checkout breaks.\n\n- On the cart page" });
+    expect(await hand(api, { field: "title", itemId: "jira:SHOP-14", value: '""' })).toEqual({ error: "That leaves Title without words. Give the text itself in value." });
   });
 });
 

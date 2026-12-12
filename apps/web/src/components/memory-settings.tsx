@@ -8,7 +8,9 @@
  * and whether its agent is on; switching it off takes the field's button away and keeps the
  * memory. The row opens its form in place: the task to change, what it keeps in mind with who
  * wrote each and when, to remove one and to add one, and how full both are. The title's and the
- * description's memory come with sluis: they can be reset to how they came, not removed. New
+ * description's memory come with sluis: they can be reset to how they came, not removed, and
+ * their form has May ask first, a switch that lets their agent ask one question in place of
+ * writing when it has too little to go on (a field I choose or set can always ask). New
  * memory, beside the section's title as New secret is, defines one for a field that has none,
  * starting from the task proposed for it; Remove, in a memory's form, takes it away again.
  *
@@ -86,6 +88,7 @@ function MemoryForm({ agent, memory, id }: { agent: FieldAgent; memory: FieldMem
   const [asking, setAsking] = useState(false);
   const taskId = useId();
   const addId = useId();
+  const askId = useId();
   // The agent's sidebar is there only while AI is on.
   const ai = useAiOn();
   const { talkAbout } = useAskAgent();
@@ -207,6 +210,21 @@ function MemoryForm({ agent, memory, id }: { agent: FieldAgent; memory: FieldMem
           <p className="text-xs text-destructive">That doesn't fit: {count(FIELD_MEMORY_LIMITS.entries)} characters is all it keeps in mind. Shorten or remove something first.</p>
         )}
       </div>
+
+      {agent.kind === "write" && (
+        // Only the fields I write: a field I choose or set can always ask, as one of its three answers.
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-0.5">
+            <label htmlFor={askId} className="text-xs font-medium">
+              May ask first
+            </label>
+            <p id={`${askId}-hint`} className="text-xs text-muted-foreground">
+              When what it's given doesn't say enough, {label}'s agent asks one question in place of writing: in the agent's sidebar, or under the field in the New item dialog. Off: it always writes.
+            </p>
+          </div>
+          <Switch id={askId} checked={memory.mayAsk} disabled={busy} aria-describedby={`${askId}-hint`} onCheckedChange={(mayAsk) => change.mutate({ mayAsk })} />
+        </div>
+      )}
 
       <Problem text={change.isError ? errorMessage(change.error) : null} />
 

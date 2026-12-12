@@ -11,13 +11,17 @@
  * call (app.ts). With the memory as sluis comes with it, the request is what these two sent
  * before they had one, to the byte: test/fixtures/writing-requests.json holds them to it.
  *
+ * While a field's memory says its agent may ask first, a sentence after the task says so, and
+ * an answer that starts with "QUESTION:" comes back as that question in place of the text. What
+ * it asked and I answered under the field goes with the next call, as the turns they were.
+ *
  * They sit under /agent/chat, beside the chat, and answer only what carries the agent's token
  * like every route of the agent (auth.ts).
  */
 import { randomUUID } from "node:crypto";
-import { chat, type AnyTextAdapter } from "@tanstack/ai";
+import { chat, type AnyTextAdapter, type ModelMessage } from "@tanstack/ai";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
-import { cleanDescription, cleanTitle } from "@planner/core";
+import { cleanDescription, cleanTitle, WRITTEN_QUESTION, writtenQuestion, type FieldAsked } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { chatModelOptions } from "./model";
 
@@ -41,6 +45,18 @@ export interface WritingOptions {
   /** A span for the model call, without the text sent or written (captureContent is off). */
   tracer?: Tracer;
   meter?: Meter;
+  /** The field's memory says its agent may ask first: an answer that's a question is read as one. */
+  mayAsk?: boolean;
+  /** What it asked before and I answered under the field. */
+  asked?: FieldAsked;
+}
+
+/** What a writing call gives: the text, or the one question the agent asks first. */
+export type Written<K extends string> = { [key in K]: string } | { question: string };
+
+/** The description, and after it what was asked and answered before, as the turns they were. */
+function messagesOf(text: string, asked: FieldAsked = []): ModelMessage[] {
+  return [{ role: "user", content: text }, ...asked.flatMap((one): ModelMessage[] => [{ role: "assistant", content: `${WRITTEN_QUESTION} ${one.question}` }, { role: "user", content: one.answer }])];
 }
 
 /**
@@ -53,7 +69,7 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
   try {
     const { text: written, chunks } = await chat({
       adapter,
-      messages: [{ role: "user", content: text }],
+      messages: messagesOf(text, options.asked),
       // Its own thread each time: this isn't part of a conversation.
       threadId: `writing-${randomUUID()}`,
       systemPrompts: [prompt],
@@ -75,19 +91,23 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
 }
 
 /** `prompt` is the title's memory as it's said to the model. */
-export async function suggestTitle(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<string> {
+export async function suggestTitle(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<Written<"title">> {
   const { text } = await write(adapter, prompt, description, options.timeoutMs ?? TITLE_TIMEOUT_MS, ", or write the title yourself", options);
+  const question = options.mayAsk ? writtenQuestion(text) : null;
+  if (question) return { question };
   const title = cleanTitle(text);
   if (!title) throw new WritingError("The model didn't come up with a title. Try again, or write one yourself.", 502);
-  return title;
+  return { title };
 }
 
 /** `prompt` is the description's memory as it's said to the model. */
-export async function improveDescription(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<string> {
+export async function improveDescription(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<Written<"description">> {
   const { text, cut } = await write(adapter, prompt, description, options.timeoutMs ?? DESCRIPTION_TIMEOUT_MS, "", options);
+  const question = options.mayAsk ? writtenQuestion(text) : null;
+  if (question) return { question };
   // Half a description would lose what it left out once saved: none at all is better.
   if (cut) throw new WritingError("The description is too long for the model to rewrite in one go. Improve it a part at a time in the editor.", 502);
   const improved = cleanDescription(text);
   if (!improved) throw new WritingError("The model didn't come up with a description. Try again.", 502);
-  return improved;
+  return { description: improved };
 }

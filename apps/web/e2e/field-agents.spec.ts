@@ -143,7 +143,8 @@ test("a question, nothing to suggest, and a value the field has already are said
   await openItem(page, "jira:SHOP-14");
 
   await pressAt(page, "points", "Points");
-  await expect(answer(page, "points")).toContainText("It asks: How many points is a story like this one here?");
+  // In the details its question goes to the sidebar (field-questions.spec.ts); what I'd say for next time stays here.
+  await expect(answer(page, "points")).toContainText("It asks, in the sidebar: How many points is a story like this one here?");
   await expect(answer(page, "points").getByRole("button", { name: "Use", exact: true })).toHaveCount(0);
   await answer(page, "points").getByRole("button", { name: "For next time" }).click();
   await answer(page, "points").getByRole("textbox", { name: "For next time" }).fill("Always suggest 3.");

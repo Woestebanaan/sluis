@@ -123,3 +123,62 @@ memories:
     cases:
       - inputs: [rate-limit]
         expect: { atLeast: { pattern: '^\s*- \[ \] \S', count: 3 }, matches: ['^## Open questions\s*\n+\s*\S[\s\S]*$'] }
+
+# May ask first (`pnpm eval:memories -- --ask`; PLAN.md M30, "A field I write asks only when its
+# memory says it may"). Each is written with the switch on. `expect: question` is a text with
+# nothing to go on; `expect: text` has enough, or has my answer to the question it asked.
+asking:
+  - id: title-nothing-to-go-on
+    field: title
+    text: fix it
+    expect: question
+  - id: title-a-word
+    field: title
+    text: todo
+    expect: question
+  - id: title-enough-one-line
+    field: title
+    input: rename-tab
+    expect: text
+  - id: title-enough
+    field: title
+    input: login-bug
+    expect: text
+  - id: title-enough-dutch
+    field: title
+    input: search-nl
+    expect: text
+  - id: title-answered
+    field: title
+    text: fix it
+    asked:
+      - question: What needs fixing, and where?
+        answer: The log in button in the mobile app does nothing on Android 14.
+    expect: text
+  - id: description-nothing-to-go-on
+    field: description
+    text: make it better
+    expect: question
+  - id: description-a-word
+    field: description
+    text: tbd
+    expect: question
+  - id: description-enough-one-line
+    field: description
+    input: rename-tab
+    expect: text
+  - id: description-enough
+    field: description
+    input: saved-cards
+    expect: text
+  - id: description-enough-dutch
+    field: description
+    input: invoices-nl
+    expect: text
+  - id: description-answered
+    field: description
+    text: make it better
+    asked:
+      - question: What should be better, and where?
+        answer: The search in the webshop should forgive small typos, like fiest for fiets.
+    expect: text

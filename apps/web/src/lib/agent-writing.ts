@@ -1,16 +1,17 @@
 /**
  * What a field's agent gives when its button is pressed (apps/agent/src/writing.ts and field.ts):
  *
- * - suggestTitle: a title for a new item from its description (the New item dialog);
+ * - suggestTitle: a title from the item's description (the New item dialog, and the details);
  * - improveDescription: a description improved in its wording (beside the pencil on an item's
- *   description in the details);
+ *   description in the details, and in the New item dialog). Either gives one question in place
+ *   of the text while its field's memory says its agent may ask first;
  * - suggestField: at a field I choose or set, such as Priority, a value with its reason, a
  *   question, or nothing to suggest (PLAN.md M30).
  *
  * They draft and change nothing: the text goes into the field or the editor, and a value shows
  * at its field, for me to keep, edit, use or throw away.
  */
-import { descriptionImprovementResponseSchema, fieldPressResponseSchema, titleSuggestionResponseSchema, type FieldAnswer, type FieldPressRequest } from "@planner/core";
+import { descriptionImprovementResponseSchema, fieldPressResponseSchema, titleSuggestionResponseSchema, type FieldAnswer, type FieldAsked, type FieldPressRequest } from "@planner/core";
 import { z } from "zod";
 import { ApiError, BACKEND_GONE } from "./api";
 
@@ -39,12 +40,18 @@ async function askAgent<T>(path: string, input: Record<string, unknown>, schema:
   return parsed.data;
 }
 
-export async function suggestTitle(description: string, signal?: AbortSignal): Promise<string> {
-  return (await askAgent("/agent/chat/title", { description }, titleSuggestionResponseSchema, "a title", signal)).title;
+/** What the agent of a field I write gave: the text, or the one question it asks first. */
+export type Written = { text: string } | { question: string };
+
+/** `asked`: what it asked before and I answered under the field. */
+export async function suggestTitle(description: string, signal?: AbortSignal, asked?: FieldAsked): Promise<Written> {
+  const answer = await askAgent("/agent/chat/title", { description, ...(asked?.length ? { asked } : {}) }, titleSuggestionResponseSchema, "a title", signal);
+  return "question" in answer ? { question: answer.question } : { text: answer.title };
 }
 
-export async function improveDescription(description: string, signal?: AbortSignal): Promise<string> {
-  return (await askAgent("/agent/chat/description", { description }, descriptionImprovementResponseSchema, "a description", signal)).description;
+export async function improveDescription(description: string, signal?: AbortSignal, asked?: FieldAsked): Promise<Written> {
+  const answer = await askAgent("/agent/chat/description", { description, ...(asked?.length ? { asked } : {}) }, descriptionImprovementResponseSchema, "a description", signal);
+  return "question" in answer ? { question: answer.question } : { text: answer.description };
 }
 
 /** A press of a field's agent at an item's field I choose or set. */

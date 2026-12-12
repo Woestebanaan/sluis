@@ -3730,12 +3730,14 @@ field's memory.
 **When it can't do its task, it asks, in the sidebar, in a new conversation.** The agent's
 sidebar opens with a conversation of its own for it: a line that says which field of which
 item it's about, and the question as the agent's first words. I answer there, and the chat
-agent goes on with the task. When it has the value it hands it to the field with a tool of
-the page, as `show_view` is one (`suggest_field`): the same suggestion at the field, for me
-to Use, or the text where the field is edited. A field I choose or set can always ask: a
-question is one of its three answers. A field I write asks only when its memory says it may
-(**May ask first**, a switch, off for the two there are today), since asking takes a
-sentence after the task and their request stays what it is without it.
+agent goes on with the task. When it has the value it hands it to the field with a tool
+that only such a conversation has (`suggest_field`): the api checks the value as it checks
+a press's, and the page shows the same suggestion at the field, for me to Use, or opens the
+text where the field is edited. It drafts nothing. A field I choose or set can always ask:
+a question is one of its three answers. A field I write asks only when its memory says it
+may (**May ask first**, a switch, off for the two there are today), since asking takes a
+sentence after the task and their request stays what it is without it. In the New item
+dialog, which lies over the sidebar, every question is answered under its field.
 
 **The balloon and the + start a conversation about the memory, in the sidebar.** There's no
 dialog at the field.
@@ -4021,9 +4023,54 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   with nothing to go on a question 10 of 10, and after my answer the value it named 10 of
   10, for Priority too; without a title yet, 7 of 10 a value and 3 a question or nothing.
   Median 4.5 s a press, slowest 7.9 s.
-- [ ] **Asking in the sidebar**: a question's conversation, `suggest_field`, and May ask
+- [x] **Asking in the sidebar**: a question's conversation, `suggest_field`, and May ask
   first for the two fields I write, as a switch in their form on the Memories page. Eval cases: with nothing to go on it asks, and with
   enough it doesn't.
+  **Built** (2026-12-12): a press in the details that answers with a question opens a new
+  conversation in the sidebar once the agent is free (`askFieldQuestion` in
+  `apps/web/src/lib/ask-agent.tsx`, `startQuestion` in `agent-sidebar.tsx`). It opens with
+  words of the page's own, kept in the conversation as a message the model never gets
+  (`lib/field-question.ts`, `components/field-question.tsx`): a line "Points of SHOP-14"
+  with the way to the item, and the question. Under the field it says "It asks, in the
+  sidebar: …", with For next time as before. Each thing I say there carries the question,
+  and the agent's process writes a one-line note in front of it for the model: the field,
+  the item, what was asked, the field's task and what it keeps in mind
+  (`packages/core/src/field-question.ts`, `apps/agent/src/notes.ts`). Such a turn, and no
+  other, gets one more part of the prompt and one more tool.
+  **`suggest_field` runs in the agent's process, not on the page**, which is where this
+  differs from what was planned ("a tool of the page, as `show_view` is one"). A value has
+  to pass the check a press's value gets, and that check is the api's: a tool of the page
+  would have needed a route of its own for it, or would have shown values nobody checked.
+  So the tool (`suggestFieldTool` in `packages/tools/src/tools.ts`) takes the value as text,
+  asks the api's existing check, and answers what Use would draft, or the problem with what
+  the field takes for that item, for the model to give another. For the title and the
+  description it cleans the text as their buttons do. It drafts nothing and is on neither
+  the chat's usual list nor the MCP endpoint's. The page reads its answer from the
+  conversation as it comes in and hands it to that field of that item
+  (`useHandedSuggestion`): a value shows under the field with its reason, Use and Not this,
+  as a press's own; a title opens in the title's field; a description opens in its editor.
+  What's handed over for an item that isn't open waits, in this window, until its details
+  are. A conversation opened again later hands nothing over.
+  **May ask first** is a switch under Keeps in mind in the title's and the description's
+  form on Memories, off as sluis comes. On, one sentence follows the task: with too little
+  to go on, answer with one line that starts with "QUESTION:". Off, the request is what it
+  was, to the byte. The two routes answer `{ question }` in place of the text. From the
+  details the question goes to the sidebar, as any field's; in the New item dialog it's
+  answered under the field, and the next request carries what was asked and answered as the
+  turns they were.
+  **Measured** on `qwen4-35b-a3b`, ten runs each (`docs/notes/memories.md`). The chat agent
+  in a question's conversation (`asked-…`, ten cases in `evals/agent/cases.yaml`): 100 of
+  100. It handed over the value my answer meant for Priority, Assignee, Points, Labels,
+  Sprint and Parent, found the parent by its title first, wrote a title from my answer and
+  in Dutch where the memory says so, drafted nothing, and handed nothing over when I had no
+  answer. Median 4.0 s, slowest 8.5 s. May ask first (`pnpm eval:memories -- --ask`, twelve
+  cases): with nothing to go on it asked 40 of 40 times, and with enough, or after my
+  answer, it wrote 80 of 80. Of what it wrote with the switch on, the task held in 28 of
+  30 titles and 30 of 30 descriptions; without it, on the same inputs, in 25 of 30 and 30
+  of 30. One title of the 30 with the switch came out half English for a Dutch
+  description, which none without it did: too few to call it the switch's doing or not.
+  **Not measured:** the chat's other 80 cases weren't run again. A turn without a field's
+  question sends what it sent before, and a test holds it to that.
 - [ ] **The words**: sections 9, 14 and 15 here, `docs/code-map.md`, README's steps.
 - [ ] **Tried**: the browser tests, and my look.
 - [ ] **After the fields**: a memory for the chat, for me, and for the duplicate judge.
