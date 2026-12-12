@@ -773,11 +773,19 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
   }
   if (top.total === 0) {
     return (
-      <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">
-        {spec.allItems
-          ? "No work items match these filters. Clear them, or run a sync if this is a new setup."
-          : "No planned items match these filters: nothing has a start or end date, or a sprint with dates. Turn off “Only planned items”, under Options, to see every item."}
-      </p>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        {/* The switches stay with nothing to chart: "Only planned items" is what lets the rest in. */}
+        <div className="flex">
+          <div className="flex items-center gap-0.5 rounded-lg border bg-card p-1 text-card-foreground">
+            <PlanSwitches spec={spec} onChange={onChange} />
+          </div>
+        </div>
+        <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground">
+          {spec.allItems
+            ? "No work items match these filters. Clear them, or run a sync if this is a new setup."
+            : "No planned items match these filters: nothing has a start or end date, or a sprint with dates. Turn off “Only planned items”, under Options, to see every item."}
+        </p>
+      </div>
     );
   }
 

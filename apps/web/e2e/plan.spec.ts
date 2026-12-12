@@ -139,6 +139,14 @@ test("the filter bar narrows the rows, and Only planned items lets the rest in",
   await expect(page).toHaveURL(/\/views\/list\?query=/);
 });
 
+test("with no planned item to chart, Options is still there to let the rest in", async ({ page }) => {
+  await page.goto(`/views/plan?query=${search({ where: { not: { field: "planned", is: true } } })}`);
+  await expect(page.getByText("No planned items match these filters")).toBeVisible();
+  await turn(page, "Only planned items");
+  await expect(page).toHaveURL(/allItems=true/);
+  await expect(row(page, "jira:SHOP-23")).toBeVisible();
+});
+
 test("rows open and close; a link to an item opens the outline down to its bar", async ({ page }) => {
   await page.goto("/views/plan");
   await expect(row(page, "ado:1230")).toHaveCount(0);
