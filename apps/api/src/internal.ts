@@ -14,7 +14,9 @@
  * comes in, as the agent's. The security test in internal.test.ts lists the route table to keep
  * it that way. For a press of a field's agent it hands over the item and what the field takes,
  * and checks the value the model answered with by the check a draft gets; the suggestion becomes
- * a draft only at my click on Use, on the public port. Nothing here imports the apply path or a
+ * a draft only at my click on Use, on the public port. For the title's and the description's
+ * agent it hands over an item's text, when the chat runs a field's agent at many items; what
+ * that run gives is drafted through the drafts route, as the agent's (hard rule 3). Nothing here imports the apply path or a
  * writer.
  */
 import { timingSafeEqual } from "node:crypto";
@@ -31,6 +33,7 @@ import {
   fieldCheckRequestSchema,
   fieldNameSchema,
   fieldPressSubjectSchema,
+  fieldTextRequestSchema,
   isSuggestedField,
   isTempId,
   memoryProposalRequestSchema,
@@ -64,6 +67,7 @@ import {
   readAgentModel,
   readFieldAgent,
   readFieldPress,
+  readWrittenFieldText,
   readTags,
   withoutAgentNoOps,
   safeErrorText,
@@ -177,6 +181,21 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
     return c.json({ agent: { ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] }, ...press.value, calls: values()["ai.fieldAgents.calls"] });
+  });
+
+  // What the title's or the description's agent writes from, for an item by its id: its title and
+  // its whole description, as the drafts that wait leave them. For the chat's run of a field's
+  // agent at many items (PLAN.md M30), which drafts what it writes through POST /internal/drafts
+  // as any of the agent's drafts. Read only.
+  app.post("/internal/field-agents/:field/text", async (c) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named) return named.response;
+    if (isSuggestedField(named.field)) return c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent suggests a value: it's pressed through …/press, not given a text.` }, 409);
+    const body = await jsonBody(c, fieldTextRequestSchema, "item");
+    if ("response" in body) return body.response;
+    const text = await readWrittenFieldText(db, named.field, body.value.itemId);
+    if (!text.ok) return c.json({ error: text.error }, text.status);
+    return c.json({ agent: { ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] }, ...text.value });
   });
 
   // Whether the field takes the value its agent answered with: the field's own check, then the

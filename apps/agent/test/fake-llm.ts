@@ -169,6 +169,8 @@ const itemIdIn = (text: string): string | undefined => {
   const match = ITEM.exec(text);
   return match ? (match[1] ? `jira:${match[1]}` : `ado:${match[2]}`) : undefined;
 };
+/** Every item a text names, in its order. */
+const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.source, "g"))].map((match) => (match[1] ? `jira:${match[1]}` : `ado:${match[2]}`));
 
 /**
  * The script the end-to-end tests use. A title request answers with the description's first
@@ -228,6 +230,12 @@ export const defaultScript: FakeScript = (messages, request) => {
       if (handed.kind === "text") return { text: "I wrote it. It's open at the field, for you to keep or drop." };
       return { text: handed.kind === "same" ? `It's ${handed.shown} already, and that fits.` : `I suggested ${handed.shown}. Use it at the field, or don't.` };
     }
+    if (last.name === "run_field_agent") {
+      const run = last.result as { error?: string; label?: string; drafted?: unknown[]; asked?: { question: string }[] };
+      if (run.error) return { text: `That didn't work: ${run.error}` };
+      const asked = run.asked?.length ? ` It asked: ${run.asked.map((one) => one.question).join(" ")}` : "";
+      return { text: `${run.label ?? "The field"}'s agent drafted ${run.drafted?.length ?? 0}. Review and apply them in the drafts.${asked}` };
+    }
     if (last.name === "remember") {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
@@ -267,6 +275,9 @@ export const defaultScript: FakeScript = (messages, request) => {
   if (parentOf) {
     return { reasoning: "The new item's parent lives in its draft.", toolCalls: [{ name: "edit_draft", arguments: { draftId: parentOf[2], fields: { parentId: parentOf[1] }, remove: [], type: "", reason: "" } }] };
   }
+  // A field's agent at many items (PLAN.md M30): the field as the person said it, and the items they named.
+  const runAt = /^run the (\w+) agent (?:at|on|for) (.+)$/i.exec(question);
+  if (runAt) return { reasoning: "The person wants that field's agent run at these.", toolCalls: [{ name: "run_field_agent", arguments: { field: runAt[1], itemIds: itemIdsIn(runAt[2]!) } }] };
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
   const keep = /^remember for (\w+): (.+)$/i.exec(question);
   if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };

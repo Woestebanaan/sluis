@@ -21,6 +21,8 @@ import {
   fieldCheckSchema,
   fieldPressSchema,
   type FieldPressSubject,
+  fieldTextSchema,
+  type FieldText,
   memoryProposalResponseSchema,
   tagsInUseSchema,
   traverseResponseSchema,
@@ -81,6 +83,12 @@ export interface InternalApi {
    * the press may take. Not a tool: the agent's app asks before the press's first model call.
    */
   fieldPress(field: SuggestedField, item: FieldPressSubject): Promise<{ value: FieldPress } | ApiRefusal>;
+  /**
+   * What the title's or the description's agent writes from: the field's agent, and an item's
+   * title and whole description as drafted. For the chat's run of a field's agent at many items.
+   * Not a tool: run_field_agent asks it before each item.
+   */
+  fieldText(field: "title" | "description", itemId: string): Promise<{ value: FieldText } | ApiRefusal>;
   /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
   checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
   /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
@@ -178,6 +186,7 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       return result;
     },
     fieldPress: (field, item) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/press`, fieldPressSchema, item),
+    fieldText: (field, itemId) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/text`, fieldTextSchema, { itemId }),
     checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
     memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
     proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),

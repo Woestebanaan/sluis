@@ -9,6 +9,9 @@
  * The item is one in a tool, a draft item (by the id its create draft gave it), or one the New
  * item dialog still holds, which comes as where it would go and what's typed so far.
  *
+ * Also what the title's and the description's agent write from, for the chat's run of a field's
+ * agent at many items (readWrittenFieldText).
+ *
  * Reads only. Nothing is stored here and no draft is made: a suggestion becomes one at my click.
  */
 import {
@@ -113,6 +116,23 @@ export async function readFieldPress(
       ...(press.create ? { isNew: true } : {}),
     },
   };
+}
+
+/**
+ * What the title's or the description's agent writes from, for an item named by its id: its title
+ * and its whole description as the drafts that wait leave them, as the details hand their buttons.
+ * For the chat's run of a field's agent at many items (core's field-runs.ts). Reads only.
+ */
+export async function readWrittenFieldText(db: Db, field: "title" | "description", itemId: string): Promise<{ ok: true; value: { title: string; description: string } } | Refused> {
+  const label = FIELD_AGENTS[field].label;
+  const detail = isTempId(itemId) ? await readDraftItemDetail(db, itemId) : await readItemDetail(db, itemId);
+  if (!detail) {
+    const gone = isTempId(itemId) ? "That draft item is gone: its draft was applied or discarded" : `There's no item ${itemId}`;
+    return { ok: false, status: 404, error: `${gone}, so ${label}'s agent has nothing to write from.` };
+  }
+  if (detail.item.status === "removed") return { ok: false, status: 409, error: `${displayId(detail.item)} is gone from its tool, so there's nothing to write for it.` };
+  const item = detail.drafted ?? detail.item;
+  return { ok: true, value: { title: item.title, description: item.description ?? "" } };
 }
 
 async function itemById(db: Db, id: string): Promise<WorkItem | null> {

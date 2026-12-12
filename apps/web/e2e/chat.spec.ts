@@ -152,6 +152,34 @@ test("the agent changes a draft that waits, such as a new item's parent, in the 
   await expect(page).toHaveURL(new RegExp(`focus=new(%3A|:)${draftId}`));
 });
 
+test("the agent runs a field's agent at many items, drafts what it wrote, and its step says what came of it (PLAN.md M30)", async ({ page, request }) => {
+  // Two items with a description to write a title from; SHOP-23 has none.
+  const described = await request.post(`${API}/api/drafts`, {
+    data: {
+      drafts: [
+        { op: { kind: "update", itemId: "jira:SHOP-14", fields: { description: "Customers see when their order arrives before they pay. Show it under the total." } } },
+        { op: { kind: "update", itemId: "jira:SHOP-15", fields: { description: "Keep each customer's addresses for next time. Let them pick one at checkout." } } },
+      ],
+    },
+  });
+  expect(described.status()).toBe(201);
+  await page.goto("/views/list");
+  const panel = await ask(page, "Run the title agent at SHOP-14, SHOP-15 and SHOP-23");
+
+  const steps = panel.getByRole("list", { name: "What the agent did" });
+  await expect(steps).toContainText("Ran Title's agent at 3 items: drafted 2, 1 with nothing to suggest");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("Title's agent drafted 2.");
+  // The drafts are the agent's, with its agent's reason, and wait in the activity for Apply.
+  await steps.getByRole("link", { name: "See the drafts" }).click();
+  await expect(page).toHaveURL(/\/activity/);
+  await page.goto(`/views/list?focus=${encodeURIComponent("jira:SHOP-14")}`);
+  await details(page).getByRole("tab", { name: "Activity" }).click();
+  const agents = details(page).getByRole("region", { name: "Activity" }).locator("[id^=draft-]").filter({ hasText: "Drafted by the agent" });
+  await expect(agents).toHaveCount(1);
+  await expect(agents).toContainText("Customers see when their order arrives before they pay");
+  await expect(agents).toContainText("Why: Title's agent wrote it from the description.");
+});
+
 test("the items the agent names are links: an id opens it beside the page, a link goes where it says", async ({ page }) => {
   await page.goto("/views/list");
   const panel = await ask(page, "List my items");

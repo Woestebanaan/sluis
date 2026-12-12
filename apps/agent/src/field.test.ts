@@ -62,6 +62,7 @@ function fakeApi(given: Given = {}) {
     meta: notUsed,
     model: notUsed,
     fieldAgent: notUsed,
+    fieldText: notUsed,
     memories: notUsed,
     proposeMemoryChange: notUsed,
     count: notUsed,

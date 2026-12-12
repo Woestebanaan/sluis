@@ -18,7 +18,7 @@ import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { FIELD_AGENTS, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { FIELD_AGENTS, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 
@@ -147,6 +147,29 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
   });
 });
 
+describe("an item's text for the title's or the description's agent, when the chat runs it at many items (PLAN.md M30)", () => {
+  const text = (field: string, itemId: string, token: string | null = TOKEN) => call("POST", `/internal/field-agents/${field}/text`, { itemId }, token);
+
+  it("hands over the field's agent and the item's title and whole description, and drafts nothing", async () => {
+    const drafts = async () => (await listDrafts(db, {})).drafts.length;
+    const before = await drafts();
+    const item = sampleItems.find((one) => one.id === "jira:SHOP-14")!;
+    const told = fieldTextSchema.parse(await (await text("title", "jira:SHOP-14")).json());
+    expect(told).toEqual({ agent: { ...(await readFieldAgent(db, "title")), agentsOn: true }, title: item.title, description: item.description ?? "" });
+    expect(fieldTextSchema.parse(await (await text("description", "jira:SHOP-14")).json()).agent.field).toBe("description");
+    expect(await drafts()).toBe(before);
+  });
+
+  it("says in words what it can't be asked", async () => {
+    const said = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
+    expect(await said(await text("priority", "jira:SHOP-14"))).toEqual([409, "Priority's agent suggests a value: it's pressed through …/press, not given a text."]);
+    expect(await said(await text("title", "jira:SHOP-999"))).toEqual([404, "There's no item jira:SHOP-999, so Title's agent has nothing to write from."]);
+    expect((await text("mood", "jira:SHOP-14")).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/title/text", { id: "jira:SHOP-14" })).status).toBe(400);
+    expect((await text("title", "jira:SHOP-14", null)).status).toBe(401);
+  });
+});
+
 describe("a change the agent proposes to a field's memory (PLAN.md M30, remember)", () => {
   const propose = (field: string, body: unknown) => call("POST", `/internal/memories/${field}/proposals`, body);
   const all = async () => fieldAgentsResponseSchema.parse(await (await call("GET", "/internal/memories")).json());
@@ -234,6 +257,7 @@ describe("the internal port's route table", () => {
         "POST /internal/drafts",
         "POST /internal/field-agents/:field/check",
         "POST /internal/field-agents/:field/press",
+        "POST /internal/field-agents/:field/text",
         "PATCH /internal/drafts/:id",
         "POST /internal/query",
         "POST /internal/traverse",
@@ -244,8 +268,8 @@ describe("the internal port's route table", () => {
     // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
     for (const route of routes.filter((one) => one.includes("memories"))) expect(route).not.toMatch(/save|drop|seen|forget/);
     expect(routes.filter((route) => route.includes("memories") && !route.startsWith("GET "))).toEqual(["POST /internal/memories/:field/proposals"]);
-    // A press of a field's agent is handed its item and has its value checked; using it is my click on the public port (M30).
-    expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press"]);
+    // A press of a field's agent is handed its item, or its text, and has its value checked; using it is my click on the public port, or a draft of the agent's (M30).
+    expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press", "POST /internal/field-agents/:field/text"]);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });

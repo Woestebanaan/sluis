@@ -4,7 +4,9 @@
  *   its page goes away, and the api hears when it ends unseen (turns.ts); POST /agent/chat/stop
  *   is Stop. In a conversation a field's agent started with a question (PLAN.md M30) the turn
  *   has one part of the prompt and one tool more, suggest_field, which hands the field a value
- *   to show and drafts nothing; no other turn has them.
+ *   to show and drafts nothing; no other turn has them. Every turn can run a field's agent at
+ *   many items (run_field_agent), whose presses are made here on the turn's model
+ *   (field-runs.ts) and whose values are drafted, as the agent's.
  * - POST /agent/chat/title and /agent/chat/description: a title for a new item from its
  *   description, and a description improved in its wording, for the agent buttons (writing.ts).
  *   They read and draft nothing. What each says to the model is that field's memory, read from
@@ -29,6 +31,7 @@ import { Hono } from "hono";
 import type { z } from "zod";
 import { requireAppToken } from "./auth";
 import { FieldPressError, pressField } from "./field";
+import { fieldAgentRunner } from "./field-runs";
 import type { AgentEnv } from "./env";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
@@ -81,6 +84,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
   };
 
   const turns = deps.turns ?? new RunningTurns();
+  const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireAppToken(deps.env.api.token));
@@ -108,6 +112,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
     }
     if (!model) return c.json({ error: AI_OFF }, 409);
     const turn = turnOf(params.threadId, params.messages);
+    // run_field_agent presses a field's agent here, on this turn's model, and drafts what it gives (field-runs.ts).
+    const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, today: () => new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing });
     // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
     // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
     const fieldQuestion = fieldQuestionOf(params.messages) !== null;
@@ -124,7 +130,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: fieldQuestion ? [...agentTools(deps.api, turn), suggestFieldTool(deps.api)] : agentTools(deps.api, turn),
+      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents),
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
@@ -154,7 +160,6 @@ export function createAgentApp(deps: AgentDeps): Hono {
     return c.json({ stopped: turns.stop(threadId.data) });
   });
 
-  const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
   /** A writing route: its input checked, the model's text back, or what went wrong in words. */
   const writingRoute = <I>(path: string, schema: z.ZodType<I>, run: (input: I) => Promise<Record<string, string>>) =>
     app.post(path, async (c) => {

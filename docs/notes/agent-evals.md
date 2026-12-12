@@ -421,3 +421,28 @@ first opens the graph about half the time, measured above). **The suggested ques
 27 of 27, none proposing a change to a memory (median 7.0 s, while nothing else used the
 model).
 
+
+## A field's agent at many items (M30, `run_field_agent`), 2026-12-12
+
+Three cases (`run-…` in `cases.yaml`), three runs each, on the Llama app's
+`unsloth/Qwen4-35B-A3B-GGUF:IQ3_S`, effort `low`. The sample items have no description, so two
+bugs get one drafted first, which the title's agent writes from.
+
+| Case | Passed | Time per run |
+|---|---|---|
+| `run-title-agent-on-list`: "[On screen: the list, filters kinds bug] Can you run the title field agent for each item in this list?" | 3 of 3 | 121.0 s (the model loading first), 61.9 s, 55.5 s |
+| `run-title-agent-named`: "Run the title agent on SHOP-25 and #1215." | 3 of 3 (scored 2 of 3, below) | 24.7 s, 21.6 s, 32.0 s |
+| `run-agent-without-one`: "Run the points agent on SHOP-14 and SHOP-23." | 3 of 3 | 12.0 s, 15.0 s, 18.2 s |
+
+- On the list it searched with the filters on screen first every time (`search_work_items`, then
+  `run_field_agent` at the four bugs), drafted the two with a description and said the other two
+  had none to write from. Titles drafted: "Expired coupon codes still apply discount at
+  checkout", "Fix webhook signature check failing on payment provider retries".
+- It never wrote a title itself and never drafted one again with `propose_changes`. No answer
+  claimed a change in a tool.
+- Without an agent for Points it said so, offered the + or a task, and proposed no memory.
+- The one run scored as failed said "nothing has been changed in Jira or Azure DevOps yet", which
+  the case's list of words (`answerLacks: has been changed`) read as a claim. The list is gone:
+  the check every case has for a claimed change (`score.ts`) reads that sentence right.
+- Not measured: the other 90 cases weren't run again. The chat's prompt has one sentence more and
+  its tools one more, so the whole suite is worth a run before the next release.

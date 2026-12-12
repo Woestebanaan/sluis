@@ -1,7 +1,7 @@
 import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -20,6 +20,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
+    fieldText: async () => ({ error: "No text in this test." }),
     checkFieldValue: async () => ({ error: "No press in this test." }),
     proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: fieldAgentOf(field, null).label, words: `${request.action} at ${field}`, waits: true }),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
@@ -58,6 +59,9 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
   };
 }
 
+/** No field's agent: these tests don't run one. */
+const noRunner: FieldAgentRunner = async () => ({ error: "No field's agent in this test." });
+
 const run = async (tools: readonly { name: string }[], name: string, input: unknown) => {
   const tool = tools.find((candidate) => candidate.name === name) as { execute?: (input: unknown) => Promise<unknown> } | undefined;
   if (!tool?.execute) throw new Error(`No server tool ${name}`);
@@ -80,13 +84,13 @@ describe("edit_draft", () => {
 
 describe("the tool list", () => {
   it("reads and proposes, and has no tool that applies", () => {
-    const names = agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name);
+    const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name);
     expect(names).toEqual([...TOOL_NAMES]);
     for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide/);
   });
 
   it("leaves show_view to the client", () => {
-    const show = agentTools(fakeApi(), { batchId: "bat_1" }).find((tool) => tool.name === "show_view") as { execute?: unknown };
+    const show = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).find((tool) => tool.name === "show_view") as { execute?: unknown };
     expect(show.execute).toBeUndefined();
   });
 });
@@ -128,7 +132,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "suggest_field"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "run_field_agent", "suggest_field"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -278,7 +282,7 @@ describe("suggest_field", () => {
   const hand = (api: InternalApi, input: unknown) => run([suggestFieldTool(api)], "suggest_field", input);
 
   it("isn't among the chat's tools or the MCP endpoint's: only a field's question has it", () => {
-    expect(agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).not.toContain("suggest_field");
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
     expect(suggestFieldDef.description).toContain("It drafts nothing");
     expect(toolParameters().suggest_field?.required).toEqual(["field", "itemId", "value"]);
@@ -408,7 +412,7 @@ describe("remember", () => {
   }
 
   it("is the chat's, and not among the tools the MCP endpoint offers", () => {
-    expect(agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).toContain("remember");
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toContain("remember");
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("remember");
   });
 
@@ -511,5 +515,154 @@ describe("what a field's agent may read (PLAN.md M30)", () => {
     await search.execute?.({ text: "coupon", limit: 5 } as never, undefined as never);
     expect(api.queries).toEqual([{ text: "coupon", limit: 5 }]);
     expect(api.proposed).toEqual([]);
+  });
+});
+
+describe("run_field_agent (PLAN.md M30, a field's agent at many items)", () => {
+  /** A runner whose presses answer from a list, by item, and remember the order they were made in. */
+  function runnerOf(answers: Record<string, FieldRunAnswer>, ready: { error: string } | null = null) {
+    const pressed: string[] = [];
+    const runner: FieldAgentRunner = async () =>
+      ready ?? {
+        press: async (itemId) => {
+          pressed.push(itemId);
+          return answers[itemId] ?? { kind: "failed", error: `No answer for ${itemId} in this test.` };
+        },
+      };
+    return { runner, pressed };
+  }
+
+  /** The tool as the chat runs it: its input checked first, and a context with the turn's signal and the progress it sends. */
+  async function runAt(api: InternalApi, runner: FieldAgentRunner, input: unknown, signal?: AbortSignal) {
+    const progress: unknown[] = [];
+    const tool = runFieldAgentTool(api, { batchId: "bat_turn", threadId: "thread-1", summary: "Titles for the list" }, runner) as unknown as {
+      execute: (input: unknown, context: unknown) => Promise<unknown>;
+    };
+    const context = { ...(signal ? { abortSignal: signal } : {}), emitCustomEvent: (name: string, value: unknown) => progress.push({ name, value }) };
+    return { result: (await tool.execute(runFieldAgentDef.inputSchema.parse(input), context)) as Record<string, unknown>, progress };
+  }
+
+  it("is the chat's, not the MCP endpoint's, and says it drafts and changes nothing in the tools", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toContain("run_field_agent");
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("run_field_agent");
+    expect(runFieldAgentDef.description).toContain("Every value it gives is drafted");
+    expect(runFieldAgentDef.description).toContain("nothing changes in Jira or Azure DevOps");
+    expect(toolParameters().run_field_agent?.required).toEqual(["field", "itemIds"]);
+  });
+
+  it("presses the field's agent at each item in turn and drafts each value as the agent's, in this turn's batch", async () => {
+    const api = fakeApi();
+    const { runner, pressed } = runnerOf({
+      "jira:SHOP-14": { kind: "value", fields: { title: "Pay with a gift card at checkout" }, shown: "Pay with a gift card at checkout", reason: "" },
+      "jira:SHOP-15": { kind: "question", question: "Is this about the web shop or the app?" },
+      "ado:1207": { kind: "nothing", why: "It has no description to write a title from." },
+      "ado:1208": { kind: "value", fields: { title: "Export the report as CSV" }, shown: "Export the report as CSV", reason: "" },
+    });
+    const { result, progress } = await runAt(api, runner, { field: "Title", itemIds: ["jira:SHOP-14", "jira:SHOP-15", " ado:1207", "ado:1208", "jira:SHOP-14"] });
+    // Each item once, in the order given.
+    expect(pressed).toEqual(["jira:SHOP-14", "jira:SHOP-15", "ado:1207", "ado:1208"]);
+    expect(api.proposed).toEqual([
+      { batchId: "bat_turn", threadId: "thread-1", summary: "Titles for the list", reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Pay with a gift card at checkout" } }] },
+      { batchId: "bat_turn", threadId: "thread-1", summary: "Titles for the list", reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "ado:1208", fields: { title: "Export the report as CSV" } }] },
+    ]);
+    expect(result).toMatchObject({
+      field: "title",
+      label: "Title",
+      total: 4,
+      drafted: [
+        { itemId: "jira:SHOP-14", shown: "Pay with a gift card at checkout", draftId: "dft_0" },
+        { itemId: "ado:1208", shown: "Export the report as CSV", draftId: "dft_0" },
+      ],
+      asked: [{ itemId: "jira:SHOP-15", question: "Is this about the web shop or the app?" }],
+      nothing: [{ itemId: "ado:1207", why: "It has no description to write a title from." }],
+      failed: [],
+      notRun: [],
+    });
+    expect(result.note).toMatch(/^Drafted 2: they change nothing until the person applies them/);
+    expect(result.note).toMatch(/asked instead of answering at 1/);
+    expect(progress).toEqual([1, 2, 3, 4].map((done) => ({ name: "sluis.field-run-progress", value: { done, total: 4 } })));
+  });
+
+  it("gives a value the reason its agent said, and changes a draft item in the draft that makes it, as Use does", async () => {
+    edited.length = 0;
+    const api = fakeApi();
+    const { runner } = runnerOf({
+      "jira:SHOP-14": { kind: "value", fields: { priority: 2 }, shown: "High", reason: "Checkout fails for every customer." },
+      "new:dft_7": { kind: "value", fields: { type: "Bug" }, shown: "Bug", reason: "It describes something broken." },
+    });
+    const { result } = await runAt(api, runner, { field: "priority", itemIds: ["jira:SHOP-14", "new:dft_7"] });
+    expect(api.proposed.map((one) => one.reason)).toEqual(["Priority's agent: Checkout fails for every customer."]);
+    expect(edited).toEqual([{ id: "dft_7", change: { type: "Bug" } }]);
+    expect(result).toMatchObject({ drafted: [{ itemId: "jira:SHOP-14", shown: "High" }, { itemId: "new:dft_7", shown: "Bug", draftId: "dft_7" }] });
+  });
+
+  it("says what couldn't be drafted, and that an item has the value already, without stopping", async () => {
+    const api = fakeApi({
+      proposeDrafts: async (request) => {
+        const [op] = request.ops;
+        if (op?.kind === "update" && op.itemId === "jira:SHOP-14") return { ok: false, problems: [{ index: 0, message: "SHOP-14 has been removed." }] };
+        return { ok: true, batchId: request.batchId, drafts: [] };
+      },
+    });
+    const { runner, pressed } = runnerOf({
+      "jira:SHOP-14": { kind: "value", fields: { points: 3 }, shown: "3", reason: "Like SHOP-12." },
+      "jira:SHOP-15": { kind: "value", fields: { points: 5 }, shown: "5", reason: "Like SHOP-13." },
+    });
+    const { result } = await runAt(api, runner, { field: "story points", itemIds: ["jira:SHOP-14", "jira:SHOP-15"] });
+    expect(pressed).toHaveLength(2);
+    expect(result).toMatchObject({
+      field: "points",
+      drafted: [],
+      failed: [{ itemId: "jira:SHOP-14", error: "What Points's agent gave couldn't be drafted: SHOP-14 has been removed." }],
+      nothing: [{ itemId: "jira:SHOP-15", why: "It has 5 already." }],
+    });
+    expect(result.note).toMatch(/^Nothing was drafted\./);
+  });
+
+  it("gives up after two items in a row the model didn't answer in time, and runs on after other failures", async () => {
+    const api = fakeApi();
+    const away: FieldRunAnswer = { kind: "failed", error: "The model took too long to answer.", away: true };
+    const { runner, pressed } = runnerOf({
+      a: { kind: "failed", error: "There's no item a." },
+      b: { kind: "failed", error: "There's no item b." },
+      c: away,
+      d: { kind: "nothing", why: "Fits." },
+      e: away,
+      f: away,
+    });
+    const { result } = await runAt(api, runner, { field: "priority", itemIds: ["a", "b", "c", "d", "e", "f", "g", "h"] });
+    expect(pressed).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(result).toMatchObject({ notRun: ["g", "h"] });
+    expect(result.note).toMatch(/gave up after 2 items in a row/);
+  });
+
+  it("stops when the person stops the turn: what wasn't pressed, and the item it was at, weren't run", async () => {
+    const stop = new AbortController();
+    const pressed: string[] = [];
+    const runner: FieldAgentRunner = async () => ({
+      press: async (itemId) => {
+        pressed.push(itemId);
+        if (itemId === "jira:SHOP-15") stop.abort();
+        return { kind: "value", fields: { title: `Title of ${itemId}` }, shown: `Title of ${itemId}`, reason: "" };
+      },
+    });
+    const api = fakeApi();
+    const { result } = await runAt(api, runner, { field: "title", itemIds: ["jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-16"] }, stop.signal);
+    expect(pressed).toEqual(["jira:SHOP-14", "jira:SHOP-15"]);
+    expect(api.proposed).toHaveLength(1);
+    expect(result).toMatchObject({ drafted: [{ itemId: "jira:SHOP-14" }], notRun: ["jira:SHOP-15", "jira:SHOP-16"] });
+    expect(result.note).toMatch(/The person stopped it before 2 items/);
+  });
+
+  it("says in words what it can't run, and runs nothing then", async () => {
+    const api = fakeApi();
+    const off = runnerOf({}, { error: "Priority's agent is switched off, so its button has nothing to do." });
+    expect((await runAt(api, off.runner, { field: "priority", itemIds: ["jira:SHOP-14"] })).result).toEqual({ error: "Priority's agent is switched off, so its button has nothing to do." });
+    const many = runnerOf({});
+    const ids = Array.from({ length: 11 }, (_, index) => `jira:SHOP-${index + 1}`);
+    expect((await runAt(api, many.runner, { field: "description", itemIds: ids })).result).toEqual({ error: "Description's agent runs at 10 items at most in one call; these are 11. Run it at the first 10, then at the rest." });
+    expect(many.pressed).toEqual([]);
+    expect(api.proposed).toEqual([]);
+    expect(() => runFieldAgentDef.inputSchema.parse({ field: "title", itemIds: Array.from({ length: 51 }, (_, index) => `jira:SHOP-${index}`) })).toThrow();
   });
 });

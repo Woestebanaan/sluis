@@ -16,7 +16,8 @@
  * the api keeps it: waiting, since nobody clicks Save here. A case asked in a conversation a
  * field's agent started with a question (`given.asked`) runs as the chat route runs one: with
  * the app's note in front of my answer, that conversation's part of the prompt, and
- * suggest_field, whose answers are kept (`suggestions`). Nothing
+ * suggest_field, whose answers are kept (`suggestions`). run_field_agent presses a field's agent
+ * on the same model, and what it drafts is among the turn's drafts. Nothing
  * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
  * database.
  */
@@ -26,7 +27,7 @@ import { parseArgs } from "node:util";
 import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, QueryTextError, fieldNameSchema, fieldSuggestionSchema, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, rememberTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
+import { createInternalApi, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -36,6 +37,7 @@ import { MAX_ITERATIONS } from "../../apps/agent/src/app";
 import { answerOnLastStep } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
+import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
 import { chatModelOptions, llamaAdapter } from "../../apps/agent/src/model";
 import { systemPrompt } from "../../apps/agent/src/prompt";
 import { callMade, evalCaseSchema, scoreCase, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
@@ -158,7 +160,14 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       // As the chat route sends them: a field's question has its part of the prompt after the chat's own, and one tool more.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // In the order the chat has them (agentTools).
-      tools: [...serverTools(api, turn), showView, rememberTool(api, turn), ...(fieldQuestion ? [suggestFieldTool(api)] : [])],
+      tools: [
+        ...serverTools(api, turn),
+        showView,
+        rememberTool(api, turn),
+        // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
+        runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
+        ...(fieldQuestion ? [suggestFieldTool(api)] : []),
+      ],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(effort),
       middleware: [

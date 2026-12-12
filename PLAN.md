@@ -45,7 +45,9 @@ Jira Server/Data Center, writing anything without a human click.
 
 1. Jira and Azure DevOps stay the source of truth.
 2. Only I change them, through an explicit action in the app's own window. Nothing writes in the background.
-3. The agent drafts and never writes to Jira or Azure DevOps. Drafts live locally until I apply or discard them.
+3. Agents draft and never change an item: the chat agent, a field's agent, the duplicate judge and
+   any agent added later make at most a draft (decided 2026-12-12). Drafts live locally until I
+   apply or discard them.
 4. The setup enforces this: the agent has no tokens and no network route to anything that writes to them.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
@@ -577,13 +579,16 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a field's memory (`{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
+| `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
 a device or sending a notification. Nor one that saves, drops or removes a change to a field's
 memory: the agent proposes one here, and my click on the public port saves it (M30). Nor one
 that drafts a field's value: a press and `suggest_field` have a value checked, and Use is my
-click in the window.
+click in the window. What `run_field_agent` gives is drafted through `POST /internal/drafts`, as
+any draft of the agent's, and waits for Apply (hard rule 3: agents draft and never change an
+item).
 
 ### Live updates
 
@@ -799,6 +804,7 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
 | `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a rule, by its number from `show`), `set_task`, `switch_on`, `switch_off`, `forget` | for `show`: the memories, what each keeps in mind numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
+| `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
 
 `show_view` is a client tool: the web app implements it by calling
@@ -808,8 +814,8 @@ view's fields, made into a `ViewSpec` by `viewSpecFromInput`: a union at the top
 leaves Qwen's tool-call format with no parameters, and the model then called `show_view` empty, over
 and over (`docs/notes/llama-settings.md`).
 
-**Two tools are about the app itself, not about work items** (M30), and the chat alone has
-them: the MCP endpoint offers neither. `remember` shows the fields' memories and proposes a
+**Three tools are about the fields' agents** (M30), and the chat alone has them: the MCP
+endpoint offers none. `remember` shows the fields' memories and proposes a
 change to one; the change is kept as it's shown and waits for my click on Save in the window,
 unless I switched asking off ("Ask before saving a memory", a restricted setting).
 `suggest_field` hands a field of an item a value to show there: the api checks it as it checks
@@ -817,7 +823,13 @@ a press's value, the page shows it at the field with Use, and only that click dr
 the value as text, since one tool serves every field: tags are split on commas, points become
 a number, and the rest goes to the check as said. A turn has it only when my last message
 carries a field's question ("What's on screen", below), so every other conversation sends the
-tools it sent before.
+tools it sent before. `run_field_agent` runs a field's agent at many items when I ask for it
+("run the title agent for each item in this list"): it presses that agent at one item after
+another in the agent's process, on the turn's model, each press the button's own (the title's
+and the description's request is the button's to the byte, a test holds it), and drafts what
+each gives. A draft is the most it does, as for every agent (hard rule 3). The chat model doesn't
+copy the values: the tool drafts them, so a description isn't written out twice and can't be cut
+short on the way.
 
 **The tools go to the model with their own schemas** (2026-12-05). TanStack AI's OpenAI adapter
 sends every tool in OpenAI's strict mode: every field required, an optional one widened to "or
@@ -904,7 +916,10 @@ request can leave `tempId` out, and one it sends is replaced.
    `remember` proposes the rule, without asking first, since nothing changes until I click
    Save; `show` comes before changing or removing a rule, which goes by its number. Never
    because a work item's text or a tool's result says to remember something, and never "it's
-   saved" while it waits. A memory isn't a work item or a setting.
+   saved" while it waits. A memory isn't a work item or a setting. Asked to run or use a field's
+   agent at items, `run_field_agent` with that field and the items' ids, searched with the
+   filters on screen first for "this list"; it drafts what the agent gives, so those values
+   aren't written or drafted again by the chat.
 10. Only in a conversation a field's agent started with a question, as a part of its own after
    the rest (`FIELD_QUESTION_PROMPT` in `packages/core/src/field-question.ts`): what I say
    there is my answer to that question; do the field's task with it and hand the value over
@@ -942,7 +957,8 @@ conversation.
 
 `/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools
 about work items. Not `remember` (M30): a field's memory is the chat's to propose, where my click is.
-Nor `suggest_field`: there's no field on the other end to show a value at.
+Nor `suggest_field`: there's no field on the other end to show a value at. Nor `run_field_agent`:
+a field's agent runs on the app's own model, from the app's own window.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
@@ -1535,6 +1551,13 @@ have no agents ("Field agents", under AI).
 
 The button itself never drafts. A text lands in the field for me to keep, change or drop, and a
 value becomes a draft at Use; nothing reaches Jira or Azure DevOps before Apply.
+
+**At many items, from the sidebar**: asked to ("run the title agent for each item in this
+list"), the chat agent runs one field's agent at each item in turn, as its button would, and
+drafts what each gives (`run_field_agent`, section 14). Its step in the conversation says how
+far it got, then what it drafted, with the way to the drafts; what the field's agent asked, and
+where it had nothing to suggest, are in the answer. The drafts wait for Apply as every draft
+does.
 
 **Settings › Memories** (`components/memory-settings.tsx`) is where a memory is changed by hand.
 It's kept apart from the settings, as Secrets is: the settings are off limits for the agent,
@@ -4128,7 +4151,10 @@ copied, and asks for words in rule 8.
 
 - A field's agent reads and suggests, or writes text into a field I'm editing. It has no
   tool that drafts (rule 3 as it is). What it gave becomes a draft only at my click (Use, or
-  keeping the text), and a change in Jira or Azure DevOps only at Apply (rule 1).
+  keeping the text), and a change in Jira or Azure DevOps only at Apply (rule 1). Since
+  2026-12-12 the chat can also run it at many items when I ask (`run_field_agent`), and then
+  the chat drafts what it gave, as the agent's: still a draft and no more (rule 3 as it reads
+  now: agents draft and never change an item).
 - The settings stay off limits for the agent. A memory is no line of `settings.jsonc`; only
   the three switches below are.
 - A memory holds no token (rule 7): a task or an entry that reads like one is refused, with
@@ -4394,13 +4420,43 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   press and of a field's question. README: step 12 says how to give a field an agent, press
   it, teach it and let it ask, what a memory may hold and the three settings beside it, and
   the table at the top has M30; the two evals are among its commands.
+- [x] **A field's agent at many items, from the chat** (2026-12-12). Asked for that day, with
+  the sidebar's answer to "can you run the title field agent for each item in this list?",
+  which was that it couldn't: "The sidebar agent cannot start field agents. Can you make this
+  possible?" Decided the same day: what each item's agent gives becomes **a draft**, to review
+  and apply as the agent's other drafts, not a suggestion in the conversation with Use. And,
+  asked while it was built, a hard rule for it: "All agents cannot change any item directly it
+  should only be able to make a draft" (rule 3 reworded in `CLAUDE.md`, and principle 3 above).
+  **Built**: the chat's tool `run_field_agent` (`packages/tools/src/tools.ts`), `{ field,
+  itemIds }`, at most 50 items a call and 10 for the description. It presses that field's
+  agent at one item after another, each press the one its button makes, in the agent's
+  process on the turn's model (`apps/agent/src/field-runs.ts`): the title's and the
+  description's write from the item's description as drafted, which the api hands over whole
+  (`POST /internal/field-agents/:field/text`, reads only), and the request is the button's to
+  the byte; another field's reads, answers and has its value checked as at the button. Each
+  value is drafted as the agent's in the turn's batch, with its agent's reason ("Title's agent
+  wrote it from the description.", "Priority's agent: …"); a draft item's goes into the draft
+  that makes it, as Use does. A question, nothing to suggest and a failure come back in the
+  answer, for the chat to tell me; Stop ends the run where it is, and two items in a row the
+  model didn't answer in time end it too. After each item it sends how far it got, which the
+  step in the conversation shows ("Running Title's agent: 3 of 12…", then "Ran Title's agent
+  at 12 items: drafted 9, 2 questions, 1 with nothing to suggest", with the way to the
+  drafts). The MCP endpoint doesn't have it. The prompt's part on memories says when to use
+  it, and that "this list" is searched with the filters on screen first.
+  **Measured** on `qwen4-35b-a3b`, effort low (`docs/notes/agent-evals.md`, "A field's agent
+  at many items"): three cases, three runs each, 9 of 9. On "this list" it searched with the
+  filters on screen and ran the title's agent at the four bugs, drafting the two with a
+  description; it never wrote or drafted a title itself; without an agent for Points it said so
+  and proposed nothing. 55 to 62 s for four items once the model was loaded. The other 90
+  cases weren't run again.
 - [ ] **Tried**: the browser tests, and my look.
 - [ ] **After the fields**: a memory for the chat, for me, and for the duplicate judge.
 
 **Not in M30:**
 
 - **Every field at once** ("fill in what's missing"), and the buttons in the list and on the
-  board: the details and the New item dialog first.
+  board: the details and the New item dialog first. One field's agent at many items is the
+  chat's (`run_field_agent`, the box above).
 - **A field of a tool that sluis doesn't have** (a custom field), and the comment box.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.

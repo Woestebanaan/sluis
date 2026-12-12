@@ -467,7 +467,8 @@ has a **Revert** button.
 
 ### 12. Turn on the agent
 
-The agent drafts and never writes. It reaches the api only through the api's internal port (8781), with a token
+Agents draft and never change an item: the chat agent, a field's agent and the duplicate judge make a draft at
+most. The agent reaches the api only through the api's internal port (8781), with a token
 sluis makes at each start, which reads and drafts and can't apply anything; it holds no Jira or Azure DevOps token.
 Its drafts wait for you in each item's details, where you apply or discard them.
 
@@ -501,6 +502,11 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - The title's agent writes a title from the description, into the title's own field: Enter keeps it, Esc keeps
      yours. The description's improves the wording of what's there, in the description's editor. Both are in the
      **New item** dialog too, at the right end of the field, and so is Parent's.
+   - To run a field's agent at many items at once, ask in the agent's sidebar: "run the title agent for each item
+     in this list", with the eye on so it sees the list. It runs that field's agent at each item in turn, at most
+     50 at a time (10 for the description), and its step says how far it got. What each gives becomes a draft of
+     the agent's, which you review and apply as any draft: **See the drafts** under its step. What it asked, and
+     where it had nothing to suggest, is in its answer.
 4. **Change what a field's agent remembers.** Three ways, and all three end in the same memory:
    - The speech balloon at the field opens a conversation about that field's agent. Say it short: "in Dutch",
      "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.

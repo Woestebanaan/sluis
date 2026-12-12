@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { questionText } from "@/lib/agent-conversations";
+import { useFieldRunProgress } from "@/lib/field-run-progress";
 import { itemRefContext } from "@/lib/item-refs";
 import { useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
@@ -28,6 +29,8 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
   const items = useMemo(() => itemRefContext(meta), [meta]);
   // A view the agent opened may name people and sprints in its conditions.
   const names = useQueryNames();
+  // How far a run of a field's agent at many items has got, while it runs.
+  const runs = useFieldRunProgress();
   const steps = message.parts.filter((part): part is ToolCall => part.type === "tool-call");
   const texts = message.parts.filter((part): part is Extract<Part, { type: "text" }> => part.type === "text" && part.content.trim() !== "");
   return (
@@ -35,7 +38,7 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
       {steps.length > 0 && (
         <ul aria-label="What the agent did" className="flex flex-col gap-1">
           {steps.map((call) => (
-            <StepLine key={call.id} step={stepOf(call, names)} />
+            <StepLine key={call.id} step={stepOf(call, names, runs.get(call.id))} />
           ))}
         </ul>
       )}

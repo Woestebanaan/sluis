@@ -51,6 +51,16 @@ function fakeApi() {
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
+    // Two items with a description, and one without.
+    fieldText: async (_field, itemId) => {
+      const texts: Record<string, { title: string; description: string }> = {
+        "jira:SHOP-14": { title: "Delivery date", description: "Show the delivery date on the cart page. Customers ask for it." },
+        "jira:SHOP-15": { title: "Saved cards", description: "Let customers pay with a card they saved before. Show those at checkout." },
+        "jira:SHOP-16": { title: "Something", description: "" },
+      };
+      const text = texts[itemId];
+      return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
+    },
     checkFieldValue: async () => ({ error: "No press in this test." }),
     proposeMemoryChange: async (field, request) => {
       remembered.push({ field, request });
@@ -241,6 +251,7 @@ describe("POST /agent/chat", () => {
       "edit_draft",
       "show_view",
       "remember",
+      "run_field_agent",
     ]);
     // Each with its own schema: nothing a search can leave out is required, or the model fills in all of it.
     expect(request?.tools.every((tool) => tool.function.strict === false)).toBe(true);
@@ -437,6 +448,46 @@ describe("POST /agent/chat", () => {
     const down = { ...api, meta: async () => Promise.reject(new Error("refused")) };
     const response = await app(down).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) });
     expect(response.status).toBe(503);
+  });
+});
+
+describe("a field's agent at many items, from the chat (PLAN.md M30, run_field_agent)", () => {
+  it("presses the title's agent at each item as its button does, drafts each title as the agent's, and says how far it got", async () => {
+    const { api, proposed } = fakeApi();
+    const before = llm.requests.length;
+    const response = await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Run the title agent at SHOP-14, SHOP-15 and SHOP-16")) });
+    const sent = await events(response);
+    expect(proposed.map(({ reason, ops }) => ({ reason, ops }))).toEqual([
+      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Show the delivery date on the cart page" } }] },
+      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:SHOP-15", fields: { title: "Let customers pay with a card they saved before" } }] },
+    ]);
+    // All in this turn's batch, as the chat's other drafts.
+    expect(new Set(proposed.map((one) => one.batchId)).size).toBe(1);
+    // The press is the button's own request: its memory as the prompt, the description as the one message, no tools.
+    const presses = llm.requests.slice(before).filter((request) => (request.messages as { role: string; content: unknown }[])[0]?.content === TITLE_PROMPT);
+    expect(presses.map((request) => (request.messages as { content: unknown }[]).slice(1))).toEqual([
+      [{ role: "user", content: "Show the delivery date on the cart page. Customers ask for it." }],
+      [{ role: "user", content: "Let customers pay with a card they saved before. Show those at checkout." }],
+    ]);
+    expect(presses.every((request) => request.tools === undefined)).toBe(true);
+    const button = llm.requests.length;
+    await (await app(api).request("/agent/chat/title", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: "Show the delivery date on the cart page. Customers ask for it." }) })).text();
+    expect(llm.requests[button]).toEqual(presses[0]);
+    // How far it got, after each item, for the page's step: TanStack AI adds the tool call it's from.
+    const progress = sent.filter((event) => event.type === "CUSTOM" && event.name === "sluis.field-run-progress").map((event) => event.value);
+    expect(progress).toEqual([1, 2, 3].map((done) => ({ done, total: 3, toolCallId: expect.any(String) })));
+    const result = sent.find((event) => event.type === "TOOL_CALL_RESULT");
+    expect(JSON.parse(String(result?.content))).toMatchObject({ total: 3, drafted: [{ itemId: "jira:SHOP-14" }, { itemId: "jira:SHOP-15" }], nothing: [{ itemId: "jira:SHOP-16", why: "Write a description first: the title is made from it." }] });
+    const text = sent.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("");
+    expect(text).toContain("Title's agent drafted 2.");
+  });
+
+  it("says why when the field has no agent, and drafts nothing", async () => {
+    const { api, proposed } = fakeApi();
+    const sent = await events(await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Run the priority agent at SHOP-14")) }));
+    const result = sent.find((event) => event.type === "TOOL_CALL_RESULT");
+    expect(JSON.parse(String(result?.content))).toEqual({ error: expect.stringMatching(/^Priority has no agent yet, so there's nothing to run\./) });
+    expect(proposed).toEqual([]);
   });
 });
 

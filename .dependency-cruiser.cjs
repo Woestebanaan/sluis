@@ -14,7 +14,7 @@ module.exports = {
     {
       name: "agent-no-connectors-or-db",
       comment:
-        "Hard rule 3: the agent drafts and never writes. apps/agent and packages/tools may not depend on packages/connectors or packages/db, directly or through anything else they import.",
+        "Hard rule 3: agents draft and never change an item. apps/agent and packages/tools may not depend on packages/connectors or packages/db, directly or through anything else they import.",
       severity: "error",
       from: { path: AGENT },
       to: { path: "^packages/(connectors|db)/", reachable: true },

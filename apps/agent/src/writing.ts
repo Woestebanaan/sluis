@@ -35,6 +35,8 @@ export class WritingError extends Error {
   constructor(
     message: string,
     readonly status: 502 | 504,
+    /** The model didn't answer, or not in time: the next call would likely wait for it too. */
+    readonly away = false,
   ) {
     super(message);
   }
@@ -49,6 +51,8 @@ export interface WritingOptions {
   mayAsk?: boolean;
   /** What it asked before and I answered under the field. */
   asked?: FieldAsked;
+  /** Stops the call, as the chat's Stop does a run of a field's agent at many items. */
+  signal?: AbortSignal;
 }
 
 /** What a writing call gives: the text, or the one question the agent asks first. */
@@ -66,6 +70,9 @@ function messagesOf(text: string, asked: FieldAsked = []): ModelMessage[] {
 async function write(adapter: AnyTextAdapter, prompt: string, text: string, timeoutMs: number, orElse: string, options: WritingOptions): Promise<{ text: string; cut: boolean }> {
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), timeoutMs);
+  const stop = () => abortController.abort();
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop, { once: true });
   try {
     const { text: written, chunks } = await chat({
       adapter,
@@ -83,10 +90,11 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
     const cut = chunks.some((chunk) => chunk.type === "RUN_FINISHED" && (chunk.finishReason === "length" || chunk.metadata?.tanstack?.finishReason === "length"));
     return { text: written, cut };
   } catch {
-    if (abortController.signal.aborted) throw new WritingError(`The model took too long to answer; it may be busy with something else. Try again in a minute${orElse}.`, 504);
-    throw new WritingError(`The model couldn't be reached. Try again in a minute${orElse}.`, 502);
+    if (abortController.signal.aborted) throw new WritingError(`The model took too long to answer; it may be busy with something else. Try again in a minute${orElse}.`, 504, true);
+    throw new WritingError(`The model couldn't be reached. Try again in a minute${orElse}.`, 502, true);
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
 }
 

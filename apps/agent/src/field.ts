@@ -76,6 +76,8 @@ export interface FieldPressOptions {
   onToolCall?: (call: ToolCallRecord) => void;
   /** What an earlier press at this item asked and the person answered under the field. */
   asked?: FieldAsked;
+  /** Stops the press, as the chat's Stop does a run of a field's agent at many items. */
+  signal?: AbortSignal;
 }
 
 /** `form`: the answer left out what its kind needs. Without it, the value isn't one the field takes. */
@@ -99,6 +101,9 @@ export async function pressField(
     new FieldPressError(`${label}'s agent couldn't come up with a value the field takes. Try again, or choose one yourself.`, 502, `first: ${first} Then: ${then}`);
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? FIELD_TIMEOUT_MS);
+  const stop = () => abortController.abort();
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop, { once: true });
 
   const reads: string[] = [];
   let calls = 0;
@@ -184,5 +189,6 @@ export async function pressField(
     throw new FieldPressError("The model couldn't be reached, or its answer wasn't one this field's agent can read. Try again in a minute, or choose a value yourself.", 502);
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
 }

@@ -1,0 +1,68 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
+import { stepOf, type ToolCall } from "./agent-steps";
+
+/** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
+const runCall = (output?: unknown): ToolCall =>
+  ({
+    type: "tool-call",
+    id: "call_1_0",
+    name: "run_field_agent",
+    arguments: JSON.stringify({ field: "title", itemIds: ["jira:SHOP-14", "jira:SHOP-15", "ado:1207"] }),
+    state: output === undefined ? "input-complete" : "complete",
+    ...(output === undefined ? {} : { output }),
+  }) as ToolCall;
+
+const ended = (drafted: { itemId: string }[], more: Record<string, unknown> = {}) => ({
+  field: "title",
+  label: "Title",
+  total: 3,
+  drafted: drafted.map((one, index) => ({ ...one, shown: `Title ${index}`, draftId: `dft_${index}` })),
+  asked: [],
+  nothing: [],
+  failed: [],
+  notRun: [],
+  note: "",
+  ...more,
+});
+
+describe("the step of a run of a field's agent at many items (PLAN.md M30)", () => {
+  it("says how far it got while it runs", () => {
+    expect(stepOf(runCall()).text).toBe("Running Title's agent at 3 items…");
+    expect(stepOf(runCall(), undefined, { done: 2, total: 3 }).text).toBe("Running Title's agent: 2 of 3…");
+  });
+
+  it("says what it drafted and what else came of it, with the way to the drafts", () => {
+    const many = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }, { itemId: "jira:SHOP-15" }], { asked: [{ itemId: "ado:1207", question: "Which one?" }] })));
+    expect(many.text).toBe("Ran Title's agent at 3 items: drafted 2, 1 question");
+    expect(many.link).toEqual({ to: "/activity", label: "See the drafts" });
+    const one = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }], { nothing: [{ itemId: "x", why: "Fits." }], notRun: ["y"] })));
+    expect(one.text).toBe("Ran Title's agent at 3 items: drafted 1, 1 with nothing to suggest, 1 not run");
+    expect(one.link).toEqual({ focusId: "jira:SHOP-14", label: "Open" });
+    expect(stepOf(runCall(ended([]))).link).toBeUndefined();
+  });
+
+  it("says the problem when it couldn't run", () => {
+    expect(stepOf(runCall({ error: "Field agents are switched off." }))).toMatchObject({ text: "Field agents are switched off.", tone: "problem" });
+  });
+});
+
+describe("a run's progress from the chat's stream", () => {
+  function Shown() {
+    return <>{JSON.stringify([...useFieldRunProgress()])}</>;
+  }
+  const shown = () => JSON.parse(renderToStaticMarkup(<Shown />).replaceAll("&quot;", '"')) as unknown;
+
+  it("keeps only a run's own event, by the tool call it's from, and the last one", () => {
+    // Other events, broken values and one without its tool call are left alone.
+    takeFieldRunProgress("something-else", { done: 1, total: 2 }, { toolCallId: "call_9" });
+    takeFieldRunProgress("sluis.field-run-progress", { done: "one" }, { toolCallId: "call_9" });
+    takeFieldRunProgress("sluis.field-run-progress", { done: 1, total: 2 }, {});
+    expect(shown()).toEqual([]);
+    // TanStack AI puts the tool call in the value too.
+    takeFieldRunProgress("sluis.field-run-progress", { done: 1, total: 2, toolCallId: "call_9" }, {});
+    takeFieldRunProgress("sluis.field-run-progress", { done: 2, total: 2 }, { toolCallId: "call_9" });
+    expect(shown()).toEqual([["call_9", { done: 2, total: 2 }]]);
+  });
+});

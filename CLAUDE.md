@@ -35,10 +35,14 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    start. The desktop app gets its writers from that same apply path. The worker's jobs never
    reach it and are never handed the key that opens a write token, though they run in the api's
    process.
-3. **The agent drafts and never writes to Jira or Azure DevOps.** `apps/agent` and
-   `packages/tools` must never import a writer, hold a Jira or Azure DevOps token, or call a
-   route that applies changes. There is no apply tool, and none may be added. The dependency
-   rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never loosen them.
+3. **Agents draft and never change an item.** No agent changes a work item directly, in Jira,
+   Azure DevOps or this app: not the chat agent, not a field's agent, not the duplicate judge,
+   not what calls the MCP endpoint, and not one added later (decided 2026-12-12). The most any
+   of them may do is make a draft, which changes nothing until I apply it (rule 1).
+   `apps/agent` and `packages/tools` must never import a writer, hold a Jira or Azure DevOps
+   token, or call a route that applies changes. There is no apply tool, and none may be added.
+   The dependency rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never
+   loosen them.
 4. **Synced data is never edited in place.** Snapshot tables (`work_items`, `relations`,
    `work_item_versions`) are written only by the worker's sync jobs and by the re-sync that runs
    after an apply. Every change starts as a row in `drafts`. One exception: a reset I start from

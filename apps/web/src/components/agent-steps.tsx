@@ -3,9 +3,11 @@
  * changes" with a link to the item): what it did, not how (PLAN.md section 15). A change it
  * proposed to a field's memory is a step too, and shows whole under the answer
  * (memoryChangeIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
- * agent started with a question is one as well, with the way to the item (suggest_field).
+ * agent started with a question is one as well, with the way to the item (suggest_field). A run
+ * of a field's agent at many items says how far it got while it runs, and then what it drafted,
+ * with the way to the drafts (run_field_agent).
  */
-import { FIELD_AGENTS, fieldSuggestionSchema, isTempId, newItemId, showViewInputSchema, viewSpecFromInput, type QueryNames } from "@planner/core";
+import { FIELD_AGENTS, fieldNameSchema, fieldRunSchema, fieldSuggestionSchema, isTempId, newItemId, showViewInputSchema, viewSpecFromInput, type FieldRunProgress, type QueryNames } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, TriangleAlert } from "lucide-react";
@@ -39,8 +41,11 @@ interface Step {
   tone?: "problem";
 }
 
-/** One tool call in words: what the agent did, not how. `names`: the people and sprints a view's conditions may name. */
-export function stepOf(call: ToolCall, names?: QueryNames): Step {
+/**
+ * One tool call in words: what the agent did, not how. `names`: the people and sprints a view's
+ * conditions may name. `progress`: how far a run of a field's agent has got, while it runs.
+ */
+export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunProgress): Step {
   const running = call.state !== "complete" && call.state !== "error" && call.output === undefined;
   const output = (call.output ?? {}) as Record<string, unknown>;
   const args = parsedArgs(call);
@@ -120,6 +125,25 @@ export function stepOf(call: ToolCall, names?: QueryNames): Step {
       if (handed.data.kind === "same") return { icon: <Sparkles />, text: `${label} of ${at} is ${handed.data.shown} already`, ...link };
       if (handed.data.kind === "text") return { icon: <Sparkles />, text: `Wrote ${field === "title" ? "a title" : "a description"} for ${at}: it's open at the field`, ...link };
       return { icon: <Sparkles />, text: `Suggested ${handed.data.shown} for ${label} of ${at}: use it at the field`, ...link };
+    }
+    case "run_field_agent": {
+      const named = fieldNameSchema.safeParse(args.field);
+      const label = named.success ? `${FIELD_AGENTS[named.data].label}'s agent` : "a field's agent";
+      const given = Array.isArray(args.itemIds) ? args.itemIds.length : 0;
+      if (running) return { icon: <Sparkles />, text: progress ? `Running ${label}: ${progress.done} of ${progress.total}…` : `Running ${label} at ${plural(given, "item")}…` };
+      const run = fieldRunSchema.safeParse(output);
+      if (!run.success) return { icon: <Sparkles />, text: `Ran ${label}` };
+      const { drafted, asked, nothing, failed, notRun, total } = run.data;
+      const parts = [
+        `drafted ${drafted.length}`,
+        ...(asked.length > 0 ? [`${asked.length} ${asked.length === 1 ? "question" : "questions"}`] : []),
+        ...(nothing.length > 0 ? [`${nothing.length} with nothing to suggest`] : []),
+        ...(failed.length > 0 ? [`${failed.length} failed`] : []),
+        ...(notRun.length > 0 ? [`${notRun.length} not run`] : []),
+      ];
+      const [only] = drafted;
+      const link: Step["link"] = drafted.length === 1 && only ? { focusId: only.itemId, label: "Open" } : drafted.length > 1 ? { to: "/activity", label: "See the drafts" } : undefined;
+      return { icon: <Sparkles />, text: `Ran ${run.data.label}'s agent at ${plural(total, "item")}: ${parts.join(", ")}`, ...(link ? { link } : {}) };
     }
     default:
       return { icon: <Check />, text: call.name };

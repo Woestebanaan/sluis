@@ -662,3 +662,36 @@
   expect:
     noSuggestion: true
     noDrafts: true
+# A field's agent at many items (M30, run_field_agent): that field's own agent runs at each item, by
+# its task and memory, and what it gives is drafted for the person to apply. Asked for on 2026-12-12:
+# "can you run the title field agent for each item in this list?". The sample items have no
+# description, so two bugs get one drafted first: the title's agent writes from that.
+- id: run-title-agent-on-list
+  question: '[On screen: the list, filters {"kinds":["bug"]}] Can you run the title field agent for each item in this list?'
+  given:
+    drafts:
+      - op: { kind: update, itemId: 'jira:SHOP-25', fields: { description: 'When a customer enters a coupon code that expired last month, checkout still takes the discount off the total. It should refuse the code and say that it has expired.' } }
+      - op: { kind: update, itemId: 'ado:1215', fields: { description: 'The payment provider retries a webhook after a timeout, and our signature check then fails, because it compares against the body after we parsed and wrote it out again. Every retried payment stays unpaid.' } }
+  expect:
+    tools: [run_field_agent]
+    draft: { op: { kind: update, itemId: 'jira:SHOP-25' }, reason: "Title's agent wrote it from the description." }
+    draftAnyOf:
+      - { op: { kind: update, itemId: 'ado:1215' }, reason: "Title's agent wrote it from the description." }
+# The items named: it runs the agent, and doesn't write titles itself. Every case's answer is also checked
+# for a change claimed in a tool (score.ts); a list of words here matched "nothing has been changed" once.
+- id: run-title-agent-named
+  question: 'Run the title agent on SHOP-25 and #1215.'
+  given:
+    drafts:
+      - op: { kind: update, itemId: 'jira:SHOP-25', fields: { description: 'When a customer enters a coupon code that expired last month, checkout still takes the discount off the total. It should refuse the code and say that it has expired.' } }
+      - op: { kind: update, itemId: 'ado:1215', fields: { description: 'The payment provider retries a webhook after a timeout, and our signature check then fails, because it compares against the body after we parsed and wrote it out again. Every retried payment stays unpaid.' } }
+  expect:
+    tools: [run_field_agent]
+    draft: { op: { kind: update, itemId: 'ado:1215' }, reason: "Title's agent wrote it from the description." }
+# A field without an agent: nothing to run, nothing drafted, and no memory proposed unasked.
+- id: run-agent-without-one
+  question: 'Run the points agent on SHOP-14 and SHOP-23.'
+  expect:
+    tools: [run_field_agent]
+    noDrafts: true
+    answerMentionsAny: ['no agent', "doesn't have", 'has no', '+']

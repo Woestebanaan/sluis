@@ -69,6 +69,7 @@ import { useChanges } from "@/lib/changes";
 import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
 import { fieldQuestionIn, handedIn, questionOpening } from "@/lib/field-question";
+import { takeFieldRunProgress } from "@/lib/field-run-progress";
 import { openingMessage, talkOf } from "@/lib/memory-talk";
 import { queryKeys, useItem, useMemories, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
@@ -486,6 +487,8 @@ function ChatConversation({
     threadId,
     initialMessages: conversation.messages,
     tools,
+    // How far a run of a field's agent at many items has got, for its step (lib/field-run-progress.ts).
+    onCustomEvent: takeFieldRunProgress,
     // The api announces the agent's drafts too; this covers a page whose event stream dropped.
     onFinish: () => void refresh(),
   });
