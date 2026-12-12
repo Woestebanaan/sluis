@@ -35,6 +35,7 @@ file. Add a row here when you add a note.
 | `agent-evals.md` | What `pnpm eval:agent` asks and how it scores |
 | `skills.md` | Agent Skills (`SKILL.md`) for the agent: what the format asks of a client, TanStack AI's `withSkills`, what a prototype showed in sluis's loop, and three ways to build it |
 | `memories.md` | Memories for the agent and its buttons: what Hermes Agent does (two small files always in the prompt, one tool, a full memory refuses), and what sluis takes from it for M30 |
+| `terminals.md` | Terminals in sluis, for M31: what ContainerSSH is and asks for, three ways to a terminal in the window, what Docker's API gives for it, and the packages; nothing tried, this Mac has no container runtime |
 | **Web app** | |
 | `dnd-kit.md` | Dragging on the board with @dnd-kit/react |
 | `settings-json-schema.md` | What an editor does with settings.jsonc's schema, why the file has that name, and how a Mac opens it (M28) |

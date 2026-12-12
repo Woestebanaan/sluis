@@ -1908,6 +1908,16 @@ Still open:
       with Use, the buttons in the New item dialog and at a draft item, a question asked in
       the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
       tests with my look, and a memory for the chat, for me and for the duplicate judge.
+- [ ] M31: terminals (below), asked and planned 2026-12-12 on the branch `terminals`; nothing
+      built but a prototype of the page. From a work item I start a container that holds the
+      task as a file and a folder of mine, with a terminal on it in sluis's window, where I
+      run Claude Code, Qwen Code or anything else; a Terminals page between Planning and
+      Activity lists the running ones. The agent starts nothing. Proposed, for my yes: a hard
+      rule 9 (a terminal is a shell in a container, only I start one, and it gets nothing of
+      sluis but the task and the folders I allowed), a sentence each in rules 1 and 8, and
+      the runtime's own API first, with ContainerSSH later for terminals on another machine.
+      First box: whether a terminal on a container holds up in the app's window, tried on a
+      machine with a runtime, which this Mac doesn't have.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3898,7 +3908,8 @@ request is about 10,000 before any of this.
   (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its
   own after this one (my yes, 2026-12-11): a harness is a program with my rights and its own
   shell, the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it
-  asks for a sentence in rule 1 and a rule of its own first.
+  asks for a sentence in rule 1 and a rule of its own first. Planned since 2026-12-12 as M31,
+  turned around: I start a terminal in a container, and the agent starts nothing.
 - Running a skill's scripts, and files that aren't text (PDF, Office).
 
 ### M30. An agent for every field, and its memory
@@ -4467,6 +4478,212 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
+
+### M31. Terminals: a container for a task, and a shell in it
+Asked on 2026-12-12, on the branch `terminals`: "I want to add a function (milestone) to start
+multiple terminals in sluis", "the user should be able to start terminals within sluis (I was
+thinking to use containerssh). The idea is that you collect enough context for a specific task
+and then the user can start a dev container and open a terminal so you can start specialised
+tools and harnesses like Claude-code, qwen-code and or other tools to start tasks", and "add a
+section and a button between planning and activity with a terminal icon. This should open a
+terminalpage where you can manage multiple (running) terminals". What was read and checked is
+in `docs/notes/terminals.md`. **Planned; nothing is built** but a prototype of the page, which
+draws sample terminals and starts nothing.
+
+This is what M29 left for a milestone of its own ("Handing a task to another harness"), turned
+around. There the agent handed a task to a program with my rights. Here the agent starts
+nothing: I open a terminal, it runs in a container, and the harness is something I run in it.
+
+What it's for: from a work item, or from nothing, I start a container that holds the task as a
+file and a folder of mine, with a terminal on it in sluis's window. In it I run Claude Code,
+Qwen Code or anything else. Several run at once; the Terminals page lists them, shows the one I
+pick, and says which of them wants me.
+
+**The rules, as proposed. Nothing is built until I said yes to the wording:**
+
+- Hard rule 8 keeps "It runs no command" and says it of terminals too: the agent starts no
+  terminal, types in none and reads none.
+- A hard rule 9: "**A terminal is a shell in a container, and only I start one, in the app's
+  own window.** Never a shell on the machine itself. A container gets the task I picked and
+  the folders I allowed on the settings page, and nothing else of sluis: never the data folder
+  or a copy of it, a token, a key, or the run's key. The code that talks to the container
+  runtime lives in one place, `packages/containers`, reached only from the public port; the
+  agent, its tools, the worker's jobs and the agent's port never reach it."
+- Hard rule 1 gets a sentence: "A terminal is not such an action: sluis gives it no token of
+  Jira or Azure DevOps and no way to Apply. What a program does there with a sign-in I gave
+  the container myself is mine to answer for, as in any terminal." sluis can't see into a
+  terminal, so that's as far as rule 1 can reach, and the rule should say so.
+- Hard rule 5 as it reads: a container runtime, an image and a harness are not dependencies.
+  sluis carries none of them and calls what I installed or named, as it calls a model server.
+- Hard rule 3 doesn't change. A harness that's let in at `/agent/mcp` (a later box) reads and
+  drafts, and no more.
+
+What holds them:
+
+- **The container is the bound.** A program in it reaches the folders mounted into it and the
+  network, and nothing else of the machine. The data folder is never mounted, so the two keys
+  that open the tokens are out of its reach, which they wouldn't be for a shell on the machine
+  itself. That's why there is no such shell, also not as a setting.
+- **One place for the runtime**, as for the writers: `packages/containers` holds every call to
+  it, `apps/api/src/terminals/` alone imports it, and its routes are on the public port only.
+  New rules in `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools`, `apps/worker` and
+  `apps/api/src/internal.ts` away from both. There's no tool that starts a terminal or types
+  in one, and none may be added.
+- **A start is my click, with all of it shown**: the task's text, the image, the command and
+  the folder, in the New terminal dialog. The command is a line of the settings, never written
+  by a model and never put together from an item's text. The task goes in as a file; it's
+  never typed into the shell or put on a command line.
+- **What can be started, and on which folders, is `restricted` settings** (M28): a line written
+  outside the app's window waits for my yes on the page.
+- **The data folder is closed**, by the check M29's working folder needs, shared with it: a
+  folder that is the data folder, holds it, is inside it, or is a copy kept beside it is
+  refused where it's set and again at each start, after its links are followed.
+- **No secret goes in.** A harness signs in inside the container, and what it keeps is in a
+  volume of the runtime's, not in the data folder. A secret named for a terminal (a model's
+  key) is a later box, with a use of its own beside reading and changing.
+- **sluis's own ports stay shut to it.** From a container the machine's 127.0.0.1 may be in
+  reach. The public port answers only the run's key, the two others only the agent's token,
+  and a container is given neither. Tried in the first box.
+
+**Where terminals run, and ContainerSSH.** Two ways give the page the same thing, bytes both
+ways and a size (`docs/notes/terminals.md` has the table):
+
+- **A. The runtime's own API**, on a socket of this machine: Docker, or what serves its API
+  (Podman, Colima, Rancher Desktop). sluis starts no program here: it calls the API. A
+  container is the runtime's, so a terminal is still there after the window, or sluis, went
+  away, and attaching again replays what it wrote.
+- **B. Over SSH, with ContainerSSH behind it** (0.6.1, Apache-2.0, alive). It starts a
+  container per connection, on Docker or Kubernetes. It has no users of its own, so a webhook
+  answers every sign-in and a second one says what a connection gets; a container ends with its
+  connection; Podman isn't among its backends. On one machine that's the ContainerSSH binary,
+  two webhooks, a host key and an SSH client in front of the API of A. Where it fits is another
+  machine: a server or a cluster runs the containers, and sluis is an SSH client and nothing
+  more.
+
+Proposed: **A first, built behind one seam** ("where terminals run"), and B as a later box for
+terminals on another machine. If I choose B first instead, the boxes below keep their order;
+`packages/containers` becomes an SSH client (`ssh2`), the folder I allow is one on that
+machine, the task goes in over the connection, and "still there after a restart" is given up
+or left to `tmux` in the image.
+
+**A terminal** is one container, with the shell (or the profile's command) as its first
+program on a TTY. Not a second program in a container that idles: the API attaches again to a
+container, and not to a program started beside it. So: running terminals are the runtime's
+containers that carry sluis's label; Stop stops the container; Start again starts it; Remove
+removes it and what it wrote outside the folder. A row in a table `terminals` (an additive
+migration) keeps what the runtime doesn't: the item, the profile, when it started and ended.
+
+**What it's given:**
+
+| What | Where in the container | From |
+|---|---|---|
+| The task | `/sluis/task.md`, read-only | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
+| A folder of mine | `/workspace`, to read and write | One of `terminals.folders`, or none: then a volume of its own |
+| A home | The image's home folder | A volume of the runtime's, shared by the terminals, so a harness stays signed in |
+| The first lines on screen | | Three lines the page writes itself: the task's file, the folder, the image |
+
+**On the page** (the prototype's picture, 2026-12-12):
+
+- **The menu**: a third group between Planning and Activity, one button with a terminal icon.
+  It carries a count, amber as Activity's, of the terminals that rang their bell since I
+  looked at them: a program that asks me something.
+- **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
+  each with a dot (running, rang its bell, ended), its item in its tool's style or the
+  profile's name, and one line: profile, folder, how long. New terminal at the top, and at the
+  bottom where they run. The rest is the selected terminal: a line with its item (a click
+  opens the details beside it, as on every page), Show the task, Start again, Stop and Remove,
+  and the terminal itself, dark in both themes. The selected one is in the address.
+- **New terminal**: the task with Show, what starts (a profile: its command and image under
+  it), and the folder. Cancel and Start.
+- **From an item**: Open a terminal in the details' actions, which opens that dialog with the
+  item as its task. And New terminal and Go to Terminals in the command menu.
+- **No runtime found**: the page says so, and what to start or set, and has no New terminal.
+
+**The settings**, a section Terminals:
+
+| Setting | What | |
+|---|---|---|
+| `terminals.profiles` | What can start: a name to an image and, where it isn't the image's own shell, a command | `restricted`. Starts with one, Shell; whether sluis names an image for it is mine to say |
+| `terminals.folders` | The folders a terminal may get | `restricted`. None to start with |
+| `terminals.runtime.socket` | Where the runtime listens | `restricted`. Not set: the usual places are tried |
+| `terminals.keepRunning` | Whether terminals go on when sluis quits | A switch; proposed on |
+| A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
+
+Budgets, to set when the first box has measured: a key's echo under 50 ms; a terminal back on
+screen within a second of opening it; eight at once without the page slowing; the task's file
+at most 60,000 characters, cut with a line that says so.
+
+- [ ] **Does it hold?** First, before the rules are reworded: on a machine with a runtime
+  (this Mac has none, so which one I install comes first), a container made through the API
+  with a TTY, attached from Node on the socket, shown by xterm.js in the app's own window. To
+  see: Claude Code, Qwen Code and `vim` are usable in it; resize and paste; attaching again
+  after sluis restarted brings the screen back (or the backend keeps the screen itself,
+  `@xterm/headless`); a WebSocket through the public port with the run's key, the Host check,
+  `pnpm dev`'s proxy and Playwright, or events out and posts in if it doesn't pass; a file put
+  into a container; that sluis's ports refuse a container; Podman's socket; and the Mac App
+  Store's shape, where the socket is expected to be out of the sandbox's reach. Written up in
+  `docs/notes/terminals.md`. If it doesn't hold, the rest waits and this box says what was
+  seen.
+- [ ] **The rules**: `CLAUDE.md`'s rules 1, 8 and 9 as I said yes to them, principle 6 here,
+  and the dependency rules, which fail before anything can import the runtime's client.
+- [ ] **`packages/containers`**: the client for the runtime's API on `node:http` (is it there,
+  pull an image with its progress, create, start, attach, resize, stop, remove, list by
+  label), every answer checked with zod, tested on recorded answers as the connectors are, and
+  a pretend runtime for the browser tests and `pnpm dev`, as `fake-tool.ts` is.
+- [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to
+  Markdown, capped, with its tests.
+- [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its states
+  and what a start asks for.
+- [ ] **The settings** in `settings-list.ts`, the section, the profiles' and the folders'
+  controls, and the check on a folder.
+- [ ] **The routes**, public port only: list, start, stop, start again, remove, and the stream
+  with its resize. A stop of sluis lets a start under way finish (`writes.ts`).
+- [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with
+  `pnpm license:check`), New terminal, the menu's button and its count, the command menu, and
+  Open a terminal in the details. The prototype's sample goes.
+- [ ] **A bell and an end**: the count, the dot, and the notification.
+- [ ] **Across a restart, and at a reset**: sluis finds its terminals again by their label;
+  `terminals.keepRunning` off stops them when it quits; a factory reset stops and removes them
+  with their volumes, after saying so.
+- [ ] **The words**: sections 3, 9 and 15 here, `docs/code-map.md`, README's steps for a
+  runtime, a first profile and a first folder, and `docs/runbook.md`.
+- [ ] **Tried**: the browser tests on the pretend runtime, my look on the Mac, and a start on
+  Windows and Linux.
+
+After those, each for my yes when it's its turn:
+
+- [ ] **The chat agent writes the task.** A tool that proposes a task's text from what the
+  conversation found, shown whole in the panel with Open in a terminal, which opens New
+  terminal with it. The agent starts nothing; the text waits for my click, as a change to a
+  memory does (M30).
+- [ ] **A way back in.** A terminal I allow it for gets `/agent/mcp` with a token of its own,
+  which opens that endpoint and nothing else and ends with the terminal: the harness reads
+  work items and drafts, and I apply. Never the run's key or the agent's own token.
+- [ ] **A folder's own `devcontainer.json`.** It takes the Dev Containers CLI, which runs
+  `docker` itself, so it's a program sluis starts on the machine: a rule's worth of its own.
+- [ ] **A secret for a terminal**: a model's key by its name, with a third use.
+- [ ] **Another machine, over SSH** (B above), if terminals should run where sluis doesn't.
+
+**Not in M31:**
+
+- **A shell on the machine itself**, and anything the agent starts, types or reads in a
+  terminal.
+- **A working copy per terminal.** Two terminals on one folder share its files. A `git
+  worktree` each is mine to make in the terminal; sluis runs no `git`.
+- Panes side by side, a recording of a session, a container's web page in the window, and its
+  files in a tree.
+
+**Mine to decide before the first box:**
+
+1. Where terminals run: on this Mac, which needs a runtime installed (Podman, Colima and
+   Rancher Desktop are open source; Docker Desktop and OrbStack aren't), or on another
+   machine, which is B.
+2. ContainerSSH: first, later as proposed, or not.
+3. The three rules' wording.
+4. Whether terminals go on when sluis quits (proposed: yes).
+5. What a dev container is to begin with: an image a profile names (proposed), or the
+   folder's `devcontainer.json` from the start.
+6. Whether sluis names an image for the first profile, or leaves it for me to fill in.
 
 ## 20. Questions to ask me along the way
 
