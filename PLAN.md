@@ -3175,7 +3175,19 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   file holds only what differs; every other line stays as I wrote it, comments and blank lines
   included (jsonc-parser's own insert and remove move a line's trailing comment, so those two
   are done here). It writes `settings.schema.json` beside the file, and a new file's first
-  line points at it. The agent's code may not import the package (`.dependency-cruiser.cjs`,
+  line points at it. **A new file is filled in** (2026-12-12, at my request: "can you also
+  provide a filled settings.jsonc file with default settings and comments?", "filled json
+  should only be provided when settings.jsonc doesnt exists yet or is resetted"): when
+  there's none yet, or none any more after a factory reset, the store starts it with every
+  setting in it, by section, each with its title, what it does, its choices, and its line as
+  a comment with its default or an example (`packages/core/src/settings-new-file.ts`;
+  `docs/settings.new.jsonc` is what it makes). The lines are comments, also those with a
+  default, so the file still sets only what I changed: a written default would count as
+  changed, stay when a later version's default differs, and stand in front of what sluis
+  finds in a tool. Setting one, in the app or by hand, takes the "//" off where the line is;
+  a reset puts it back as it waited (`file.ts`), so set and reset leave the file to the
+  letter as it was. A file that's there is never filled in: one that holds only what was
+  changed keeps losing a reset line whole. The agent's code may not import the package (`.dependency-cruiser.cjs`,
   `agent-no-settings-file`).
 - [x] **Secrets by name, and the settings that name them** (`packages/core/src/secrets.ts`,
   2026-12-11). A name is letters, digits, dots, dashes and underscores, at most 64. A reference

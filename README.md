@@ -208,8 +208,10 @@ shows only the settings you changed; both stay at the top while you scroll. To o
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
 **Reset setting**, which puts it back to its default, **Copy setting ID**, **Copy as JSON** and **Show in
-settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting, and only
-what differs from the defaults is there. No token is ever in that file.
+settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting. A file
+sluis makes lists every setting with what it does and its default, each as a comment (`//`) until you set it:
+[docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
+No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
 
 **Connections**, which is first, has one part per tool. Using only one of the two tools? Leave the other one's
 part as it is.
@@ -232,7 +234,7 @@ Setting a connection starts the tool's first read by itself, and changes nothing
 needs a restart: the background jobs use the connection from their next run.
 
 You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
-beside it names every setting for the editor. One thing differs from changing it in the app: a line that decides where
+beside it names every setting for the editor. To set one there, take the `//` off its line and change its value. One thing differs from changing it in the app: a line that decides where
 a token is sent or what a change of yours writes (a tool's address, its projects, which secret is a token, the
 mapping, a model's address) isn't used until you say yes to it in Settings, which lists such lines at the top with
 **Use it** and **Put it back**. A mistake in the file is said there too, with its line.

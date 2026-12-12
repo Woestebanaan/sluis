@@ -464,9 +464,11 @@ describe("POST /api/settings/open", () => {
     const response = await send(app({ open }), "POST", "/api/settings/open", { file: "/etc/hosts" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ file: store.file });
-    // There was something to open by the time it was opened: the line that names the schema.
-    // A new file: the comments that say what it is, then the line that names its schema.
-    expect(opened).toEqual([{ file: store.file, text: expect.stringMatching(/^\/\/ sluis's settings, as JSON with comments\.[\s\S]*\n\{\n {2}"\$schema": "\.\/settings\.schema\.json"\n\}\n$/) }]);
+    // There was something to open by the time it was opened. A new file, filled in: the comments
+    // that say what it is, the line that names its schema, and every setting as a comment with its default.
+    expect(opened).toEqual([{ file: store.file, text: expect.stringMatching(/^\/\/ sluis's settings, as JSON with comments\.[\s\S]*\n\{\n {2}"\$schema": "\.\/settings\.schema\.json",\n[\s\S]*\n {2}\/\/ "planning\.days": "calendar",\n[\s\S]*\n\}\n$/) }]);
+    // Nothing is set by it.
+    expect(lines()).toEqual({});
 
     // A file that's there is opened as it is.
     await change({ set: { "duplicates.enabled": true } });

@@ -11,9 +11,14 @@
  * that ends it; a comment on a line of its own stays. jsonc-parser's own `modify` does the
  * first of these; it's used for the other two only in a file that isn't a setting per line, since
  * it carries a line's trailing comment over to the new line, and takes one along when it removes.
+ *
+ * A line that waits: a file sluis made has every setting's line in it as a comment,
+ * `// "area.name": default,` (core's settings-new-file.ts). Setting one takes the "//" off
+ * where the line is, so it stays under what's said about it, and taking it out puts the line
+ * back as it waited. A file without such lines is changed as before: nothing is filled in.
  */
 import type { SettingsProblem } from "@planner/core";
-import { applyEdits, getNodeValue, modify, parseTree, printParseErrorCode, type Edit, type FormattingOptions, type Node, type ParseError } from "jsonc-parser";
+import { applyEdits, getNodeValue, modify, parse, parseTree, printParseErrorCode, type Edit, type FormattingOptions, type Node, type ParseError } from "jsonc-parser";
 
 export interface SettingsText {
   /** Whether it's one object without a mistake. An empty file is: it sets nothing. */
@@ -135,12 +140,67 @@ function placeFor(id: string, ids: readonly string[]): number {
   return sameArea === -1 ? ids.length : sameArea + 1;
 }
 
+/**
+ * How a filled-in file is known and kept: `waiting` gives what an id's line is while it waits
+ * (the comment's lines; nothing for an id that has none), and `mark` is a sentence such a file
+ * starts with, by which one is known when every line in it happens to be written.
+ */
+export interface FilledIn {
+  waiting: (id: string) => readonly string[] | undefined;
+  mark: string;
+}
+
+/** How many lines of comment a waiting line is looked for over: more than any setting's value takes. */
+const MOST_WAITING_LINES = 200;
+const inPattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Any setting's line as a comment: what tells a filled-in file from one that holds only what was changed, beside its mark. */
+const A_WAITING_LINE = /^[ \t]*\/\/[ \t]?"[A-Za-z][\w-]*(\.[\w-]+)+"[ \t]*:/m;
+
+/**
+ * Where an id's line waits as a comment: from the start of `// "id": value,` to the end of its
+ * last line, which is the same line unless the value is written over several. It's that line
+ * only when, with the "//" off, it reads as the one setting and nothing else.
+ */
+function waitingAt(text: string, id: string): { start: number; end: number; indent: string } | undefined {
+  const first = new RegExp(`^([ \\t]*)//[ \\t]?${inPattern(JSON.stringify(id))}[ \\t]*:`, "gm");
+  for (let found = first.exec(text); found; found = first.exec(text)) {
+    let written = "";
+    let at = found.index;
+    for (let count = 0; count < MOST_WAITING_LINES && at < text.length; count += 1) {
+      const next = text.indexOf("\n", at);
+      const whole = next === -1 ? text.length : next;
+      const end = text[whole - 1] === "\r" ? whole - 1 : whole;
+      const comment = /^[ \t]*\/\/ ?(.*)$/.exec(text.slice(at, end));
+      if (!comment) break;
+      written += `${comment[1] ?? ""}\n`;
+      const mistakes: ParseError[] = [];
+      const read: unknown = parse(`{${written}}`, mistakes, PARSE);
+      if (mistakes.length === 0 && read !== null && typeof read === "object" && Object.keys(read).length === 1 && Object.hasOwn(read, id)) return { start: found.index, end, indent: found[1] ?? "" };
+      at = whole + 1;
+    }
+  }
+  return undefined;
+}
+
 function withLine(text: string, id: string, value: unknown): string {
   const lines = linesOf(parseTree(text, [], PARSE));
   const { eol, unit, formatting } = styleOf(text, lines);
   const ids = lines.map((line) => line.id);
   // In place: only the value's own text changes.
   if (ids.includes(id)) return applyEdits(text, modify(text, [id], value, { formattingOptions: formatting }));
+
+  // Its line waits as a comment: it's written there, where what's said about it is.
+  const waits = waitingAt(text, id);
+  if (waits) {
+    const before = lines.findLast(({ property }) => property.offset < waits.start)?.property;
+    const rest = before ? restOfLine(text, before.offset + before.length) : undefined;
+    if (!rest || rest.tidy) {
+      const edits: Edit[] = [{ offset: waits.start, length: waits.end - waits.start, content: `${waits.indent}${JSON.stringify(id)}: ${written(value, waits.indent, unit, eol)},` }];
+      // The line above it gets the comma it needs now.
+      if (before && rest?.comma === undefined) edits.unshift({ offset: before.offset + before.length, length: 0, content: "," });
+      return applyEdits(text, edits);
+    }
+  }
 
   const place = placeFor(id, ids);
   const above = lines[place - 1]?.property;
@@ -158,7 +218,7 @@ function withLine(text: string, id: string, value: unknown): string {
   return applyEdits(text, modify(text, [id], value, { formattingOptions: formatting, getInsertionIndex: () => place }));
 }
 
-function withoutLine(text: string, id: string): string {
+function withoutLine(text: string, id: string, filledIn?: FilledIn): string {
   const lines = linesOf(parseTree(text, [], PARSE));
   // The last one of that id is the one that counts; an earlier one goes with the next call.
   const index = lines.findLastIndex((line) => line.id === id);
@@ -171,10 +231,17 @@ function withoutLine(text: string, id: string): string {
   // Last in the file, and without a comma of its own: the line above gives up its comma.
   const lastWithoutComma = rest.comma === undefined && index === lines.length - 1 && before !== undefined;
   if (rest.tidy && /^[ \t]*$/.test(text.slice(start, gone.offset)) && (!lastWithoutComma || commaBefore?.comma !== undefined)) {
+    // In a filled-in file the line goes back to waiting, where it was: a comment, with its default.
+    const indent = text.slice(start, gone.offset);
+    const isFilledIn = filledIn !== undefined && (text.includes(filledIn.mark) || A_WAITING_LINE.test(text));
+    const back = isFilledIn && waitingAt(text, id) === undefined ? filledIn.waiting(id) : undefined;
     let end = rest.end;
-    if (text[end] === "\r") end += 1;
-    if (text[end] === "\n") end += 1;
-    const edits: Edit[] = [{ offset: start, length: end - start, content: "" }];
+    if (!back) {
+      if (text[end] === "\r") end += 1;
+      if (text[end] === "\n") end += 1;
+    }
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const edits: Edit[] = [{ offset: start, length: end - start, content: back ? back.map((line) => `${indent}${line.trimStart()}`).join(eol) : "" }];
     if (lastWithoutComma && commaBefore?.comma !== undefined) edits.unshift({ offset: commaBefore.comma, length: 1, content: "" });
     return applyEdits(text, edits);
   }
@@ -183,13 +250,14 @@ function withoutLine(text: string, id: string): string {
 
 /**
  * The text with these lines set and those taken out, and nothing else touched. For a text that
- * is readable: the store reads it first, and changes nothing in one that isn't.
+ * is readable: the store reads it first, and changes nothing in one that isn't. `filledIn` says
+ * what a line that's taken out goes back to, in a file that has its settings waiting as comments.
  */
-export function changeSettingsText(text: string, changes: { set?: Readonly<Record<string, unknown>>; remove?: readonly string[] }): string {
+export function changeSettingsText(text: string, changes: { set?: Readonly<Record<string, unknown>>; remove?: readonly string[] }, filledIn?: FilledIn): string {
   let next = text;
   /** Every line of an id: one that's there twice is there no more. */
   const takeOut = (id: string): void => {
-    for (let before = ""; before !== next; ) [before, next] = [next, withoutLine(next, id)];
+    for (let before = ""; before !== next; ) [before, next] = [next, withoutLine(next, id, filledIn)];
   };
   for (const id of changes.remove ?? []) takeOut(id);
   for (const [id, value] of Object.entries(changes.set ?? {})) {

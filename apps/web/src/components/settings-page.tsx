@@ -51,7 +51,7 @@
  * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
  *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
  */
-import { connectedTools, matchesSearch, searchSettings, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
@@ -107,7 +107,7 @@ const TOOL_PARTS: Part[] = [
 
 const SECTIONS: Record<SettingsSection, Section> = {
   connections: {
-    label: "Connections",
+    label: SETTING_SECTION_LABELS.connections,
     icon: Plug,
     title: "Connections",
     description: "Where sluis reads your work. A token isn't a setting: it's kept in Secrets, and its row here shows which secret it is and takes the token. Setting a connection changes nothing in Jira or Azure DevOps.",
@@ -115,7 +115,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     content: () => <ConnectionSettings />,
   },
   mapping: {
-    label: "Mapping",
+    label: SETTING_SECTION_LABELS.mapping,
     icon: Shuffle,
     title: "Mapping",
     description: "Which of your tools' fields hold what, and which boards are read. sluis looks in a tool and fills this in before its first read; change it here when it guessed wrong. A change changes nothing in Jira or Azure DevOps, and reads everything again.",
@@ -127,7 +127,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     content: () => <MappingSettings />,
   },
   ai: {
-    label: "AI",
+    label: SETTING_SECTION_LABELS.ai,
     icon: Bot,
     title: "AI",
     description: "Whether sluis uses AI, and the models it asks: one for the agent, its writing and the duplicate judge, and one that compares meanings for duplicate detection. Off until you turn it on.",
@@ -138,21 +138,21 @@ const SECTIONS: Record<SettingsSection, Section> = {
     content: () => <AiSettings />,
   },
   planning: {
-    label: "Planning",
+    label: SETTING_SECTION_LABELS.planning,
     icon: ChartGantt,
     title: "Planning",
     description: "How the Planning view's critical path counts the room between two items.",
     content: () => <Setting id="planning.days" />,
   },
   notifications: {
-    label: "Notifications",
+    label: SETTING_SECTION_LABELS.notifications,
     icon: Bell,
     title: "Notifications",
     description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis. A notification only tells you: it changes nothing anywhere.",
     content: () => <NotificationSettings />,
   },
   jobs: {
-    label: "Background jobs",
+    label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
     description: "What the worker does on its own, and when. Every job only reads from Jira and Azure DevOps: none of them changes anything there.",

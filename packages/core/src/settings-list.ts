@@ -29,6 +29,16 @@ import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./s
 /** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
 type SettingSection = "connections" | "mapping" | "ai" | "planning" | "notifications" | "jobs";
 
+/** What each of those sections is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
+export const SETTING_SECTION_LABELS = {
+  connections: "Connections",
+  mapping: "Mapping",
+  ai: "AI",
+  planning: "Planning",
+  notifications: "Notifications",
+  jobs: "Background jobs",
+} as const satisfies Record<SettingSection, string>;
+
 /**
  * What has to happen after a setting changed, besides the page showing it: the readers and
  * writers are built again and a new connection is read ("connections"), everything is read again

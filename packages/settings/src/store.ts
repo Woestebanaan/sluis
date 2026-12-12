@@ -21,6 +21,10 @@
  *   store (`confirmed`: the database, packages/db/src/settings.ts), not in the folder, so a
  *   file copied in from elsewhere brings no yes of its own.
  * - It writes settings.schema.json beside the file, so any editor completes and checks it.
+ * - A file it makes, when there's none yet or none any more after a reset, is filled in: every
+ *   setting is in it as a comment with its default and what it does (core's
+ *   settings-new-file.ts). Setting one takes the "//" off its line and a reset puts it back
+ *   (file.ts). A file that's there already is never filled in.
  */
 import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -29,38 +33,36 @@ import {
   changedSettings,
   checkSetting,
   effectsOf,
+  FILLED_IN_MARK,
+  newSettingsFile,
   resolveSettings,
   sameValue,
+  SETTING_SECTION_LABELS,
   SETTINGS,
   settingsJsonSchema,
+  waitingLines,
   type SettingEffect,
   type SettingId,
   type SettingLayer,
   type SettingsProblem,
   type SettingsValues,
 } from "@planner/core";
-import { changeSettingsText, readSettingsText } from "./file";
+import { changeSettingsText, readSettingsText, type FilledIn } from "./file";
 
 export const SETTINGS_FILE = "settings.jsonc";
 /** The file's name before its name said that it takes comments: a file by that name is taken along once, when the folder is next opened (PLAN.md M28). */
 export const EARLIER_SETTINGS_FILE = "settings.json";
 export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
 
-/** A new file's first lines: where its schema is, so an editor knows the settings from the start. */
 /**
- * A new file: JSON with comments, and its first lines say what it is. A comment is mine to
- * write anywhere in it; the store keeps every one where it is when it changes a line.
+ * A new file: JSON with comments, filled in. Its first lines say what it is, the one line
+ * that's written names its schema, so an editor knows the settings from the start, and every
+ * setting is there as a comment with its default, waiting to be set. A comment is mine to write
+ * anywhere in it; the store keeps every one where it is when it changes a line.
  */
-const NEW_FILE = [
-  "// sluis's settings, as JSON with comments. Only what differs from the defaults is here.",
-  "// Change them here or in sluis, under Settings: sluis follows this file while it runs.",
-  '// No token or key belongs in this file. A setting names a secret, as "${secret:name}",',
-  "// and the secret itself is saved in sluis, under Secrets.",
-  "{",
-  `  "$schema": "./${SETTINGS_SCHEMA_FILE}"`,
-  "}",
-  "",
-].join("\n");
+export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { sections: SETTING_SECTION_LABELS, schemaFile: SETTINGS_SCHEMA_FILE });
+/** Such a file, for the one that changes its lines: its mark, and a setting's line while it waits, which taking the line out puts back. */
+const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS, id) };
 
 /** How long after the file changed it's read: an editor's save is often several writes. */
 const SETTLE_MS = 100;
@@ -302,7 +304,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       for (const old of (isSettingId(id) ? SETTINGS[id].was : undefined) ?? []) toRemove.add(old);
     }
 
-    const next = changeSettingsText(text ?? NEW_FILE, { set: toSet, remove: [...toRemove] });
+    const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN);
     // What the window writes is said yes to as it's written, before the file is read again.
     const before = confirmed;
     if (confirmed) {
@@ -401,7 +403,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       inTurn(async () => {
         await read();
         if (text !== undefined || unreadable) return;
-        await write(NEW_FILE);
+        await write(NEW_SETTINGS_FILE);
         await read();
       }),
     found: (values) => {

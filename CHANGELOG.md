@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **A new settings.jsonc lists every setting.** When sluis makes the file (there's none yet, or
+  you did a factory reset), each setting is in it with what it does and its default, as a
+  comment. Take the `//` off a line to set it, or set it in Settings, which does the same;
+  Reset setting puts the `//` back. A token's setting is there too, showing the secret's name
+  it holds, never the token. Your existing file stays as it is.
 - **A model server that wants a key shows its models.** With its address and key set but no
   model picked yet, sluis asked the server for its list without the key, so the row kept saying
   the server asks for a key. Now the saved key goes along, and you pick the model from the list.

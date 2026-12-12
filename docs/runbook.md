@@ -74,14 +74,17 @@ tokens themselves.
 
 ## settings.jsonc
 
-Every setting is a line of `settings.jsonc` in the data folder, and only what differs from its
-default is there. Settings writes it; you can change it in an editor too (press ⌘K or Ctrl+K and
+Every setting is a line of `settings.jsonc` in the data folder, and only the lines that aren't
+comments are set. Settings writes it; you can change it in an editor too (press ⌘K or Ctrl+K and
 type **Open settings.jsonc**), and sluis follows the file while it runs. `settings.schema.json` beside it
 names every setting, for an editor's completion and checks.
 
 It's JSON with comments, which is what the `c` in its name says: write `//` and `/* */` where you
 like, and sluis leaves every comment where it is when it changes a line. A file sluis makes
-starts with a few lines that say what it is. A `settings.json` from an earlier build is renamed
+(when there's none yet, or none any more after a factory reset) lists every setting as a comment,
+with what it does and its default: take the `//` off a line to set it, and Reset setting in the app
+puts it back. A file from before 2026-12-12 holds only what was changed and stays that way; to get
+the filled-in one, move it aside while sluis is closed and set your lines again in the new one. A `settings.json` from an earlier build is renamed
 when sluis next starts.
 
 - **Open settings.jsonc opens the wrong app, or TextEdit.** Few Macs have an app for `.jsonc`.

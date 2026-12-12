@@ -38,6 +38,7 @@ export * from "./mapping";
 export * from "./settings";
 export * from "./secrets";
 export * from "./settings-list";
+export * from "./settings-new-file";
 export * from "./settings-layers";
 export * from "./settings-schema";
 export * from "./settings-search";
