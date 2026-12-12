@@ -10,6 +10,17 @@ shown beside it.
 
 ## Unreleased
 
+## 0.61.1 — 2026-12-12
+
+- **Show drafts is in the Filter menu**, as its last row, with its switch. While drafts are
+  hidden, a "Drafts hidden" chip says so; its × shows them again.
+- **Query sits right after Filter** and opens into one text field, with Show and **?** inside
+  it. Enter shows the view, as before.
+- **A query with a mistake** turns the **?** into a red triangle with a question mark, which
+  says right away what's wrong while you go on typing. "How to write a query" is under it.
+- **No more Clear button.** Press Escape in the query field to clear every filter, or close the
+  field with Query, which clears them too. Escape no longer puts back what was typed.
+
 ## 0.61.0 — 2026-12-12
 
 - **A shorter filter bar.** One **Filter** button, or the F key, opens the fields: Tool, Project,
