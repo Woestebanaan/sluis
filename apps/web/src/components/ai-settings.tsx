@@ -134,6 +134,7 @@ export function AiSettings() {
 
       <SettingsPart section="ai" part="agents" title="Field agents" detail="The agent at a field of a work item: it writes a title from the description and improves a description's wording. What each one does and keeps in mind is in Memories.">
         <Setting id="ai.memories.enabled" />
+        <Setting id="ai.memories.askBeforeSaving" />
       </SettingsPart>
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">

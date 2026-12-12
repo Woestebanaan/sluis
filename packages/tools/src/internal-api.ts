@@ -1,7 +1,8 @@
 /**
  * The agent's way to the api: its internal port, with the agent's token (PLAN.md
- * section 9). Only the routes that read and draft exist there, so this client can't do
- * anything else either. It never holds a Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
+ * section 9). Only the routes that read, draft and propose a change to a field's memory exist
+ * there, so this client can't do anything else either. It never holds a Jira or Azure DevOps
+ * token (CLAUDE.md, hard rule 3).
  */
 import {
   agentModelSchema,
@@ -16,6 +17,8 @@ import {
   countResponseSchema,
   duplicatesResponseSchema,
   fieldAgentPressSchema,
+  fieldAgentsResponseSchema,
+  memoryProposalResponseSchema,
   tagsInUseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
@@ -32,7 +35,10 @@ import {
   type DraftEdit,
   type DuplicatesResponse,
   type FieldAgentPress,
+  type FieldAgentsResponse,
   type FieldName,
+  type MemoryProposalRequest,
+  type MemoryProposalResponse,
   type TagsInUse,
   type TraverseRequest,
   type TraverseResponse,
@@ -58,6 +64,13 @@ export interface InternalApi {
    * the api doesn't answer.
    */
   fieldAgent(field: FieldName): Promise<FieldAgentPress>;
+  /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
+  memories(): Promise<FieldAgentsResponse | ApiProblem>;
+  /**
+   * Proposes a change to a field's memory. It waits for the person's click in the app, unless
+   * they switched asking off: the answer says which. What can't be kept comes back as the problem.
+   */
+  proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -138,6 +151,8 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       if ("error" in result) throw new Error(result.error);
       return result;
     },
+    memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
+    proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),

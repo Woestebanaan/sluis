@@ -21,6 +21,7 @@ import {
   duplicateCandidates,
   embeddings,
   fieldMemories,
+  memoryChanges,
   jobRuns,
   localLinks,
   attachmentFiles,
@@ -50,7 +51,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   duplicates: [duplicateCandidates],
   chats: [chatThreads],
   // The title's and the description's are then as sluis comes with them: that's a field without a row (core's field-agents.ts).
-  memories: [fieldMemories],
+  memories: [fieldMemories, memoryChanges],
   jobs: [jobRuns],
 };
 

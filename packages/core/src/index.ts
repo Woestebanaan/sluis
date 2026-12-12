@@ -29,6 +29,7 @@ export * from "./drafts/type-change";
 export * from "./agent";
 export * from "./writing";
 export * from "./field-agents";
+export * from "./memory-changes";
 export * from "./chat";
 export * from "./view-url";
 export * from "./candidates";

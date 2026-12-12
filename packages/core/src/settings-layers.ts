@@ -4,8 +4,8 @@
  * such as the field story points are in or whom a read token belongs to; and settings.jsonc, what
  * I chose.
  *
- * A restricted setting (settings-list.ts) decides where a token is sent or what an Apply writes,
- * so its line in the file counts only as I said yes to it in the app's own window (`confirmed`):
+ * A restricted setting (settings-list.ts) decides where a token is sent, what an Apply writes, or
+ * what the agent may save without asking, so its line in the file counts only as I said yes to it in the app's own window (`confirmed`):
  * one changed anywhere else is held, with what counted before still in use, until I say so there.
  *
  * Nothing here stops on a bad file. A value that doesn't pass its check is left out of use and
@@ -153,7 +153,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
       problems.push({
         kind: "held",
         id: key,
-        message: `${key} was changed outside sluis, and it decides where a token is sent or what a change of yours writes. It isn't used until you say so in Settings; until then ${before ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
+        message: `${key} was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then ${before ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
       });
     } else if (parsed.data !== undefined) {
       from[id] = "file";

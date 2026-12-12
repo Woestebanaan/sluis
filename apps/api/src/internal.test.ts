@@ -12,13 +12,13 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, readDrafts, removeFieldMemory, removeNamedSecret, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { duplicateCandidates, readDrafts, readFieldAgent, readMemoryChange, removeFieldMemory, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { FIELD_AGENTS, fieldAgentPressSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { FIELD_AGENTS, fieldAgentPressSchema, fieldAgentsResponseSchema, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 
@@ -83,6 +83,75 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
   });
 });
 
+describe("a change the agent proposes to a field's memory (PLAN.md M30, remember)", () => {
+  const propose = (field: string, body: unknown) => call("POST", `/internal/memories/${field}/proposals`, body);
+  const all = async () => fieldAgentsResponseSchema.parse(await (await call("GET", "/internal/memories")).json());
+  const clean = () => resetData(db, ["memories"], new Date());
+
+  it("waits for my click: it's kept as shown, and the memory stays as it is", async () => {
+    try {
+      const response = await propose("title", { action: "add", text: "Titles are in Dutch.", reason: "You said so.", threadId: "chat_1" });
+      expect(response.status).toBe(200);
+      const proposed = memoryProposalResponseSchema.parse(await response.json());
+      expect(proposed).toEqual({ id: expect.stringMatching(/^mch_/), field: "title", label: "Title", words: 'Keep in mind for Title: "Titles are in Dutch."', waits: true });
+      expect((await readFieldAgent(db, "title")).memory).toMatchObject({ entries: [], changedBy: null });
+
+      // remember shows it among what waits.
+      const { fields, fromAgent, agentsOn } = await all();
+      expect(agentsOn).toBe(true);
+      expect(fields.map((one) => one.field)).toContain("priority");
+      expect(fromAgent).toMatchObject([{ id: proposed.id, status: "waiting", seen: false, reason: "You said so.", threadId: "chat_1", becomes: "Titles are in Dutch." }]);
+    } finally {
+      await clean();
+    }
+  });
+
+  it("has no way to save, drop or remove one from here", async () => {
+    try {
+      const { id } = memoryProposalResponseSchema.parse(await (await propose("title", { action: "add", text: "Titles are in Dutch." })).json());
+      for (const path of [`/internal/memories/changes/${id}/save`, `/internal/memories/changes/${id}/drop`, `/internal/memories/changes/${id}`, "/internal/memories/changes/seen", `/internal/memories/title/proposals/${id}/save`, `/api/memories/changes/${id}/save`]) {
+        for (const method of ["POST", "PATCH", "PUT", "DELETE"]) expect([method, path, (await call(method, path)).status]).toEqual([method, path, 404]);
+      }
+      expect(await readMemoryChange(db, id)).toMatchObject({ status: "waiting" });
+      expect((await readFieldAgent(db, "title")).memory?.entries).toEqual([]);
+    } finally {
+      await clean();
+    }
+  });
+
+  it("answers what can't be kept as the problem in words, and keeps nothing of it", async () => {
+    expect([(await propose("title", { action: "remove", entry: 2 })).status, await (await propose("title", { action: "remove", entry: 2 })).json()]).toEqual([
+      409,
+      { error: "Title's agent keeps nothing in mind; there's no number 2. Call remember with action show to see them." },
+    ]);
+    expect((await propose("priority", { action: "add", text: "A security bug is at least High." })).status).toBe(409);
+    expect((await propose("mood", { action: "add", text: "x" })).status).toBe(404);
+    expect((await propose("title", { action: "save" })).status).toBe(400);
+    expect((await propose("title", { action: "add", text: "x", by: "me" })).status).toBe(400);
+    expect((await call("POST", "/internal/memories/title/proposals", { action: "add", text: "x" }, null)).status).toBe(401);
+    expect((await call("GET", "/internal/memories", undefined, null)).status).toBe(401);
+    expect((await all()).fromAgent).toEqual([]);
+  });
+
+  it("is saved as it comes in only while I've switched asking off, as the agent's, and then wants looking at", async () => {
+    settings.set({ "ai.memories.askBeforeSaving": false });
+    try {
+      const proposed = memoryProposalResponseSchema.parse(await (await propose("title", { action: "add", text: "Titles are in Dutch." })).json());
+      expect(proposed.waits).toBe(false);
+      expect((await readFieldAgent(db, "title")).memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], changedBy: "agent" });
+      expect((await all()).fromAgent).toMatchObject([{ id: proposed.id, status: "saved", seen: false }]);
+
+      // On again: the next one waits.
+      settings.set({ "ai.memories.askBeforeSaving": true });
+      expect(memoryProposalResponseSchema.parse(await (await propose("title", { action: "switch_off" })).json()).waits).toBe(true);
+      expect((await readFieldAgent(db, "title")).memory?.on).toBe(true);
+    } finally {
+      settings.set({ "ai.memories.askBeforeSaving": true });
+      await clean();
+    }
+  });
+});
+
 describe("the internal port's route table", () => {
   it("has reads and drafts, and nothing that applies, edits, decides or syncs", () => {
     const routes = app.routes.filter((route) => route.method !== "ALL").map((route) => `${route.method} ${route.path}`);
@@ -90,7 +159,9 @@ describe("the internal port's route table", () => {
       [
         "GET /internal/drafts",
         "GET /internal/items/:id",
+        "GET /internal/memories",
         "GET /internal/memories/:field",
+        "POST /internal/memories/:field/proposals",
         "GET /internal/meta",
         "GET /internal/settings/model",
         "GET /internal/tags",
@@ -104,6 +175,9 @@ describe("the internal port's route table", () => {
       ].sort(),
     );
     for (const route of routes) expect(route).not.toMatch(/apply|edit|decision|sync|revert|discard|changes|redo/);
+    // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
+    for (const route of routes.filter((one) => one.includes("memories"))) expect(route).not.toMatch(/save|drop|seen|forget/);
+    expect(routes.filter((route) => route.includes("memories") && !route.startsWith("GET "))).toEqual(["POST /internal/memories/:field/proposals"]);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });

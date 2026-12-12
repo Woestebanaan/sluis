@@ -10,11 +10,31 @@
  * What comes in here is me, in the app's own window, so a change is saved as mine. The rules
  * (sizes, nothing twice, no token) are core's field-agents.ts. A memory changes nothing in
  * Jira or Azure DevOps: it's only said to the chat model when that field's button is pressed.
- * Each change is announced to open pages (`memories.changed` on /api/events). The agent reads
- * one through the internal port (internal.ts) and has no route there that changes one.
+ * Each change is announced to open pages (`memories.changed` on /api/events).
+ *
+ * The click a change of the chat agent's waits for is held here, as Apply is for a draft
+ * (`remember`; core's memory-changes.ts). The agent proposes on the internal port
+ * (internal.ts), where nothing saves one; the list above carries what wants looking at
+ * (`fromAgent`), and GET /api/memories/changes/:id is one change, for the conversation it was
+ * proposed in. POST /api/memories/changes/:id/save makes it to the memory, as the agent's;
+ * POST …/drop leaves the memory as it is. POST /api/memories/changes/seen says I looked at
+ * what the agent saved while I had asking switched off.
  */
 import { DEFAULT_SETTINGS, fieldMemoryChangeSchema, fieldNameSchema, type FieldName, type PlannerEvent, type SettingsValues } from "@planner/core";
-import { listFieldAgents, notifyEvent, readFieldAgent, removeFieldMemory, safeErrorText, saveFieldMemory, type Db } from "@planner/db";
+import {
+  dropMemoryChange,
+  listFieldAgents,
+  listMemoryChangesToSee,
+  markMemoryChangesSeen,
+  notifyEvent,
+  readFieldAgent,
+  readMemoryChange,
+  removeFieldMemory,
+  safeErrorText,
+  saveFieldMemory,
+  saveMemoryChange,
+  type Db,
+} from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
 import { jsonBody } from "./input";
@@ -50,7 +70,38 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
 
   const values = deps.values ?? (() => DEFAULT_SETTINGS);
 
-  app.get("/api/memories", async (c) => c.json({ agentsOn: values()["ai.memories.enabled"], fields: await listFieldAgents(db) }));
+  app.get("/api/memories", async (c) => c.json({ agentsOn: values()["ai.memories.enabled"], fields: await listFieldAgents(db), fromAgent: await listMemoryChangesToSee(db) }));
+
+  const NO_CHANGE = "That change to a memory isn't kept anymore. Ask the agent again if you still want it.";
+
+  app.get("/api/memories/changes/:id", async (c) => {
+    const change = await readMemoryChange(db, c.req.param("id"));
+    return change ? c.json(change) : c.json({ error: NO_CHANGE }, 404);
+  });
+
+  // My click: the memory becomes what the agent proposed, as it was shown. Refused in words when
+  // the memory moved since, or when I dropped it before.
+  app.post("/api/memories/changes/:id/save", async (c) => {
+    const saved = await saveMemoryChange(db, c.req.param("id"), now());
+    if (!saved) return c.json({ error: NO_CHANGE }, 404);
+    if ("problem" in saved) return c.json({ error: saved.problem }, 409);
+    await announce();
+    return c.json(saved);
+  });
+
+  app.post("/api/memories/changes/:id/drop", async (c) => {
+    const dropped = await dropMemoryChange(db, c.req.param("id"), now());
+    if (!dropped) return c.json({ error: NO_CHANGE }, 404);
+    await announce();
+    return c.json(dropped);
+  });
+
+  // I looked at what the agent saved without asking: the menu's mark for those goes.
+  app.post("/api/memories/changes/seen", async (c) => {
+    const seen = await markMemoryChangesSeen(db, now());
+    if (seen > 0) await announce();
+    return c.json({ seen });
+  });
 
   app.get("/api/memories/:field", async (c) => {
     const named = memoryFieldOf(c);

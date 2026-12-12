@@ -5,6 +5,11 @@
  * "Field agents" under AI takes every field's button away. What a memory holds reaches the
  * model at the next press of the field's button: the e2e agent's model is scripted, and the
  * api's routes show what was saved.
+ *
+ * And `remember`: the agent in the sidebar proposes a change to a memory ("Remember for title:
+ * …" in the scripted model), which shows whole in the conversation and on Memories, and is
+ * saved at my click or not at all. With "Ask before saving a memory" off it's saved at once,
+ * and wants looking at until I say I saw it.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -190,4 +195,137 @@ test("Field agents, under AI, takes every field's button away and says so on Mem
   await page.getByRole("region", { name: "Field agents", exact: true }).getByRole("switch", { name: "Field agents", exact: true }).click();
   await page.goto("/views/list");
   await expect((await openNewItem(page)).getByRole("button", { name: "Write the title from the description" })).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// remember: the agent in the sidebar proposes, and my click saves
+// ---------------------------------------------------------------------------
+
+const agentPanel = (page: Page) => page.getByRole("complementary", { name: "Agent" });
+async function ask(page: Page, question: string) {
+  const panel = agentPanel(page);
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await expect(expand.or(box)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await box.fill(question);
+  await box.press("Enter");
+  return panel;
+}
+/** A change to a memory, shown whole: in the conversation or on Memories. */
+const change = (within: ReturnType<typeof agentPanel>, title: string) => within.getByRole("region", { name: title, exact: true });
+const settingsMenu = (page: Page) => page.getByRole("navigation", { name: "Settings" });
+
+test("the agent proposes something to keep in mind: it shows whole in the conversation, and is saved at my click", async ({ page, request }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "Remember for title: Titles are in Dutch.");
+  await expect(panel.getByText("I proposed it. It waits for your click on Save.")).toBeVisible();
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Proposed a change to Title's memory");
+
+  const card = change(panel, "Keep in mind for Title");
+  await expect(card).toContainText("New");
+  await expect(card).toContainText("Titles are in Dutch.");
+  await expect(card).toContainText("The agent's reason: Asked for in the chat.");
+  await expect(card).toContainText("Nothing changes until you save it.");
+  // Nothing is kept in mind until I say so.
+  expect((await memoryOf(request, "title")).entries).toEqual([]);
+
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Saved");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(await memoryOf(request, "title")).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], changedBy: "agent" });
+
+  // On Memories it's the title's, written by the agent.
+  await panel.getByRole("link", { name: "Memories" }).click();
+  await expect(page).toHaveURL(/section=memories/);
+  await expect(rows(page, "Title")).toContainText("1 thing");
+  await expect(rows(page, "Title")).toContainText("the agent, today");
+  await expect(memories(page).getByRole("region", { name: "From the agent" })).toHaveCount(0);
+  await open(page, "Title");
+  await expect(form(page, "Title").getByRole("listitem").filter({ hasText: "Titles are in Dutch." })).toContainText("the agent, today");
+});
+
+test("what the agent proposed waits on Memories too, with a mark in the menu, and Don't save leaves the memory as it is", async ({ page, request }) => {
+  await page.goto("/views/list");
+  const panel = await ask(page, "Remember for title: Titles are in Dutch.");
+  await expect(change(panel, "Keep in mind for Title")).toBeVisible();
+  await ask(page, "Remember for description: End with open questions.");
+  await expect(change(panel, "Keep in mind for Description")).toBeVisible();
+
+  // Not the title's.
+  await change(panel, "Keep in mind for Title").getByRole("button", { name: "Don't save" }).click();
+  await expect(change(panel, "Keep in mind for Title").getByRole("status")).toHaveText("Not saved");
+  expect((await memoryOf(request, "title")).entries).toEqual([]);
+
+  // The other one waits: the menu says so from any section.
+  await page.goto("/settings");
+  const link = settingsMenu(page).getByRole("link", { name: /^Memories/ });
+  await expect(link).toHaveAccessibleDescription('One change from the agent wants looking at: Keep in mind for Description: "End with open questions."');
+  await expect(link).toContainText("1");
+  await link.click();
+
+  const waiting = memories(page).getByRole("region", { name: "From the agent" });
+  await expect(waiting.getByRole("heading", { name: "The agent proposed a change" })).toBeVisible();
+  await expect(waiting.getByRole("region")).toHaveCount(1);
+  await change(waiting, "Keep in mind for Description").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(waiting).toHaveCount(0);
+  await expect(rows(page, "Description")).toContainText("1 thing");
+  await expect(settingsMenu(page).getByRole("link", { name: /^Memories/ })).toHaveAccessibleDescription("");
+  expect((await memoryOf(request, "description")).entries).toMatchObject([{ text: "End with open questions.", by: "agent" }]);
+
+  // The conversation shows what became of it.
+  await expect(change(agentPanel(page), "Keep in mind for Description").getByRole("status")).toHaveText("Saved");
+});
+
+test("a change that no longer fits says so at my click, and nothing else is taken out in its place", async ({ page, request }) => {
+  await page.goto("/settings?section=memories");
+  await open(page, "Title");
+  const add = form(page, "Title").getByRole("textbox", { name: "Something for Title's agent to keep in mind" });
+  for (const text of ["Titles are in Dutch.", "No abbreviations."]) {
+    await add.fill(text);
+    await add.press("Enter");
+    await expect(form(page, "Title").getByRole("listitem").filter({ hasText: text })).toBeVisible();
+  }
+
+  const panel = await ask(page, "Forget number 1 of title");
+  const card = change(panel, "No longer keep in mind for Title");
+  await expect(card).toContainText("It has now");
+  await expect(card).toContainText("Titles are in Dutch.");
+
+  // I take it out myself first: number 1 is another sentence now.
+  await form(page, "Title").getByRole("button", { name: "Remove: Titles are in Dutch." }).click();
+  await expect(form(page, "Title").getByRole("listitem")).toHaveCount(1);
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("alert")).toHaveText("What Title's agent keeps in mind changed since this was proposed, so it no longer fits. Ask the agent again.");
+  expect((await memoryOf(request, "title")).entries.map((entry) => entry.text)).toEqual(["No abbreviations."]);
+  await card.getByRole("button", { name: "Don't save" }).click();
+  await expect(card.getByRole("status")).toHaveText("Not saved");
+});
+
+test("with asking switched off under AI, the agent's change is saved at once and wants looking at until I've seen it", async ({ page, request }) => {
+  await page.goto("/settings?section=ai");
+  const asks = page.getByRole("region", { name: "Field agents", exact: true }).getByRole("switch", { name: "Ask before saving a memory", exact: true });
+  await expect(asks).toBeChecked();
+  await asks.click();
+  await expect(page.getByRole("main").locator('[data-setting="ai.memories.askBeforeSaving"]').getByRole("status")).toHaveText("Saved.");
+
+  const panel = await ask(page, "Remember for title: Titles are in Dutch.");
+  await expect(panel.getByText("Saved, as you switched asking off.")).toBeVisible();
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Changed Title's memory");
+  await expect(change(panel, "Keep in mind for Title").getByRole("status")).toHaveText("Saved without asking: you switched asking off");
+  await expect(change(panel, "Keep in mind for Title").getByRole("button")).toHaveCount(0);
+  expect((await memoryOf(request, "title")).entries).toMatchObject([{ text: "Titles are in Dutch.", by: "agent" }]);
+
+  // It wants looking at: the mark, and the list on Memories with the way back to asking.
+  const link = settingsMenu(page).getByRole("link", { name: /^Memories/ });
+  await expect(link).toHaveAccessibleDescription(/^One change from the agent wants looking at/);
+  await link.click();
+  const fromAgent = memories(page).getByRole("region", { name: "From the agent" });
+  await expect(fromAgent.getByRole("heading", { name: "The agent changed a memory without asking" })).toBeVisible();
+  await expect(fromAgent.getByRole("link", { name: "Have the agent ask first, under AI" })).toBeVisible();
+  await fromAgent.getByRole("button", { name: "Seen" }).click();
+  await expect(fromAgent).toHaveCount(0);
+  await expect(settingsMenu(page).getByRole("link", { name: /^Memories/ })).toHaveAccessibleDescription("");
+  // The memory keeps what it changed.
+  await expect(rows(page, "Title")).toContainText("1 thing");
 });

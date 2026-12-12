@@ -24,9 +24,13 @@ import {
   chatListSchema,
   fieldAgentSchema,
   fieldAgentsResponseSchema,
+  memoryChangeSavedSchema,
+  memoryChangeSchema,
   type FieldAgent,
   type FieldAgentsResponse,
   type FieldMemoryChange,
+  type MemoryChange,
+  type MemoryChangeSaved,
   type FieldName,
   chatSummarySchema,
   chatThreadSchema,
@@ -245,6 +249,14 @@ export const api = {
   memories: (): Promise<FieldAgentsResponse> => request("/api/memories", fieldAgentsResponseSchema),
   /** Defines a field's memory or changes it: its task, on or off, what it keeps in mind as the whole list. Changes nothing in a tool. */
   changeMemory: ({ field, change }: { field: FieldName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
+  /** One change the chat agent proposed to a memory, as it is now: waiting, saved or not (PLAN.md M30, `remember`). */
+  memoryChange: (id: string): Promise<MemoryChange> => request(`/api/memories/changes/${encodeURIComponent(id)}`, memoryChangeSchema),
+  /** My click on Save: the memory becomes what the agent proposed, as it was shown. */
+  saveMemoryChange: (id: string): Promise<MemoryChangeSaved> => request(`/api/memories/changes/${encodeURIComponent(id)}/save`, memoryChangeSavedSchema, { method: "POST" }),
+  /** Don't save: the memory stays as it is. */
+  dropMemoryChange: (id: string): Promise<MemoryChange> => request(`/api/memories/changes/${encodeURIComponent(id)}/drop`, memoryChangeSchema, { method: "POST" }),
+  /** I looked at what the agent saved without asking. */
+  memoryChangesSeen: (): Promise<{ seen: number }> => request("/api/memories/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
   removeMemory: (field: FieldName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
 

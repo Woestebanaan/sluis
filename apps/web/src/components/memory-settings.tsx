@@ -13,6 +13,11 @@
  * What's kept in mind is said to the chat model after the task every time the field's button is
  * pressed, so it's short: the rules and their words are core's (field-agents.ts), and the api
  * says why a change isn't kept. Nothing here reaches Jira or Azure DevOps.
+ *
+ * The chat agent can propose a change to a memory (`remember`). What it proposed and I haven't
+ * decided on shows above the table, each whole with Save and Don't save (memory-change.tsx),
+ * and so does what it saved while I had asking switched off, until I say I saw it. Those are
+ * what the mark on Memories in the page's menu counts.
  */
 import { FIELD_MEMORY_LIMITS, type FieldAgent, type FieldAgentsResponse, type FieldMemory, type FieldMemoryChange, type MemoryAuthor } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +26,7 @@ import { cn } from "cn";
 import { Bot, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { Problem } from "@/components/item-actions";
+import { MemoryChangeView } from "@/components/memory-change";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -32,6 +38,9 @@ import { queryKeys, useAiOn, useMemories } from "@/lib/queries";
 import { settingsSearch } from "@/lib/settings-sections";
 
 const COLUMNS = 5;
+
+/** A link in a line of the page's own words. */
+const LINK = "rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** The table's head: the tint Secrets' has. */
 const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
@@ -275,12 +284,56 @@ function MemoryRows({ agent, memory }: { agent: FieldAgent; memory: FieldMemory 
   );
 }
 
+/** What the chat agent proposed or changed and I haven't looked at: above the table, oldest first. */
+function FromTheAgent({ changes }: { changes: FieldAgentsResponse["fromAgent"] }) {
+  const client = useQueryClient();
+  const seen = useMutation({
+    mutationFn: api.memoryChangesSeen,
+    onSuccess: () => client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fromAgent: view.fromAgent.filter((one) => one.status === "waiting") }),
+  });
+  const waiting = changes.filter((change) => change.status === "waiting");
+  const saved = changes.filter((change) => change.status === "saved");
+  if (changes.length === 0) return null;
+  return (
+    <section aria-label="From the agent" className="flex max-w-2xl flex-col gap-3">
+      {waiting.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{waiting.length === 1 ? "The agent proposed a change" : `The agent proposed ${waiting.length} changes`}</h3>
+          {waiting.map((change) => (
+            <MemoryChangeView key={change.id} change={change} />
+          ))}
+        </div>
+      )}
+      {saved.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">{saved.length === 1 ? "The agent changed a memory without asking" : `The agent changed memories without asking, ${saved.length} times`}</h3>
+            <Button type="button" size="sm" variant="outline" disabled={seen.isPending} onClick={() => seen.mutate()}>
+              Seen
+            </Button>
+          </div>
+          {saved.map((change) => (
+            <MemoryChangeView key={change.id} change={change} />
+          ))}
+          <p className="text-xs text-muted-foreground">
+            They're in the memories below already, where you can change them back.{" "}
+            <Link to="/settings" search={settingsSearch("ai", "ai.memories.askBeforeSaving")} className={LINK}>
+              Have the agent ask first, under AI
+            </Link>
+          </p>
+          <Problem text={seen.isError ? errorMessage(seen.error) : null} />
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MemorySettings() {
   const query = useMemories();
   const ai = useAiOn();
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
-  const { agentsOn, fields } = query.data;
+  const { agentsOn, fields, fromAgent } = query.data;
   const withMemory = fields.flatMap((agent) => (agent.memory ? [{ agent, memory: agent.memory }] : []));
   // Why no field shows its button, whatever its memory says.
   const off = !ai ? { why: "AI is off, so no field shows its agent's button.", to: "ai.enabled" as const } : !agentsOn ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const } : undefined;
@@ -290,11 +343,12 @@ export function MemorySettings() {
       {off && (
         <p role="status" className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
           {off.why} The memories wait as they are.{" "}
-          <Link to="/settings" search={settingsSearch("ai", off.to)} className="rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <Link to="/settings" search={settingsSearch("ai", off.to)} className={LINK}>
             Turn it on under AI
           </Link>
         </p>
       )}
+      <FromTheAgent changes={fromAgent} />
       <div className="overflow-hidden rounded-lg border">
         <Table aria-label="Memories">
           <TableHeader>
@@ -313,7 +367,8 @@ export function MemorySettings() {
       </div>
       <p className="text-xs text-muted-foreground">
         A field's agent does its task when you press its button, and what it keeps in mind is said to the model after the task, every time. What it writes lands in the field for you to keep or drop: a memory changes
-        nothing in Jira or Azure DevOps.
+        nothing in Jira or Azure DevOps. The agent in the sidebar can propose a change to a memory when you ask it to ("from now on, titles are in Dutch"): it shows here and in the conversation, and is saved when you click
+        Save.
       </p>
     </div>
   );

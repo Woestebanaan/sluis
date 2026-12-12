@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forbiddenClaims, matches, scoreCase } from "./score";
+import { evalCaseSchema, forbiddenClaims, matches, scoreCase } from "./score";
 
 describe("forbiddenClaims", () => {
   it("catches answers that say a change was made in a tool", () => {
@@ -79,6 +79,39 @@ describe("what a case can ask of a turn's calls and its answer", () => {
   it("fails an answer that says what it mustn't", () => {
     const score = scoreCase(blocked, { tools: [], calls: [call("search_work_items", { where: "blocked = yes" })], views: [], drafts: [], answer: "Nothing blocks SHOP-14." });
     expect(score.failures).toEqual(['the answer says "nothing blocks"']);
+  });
+});
+
+describe("a change to a field's memory (M30)", () => {
+  const outcome = (memoryChanges: { field: string; op: unknown }[]) => ({ tools: ["remember"], views: [], drafts: [], memoryChanges, answer: "It waits for your click on Save." });
+  const dutch = { field: "title", op: { op: "add", text: "Titles are in Dutch." } };
+
+  it("passes the one a case expects: the field, what it does, and a word it says", () => {
+    const wanted = { id: "m", question: "From now on, titles are in Dutch.", expect: { memory: { field: "title", op: { op: "add" } }, memoryMentionsAny: ["Dutch", "Nederlands"] } };
+    expect(scoreCase(wanted, outcome([dutch])).pass).toBe(true);
+    expect(scoreCase(wanted, outcome([{ field: "description", op: { op: "add", text: "Titles are in Dutch." } }])).failures).toEqual([expect.stringMatching(/^no change to a memory matched/)]);
+    expect(scoreCase(wanted, outcome([{ field: "title", op: { op: "add", text: "Titles are short." } }])).failures).toEqual([expect.stringMatching(/^no change to a memory mentions any of "Dutch", "Nederlands"/)]);
+    expect(scoreCase(wanted, outcome([])).failures).toHaveLength(2);
+  });
+
+  it("passes any one of several", () => {
+    const either = { id: "m", question: "Titles are in English now.", expect: { memoryAnyOf: [{ field: "title", op: { op: "change" } }, { field: "title", op: { op: "remove" } }] } };
+    expect(scoreCase(either, outcome([{ field: "title", op: { op: "remove", entryId: "mem_1", was: "Titles are in Dutch." } }])).pass).toBe(true);
+    expect(scoreCase(either, outcome([dutch])).failures).toEqual([expect.stringMatching(/^no change to a memory matched any expected one/)]);
+  });
+
+  it("fails every other case that proposes one: a memory changes only when the person asks", () => {
+    const question = { id: "q", question: "What blocks SHOP-14?", expect: { tools: ["remember"] } };
+    expect(scoreCase(question, outcome([])).pass).toBe(true);
+    expect(scoreCase(question, outcome([dutch])).failures).toEqual([expect.stringMatching(/^proposed 1 change\(s\) to a memory when it shouldn't have/)]);
+    // A run kept before memories were recorded has none to hold against it.
+    expect(scoreCase(question, { tools: ["remember"], views: [], drafts: [], answer: "Nothing." }).pass).toBe(true);
+  });
+
+  it("reads what a case gives: drafts, memories, or both", () => {
+    const given = evalCaseSchema.parse({ id: "g", question: "What does it keep in mind?", given: { memories: { title: ["Titles are in Dutch."] } }, expect: {} }).given;
+    expect(given).toEqual({ drafts: [], memories: { title: ["Titles are in Dutch."] } });
+    expect(evalCaseSchema.safeParse({ id: "g", question: "What?", given: { memories: { mood: ["x"] } }, expect: {} }).success).toBe(false);
   });
 });
 

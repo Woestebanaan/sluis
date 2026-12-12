@@ -33,6 +33,7 @@ describe("migrations on an empty database", () => {
       "field_memories",
       "job_runs",
       "local_links",
+      "memory_changes",
       "people",
       "placements",
       "relations",

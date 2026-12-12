@@ -13,6 +13,8 @@
  * About and Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
  * only names one, and its row is a window on it (secret-slot.tsx). Secrets carries a mark in
  * the menu when one wants looking at (lib/secret-rows.ts), so that shows from any section.
+ * Memories carries one for what the chat agent proposed and I haven't decided on, and for what
+ * it saved while I had asking switched off and haven't looked at (memory-settings.tsx).
  *
  * Above the list:
  * - Open settings.jsonc, where sluis can open a file (the desktop app); elsewhere the file's path.
@@ -24,7 +26,7 @@
  *   file, by section.
  *
  * And above the list, when they apply: the settings whose line was changed outside sluis and
- * that decide where a token is sent or what a change of mine writes, which aren't used until I
+ * that decide where a token is sent, what a change of mine writes, or what the agent may save without asking, which aren't used until I
  * say so here; and what's wrong in the file, each with its line.
  *
  * - Connections: Jira and Azure DevOps with their projects, and which secrets hold their tokens
@@ -73,7 +75,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { api, ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useChangeSettings, useConfirmSettings, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
+import { useChangeSettings, useConfirmSettings, useMemories, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
@@ -171,7 +173,8 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: "Memories",
     icon: NotebookPen,
     title: "Memories",
-    description: "What each field's agent does and keeps in mind. They aren't settings, and are kept apart from them. A memory changes nothing in Jira or Azure DevOps.",
+    description:
+      "What each field's agent does and keeps in mind. They aren't settings, and are kept apart from them: the agent in the sidebar can propose a change to one, which is saved when you click Save. A memory changes nothing in Jira or Azure DevOps.",
     words: "memory memories agent agents field task remember keep in mind title description prompt",
     content: () => <MemorySettings />,
   },
@@ -333,6 +336,11 @@ export function SettingsPage() {
   const marked = showingList ? (inView ?? (at === null ? LIST_SECTIONS[0] : current)) : onlyChanged || query ? undefined : current;
   const mind = secrets ? secretsToMind(values, secrets, new Date()) : [];
   const mindId = useId();
+  // What the chat agent proposed for a memory, or saved without asking, and I haven't looked at.
+  const fromAgent = useMemories().data?.fromAgent ?? [];
+  const fromAgentId = useId();
+  const fromAgentWords =
+    fromAgent.length === 1 ? "One change from the agent wants looking at" : `${fromAgent.length} changes from the agent want looking at`;
   const changedId = useId();
   const changed = view ? changedCount(view) : 0;
   const link = "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -408,7 +416,7 @@ export function SettingsPage() {
                       <MenuLink
                         section={key}
                         current={active ? "page" : undefined}
-                        describedBy={key === "secrets" && mind.length > 0 ? mindId : undefined}
+                        describedBy={key === "secrets" && mind.length > 0 ? mindId : key === "memories" && fromAgent.length > 0 ? fromAgentId : undefined}
                         // A section picked while searching or filtering shows: the search is over. One of the list comes into view, also when it's the address's already.
                         onPick={() => {
                           showSection();
@@ -424,7 +432,18 @@ export function SettingsPage() {
                             {mind.length}
                           </span>
                         )}
+                        {/* Nothing is wrong: something waits. So the app's own colour, not the warning's. */}
+                        {key === "memories" && fromAgent.length > 0 && (
+                          <span aria-hidden title={`${fromAgentWords}:\n${fromAgent.map(({ words }) => words).join("\n")}`} className="ml-auto pl-2">
+                            <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-medium text-primary-foreground tabular-nums">{fromAgent.length}</span>
+                          </span>
+                        )}
                       </MenuLink>
+                      {key === "memories" && fromAgent.length > 0 && (
+                        <span id={fromAgentId} className="sr-only">
+                          {fromAgentWords}: {fromAgent.map(({ words }) => words).join(" ")}
+                        </span>
+                      )}
                       {key === "secrets" && mind.length > 0 && (
                         <span id={mindId} className="sr-only">
                           {mind.length === 1 ? "One secret wants looking at" : `${mind.length} secrets want looking at`}: {mind.map(({ why }) => why).join(" ")}
@@ -560,7 +579,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
 
 /**
  * The settings whose line was changed outside sluis and isn't used yet: sluis asks first, since
- * each decides where a token is sent or what a change of mine writes. "Use it" says yes to what
+ * each decides where a token is sent, what a change of mine writes, or what the agent may save without asking. "Use it" says yes to what
  * the line said when the page showed it; "Put it back" writes what's in use into the file again.
  */
 function WaitingSettings({ view }: { view: SettingsView }) {
@@ -585,8 +604,8 @@ function WaitingSettings({ view }: { view: SettingsView }) {
           Changed outside sluis, and waiting for your yes
         </h2>
         <p className="text-sm text-muted-foreground">
-          settings.jsonc was changed outside sluis, in an editor or by another program. {several ? "These settings decide" : "This setting decides"} where a token is sent or what a change of yours
-          writes, so sluis asks before it uses what the file says now. Until you say so, what counted before stays in use.
+          settings.jsonc was changed outside sluis, in an editor or by another program. {several ? "These settings decide" : "This setting decides"} where a token is sent, what a change of yours
+          writes, or what the agent may save without asking, so sluis asks before it uses what the file says now. Until you say so, what counted before stays in use.
         </p>
       </div>
       <ul aria-label="Settings that wait for your yes" className="flex flex-col divide-y rounded-md border bg-background">

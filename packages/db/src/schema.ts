@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, Source, SprintState, ItemStatus, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -532,6 +532,35 @@ export const fieldMemories = pgTable("field_memories", {
   changedBy: text("changed_by").$type<MemoryAuthor>().notNull(),
   changedAt: timestamptz("changed_at").notNull(),
 });
+
+/**
+ * A change to a field's memory that the chat agent proposed with `remember` (PLAN.md M30). It
+ * waits here, as it was shown, until I save it or drop it in the app's own window; while I've
+ * switched asking off it's kept as saved and not seen, so the page can say what the agent
+ * changed since I looked. The memory itself changes only in field_memories. Only packages/db/src/field-memories.ts reads
+ * or writes it.
+ */
+export const memoryChanges = pgTable(
+  "memory_changes",
+  {
+    id: text("id").primaryKey(),
+    field: text("field").$type<FieldName>().notNull(),
+    /** The change, with the entry it's about by its id and the words that entry had. */
+    op: jsonb("op").$type<MemoryOp>().notNull(),
+    /** What was there and what there would be, as it was when proposed. */
+    was: text("was"),
+    becomes: text("becomes"),
+    reason: text("reason"),
+    status: text("status").$type<MemoryChangeStatus>().notNull(),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+    /** Null while it wants looking at: it waits, or it was saved without asking and I haven't said I saw it. */
+    seenAt: timestamptz("seen_at"),
+  },
+  (t) => [index("memory_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
+);
 
 // ---------------------------------------------------------------------------
 // Settings and the jobs' runs

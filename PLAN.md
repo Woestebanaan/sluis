@@ -568,10 +568,14 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/meta` | Projects, types, states and people, and who's asking (`me`, whom the settings page names), for the agent's system prompt |
 | `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
+| `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
+| `GET /internal/memories` | Every field with its agent and memory, and the agent's changes to one that want looking at, for `remember` to show (M30) |
+| `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a field's memory (`{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
-a device or sending a notification.
+a device or sending a notification. Nor one that saves, drops or removes a change to a field's
+memory: the agent proposes one here, and my click on the public port saves it (M30).
 
 ### Live updates
 
@@ -761,6 +765,7 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `propose_work_item` | server | `{ reason, target, fields }` | draft id |
 | `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
+| `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a rule, by its number from `show`), `set_task`, `switch_on`, `switch_off`, `forget` | for `show`: the memories, what each keeps in mind numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
 
 `show_view` is a client tool: the web app implements it by calling
 `router.navigate({ to: "/views/$type", params: { type: spec.view }, search: spec })`.
@@ -867,7 +872,8 @@ llama.cpp reuses its cached prefix.
 
 ### MCP endpoint
 
-`/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools.
+`/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools
+about work items. Not `remember` (M30): a field's memory is the chat's to propose, where my click is.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
@@ -3329,7 +3335,8 @@ and there's no editor for the file in the app: Open settings.jsonc hands it to t
     writes over a field I'm typing in.
 - [x] **Restricted settings** (2026-12-11; `resolveSettings` in
   `packages/core/src/settings-layers.ts`, the store's `confirm`): the 22 settings marked
-  `restricted` decide where a token is sent or what a change of mine writes. Such a line counts
+  `restricted` decide where a token is sent or what a change of mine writes (23 since M30's
+  `ai.memories.askBeforeSaving`: or what the agent may save without asking). Such a line counts
   only as I said yes to it in the app's window: what the window writes is said yes to as it's
   written, and a line changed anywhere else (an editor, a file copied in) is **held**: what I
   said yes to before stays in use, or else what counts without the file, the page lists it
@@ -3752,14 +3759,30 @@ panel, shown whole, unless I switch that off (`ai.memories.askBeforeSaving`, on,
 `restricted`): a memory has the prompt's standing every later time that field's button is
 pressed, and what the agent read before it proposed one is other people's text.
 
+**The click is held by the api, as Apply is for a draft** (decided when it was built,
+2026-12-12; the plan had named TanStack AI's `needsApproval`). The agent's port takes a
+proposal and nothing else (`POST /internal/memories/:field/proposals`); it's kept in a table
+of its own, `memory_changes`, as it was shown: the rule it changes or removes by its id and
+the words it had, so a click later changes what I read and nothing that came in between.
+Saving is a route of the public port (`POST /api/memories/changes/:id/save`, and `…/drop`),
+which answers only the app's own window. With `needsApproval` the yes would travel through
+the agent's process, which would then save through a route of its own port: whatever holds
+the agent's token could save a memory without me. This way nothing on the agent's port can,
+while asking is on; the change can be decided in the conversation or on Settings › Memories,
+in another window or after a restart; and "the agent proposes, the window commits" is the
+one shape for drafts and memories both. A change that no longer fits the memory (I changed
+the rule meanwhile) is refused at the click, in words. With asking switched off a proposal is
+saved as it comes in, as the agent's, and wants looking at on Memories until I say I saw it:
+those and the ones that wait are what the menu's mark counts.
+
 **Where they're kept: in the database**, a table of their own (`field_memories`, migration
 `0027_field_memories`, which adds it and nothing else): a field's name, its task, on or off,
 whether it may ask first, and its entries with who wrote each and when. As Secrets are, which
 is the page it should be like. So it's in the copy kept before an update, and Reset has a
 part for it, **Memories**, apart from AI: resetting AI to change a model leaves them. The
-agent reaches a memory through the internal port as it reaches drafts, there to read only
-(`GET /internal/memories/:field`), and **no hard rule changes**: rule 8 is about files, and
-there are none. The other
+agent reaches a memory through the internal port as it reaches drafts, there to read
+(`GET /internal/memories/:field`, `GET /internal/memories`) and to propose a change, and
+**no hard rule changes**: rule 8 is about files, and there are none. The other
 way, files in `memories/` beside the skills (Hermes's way), can be opened in an editor and
 copied, and asks for words in rule 8.
 
@@ -3856,12 +3879,34 @@ when measured. What a memory keeps in mind adds at most about 300 tokens to its 
   (asking in the sidebar), Talk about it (the conversation), the menu's mark and
   `ai.memories.askBeforeSaving` (`remember`), and `ai.fieldAgents.calls` (the button at a
   field I choose or set).
-- [ ] **`remember`, and the click its change waits for** (TanStack AI's `needsApproval`, which
-  M29's write uses too), with the internal port's routes for it, which decide where the click
-  is held: a memory the agent changed is saved as the agent's. With it: the setting
-  `ai.memories.askBeforeSaving`, the mark on Memories in the menu for what the agent changed
-  since I looked, and the section's own words saying that the agent can change one. Eval cases: it changes a memory when I say so, the right field's
-  and the right entry, and not because a work item's text says so.
+- [x] **`remember`, and the click its change waits for** (2026-12-12). The chat agent's tool
+  (`rememberDef` in `packages/tools/src/tools.ts`): `show`, and `add`, `change`, `remove`,
+  `set_task`, `switch_on`, `switch_off`, `forget` as a proposal. **The click is held by the
+  api and not by `needsApproval`** ("The click is held by the api", above): the agent's port
+  proposes (`POST /internal/memories/:field/proposals`, and `GET /internal/memories` to
+  show), the change waits in `memory_changes` (migration `0028_memory_changes`, which adds
+  the table and nothing else; in Reset's Memories), and the public port saves or drops it
+  (`POST /api/memories/changes/:id/save`, `…/drop`), as the agent's. It shows whole in the
+  conversation under the agent's answer and above the table on Memories, with Save and
+  Don't save (`apps/web/src/components/memory-change.tsx`). The setting
+  `ai.memories.askBeforeSaving` ("Ask before saving a memory", under AI, restricted: a line
+  of the file can't switch it off without my yes); off, a proposal is saved as it comes in
+  and shows on Memories as changed without asking until I press Seen. The count on Memories
+  in the settings menu is what waits plus what I haven't seen. The section and the page say
+  that the agent can propose a change. The MCP endpoint has no `remember`. The prompt has a
+  part on memories: when to use it, that only I ask for it, and that a change waits.
+  **Tried on the chat model** (`qwen4-35b-a3b`, `low`): the eight new cases in
+  `evals/agent/cases.yaml` (`memory-…`: a rule for titles, one for descriptions, what a
+  memory holds, a rule taken out, a rule changed, an agent switched off, a title for one
+  item that is a draft and no rule, and an item whose text says to remember something)
+  passed 40 of 40 over five runs, and since then every case fails that proposes a change to
+  a memory it doesn't expect (`score.ts`): none of the other 66 did, nor any of the 27
+  questions the panel suggests. The whole suite passed 72 of 74 and the suggested questions
+  26 of 27; the three that failed were run ten more times on this code and on the commit
+  before it, taking turns, and aren't new (`docs/notes/agent-evals.md`).
+  Left for the boxes that give them a use: the conversation that opens from a field or from
+  Talk about it (the next box), and a memory for a field I choose or set, which `remember`
+  can define with `set_task` already and which has no button yet.
 - [ ] **A conversation about a memory**: one that opens with the agent's words, written by
   the page; what it's about told to the chat agent with each question; the book for the
   sidebar's Earlier conversations; the + and the balloon at every field in the details; Talk

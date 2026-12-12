@@ -173,7 +173,7 @@ describe("a restricted setting changed outside the app", () => {
         kind: "held",
         id: "door.address",
         message:
-          "door.address was changed outside sluis, and it decides where a token is sent or what a change of yours writes. It isn't used until you say so in Settings; until then it counts as not set.",
+          "door.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then it counts as not set.",
       },
       { kind: "held", id: "door.lock", message: expect.stringMatching(/It isn't used until you say so in Settings; until then the default counts\.$/) },
     ]);

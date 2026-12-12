@@ -233,8 +233,9 @@ needs a restart: the background jobs use the connection from their next run.
 
 You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
 beside it names every setting for the editor. One thing differs from changing it in the app: a line that decides where
-a token is sent or what a change of yours writes (a tool's address, its projects, which secret is a token, the
-mapping, a model's address) isn't used until you say yes to it in Settings, which lists such lines at the top with
+a token is sent, what a change of yours writes, or what the agent may save without asking (a tool's address, its
+projects, which secret is a token, the mapping, a model's address, whether the agent asks before it saves a field's
+memory) isn't used until you say yes to it in Settings, which lists such lines at the top with
 **Use it** and **Put it back**. A mistake in the file is said there too, with its line.
 
 The Azure DevOps organization can't be changed while work items of another organization are stored, because

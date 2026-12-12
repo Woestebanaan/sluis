@@ -135,10 +135,6 @@ export const fieldAgentSchema = z.object({
 });
 export type FieldAgent = z.infer<typeof fieldAgentSchema>;
 
-/** GET /api/memories. `agentsOn`: whether fields have their agents at all (Settings, under AI: "Field agents"). */
-export const fieldAgentsResponseSchema = z.object({ agentsOn: z.boolean(), fields: z.array(fieldAgentSchema) });
-export type FieldAgentsResponse = z.infer<typeof fieldAgentsResponseSchema>;
-
 /** A field's agent as a press of its button reads it (GET /internal/memories/:field): with that same switch. */
 export const fieldAgentPressSchema = fieldAgentSchema.extend({ agentsOn: z.boolean() });
 export type FieldAgentPress = z.infer<typeof fieldAgentPressSchema>;

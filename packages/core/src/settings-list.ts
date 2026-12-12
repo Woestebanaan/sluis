@@ -47,8 +47,9 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
   schema: Schema;
   follows?: SettingEffect;
   /**
-   * It decides where a token is sent or what an Apply writes. A change to it that wasn't made
-   * in the app's own window isn't to be used until I've said so there (hard rule 1).
+   * It decides where a token is sent, what an Apply writes, or whether something of the agent's
+   * waits for my click. A change to it that wasn't made in the app's own window isn't to be used
+   * until I've said so there (hard rule 1).
    */
   restricted?: true;
   /**
@@ -376,6 +377,14 @@ export const SETTINGS = {
     description:
       "Whether a field of a work item can have an agent: the button that writes its title or improves its description, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
     schema: z.boolean().default(true),
+  }),
+  "ai.memories.askBeforeSaving": setting({
+    section: "ai",
+    title: "Ask before saving a memory",
+    description:
+      "Whether a change the chat agent proposes to a field's memory waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says what it changed. A memory is said to the model at every later press of that field's button.",
+    schema: z.boolean().default(true),
+    restricted: true,
   }),
   "duplicates.enabled": setting({
     section: "ai",

@@ -11,17 +11,19 @@
  * The agent runs as in the app: its system prompt, tools and model options, with the
  * api's internal port in this process on an in-memory database. show_view runs here
  * instead of in a browser, and records the view with the items its filters find (`found`),
- * so a case can say which items a view should show however its filters are written. Nothing
+ * so a case can say which items a view should show however its filters are written. A case
+ * starts with the memories it gives and no other, and what `remember` proposed is kept as
+ * the api keeps it: waiting, since nobody clicks Save here. Nothing
  * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
  * database.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, QueryTextError, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened } from "@planner/core";
-import { agentNames, countView, listDrafts, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { AGENT_TOKEN_HEADER, QueryTextError, fieldNameSchema, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, serverTools, showViewDef } from "@planner/tools";
+import { createInternalApi, rememberTool, serverTools, showViewDef } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -90,6 +92,11 @@ const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eva
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
+  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes"));
+  for (const [field, texts] of Object.entries(given?.memories ?? {})) {
+    const kept = await saveFieldMemory(db, fieldNameSchema.parse(field), { entries: texts.map((text) => ({ text })) }, "me", clock.now());
+    if ("problem" in kept) throw new Error(`Case ${id}: its given memory for ${field} can't be kept. ${kept.problem}`);
+  }
   // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
   ids = 0;
   if (given?.drafts.length) {
@@ -124,7 +131,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       messages: [{ role: "user", content: question }],
       threadId: turn.threadId,
       systemPrompts: [prompt],
-      tools: [...serverTools(api, turn), showView],
+      // In the order the chat has them (agentTools).
+      tools: [...serverTools(api, turn), showView, rememberTool(api, turn)],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(effort),
       middleware: [
@@ -144,7 +152,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     error = thrown instanceof Error ? thrown.message : String(thrown);
   }
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
-  return { tools, calls, views, drafts, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
+  return { tools, calls, views, drafts, memoryChanges, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}.\n`);
@@ -167,5 +176,6 @@ console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Mat
 console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
 const made = results.flatMap((r) => r.outcome.calls ?? []);
 console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}.`);
+console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
 await close();

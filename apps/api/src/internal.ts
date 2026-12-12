@@ -7,9 +7,12 @@
  * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
  * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
  * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
- * api decides from that turn's drafts (milestone 16). It reads a field's memory, for that field's
- * button, and has no route that changes one (M30). The security test in internal.test.ts
- * lists the route table to keep it that way. Nothing here imports the apply path or a writer.
+ * api decides from that turn's drafts (milestone 16). It reads the fields' memories, for a field's
+ * button and for `remember`, and proposes a change to one, which waits for my click on the public
+ * port as a draft waits for Apply: no route here saves, drops or removes one (M30). Only while I've
+ * switched "Ask before saving a memory" off in the app's own window is a proposal saved as it
+ * comes in, as the agent's. The security test in internal.test.ts lists the route table to keep
+ * it that way. Nothing here imports the apply path or a writer.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -23,6 +26,7 @@ import {
   draftEditSchema,
   fieldNameSchema,
   isTempId,
+  memoryProposalRequestSchema,
   queryOfAgent,
   QueryTextError,
   targetItemId,
@@ -44,7 +48,10 @@ import {
   agentTraverse,
   draftEntries,
   editDraftWith,
+  listFieldAgents,
+  listMemoryChangesToSee,
   notifyEvent,
+  proposeMemoryChange,
   readAgentModel,
   readFieldAgent,
   readTags,
@@ -123,13 +130,41 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
   app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
 
-  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
-  // and whether fields have their agents at all (the setting "Field agents").
-  // Read only: a memory is changed on the public port, by me.
-  app.get("/internal/memories/:field", async (c) => {
+  const memoryFieldOf = (c: Context) => {
     const field = fieldNameSchema.safeParse(c.req.param("field"));
-    if (!field.success) return c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404);
-    return c.json({ ...(await readFieldAgent(db, field.data)), agentsOn: values()["ai.memories.enabled"] });
+    if (field.success) return { field: field.data };
+    return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404) };
+  };
+
+  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+  // and whether fields have their agents at all (the setting "Field agents"). Read only.
+  app.get("/internal/memories/:field", async (c) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named) return named.response;
+    return c.json({ ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] });
+  });
+
+  // Every field with its agent, and the agent's changes that want looking at, for `remember`
+  // to show. Read only.
+  app.get("/internal/memories", async (c) => c.json({ agentsOn: values()["ai.memories.enabled"], fields: await listFieldAgents(db), fromAgent: await listMemoryChangesToSee(db) }));
+
+  // A change the chat agent proposes to a field's memory. It's kept as it's shown and waits for
+  // my click on the public port; what can't be kept comes back as the problem in words, for the
+  // model to fix, and nothing is kept of it. Saved here only while I've switched asking off.
+  app.post("/internal/memories/:field/proposals", async (c) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named) return named.response;
+    const body = await jsonBody(c, memoryProposalRequestSchema, "change to a memory");
+    if ("response" in body) return body.response;
+    const proposed = await proposeMemoryChange(db, named.field, body.value, values()["ai.memories.askBeforeSaving"], clock.now());
+    if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
+    try {
+      await notifyEvent(db, { type: "memories.changed" });
+    } catch (error) {
+      log(`Couldn't announce the agent's change to a memory: ${safeErrorText(error)}`);
+    }
+    const { id, field, label, words, status } = proposed.change;
+    return c.json({ id, field, label, words, waits: status === "waiting" });
   });
 
   /**

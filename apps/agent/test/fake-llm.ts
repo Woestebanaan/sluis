@@ -74,8 +74,9 @@ const itemIdIn = (text: string): string | undefined => {
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
  * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
- * what's on screen, "List my items" answers with item ids and a link into the app, anything
- * else answers in words. After a tool
+ * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
+ * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
+ * title" proposes taking it out, anything else answers in words. After a tool
  * result, it says what happened in one sentence.
  */
 export const defaultScript: FakeScript = (messages) => {
@@ -101,6 +102,10 @@ export const defaultScript: FakeScript = (messages) => {
     if (last.name === "show_view") return { text: typeof result.items === "number" ? `I opened it for you: ${result.items} items.` : "I opened it for you." };
     if (last.name === "edit_draft") return { text: result.error ? `That didn't work: ${result.error}` : "I changed the draft. Review and apply it in the item's details." };
     if (last.name === "search_work_items") return { text: `I found ${result.rows?.length ?? 0} items.` };
+    if (last.name === "remember") {
+      const proposed = last.result as { error?: string; waits?: boolean };
+      return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
+    }
     return { text: result.error ?? "Done looking." };
   }
 
@@ -117,6 +122,11 @@ export const defaultScript: FakeScript = (messages) => {
   if (parentOf) {
     return { reasoning: "The new item's parent lives in its draft.", toolCalls: [{ name: "edit_draft", arguments: { draftId: parentOf[2], fields: { parentId: parentOf[1] }, remove: [], type: "", reason: "" } }] };
   }
+  // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
+  const keep = /^remember for (\w+): (.+)$/i.exec(question);
+  if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };
+  const forget = /^forget number (\d+) of (\w+)\.?$/i.exec(question);
+  if (forget) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: forget[2], text: "", entry: Number(forget[1]), reason: "Asked for in the chat." } }] };
   if (/^what am i looking at\b/i.test(question)) {
     const note = lastScreenNote(messages);
     return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };

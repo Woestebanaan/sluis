@@ -544,7 +544,7 @@ test.describe("settings.jsonc and the page", () => {
 
     // Listed, with what's in use and what the file says, and why sluis asks.
     await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
-    await expect(waiting(page)).toContainText("This setting decides where a token is sent or what a change of yours writes, so sluis asks before it uses what the file says now.");
+    await expect(waiting(page)).toContainText("This setting decides where a token is sent, what a change of yours writes, or what the agent may save without asking, so sluis asks before it uses what the file says now.");
     const address = waitingFor(page, "Jira's address");
     await expect(address).toContainText("In use nowhttps://example.atlassian.net");
     await expect(address).toContainText("The file sayshttps://other.atlassian.net");
@@ -574,7 +574,7 @@ test.describe("settings.jsonc and the page", () => {
     await openListening(page, "/settings?section=mapping");
     await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.embeddings.address": "http://localhost:8081/v1" });
     await expect(waiting(page).getByRole("list", { name: "Settings that wait for your yes" }).getByRole("listitem")).toHaveCount(3);
-    await expect(waiting(page)).toContainText("These settings decide where a token is sent or what a change of yours writes");
+    await expect(waiting(page)).toContainText("These settings decide where a token is sent, what a change of yours writes, or what the agent may save without asking");
     // The notice is above every section, and the row itself says it waits.
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
     await expect(row(page, "mapping.jira.rankField")).toContainText("settings.jsonc says customfield_1 here, which isn't used until you say so, above.");

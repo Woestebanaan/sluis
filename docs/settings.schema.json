@@ -458,6 +458,12 @@
       "default": true,
       "type": "boolean"
     },
+    "ai.memories.askBeforeSaving": {
+      "title": "Ask before saving a memory",
+      "description": "Whether a change the chat agent proposes to a field's memory waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says what it changed. A memory is said to the model at every later press of that field's button.",
+      "default": true,
+      "type": "boolean"
+    },
     "duplicates.enabled": {
       "title": "Duplicate detection",
       "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",

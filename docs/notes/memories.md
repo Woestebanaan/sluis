@@ -220,3 +220,42 @@ In all, titles 126 of 129 and descriptions 42 of 42.
 Small numbers: three to five texts a case at temperature 1 show that a memory is followed, not
 how often to the percent. The cases are few and mine; a memory I write later may still lose to
 the task, and the eval is there to try it (`--only <id>`, with the case added to the file).
+
+## `remember`: where the click is held (built 2026-12-12)
+
+The plan named TanStack AI's `needsApproval` for the click a change of the agent's waits for.
+Built, the click is held by the api instead, the way Apply is for a draft. What was weighed:
+
+- **With `needsApproval`** the tool call is held in the agent's process (its state is
+  `approval-requested`), the panel shows it, and my yes goes back to the agent with a later
+  request, by the call's id, which then runs the tool (`executeToolCalls` in `@tanstack/ai`
+  1.13.1 takes the approvals and runs what was approved). The tool would save through the agent's port, so that port needs a route
+  that saves a memory, and whatever holds the agent's token can call it without me. The yes
+  also lives in one conversation of one window: it's gone when the panel is cleared or sluis
+  restarts, and Settings › Memories couldn't show what waits.
+- **Held by the api**, the agent's port has one route for this, which proposes
+  (`POST /internal/memories/:field/proposals`), and the public port, which answers only the
+  app's own window, has the ones that decide (`POST /api/memories/changes/:id/save`,
+  `…/drop`). A proposal is a row of `memory_changes` with the change as it was shown. So the
+  same change can be decided in its conversation or on the Memories page, in any window and
+  after a restart, and the menu's mark is a count of rows.
+
+What follows from keeping the change as shown:
+
+- **A rule is named by its id and the words it had**, not by its number: the model says
+  "number 2" from what `remember` showed it, the api turns that into the entry's id at once, and
+  at my click the entry must still be there with those words. If I changed or removed it
+  meanwhile, Save answers "What Title's agent keeps in mind changed since this was proposed, so
+  it no longer fits. Ask the agent again." and nothing else is touched in its place.
+- **It's tried when it's proposed**, on the memory as it is then, with the memory's own rules
+  (nothing twice, no token, the sizes): what can't be kept goes back to the model in words and
+  no row is kept. It's tried again at my click.
+- **Asked twice, it waits once**, and at most 20 wait at a time: a model that repeats a call,
+  or an item's text that got it to propose over and over, fills nothing.
+- **With asking off** (`ai.memories.askBeforeSaving`, a restricted setting, so a line in
+  `settings.jsonc` written by anything but the app's window can't switch it off) the same route
+  saves as it comes in, as the agent's, and the row is kept as saved and not seen. Those show
+  above the table on Memories until I press Seen.
+
+The MCP endpoint has no `remember` (the plan): `serverTools`, which it offers, is the tools
+about work items, and `rememberTool` is added only for the chat.

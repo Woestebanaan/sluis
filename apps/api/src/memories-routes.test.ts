@@ -1,5 +1,5 @@
-import { DEFAULT_SETTINGS, FIELD_AGENTS, FIELD_NAMES, fieldAgentSchema, fieldAgentsResponseSchema, type PlannerEvent } from "@planner/core";
-import type { Db } from "@planner/db";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, FIELD_NAMES, fieldAgentSchema, fieldAgentsResponseSchema, memoryChangeSavedSchema, memoryChangeSchema, type FieldName, type MemoryProposalRequest, type PlannerEvent } from "@planner/core";
+import { proposeMemoryChange, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -125,5 +125,89 @@ describe("the fields' memories on the public port", () => {
     registerMemoryRoutes(quiet, { db, announce: async () => Promise.reject(new Error("no listeners")) });
     const response = await quiet.request("/api/memories/title", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false }) });
     expect(response.status).toBe(200);
+  });
+});
+
+describe("a change the chat agent proposed, and my click (remember)", () => {
+  const NOW = new Date("2026-12-12T09:00:00Z");
+  /** As the agent's port keeps one: waiting, or saved at once while asking is off. */
+  const proposed = async (field: FieldName, request: MemoryProposalRequest, ask = true) => {
+    const result = await proposeMemoryChange(db, field, request, ask, NOW);
+    if ("problem" in result) throw new Error(result.problem);
+    return result.change;
+  };
+  const list = async () => fieldAgentsResponseSchema.parse(await (await send("GET", "/api/memories")).json());
+
+  it("shows with the memories while it waits, and by itself for its conversation", async () => {
+    expect((await list()).fromAgent).toEqual([]);
+    const change = await proposed("title", { action: "add", text: "Titles are in Dutch.", reason: "You said so." });
+    expect((await list()).fromAgent).toEqual([change]);
+    expect(memoryChangeSchema.parse(await (await send("GET", `/api/memories/changes/${change.id}`)).json())).toEqual(change);
+
+    const none = await send("GET", "/api/memories/changes/mch_none");
+    expect([none.status, await none.json()]).toEqual([404, { error: "That change to a memory isn't kept anymore. Ask the agent again if you still want it." }]);
+  });
+
+  it("is saved at my click, as the agent's, and a second click changes nothing", async () => {
+    const change = await proposed("title", { action: "add", text: "Titles are in Dutch." });
+    const response = await send("POST", `/api/memories/changes/${change.id}/save`);
+    expect(response.status).toBe(200);
+    const saved = memoryChangeSavedSchema.parse(await response.json());
+    expect(saved.change).toMatchObject({ id: change.id, status: "saved", seen: true });
+    expect(saved.agent.memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], changedBy: "agent" });
+    expect((await list()).fromAgent).toEqual([]);
+
+    expect((await send("POST", `/api/memories/changes/${change.id}/save`)).status).toBe(200);
+    expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.entries).toHaveLength(1);
+    expect((await send("POST", "/api/memories/changes/mch_none/save")).status).toBe(404);
+  });
+
+  it("is dropped at my click, and can't be saved after that", async () => {
+    const change = await proposed("title", { action: "switch_off" });
+    const dropped = await send("POST", `/api/memories/changes/${change.id}/drop`);
+    expect(memoryChangeSchema.parse(await dropped.json())).toMatchObject({ status: "dropped", seen: true });
+    expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.on).toBe(true);
+
+    const late = await send("POST", `/api/memories/changes/${change.id}/save`);
+    expect([late.status, await late.json()]).toEqual([409, { error: "You chose not to save this change. Ask the agent again if you want it after all." }]);
+    expect((await send("POST", "/api/memories/changes/mch_none/drop")).status).toBe(404);
+  });
+
+  it("says why when the memory moved since it was proposed, and keeps it waiting", async () => {
+    const before = await agentOf(await send("PATCH", "/api/memories/title", { entries: [{ text: "Titles are in Dutch." }] }));
+    const change = await proposed("title", { action: "remove", entry: 1 });
+    const [entry] = before.memory!.entries;
+    await send("PATCH", "/api/memories/title", { entries: [{ id: entry!.id, text: "Titles are in Dutch, always." }] });
+
+    const response = await send("POST", `/api/memories/changes/${change.id}/save`);
+    expect([response.status, await response.json()]).toEqual([409, { error: "What Title's agent keeps in mind changed since this was proposed, so it no longer fits. Ask the agent again." }]);
+    expect((await list()).fromAgent).toMatchObject([{ id: change.id, status: "waiting" }]);
+    expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.entries.map((one) => one.text)).toEqual(["Titles are in Dutch, always."]);
+  });
+
+  it("wants looking at when it was saved without asking, until I say I saw it", async () => {
+    const saved = await proposed("title", { action: "add", text: "Titles are in Dutch." }, false);
+    const waiting = await proposed("description", { action: "switch_off" });
+    expect((await list()).fromAgent.map((one) => [one.id, one.status])).toEqual(expect.arrayContaining([[saved.id, "saved"], [waiting.id, "waiting"]]));
+
+    expect(await (await send("POST", "/api/memories/changes/seen")).json()).toEqual({ seen: 1 });
+    // What waits still does.
+    expect((await list()).fromAgent.map((one) => one.id)).toEqual([waiting.id]);
+    expect(await (await send("POST", "/api/memories/changes/seen")).json()).toEqual({ seen: 0 });
+  });
+
+  it("tells open pages about a click that changed something", async () => {
+    const events: PlannerEvent[] = [];
+    const told = new Hono();
+    registerMemoryRoutes(told, { db, announce: async (event) => void events.push(event), now: () => NOW });
+    const post = (path: string) => told.request(path, { method: "POST" });
+    const first = await proposed("title", { action: "add", text: "Titles are in Dutch." });
+    const second = await proposed("title", { action: "switch_off" });
+
+    await post(`/api/memories/changes/${first.id}/save`);
+    await post(`/api/memories/changes/${second.id}/drop`);
+    await post("/api/memories/changes/mch_none/save");
+    await post("/api/memories/changes/seen");
+    expect(events).toEqual([{ type: "memories.changed" }, { type: "memories.changed" }]);
   });
 });
