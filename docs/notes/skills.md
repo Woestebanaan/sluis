@@ -297,8 +297,8 @@ The page already has a place for each part:
 
 | What | Where on the page | How, in M28's terms |
 |---|---|---|
-| The skills themselves | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/`. A table as Secrets has: name, description, what it holds besides `SKILL.md` (scripts, which never run), whether it passes the format's check, who changed it last (me or the agent) and when, with Open, Show folder and Remove. `SETTINGS_SECTIONS` gets `"skills"`; `LIST_SECTIONS` doesn't |
-| Whether the agent uses skills, and which are off | Rows under **AI**, a part "Skills" beside "Chat model" and "Duplicate detection" | `ai.skills.enabled` (a switch) and `ai.skills.off` (a list of names): `controlOf` gives both their control. A skill is switched off in the table, which writes the list, the way a setting names a secret |
+| The skills themselves | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/`. A table as Secrets has: name, description, what it holds besides `SKILL.md` (scripts, which never run), whether it passes the format's check, who changed it last (me or the agent) and when, whether it's on with a way to its switch, and Open, Show folder and Remove. `SETTINGS_SECTIONS` gets `"skills"`; `LIST_SECTIONS` doesn't |
+| A skill on or off | A row under **AI**, a part "Skills" beside "Chat model" and "Duplicate detection" | `ai.skills.on`, `restricted`: the names that are on, with a control of its own that lists the skills found in the folder with a switch each, as `JiraBoardsControl` lists a tool's boards for `mapping.jira.boards`. Decided 2026-12-12 ("skills should be toggled on and off from within the settings (when the skill is loaded)"); before that this note had a list of the ones that are off, written from the Skills table. And `ai.skills.enabled`, a switch for skills at all |
 | The working folder | A row under **AI**, a part "Files" | `ai.files.folder`, a text, `restricted`. A text field by itself; a control of its own (`OWN_CONTROLS` in `setting.tsx`) adds Choose |
 | The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`, the nearest one above a file counting. An object is one setting where it's one thing, as the kinds and the boards are. The control is the tree; the file keeps what I set, readable and comparable |
 | A write asks first | A row in the same part | `ai.files.askBeforeWriting`, a switch, on by default, `restricted` |
@@ -306,6 +306,10 @@ The page already has a place for each part:
 
 What M28 already gives it:
 
+- **The agent can write a skill and can't switch one on.** The switch is a line of
+  `settings.jsonc`, which only the app's window writes and the agent never sees
+  (`agent-no-settings-file`). So a new skill, whoever put it in the folder, is off until I
+  switch it on.
 - **`restricted` is the lock the access needs.** A restricted line counts only as I said yes to
   it in the app's window, and my yes is kept in the database, not in the folder
   (`settings-confirmed`). So a line that widens what the agent may reach, written by an editor,

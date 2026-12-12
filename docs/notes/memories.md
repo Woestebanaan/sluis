@@ -44,14 +44,15 @@ writes a skill for a way of working it found, freely unless `skills.write_approv
 
 | Hermes Agent | sluis (M30) |
 |---|---|
-| Two memories for everything | A memory a task: `memory.description` and `memory.title` for the two writing buttons, `memory.duplicates` for the judge, `memory.chat` and `memory.me` for the panel |
+| Two memories for everything | A memory a task: `description` and `title` for the two writing buttons, `duplicates` for the judge, `chat` and `me` for the panel |
 | Small and of a fixed size, always in the prompt | The same: 500 to 2,000 characters each |
 | Frozen for a session | Read each time its task runs; a button is one call, and a change in the panel costs the cached start once |
-| One tool: add, patch, remove | `remember`, a tool of the page: it proposes an entry or a change, and the window saves it at my click |
+| One tool: add, patch, remove | `remember`: show, add, change, remove, with the memory's name as its target |
+| The agent keeps its memory up itself | The same: it adds and changes entries and tidies a full memory |
 | A full memory refuses, nothing is dropped | The same |
-| Saves by itself; asking first is off | Nothing is saved without my click; a work item's text is other people's |
-| Entries scanned for patterns | An entry's size, no characters that don't show, nothing that reads like a token. The click is what's relied on |
-| Files in the home folder | Settings: lines of `settings.jsonc` (below) |
+| Saves by itself; asking first is a setting that's off | Asking first is a setting that's on; a work item's text is other people's |
+| Entries scanned for patterns | An entry's size, no characters that don't show, nothing that reads like a token. The click is what's relied on while asking is on |
+| Files in the home folder | Files in `memories/` in the data folder, which asks for a few words in hard rule 8 |
 | Session search, scheduled jobs, outside services | Not in M30 |
 
 Why a memory a task: the two writing buttons are each one model call without tools
@@ -61,37 +62,42 @@ mostly about something else.
 
 ## On the Settings page (studied 2026-12-12)
 
-Asked after the milestone was first written: how memories fit the Settings page. The first
-plan had them as files in `memories/` in the data folder, with a store, routes, a row in the
-database for who wrote what, and a few words more in hard rule 8. The page's own parts make
-all of that unnecessary: **a memory is a setting**.
+Asked after the milestone was first written: how memories fit the Settings page. Two answers
+were written that day.
 
-What was checked in the code:
+**The first: a memory as a setting**, a line of `settings.jsonc` with a row on the page. The
+page's own parts would carry all of it: a list is written over lines of its own
+(`packages/settings/src/file.ts`); the jobs and the agent are handed the settings to read; a
+page other than Settings already reads and changes a setting (`useSetting`,
+`useChangeSettings`); a row has a control of its own, an address and the gear; and
+`restricted` holds a line changed outside the window. The agent would only propose, and the
+window would save. No hard rule would change.
 
-- **A list is written over lines of its own** (`written` in `packages/settings/src/file.ts`),
-  so a memory of five sentences is five readable lines under its id, with my comments kept.
-- **The jobs are handed the settings to read** (`WorkerSettings extends SettingsReader`,
-  `apps/worker/src/live.ts`), and the judge's effort is already one (`duplicates.judgeEffort`).
-  So the judge gets `memory.duplicates` the way it gets its effort.
-- **The agent asks the internal port before each answer and each button's call**
-  (`deps.model()` in `apps/agent/src/app.ts`, twice; `readAgentModel` in
-  `packages/db/src/settings.ts`). The memories can ride on that answer. The agent still never
-  sees the file (`agent-no-settings-file`).
-- **A page other than Settings reads and changes a setting already**: `useSetting` and
-  `useChangeSettings` in `apps/web/src/lib/queries`, as the Planning view does for
-  `planning.days` (`lib/plan-settings.ts`). A button's own "what it remembers" needs no route.
-- **A row can have a control of its own** (`OWN_CONTROLS` in `components/setting.tsx`, sixteen
-  today). The control that follows from a list of texts joins them with commas (`controlOf`
-  in `lib/setting-rows.ts`), which doesn't do for sentences.
-- **A row has an address** (`?section=…&setting=<id>`), so a button can lead to its memory.
-- **`restricted`** holds a line changed outside the window until I say yes on the page, with
-  my yes kept in the database. That's the guard a memory needs, and it's built.
-- **A reset** goes by section (`RESET_SECTIONS` in `packages/core/src/settings-values.ts`): a
-  section of their own keeps the memories out of a reset of AI.
+**Decided against it the same day**: "memories should be separated from the settings because
+the settings should be off limits for the agent. But the memories could be improved by the
+agent itself". A setting only the window writes can't be improved by the agent itself, and a
+memory the agent improves doesn't belong in the file it must never touch.
 
-What it costs: my memories are in the same file as the connections, so showing someone the
-file shows them; and a memory typed in an editor waits for one click on the page.
+**The second, which M30 has: apart from the settings, as Secrets and Skills are.** What the
+page gives for that:
 
-The agent's `remember` becomes a tool of the page, as `show_view` is. It proposes, the panel
-shows, and Save is the window's own `PATCH /api/settings`. The agent's process writes nothing,
-so no hard rule changes.
+- **A section under the menu's line** is where what isn't a setting goes
+  (`SETTINGS_SECTIONS` without `LIST_SECTIONS`, `apps/web/src/lib/settings-sections.ts`), each
+  showing on its own. Memories is the third, after Secrets and Skills.
+- **Its data comes from routes of its own**, as Secrets' does: `apps/api/src/secrets-routes.ts`
+  on the public port, `useSecrets` in the page. The buttons' own lists use the same routes.
+- **A mark in the menu** for what wants looking at, as `secretsToMind` gives Secrets
+  (`lib/secret-rows.ts`): here, what the agent saved since I looked.
+- **The three switches are settings**, rows under AI made from the list: `ai.memories.enabled`,
+  `ai.memories.off`, and `ai.memories.askBeforeSaving`, which is `restricted`, so a line that
+  lets the agent save by itself, written outside the window, waits for my yes.
+- **Open** for a memory's file goes the way Open settings.jsonc does
+  (`apps/desktop/src/open-file.ts`), by a name from the list, never a path from the request.
+- **Who reads a memory**: the agent asks the internal port before each answer and each
+  button's call (`deps.model()` in `apps/agent/src/app.ts`), and a memory's text can come with
+  that; the jobs are handed what they read (`WorkerSettings`, `apps/worker/src/live.ts`), and
+  the judge's memory is handed the same way. Neither gets the store that writes.
+
+What it costs against the first: a store, routes and a folder of its own, a row in the
+database for who wrote what, and the words in rule 8; and a memory changed outside sluis
+isn't held the way a restricted setting is, only marked.

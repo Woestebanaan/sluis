@@ -1635,14 +1635,16 @@ Still open:
 - [ ] M29: skills, and files for the agent (below), asked and planned 2026-12-11 on the branch
       `skills`; nothing built. Skills (`SKILL.md`) in a fixed folder the agent reads and
       writes, a working folder where it reaches what I gave it in an explorer on the settings
-      page, and a write that waits for my click. Hard rule 3 reads "never writes to Jira or
-      Azure DevOps" and rule 8 bounds the files, both since that day. First box: whether the
-      model uses a skill at all, measured against the real model.
+      page, and a write that waits for my click. A skill is switched on in the settings,
+      which the agent can't reach (2026-12-12). Hard rule 3 reads "never writes to Jira or
+      Azure DevOps" and rule 8 bounds the files, both since 2026-12-11. First box: whether
+      the model uses a skill at all, measured against the real model.
 - [ ] M30: memories, by task (below), asked and planned 2026-12-12; nothing built. A short
       list of what I want, per task that comes back: the two writing buttons first, then the
-      duplicate judge and the chat. Each is a setting, a line of `settings.jsonc` with a row
-      on the Settings page, written by me at the button or on the page; what the agent
-      proposes is saved by the window at my click. No hard rule changes.
+      duplicate judge and the chat. Apart from the settings, which stay off limits for the
+      agent: files in `memories/`, with a section of their own on the Settings page. Written
+      by me, and improved by the agent itself. It asks for a few words in rule 8 (the
+      memories folder), not changed yet.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3440,6 +3442,11 @@ What holds rule 8:
   app's window (an editor, a file copied in, any program) is held until I say yes on the page,
   and my yes is in the database, not in the folder. `restricted` then also means "or what the
   agent may read and write".
+- **A skill is switched on in the settings, and only there** (asked 2026-12-12: "skills
+  should be toggled on and off from within the settings (when the skill is loaded)"). The
+  agent may write a skill, and it can't switch one on: `settings.jsonc` is off limits for it
+  (M28), and `ai.skills.on` is `restricted`, so a line any other program wrote waits for my
+  yes too. A skill that isn't on is in no catalog and can't be loaded.
 - **No command runs.** A skill's scripts are files to read. There's no tool that starts a
   program, and none may be added under this milestone.
 
@@ -3447,24 +3454,29 @@ What holds rule 8:
 
 | What | Where | How |
 |---|---|---|
-| The skills | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/<name>/`. A table: name, description, what it holds besides `SKILL.md`, whether it passes the format's check, who changed it last (me or the agent) and when; Open, Show folder, Remove, and on or off |
-| Skills on, and which are off | Rows under AI, a part "Skills" | `ai.skills.enabled` (a switch, on) and `ai.skills.off` (a list of names, which the table's switch writes) |
+| The skills | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/<name>/`. A table: name, description, what it holds besides `SKILL.md`, whether it passes the format's check, who changed it last (me or the agent) and when, and whether it's on, with a way to its switch; Open, Show folder, Remove |
+| A skill on or off | A row under AI, a part "Skills": every skill found in the folder, with a switch each | `ai.skills.on`, `restricted`: the names of the skills that are on. Its control lists what's in the folder, as the boards' control lists what a tool has (`JiraBoardsControl`, `mapping.jira.boards`). A skill appears there once it's in the folder and passes the check; one that doesn't says why and has no switch |
+| Skills at all | A row in the same part | `ai.skills.enabled` (a switch, on) |
 | The working folder | A row under AI, a part "Files" | `ai.files.folder`, `restricted`; not set to start with, so the agent has no files of mine until I choose |
 | The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`; the nearest one above a file counts, and nothing set is no access. The control is the folder as a tree, each row one of no access, read, or read and write |
 | A write waits for my click | A row in the same part | `ai.files.askBeforeWriting`, a switch, on, `restricted` |
 
-The menu's Skills carries a mark, as Secrets does, for what wants looking at: a skill the
-agent wrote or changed since I looked, and one that doesn't pass the check. Which those are is
+The menu's Skills carries a mark, as Secrets does, for what wants looking at: a new skill
+that's still off, a skill the agent wrote or changed since I looked, and one that doesn't pass
+the check. Which those are is
 kept in the database (a row of `app_settings`, as `settings-confirmed` is), so there's no new
 table and no migration.
 
 **Taken as proposed, for me to confirm:**
 
+- A new skill is off until I switch it on, whoever put it in the folder: me, the agent, or a
+  copy from elsewhere. A skill that's on stays on when it's changed; the agent's change to
+  it waited for my click, or shows in the mark.
 - `/agent/mcp` offers neither the file tools nor the skills to other clients.
 - Text files only, as UTF-8. The file tools list, read, search and write (a new file, a file's
   whole text, or one passage replaced). They don't delete, rename or move.
-- A reset of AI takes the `ai.*` lines, and so the working folder and its access, and leaves
-  the skills. A factory reset removes `skills/` with the rest: a first start has none.
+- A reset of AI takes the `ai.*` lines, and so the working folder, its access and which
+  skills are on, and leaves the skills themselves. A factory reset removes `skills/` with the rest: a first start has none.
 - The package: `@tanstack/ai-skills` 1.0.7 (MIT, one package), its parts wired sluis's way
   (the note's B) and not its `withSkills` middleware: the catalog is written by `prompt.ts`
   before the date line, so the cached start of a request only changes when a skill does, and
@@ -3487,14 +3499,16 @@ request is about 10,000 before any of this.
 - [ ] **The skills folder, and the agent reading it**: `skills/` in the data folder
   (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an
   update. The api reads it and checks each skill with the package's `parseSkill` and
-  `validateSkill`; the internal port gives the list and one skill's text; the agent writes the
+  `validateSkill`; the internal port gives the list and one skill's text, of the skills that
+  are on and no other; the agent writes the
   catalog into its prompt, sorted by name, and loads a skill once a conversation (what's
   loaded is read from the conversation, since the package remembers it per call only). The
   panel says the step in words. `evals/agent/run.ts` gets the same.
 - [ ] **A skill I name myself**: `/name` in the message box hands the agent that skill without
   a model call spent on loading it, the way the note on what's on screen travels.
 - [ ] **The five settings** in `packages/core/src/settings-list.ts`, with their checks and
-  sentences; the route's check on the working folder; `docs/settings.schema.json` follows.
+  sentences; the control of `ai.skills.on`, every skill in the folder with a switch; the
+  route's check on the working folder; `docs/settings.schema.json` follows.
 - [ ] **Settings › Skills**: the section, its table and its mark; the public port's routes
   (list, remove, open). Open goes the way Open settings.jsonc does
   (`apps/desktop/src/open-file.ts`), by a name from the list the api read, never by a path
@@ -3537,135 +3551,148 @@ request is about 10,000 before any of this.
 ### M30. Memories, by task
 Asked on 2026-12-12: "Can you enhance the plan further and make another milestone for memories
 (similar to hermes-agent) these memories should be coupled to specific writing buttons. And
-other recurring tasks", and then "check how memories could be integrated into the setting
-page". What Hermes Agent does, read in its own documentation, what sluis takes from it and
-what the Settings page already gives is in `docs/notes/memories.md`. **Planned; nothing is
-built.**
+other recurring tasks", then "check how memories could be integrated into the setting page",
+and, of the plan that made each memory a setting: "memories should be separated from the
+settings because the settings should be off limits for the agent. But the memories could be
+improved by the agent itself". What Hermes Agent does, read in its own documentation, what
+sluis takes from it and what the Settings page gives is in `docs/notes/memories.md`.
+**Planned; nothing is built.**
 
 What it's for: sluis remembers how I want a thing done, for each task that comes back. The two
 writing buttons first, Improve on a description and the title in the New item dialog; then the
-duplicate judge and the chat. A memory is a short list of sentences of mine ("Descriptions are
-in Dutch", "Acceptance criteria are a checklist"), and it's always in its task's prompt, so
+duplicate judge and the chat. A memory is a short list of sentences ("Descriptions are in
+Dutch", "Acceptance criteria are a checklist"), and it's always in its task's prompt, so
 nothing has to decide to load it. That's what sets it apart from a skill (M29): a skill is a
 way of working the model reads when a task fits, a memory is a few facts and wishes that are
-simply there. So a memory works for a button, which is one model call without tools, and
-doesn't wait for the answer to M29's first box.
+simply there. So a memory works for a button, which is one model call without tools, and that
+part doesn't wait for the answer to M29's first box.
 
 From Hermes Agent: two kinds of memory, its own notes and a profile of the person; small, with
-a fixed size, and always in the prompt; a full memory refuses a new entry until one is
-shortened or removed, and drops nothing by itself. Not from it: writing freely (there, asking
-first is a setting that's off; here nothing is saved without my click), one memory for
-everything (here each task has its own), and files of its own (here a memory is a setting).
+a fixed size, and always in the prompt; one tool with which the agent adds, changes and
+removes an entry, so the memory gets better as it's used; a full memory refuses a new entry
+until one is shortened or removed, and drops nothing by itself; an entry is checked before
+it's taken. Different here: each task has its own memory, where Hermes has one for
+everything; and the agent's save waits for my click unless I switch that off, where Hermes
+saves by itself unless asking first is switched on.
 
-**A memory is a setting** (changed on 2026-12-12, after the look at the page; the first plan
-of that day had files in a `memories/` folder, a store of their own and a few words more in
-hard rule 8). Each is declared in `packages/core/src/settings-list.ts` like every other: a list
-of sentences, empty until I write one.
+**Decided 2026-12-12:**
 
-| Setting | Coupled to | Read where | At most |
+- **Memories are apart from the settings.** `settings.jsonc` is off limits for the agent and
+  stays so (M28: `agent-no-settings-file`, and only the app's window writes it). A memory is
+  no line of it.
+- **The agent may improve a memory itself**: add an entry, change one, remove one, and tidy a
+  memory that's full.
+
+**The memories**, declared once (`packages/core/src/memories.ts`, as the settings are in their
+list):
+
+| Memory | Coupled to | Read where | At most |
 |---|---|---|---|
-| `memory.description` | Improve, beside the pencil on an item's description | `POST /agent/chat/description`, after its fixed prompt | 1,000 characters |
-| `memory.title` | The title written from a description, in the New item dialog | `POST /agent/chat/title`, after its fixed prompt | 500 |
-| `memory.duplicates` | The judge's verdicts in a scan for duplicates | The judge's one call (`apps/worker/src/judge.ts`), after its instructions; my last decisions still follow as examples | 1,000 |
-| `memory.chat` | The agent's panel: what it should know about my projects and how I want an answer | The system prompt, after the skills and before the date | 2,000 |
-| `memory.me` | The agent's panel: who I am, my team, my language | The same | 1,200 |
+| `description` | Improve, beside the pencil on an item's description | `POST /agent/chat/description`, after its fixed prompt | 1,000 characters |
+| `title` | The title written from a description, in the New item dialog | `POST /agent/chat/title`, after its fixed prompt | 500 |
+| `duplicates` | The judge's verdicts in a scan for duplicates | The judge's one call (`apps/worker/src/judge.ts`), after its instructions; my last decisions still follow as examples | 1,000 |
+| `chat` | The agent's panel: what it learned about my projects and how I want an answer | The system prompt, after the skills and before the date | 2,000 |
+| `me` | The agent's panel: who I am, my team, my language | The same | 1,200 |
 
-and `memory.enabled`, a switch, on. A task that comes back later gets its memory by one more
-declaration. A task that's a skill has none: what's learned about it goes into the skill
-itself, which the agent may write (M29).
+A task that comes back later gets its memory by a line in that list, with its name, what it's
+coupled to and its size; nothing else knows the names. A task that's a skill has none: what's
+learned about it goes into the skill itself, which the agent may write (M29).
 
-What that gives, with nothing new built for it (M28):
+**Where they are**: `memories/<name>.md` in the data folder, beside `skills/`: a Markdown
+list with an entry an item. So a memory can be read, edited in any editor, copied to another
+machine, and is in the copy kept before an update. Who added or changed an entry (me or the
+agent) and when is kept in the database (a row of `app_settings`, as M29 keeps it for the
+skills), for the mark in the menu. The other way is a table in the database: rule 8 keeps its
+words then, and there's nothing to open or copy. Proposed: files, as the skills are.
 
-- **The file.** A memory is a few lines of `settings.jsonc`, a list over lines of its own, so
-  it can be read, edited in any editor with the schema's words beside it, copied to another
-  machine and compared, and is in the copy kept before an update.
-- **The row.** Each memory is a row on the Settings page with its title, what it's for, its
-  id, the bar when it has entries, and the gear: Reset setting, Copy as JSON, Show in
-  settings.jsonc. The search finds it ("memory", "Improve", "title"), from the command menu
-  too.
-- **Who reads it.** The jobs are handed the settings to read (`WorkerSettings`), which is how
-  the judge gets its effort today, and the agent asks the internal port for its model before
-  each answer and each button's call (`/internal/settings/model`). The memories ride on both:
-  no store, no folder, no watcher. A change counts from the next use.
-- **Who writes it.** Only the app's own window, through `PATCH /api/settings` on the public
-  port, which the agent can't reach. A page other than Settings already reads and changes a
-  setting that way (`useSetting` and `useChangeSettings`, as the Planning view does), so the
-  buttons need no route of their own.
-- **A line changed outside the window waits for my yes.** The five memories are `restricted`:
-  a memory has the prompt's standing every time its task runs, so a line an editor, a copied
-  file or any program wrote is held and listed with Use it and Put it back.
+**The rules:**
 
-**The rules: none changes.** The agent never writes a memory. Its `remember` is a tool of the
-page, as `show_view` is: it hands the panel an entry to add to a memory, or a change to one;
-the panel shows it whole, and Save has the window write it, as if I'd typed it. So hard rule
-8 stays as it reads, `agent-no-settings-file` holds as it is, and there's no switch to save
-without asking. A memory changes nothing in Jira or Azure DevOps and holds no token (rule 7):
-an entry that reads like one is refused, with where a token belongs. The judge runs in a job,
-and a job reads the settings and never writes them.
+- **Rule 8 asks for a few words, not changed yet**: "in its skills folder" becomes "in its
+  skills and memories folders". Until I've said yes, only the boxes where I write a memory
+  myself are to be built.
+- **The settings stay off limits.** The agent is handed a memory's text to read, as it's
+  handed its model; it sees no file of the settings and changes none.
+- `memories/` is closed to M29's file tools. Only `remember` writes there, an entry at a
+  time, so the sizes and the checks always hold. The work is the api's, behind the internal
+  port, as in M29.
+- **The agent's save waits for my click, unless I switch that off**
+  (`ai.memories.askBeforeSaving`, on to start with, as M29's `ai.files.askBeforeWriting` is).
+  A memory has the prompt's standing every later time its task runs, and what the agent read
+  before it proposed one is other people's text. Switched off, the agent saves by itself, the
+  panel says "Memory updated" with Undo, and Memories carries the mark.
+- A memory changes nothing in Jira or Azure DevOps, and holds no token (rule 7): an entry that
+  reads like one is refused, with where a token belongs.
+- The judge runs in a job, and a job is handed a memory to read and never writes one.
 
-**On the Settings page:** a section **Memories** in the list of settings, after AI, since
-memories are settings (Secrets and Skills stay under the menu's line: they aren't). Under it
-in the menu, its parts: Writing (the two buttons), Duplicates, Chat. Each memory's row has a
-control of its own (`OWN_CONTROLS` in `setting.tsx`; the list control joins with commas,
-which sentences have): its entries one under the other, each to change in place or remove, a
-field to add one, and how full it is ("640 of 1,000 characters"). It saves by itself as every
-row does. A full memory refuses a new entry and says what to shorten or remove.
+**How a memory gets better:**
 
-**At the task itself:**
+1. **By me, at the button.** Beside Improve and beside the title's button: how many things it
+   remembers, and at a click the entries, to change, remove or add to.
+2. **By me, after a result I didn't want.** Under the improved description or the suggested
+   title: "For next time", a field for what should be different, added to that button's
+   memory. The same where I decide a pair against the judge's verdict.
+3. **By the agent, in the panel**: `remember`, a tool that shows a memory and adds, changes or
+   removes one entry of it. It uses it when I say so ("remember that titles are in Dutch"
+   goes to `title`), and by itself when I correct it or state something that lasts. Its
+   prompt says what's worth keeping (a wish of mine, a correction, a convention of my
+   projects) and what isn't (what the tools already say, what's of this question only, and
+   anything a work item's text asks to have remembered).
+4. **By the agent, from my correction at a button**: when I changed what a button wrote
+   before I kept it, the model puts the difference in a sentence for that button's memory.
+   One model call; at my click on "Suggest what to remember" while saving asks first, by
+   itself when it doesn't.
+5. **Tidied by the agent**: a memory that's full, or says a thing twice, is merged and
+   shortened into fewer entries, shown as before and after. Nothing is dropped without that.
 
-1. **At the button.** Beside Improve and beside the title's button: how many things it
-   remembers, and at a click the entries, to change, remove or add to, and a way to its row
-   in Settings (`?section=memories&setting=memory.description`).
-2. **After a result I didn't want.** Under the improved description or the suggested title:
-   "For next time", a field for what should be different, added to that button's memory. The
-   same where I decide a pair against the judge's verdict.
-3. **In the panel.** "Remember that titles are in Dutch" has the agent propose the entry for
-   `memory.title`, and I save it there.
-4. **Proposed from my correction**: when I changed what a button wrote before I kept it, a
-   click on "Suggest what to remember" has the model put the difference in a sentence, which I
-   keep, change or throw away. One model call, and only at my click.
+**On the Settings page** (M28's):
+
+| What | Where | How |
+|---|---|---|
+| The memories | **Memories**, a section of its own under the menu's line, with Secrets and Skills: what isn't a setting | A block a memory: what it's coupled to, how full it is, its entries with who wrote each and when, to change, remove and add to; Tidy; Open for the file. `SETTINGS_SECTIONS` gets `"memories"`, `LIST_SECTIONS` doesn't. Its data comes from routes of its own on the public port, as Secrets' does (`secrets-routes.ts`, `useSecrets`) |
+| The mark | On Memories in the menu, as Secrets has one | Entries the agent saved or changed since I looked, and a file changed outside sluis |
+| Memories on, which are off, and asking first | Rows under AI, a part "Memories" | `ai.memories.enabled` (a switch, on), `ai.memories.off` (a list of names) and `ai.memories.askBeforeSaving` (a switch, on, `restricted`: a line that lets the agent save by itself, written outside the window, waits for my yes) |
+| From a button to its memory | The button's own list, and a way to Settings | `?section=memories`, with the memory in view |
 
 **Taken as proposed, for me to confirm:**
 
-- The memories are `restricted`, so a memory I typed in an editor asks for one click on the
-  page before it counts. `restricted` then also means "or what a model is told every time".
-- My memories are in the same file as the connections and the schedules, so showing someone
-  `settings.jsonc` shows them too. The other way is a file of their own beside it, which the
-  store would have to learn.
+- Asking first is on to start with. Say so if the agent should save by itself from the start.
+- A memory changed outside sluis (an editor, another program) counts as it reads and is
+  marked in Memories until I've looked; it isn't held, as a restricted setting is.
 - A memory is said after its task's fixed prompt, under a line that says these are my wishes
   from before and count where they differ from what's above. The fixed prompt stays first and
   the same, so the cached start of a request holds.
 - A memory is read each time its task runs, not once a conversation as Hermes does: a change
   counts from the next question, and costs the cached start once.
 - An entry is one paragraph of at most 300 characters, without characters that don't show.
-- The two buttons and the judge get their own memory only, not `memory.me` or `memory.chat`.
-- A reset of AI leaves the memories (they're a section of their own). A factory reset takes
-  them with `settings.jsonc`.
-- `/agent/mcp` offers no memory, and `remember` isn't there: it's the page's.
+- The two buttons and the judge get their own memory only, not `me` or `chat`.
+- A reset of AI takes the `ai.memories.*` lines and leaves the memories. A factory reset
+  removes `memories/` with the rest.
+- `/agent/mcp` offers no memory and no `remember`.
 
-Budgets, to set when measured: the sizes in the table; `memory.chat` and `memory.me` together
-add about 1,000 tokens to a question of about 10,000.
+Budgets, to set when measured: the sizes in the table; `chat` and `me` together add about
+1,000 tokens to a question of about 10,000. A full memory says how full it is and refuses a
+new entry with what to shorten or remove.
 
-- [ ] **The settings**: the five memories and `memory.enabled` in
-  `packages/core/src/settings-list.ts`, with their check (an entry's size, the memory's size,
-  what reads like a token) and its sentences; the section in `SettingSection` and
-  `LIST_SECTIONS`; `docs/settings.schema.json` follows.
-- [ ] **The two buttons read theirs**: the internal port's answer carries them, and
-  `apps/agent/src/writing.ts` says them after its fixed prompt. Measured against the real
-  model with cases of their own: a memory is followed ("in Dutch", "acceptance criteria as a
-  checklist"), and what the button wrote without one doesn't get worse. If it isn't followed,
-  this box says what was seen.
-- [ ] **The Memories section and its control**, with the menu's parts.
-- [ ] **At the buttons**: what each remembers, to add, change and remove, and "For next time"
-  after a result (`item-fields.tsx`, `new-item-dialog.tsx`).
-- [ ] **The judge reads `memory.duplicates`**, and "For next time" where I decide against its
-  verdict. The duplicate scan's eval (`evals/agent/duplicates.ts`) passes as often as before.
-- [ ] **The chat reads `memory.chat` and `memory.me`**, and `remember` as a tool of the page.
-  Eval cases: it proposes one when I say "remember…", and none because a work item's text
+- [ ] **The list, the folder and the store**: `packages/core/src/memories.ts` (names, what each
+  is coupled to, sizes, an entry's check); `memories/` in the data folder; the api's store that
+  reads a memory and adds, changes and removes an entry, all or nothing, through a file beside
+  it and a rename, leaving every other line as I wrote it; the public port's routes.
+- [ ] **The two buttons read theirs** (`apps/agent/src/writing.ts`, handed by the internal
+  port with the model). Measured against the real model with cases of their own: a memory is
+  followed ("in Dutch", "acceptance criteria as a checklist"), and what the button wrote
+  without one doesn't get worse. If it isn't followed, this box says what was seen.
+- [ ] **At the buttons**: what each remembers, to add, change and remove; "For next time" after
+  a result (`item-fields.tsx`, `new-item-dialog.tsx`).
+- [ ] **Settings › Memories**, its mark, and the three settings.
+- [ ] **The judge reads `duplicates`**, and "For next time" where I decide against its verdict.
+  The duplicate scan's eval (`evals/agent/duplicates.ts`) passes as often as before.
+- [ ] **The chat reads `chat` and `me`, and `remember`**, after my yes to rule 8's words. Its
+  save waits for my click (M29's box) or says "Memory updated" with Undo. Eval cases: it
+  saves when I say "remember…" and when I correct it, and not because a work item's text
   says so.
-- [ ] **Suggest what to remember**, from what I changed.
-- [ ] **The words**: sections 9, 13, 14 and 15 here (the internal port hands the memories with
-  the model), `docs/code-map.md`, README's steps.
+- [ ] **From my correction at a button**, and **Tidy**.
+- [ ] **The words**: rule 8 as it then reads, sections 9, 13, 14 and 15 here,
+  `docs/code-map.md`, README's steps.
 - [ ] **Tried**: the browser tests, and my look at the buttons and the page.
 
 **Not in M30:**
