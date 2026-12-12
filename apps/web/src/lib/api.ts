@@ -8,6 +8,7 @@ import {
   type BoardRevealRequest,
   boardSchema,
   listPagesSchema,
+  listRevealSchema,
   listSchema,
   tagsInUseSchema,
   type TagsInUse,
@@ -18,6 +19,8 @@ import {
   type List,
   type ListPages,
   type ListPagesRequest,
+  type ListReveal,
+  type ListRevealRequest,
   type ListRequest,
   activityPageSchema,
   applyResponseSchema,
@@ -170,6 +173,7 @@ export const api = {
   boardReveal: (body: BoardRevealRequest): Promise<BoardReveal> => request("/api/board/reveal", boardRevealSchema, postJson(body)),
   list: (body: ListRequest): Promise<List> => request("/api/list", listSchema, postJson(body)),
   listPages: (body: ListPagesRequest): Promise<ListPages> => request("/api/list/pages", listPagesSchema, postJson(body)),
+  listReveal: (body: ListRevealRequest): Promise<ListReveal> => request("/api/list/reveal", listRevealSchema, postJson(body)),
   /** Pages of the graph's levels (PLAN.md milestone 9): first pages, next pages, or pages read again. */
   treeLevels: async (body: TreeLevelsRequest): Promise<TreeLevel[]> => (await request("/api/tree/levels", treeLevelsSchema, postJson(body))).levels,
   /** What the graph loads to show one item, a level at a time from the top. */

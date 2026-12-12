@@ -18,7 +18,7 @@ import {
 } from "@planner/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { ListCursorError, readList, readListPages } from "./list";
+import { ListCursorError, readList, readListPages, revealInList } from "./list";
 import { runQuery } from "./query";
 import { draftBatches, drafts } from "./schema";
 import { seedSampleData } from "./seed";
@@ -250,6 +250,53 @@ describe("the list a page at a time, on the sample data", () => {
     expect(rows.rows[0]?.id).toBe("ado:1207");
   });
 
+  it("says where each item's row is, grouped or not, as the pages put it", async () => {
+    const cases: { sort?: ListSort; groupBy?: ListGroupField; query?: Query }[] = [
+      {},
+      { sort: [{ field: "title", dir: "asc" }] },
+      { sort: [{ field: "assignee", dir: "desc" }, { field: "priority", dir: "asc" }] },
+      { sort: [{ field: "rank", dir: "asc" }], groupBy: "status" },
+      { groupBy: "assignee" },
+      { groupBy: "sprint", sort: [{ field: "updated", dir: "asc" }], query: { sources: ["jira"] } },
+      { query: { text: "checkout" } },
+    ];
+    for (const request of cases) {
+      const list = await readList(db, request);
+      const groups = list.groups ? list.groups.groups.map((group) => group.key) : [null];
+      for (const group of groups) {
+        const first = list.pages.find((page) => page.group === group) ?? (await readListPages(db, { ...request, pages: [{ kind: "rows", group }] })).pages[0]!;
+        const ids = await wholeRows(db, request, first);
+        for (const [index, itemId] of ids.entries()) {
+          expect(await revealInList(db, { ...request, itemId }), `${itemId} in ${JSON.stringify(request)}`).toEqual({ found: true, group, index });
+        }
+      }
+    }
+  });
+
+  it("says why the list leaves an item out, and puts a drafted one where its draft does", async () => {
+    const bugs = { query: { kinds: ["bug" as const] } };
+    const story = items.find((item) => item.kind === "story")!;
+    expect(await revealInList(db, { ...bugs, itemId: story.id })).toEqual({ found: false, reason: expect.stringContaining("The filters leave it out") });
+    expect(await revealInList(db, { itemId: "jira:NOPE-1" })).toEqual({ found: false, reason: expect.stringContaining("isn't in Jira or Azure DevOps any more") });
+
+    await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
+    await db.insert(drafts).values([
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1207", fields: { state: "Closed" } }, state: "open" },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
+    ]);
+    const grouped = { groupBy: "status" as const, query: { includeDrafts: true } };
+    // Its draft closes it: first in Done.
+    expect(await revealInList(db, { ...grouped, itemId: "ado:1207" })).toEqual({ found: true, group: "v:done", index: 0 });
+    // A new title keeps it in its stored place, under the drafted row that arrives there.
+    const shop27 = items.find((item) => item.id === "jira:SHOP-27")!;
+    const group = `v:${shop27.status}`;
+    const first = (await readListPages(db, { ...grouped, pages: [{ kind: "rows", group }] })).pages[0]!;
+    const index = (await wholeRows(db, grouped, first)).indexOf("jira:SHOP-27");
+    expect(await revealInList(db, { ...grouped, itemId: "jira:SHOP-27" })).toEqual({ found: true, group, index });
+    // Its draft takes it out of what's still open.
+    expect(await revealInList(db, { query: { status: ["todo", "in_progress"], includeDrafts: true }, itemId: "ado:1207" })).toEqual({ found: false, reason: expect.stringContaining("Its drafts take it out") });
+  });
+
   it("refuses a cursor or a group it didn't make", async () => {
     await expect(readListPages(db, { pages: [{ kind: "rows", group: null, after: "nope" }] })).rejects.toThrow(ListCursorError);
     await expect(readListPages(db, { groupBy: "kind", pages: [{ kind: "rows", group: "bug" }] })).rejects.toThrow(ListCursorError);
@@ -299,5 +346,19 @@ describe("the list at a few thousand items", () => {
     const biggest = list.groups!.groups.reduce((a, b) => (b.count > a.count ? b : a));
     const first = list.pages.find((page) => page.group === biggest.key) ?? (await readListPages(db, { groupBy: "assignee", pages: [{ kind: "rows", group: biggest.key }] })).pages[0]!;
     expect(await wholeRows(db, { groupBy: "assignee" }, first)).toHaveLength(biggest.count);
+  }, 60_000);
+
+  it("reaches a far row in one longer page, as going to the selected item does", async () => {
+    const sort: ListSort = [{ field: "title", dir: "asc" }];
+    const itemId = sorted(items, sort)[2_345]!;
+    const found = await revealInList(db, { sort, itemId });
+    expect(found).toEqual({ found: true, group: null, index: 2_345 });
+    const list = await readList(db, { sort });
+    const page = (await readListPages(db, { sort, pages: [{ kind: "rows", group: null, after: list.pages[0]!.next!, size: 2_345 + 1 - LIST_PAGE }] })).pages[0]!;
+    expect(page.rows.at(-1)?.id).toBe(itemId);
+    // The next page carries on after it.
+    const next = (await readListPages(db, { sort, pages: [{ kind: "rows", group: null, after: page.next! }] })).pages[0]!;
+    expect(next.offset).toBe(2_346);
+    expect(next.rows[0]?.id).toBe(sorted(items, sort)[2_346]);
   }, 60_000);
 });

@@ -662,6 +662,70 @@ test.describe("opening views from their URLs", () => {
     await expect(page.getByRole("button", { name: /Azure DevOps \d+/ })).toBeVisible();
   });
 
+  /** Scrolls the list to the end farther from the row, so the row is out of view. */
+  const scrollAwayFrom = (page: Page, id: string) =>
+    page.getByTestId("list-scroller").evaluate((scroller, id) => {
+      const row = scroller.querySelector(`[data-row="${id}"]`)!;
+      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTo(0, top > scroller.scrollHeight / 2 ? 0 : scroller.scrollHeight);
+    }, id);
+
+  test("grouped, the list's groups collapse and expand all at once, and Go to the selected item opens its group and scrolls there", async ({ page }) => {
+    // Short, so the list scrolls.
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await page.goto(`/views/list?groupBy=kind&focus=${encodeURIComponent("jira:SHOP-14")}`);
+    const groups = page.locator("[data-group] button[aria-expanded]");
+    await expect(groups.first()).toBeVisible();
+    const collapse = viewTools(page).getByRole("button", { name: "Collapse all groups" });
+    const expand = viewTools(page).getByRole("button", { name: "Expand all groups" });
+    const go = viewTools(page).getByRole("button", { name: "Go to the selected item" });
+    await expect(go).toHaveAttribute("title", "Go to SHOP-14");
+    await expect(expand).toBeDisabled();
+    await collapse.click();
+    await expect(rows(page)).toHaveCount(0);
+    for (const group of await groups.all()) await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(collapse).toBeDisabled();
+
+    // Its group opens, the others stay closed, and its row is in view.
+    await go.click();
+    const row = page.locator('[data-row="jira:SHOP-14"]');
+    await expect(row).toBeInViewport();
+    await expect(page.locator('[data-group="v:story"] button')).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('[data-group="v:bug"] button')).toHaveAttribute("aria-expanded", "false");
+
+    await expand.click();
+    for (const group of await groups.all()) await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(expand).toBeDisabled();
+    // Scrolled away from it, Go to brings it back.
+    await scrollAwayFrom(page, "jira:SHOP-14");
+    await expect(row).not.toBeInViewport();
+    await go.click();
+    await expect(row).toBeInViewport();
+    // A group closed by hand opens for it too.
+    await page.locator('[data-group="v:story"] button').click();
+    await expect(row).toHaveCount(0);
+    await go.click();
+    await expect(row).toBeInViewport();
+  });
+
+  test("ungrouped, the list has Go to the selected item alone, and says why an item isn't in it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await page.goto(`/views/list?sort=${search([{ field: "title", dir: "asc" }])}&focus=${encodeURIComponent("jira:SHOP-14")}`);
+    await expect(rows(page).first()).toBeVisible();
+    await expect(viewTools(page).getByRole("button", { name: "Collapse all groups" })).toHaveCount(0);
+    await expect(viewTools(page).getByRole("button", { name: "Expand all groups" })).toHaveCount(0);
+    const row = page.locator('[data-row="jira:SHOP-14"]');
+    await scrollAwayFrom(page, "jira:SHOP-14");
+    await expect(row).not.toBeInViewport();
+    await viewTools(page).getByRole("button", { name: "Go to the selected item" }).click();
+    await expect(row).toBeInViewport();
+
+    await page.goto(`/views/list?query=${search({ sources: ["jira"] })}&focus=${encodeURIComponent("ado:1207")}`);
+    await expect(rows(page).first()).toBeVisible();
+    await viewTools(page).getByRole("button", { name: "Go to the selected item" }).click();
+    await expect(page.locator('[data-slot="toast"]').filter({ hasText: "#1207 isn't in this list." })).toContainText("The filters leave it out of this view.");
+  });
+
   test("filters from the URL apply, and show as picked", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await expect(rows(page).first()).toBeVisible();
@@ -1193,11 +1257,14 @@ test.describe("back and forward", () => {
     expect(Math.abs(goBox.x + goBox.width - (bar.x + bar.width))).toBeLessThan(2);
     const names = async () => (await viewTools(page).getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())));
     expect((await names()).slice(-3)).toEqual(["Collapse one level", "Expand one level", "Go to the selected item"]);
-    for (const view of ["graph", "board"]) {
+    for (const view of ["graph", "board", "list"]) {
       await page.goto(`/views/${view}?query=${search({})}`);
       await expect(viewTools(page).getByRole("button", { name: "Go to the selected item" })).toBeVisible();
       expect((await names()).at(-1), `${view}: Go to the selected item is last`).toBe("Go to the selected item");
     }
+    await page.goto(`/views/list?groupBy=kind&query=${search({})}`);
+    await expect(viewTools(page).getByRole("button", { name: "Collapse all groups" })).toBeVisible();
+    expect((await names()).slice(-3)).toEqual(["Collapse all groups", "Expand all groups", "Go to the selected item"]);
   });
 
   test("a filter is a step, and carries to the other views", async ({ page }) => {
@@ -1616,26 +1683,26 @@ test.describe("the list with a million rows", () => {
       revision: "1",
     },
   });
-  const page = (offset: number, after: string | null) => ({
+  const page = (offset: number, after: string | null, size = PAGE) => ({
     group: null,
-    rows: Array.from({ length: PAGE }, (_, i) => item(offset + i)),
+    rows: Array.from({ length: size }, (_, i) => item(offset + i)),
     offset,
     total: TOTAL,
-    next: String(offset + PAGE),
+    next: String(offset + size),
     start: after,
     capped: false,
   });
 
-  /** What the api answers for a million items, a page at a time. Its own side is tested in packages/db, and measured in docs/notes/board-list-scale.md. */
+  /** What the api answers for a million items, a page at a time; each page asked for as "offset +rows". Its own side is tested in packages/db, and measured in docs/notes/board-list-scale.md. */
   async function aMillionRows(on: Page) {
-    const asked: number[] = [];
+    const asked: string[] = [];
     await on.route("**/api/list", (route) => route.fulfill({ json: { total: TOTAL, order: "sort", groups: null, pages: [page(0, null)] } }));
     await on.route("**/api/list/pages", async (route) => {
-      const body = route.request().postDataJSON() as { pages: { after?: string }[] };
+      const body = route.request().postDataJSON() as { pages: { after?: string; size?: number }[] };
       const pages = body.pages.map((p) => {
         const offset = Number(p.after ?? 0);
-        asked.push(offset);
-        return page(offset, p.after ?? null);
+        asked.push(`${offset} +${p.size ?? PAGE}`);
+        return page(offset, p.after ?? null, p.size);
       });
       await route.fulfill({ json: { pages, groups: [] } });
     });
@@ -1696,6 +1763,22 @@ test.describe("the list with a million rows", () => {
     await sorted;
     await expect(on.getByRole("columnheader", { name: "Updated" })).toHaveAttribute("aria-sort", /(a|de)scending/);
     await expect(on).toHaveURL(/sort=/);
+  });
+
+  test("goes to the selected item far down: one page as far as its row, then the row in the middle", async ({ page: on }) => {
+    const asked = await aMillionRows(on);
+    await on.route("**/api/list/reveal", (route) => route.fulfill({ json: { found: true, group: null, index: 5_000 } }));
+    await on.goto(`/views/list?focus=${encodeURIComponent("jira:BULK-5000")}`);
+    await expect(rows(on).first()).toBeVisible();
+    await on.getByRole("button", { name: "Go to the selected item" }).click();
+    const row = on.locator('[data-row="jira:BULK-5000"]');
+    await expect(row).toBeInViewport();
+    // From where the list was loaded to, as far as the row and a page past it.
+    expect(asked).toContain("100 +5001");
+    expect(await rows(on).count()).toBeLessThan(60);
+    const scroller = (await on.getByTestId("list-scroller").boundingBox())!;
+    const box = (await row.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - (scroller.y + scroller.height / 2))).toBeLessThan(60);
   });
 });
 

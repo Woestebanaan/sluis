@@ -9,6 +9,9 @@
  * Drafts work as runQuery's: drafted rows show their drafted values and leave a page they no
  * longer match, and items that match only because of a draft come first on the first page (or
  * their group's first page). A drafted row keeps its stored place in the order.
+ *
+ * revealInList says where the selected item's row is, its group and how many rows come before
+ * it, for the list's "Go to the selected item"; a page of rows can be as long as reaching it needs.
  */
 import {
   compileQuery,
@@ -24,6 +27,7 @@ import {
   LIST_ROW_LIMIT,
   listPagesRequestSchema,
   listRequestSchema,
+  listRevealRequestSchema,
   matchesQuery,
   overlayDrafts,
   PRIORITY_LABELS,
@@ -37,6 +41,8 @@ import {
   type ListPages,
   type ListPagesRequest,
   type ListRequest,
+  type ListReveal,
+  type ListRevealRequest,
   type ListRowsPage,
   type Draft,
   type ListSort,
@@ -330,6 +336,8 @@ interface RowsArgs {
   after?: RowsCursor | undefined;
   /** The group's count with drafts, when the group page has it. */
   total?: number | undefined;
+  /** Rows in the page; LIST_PAGE when left out. */
+  size?: number | undefined;
 }
 
 async function readRows(db: Db, view: View, args: RowsArgs): Promise<ListRowsPage> {
@@ -350,7 +358,7 @@ async function readRows(db: Db, view: View, args: RowsArgs): Promise<ListRowsPag
   const first = !args.after;
   const offset = args.after?.o ?? 0;
   const head = first ? arrivals : [];
-  const room = Math.max(0, Math.min(LIST_PAGE, LIST_ROW_LIMIT - offset - head.length));
+  const room = Math.max(0, Math.min(args.size ?? LIST_PAGE, LIST_ROW_LIMIT - offset - head.length));
   // A filter that keeps few items: collect them first, then sort, so Postgres can't choose to walk a whole sort index looking for them.
   // That needs the count; a page counted beside its rows leaves the plan to Postgres, which chose well in every measured case.
   const gather = known !== undefined && view.filtered && known <= LIST_RANK_LIMIT;
@@ -496,7 +504,7 @@ export async function readListPages(db: Db, input: ListPagesRequest): Promise<Li
   const results = await Promise.all(
     request.pages.map(async (page): Promise<ListRowsPage | ListGroupPage> => {
       if (page.kind === "rows") {
-        const rows = await readRows(db, view, { group: page.group, after: page.after ? cursors.get(page.after) : undefined });
+        const rows = await readRows(db, view, { group: page.group, after: page.after ? cursors.get(page.after) : undefined, size: page.size });
         return { ...rows, start: page.after ?? null };
       }
       if (!view.groupBy) throw new ListCursorError("This list isn't grouped. Load the list again.");
@@ -508,4 +516,61 @@ export async function readListPages(db: Db, input: ListPagesRequest): Promise<Li
     else groups.push(result);
   }
   return { pages, groups };
+}
+
+/** The order's keys the other way round: afterRow with these gives the rows before. */
+const reversed = (keys: readonly SortKey[]): SortKey[] => keys.map((key) => ({ ...key, desc: !key.desc }));
+
+/**
+ * POST /api/list/reveal: where the selected item's row is in the list a request describes, its
+ * group and how many rows come before it there, so the list can load up to it and go there; or
+ * why the list doesn't show it. Throws a ZodError when the request isn't valid.
+ */
+export async function revealInList(db: Db, input: ListRevealRequest): Promise<ListReveal> {
+  const request = listRevealRequestSchema.parse(input);
+  const view = await viewOf(db, request);
+  const { itemId } = request;
+  const missing = (reason: string): ListReveal => ({ found: false, reason });
+  const filtered = "The filters leave it out of this view. The graph, or other filters, show it.";
+  const found = (group: string, index: number): ListReveal =>
+    index >= LIST_ROW_LIMIT
+      ? missing(`It's past the first ${LIST_ROW_LIMIT.toLocaleString("en")} rows${view.groupBy ? " of its group" : ""}, as far as the list loads. Filter or sort to bring it closer.`)
+      : { found: true, group: view.groupBy ? group : null, index };
+
+  // A drafted item is where its drafted values put it: first in its group when they move it there.
+  const drafted = view.drafted.shown.get(itemId);
+  if (view.drafted.stored.has(itemId) && !drafted) return missing("Its drafts take it out of this view's filters.");
+  const group = drafted ? draftedGroup(view, drafted) : undefined;
+  if (drafted && group) {
+    const { arrivals } = draftsFor(view, group);
+    const arriving = arrivals.findIndex((item) => item.id === itemId);
+    if (arriving >= 0) return found(group, arriving);
+  }
+
+  // A stored row: the rows before it in the order, in its group, under the drafts that arrive there.
+  const keyColumns = Object.fromEntries(view.keys.map((key, index) => [`s${index}`, sql<string>`(${key.expr})::text`]));
+  const [row] = await db
+    .select({ group: view.groupBy ? sql<string | null>`(${GROUP_KEYS[view.groupBy].expr})` : sql<string | null>`NULL`, ...keyColumns })
+    .from(w)
+    .leftJoin(people, eq(people.id, w.assigneeId))
+    .leftJoin(sprints, eq(sprints.id, w.sprintId))
+    .where(and(eq(w.id, itemId), view.match));
+  if (!row) {
+    if (isTempId(itemId)) return missing(view.plan.includeDrafts ? "It's a drafted item the filters leave out." : "It's a drafted item, and drafts are hidden: show them in the Filter menu.");
+    const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
+    return missing(!stored || stored.status === "removed" ? "It isn't in Jira or Azure DevOps any more, as of the last sync." : filtered);
+  }
+  const at = group ?? (view.groupBy ? groupKeyOf(row.group) : ALL);
+  const values = view.keys.map((_, index) => String((row as Record<string, unknown>)[`s${index}`]));
+  // Counted only as far as the list loads, with the first key's bound in front as a page has it, so a row far down costs no more than the last page there.
+  const earlier = db
+    .select({ id: w.id })
+    .from(w)
+    .leftJoin(people, eq(people.id, w.assigneeId))
+    .leftJoin(sprints, eq(sprints.id, w.sprintId))
+    .where(and(view.match, view.groupBy ? groupWhere(view.groupBy, at) : undefined, afterRow(reversed(view.keys), values)))
+    .limit(LIST_ROW_LIMIT)
+    .as("earlier");
+  const [counted] = await db.select({ before: sql<number>`count(*)::int` }).from(earlier);
+  return found(at, draftsFor(view, at).arrivals.length + (counted?.before ?? 0));
 }

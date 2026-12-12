@@ -2,9 +2,9 @@
  * The list's data, a page at a time (PLAN.md milestone 12): the first look through TanStack
  * Query, then more rows and groups as the list scrolls, batched into one request per frame.
  * When the first look is read again (a sync, a change), every page loaded since is read again
- * from where it started, as the board does (board/use-board.ts).
+ * from where it started and as long as it was, as the board does (board/use-board.ts).
  */
-import { LIST_PAGES_PER_REQUEST, type List, type ListGroup, type ListGroupPage, type ListPageRequest, type ListRequest, type ListRowsPage, type ViewItem } from "@planner/core";
+import { LIST_PAGE, LIST_PAGES_PER_REQUEST, type List, type ListGroup, type ListGroupPage, type ListPageRequest, type ListRequest, type ListRowsPage, type ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
@@ -86,8 +86,11 @@ export function useList(request: ListRequest) {
     seen.current = list;
     const state = latest.current.extra;
     if (!before || state.view !== view) return;
+    // A page longer than usual (going to the selected item read up to it) is read as long again.
     const pages: ListPageRequest[] = [
-      ...[...state.rows.values()].flatMap((rowPages) => rowPages.map((page): ListPageRequest => ({ kind: "rows", group: page.group, ...(page.start ? { after: page.start } : {}) }))),
+      ...[...state.rows.values()].flatMap((rowPages) =>
+        rowPages.map((page): ListPageRequest => ({ kind: "rows", group: page.group, ...(page.start ? { after: page.start } : {}), ...(page.rows.length > LIST_PAGE ? { size: page.rows.length } : {}) })),
+      ),
       ...state.groups.flatMap((_, index): ListPageRequest[] => {
         const after = index === 0 ? list.groups?.next : state.groups[index - 1]?.next;
         return after ? [{ kind: "groups", after }] : [];

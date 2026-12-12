@@ -7,6 +7,10 @@
  * Grouped, groups start open and come a page at a time, each with its count, and each group's
  * rows page on their own. Groups follow the grouped column when it's sorted; otherwise the group
  * whose first row comes first in the sort, and without a sort, the most recently changed group.
+ *
+ * Going to the selected item (the list's tools): POST /api/list/reveal says which group its row
+ * is in and how many rows come before it there, and a page of rows can be longer than usual
+ * (`size`), so the list loads up to the row in one request.
  */
 import { z } from "zod";
 import { querySchema } from "./schemas";
@@ -99,7 +103,13 @@ export const listSchema = z.object({
 export type List = z.infer<typeof listSchema>;
 
 const listPageRequestSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("rows"), group: z.string().min(1).nullable(), after: z.string().min(1).optional() }),
+  z.strictObject({
+    kind: z.literal("rows"),
+    group: z.string().min(1).nullable(),
+    after: z.string().min(1).optional(),
+    /** Rows in the page: LIST_PAGE when left out. Longer to reach the selected item's row, and to read such a page again. */
+    size: z.number().int().min(1).max(LIST_ROW_LIMIT).optional(),
+  }),
   z.strictObject({ kind: z.literal("groups"), after: z.string().min(1) }),
 ]);
 export type ListPageRequest = z.infer<typeof listPageRequestSchema>;
@@ -112,3 +122,24 @@ export type ListPagesRequest = z.input<typeof listPagesRequestSchema>;
 
 export const listPagesSchema = z.object({ pages: z.array(listRowsPageSchema), groups: z.array(listGroupPageSchema) });
 export type ListPages = z.infer<typeof listPagesSchema>;
+
+/** Where an item's row is in the list a request describes: POST /api/list/reveal. */
+export const listRevealRequestSchema = z.strictObject({ ...listOptions, itemId: z.string().min(1) });
+export type ListRevealRequest = z.input<typeof listRevealRequestSchema>;
+
+export const listRevealSchema = z.discriminatedUnion("found", [
+  z.object({
+    found: z.literal(true),
+    /** Its group's key; null when the list isn't grouped. */
+    group: z.string().nullable(),
+    /**
+     * Rows before it in its group's pages (or the list's): the drafted ones that arrive there
+     * first, then the stored ones, counting those its drafts take out. A first page this many
+     * rows and one longer reaches it.
+     */
+    index: z.number().int(),
+  }),
+  /** Why the list doesn't show it, in words for a toast. */
+  z.object({ found: z.literal(false), reason: z.string() }),
+]);
+export type ListReveal = z.infer<typeof listRevealSchema>;

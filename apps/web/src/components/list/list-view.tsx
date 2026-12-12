@@ -4,13 +4,17 @@
  * TanStack Virtual so only the rows on screen exist in the page, in shadcn's table styling.
  * Sort, grouping and columns live in the URL. Title, state, assignee and points edit in
  * place (list-cells.tsx). How many items match, Group by and Columns are on the filter bar's
- * line, where every view's own tools are (components/view-tools.tsx).
+ * line, where every view's own tools are (components/view-tools.tsx); grouped, Collapse and
+ * Expand all groups follow them, and Go to the selected item comes last, grouped or not: the api
+ * says where its row is (POST /api/list/reveal), the list opens its group, loads up to it and
+ * scrolls there.
  */
 import {
   displayId,
   KIND_LABELS,
   LIST_FIELDS,
   LIST_GROUP_FIELDS,
+  LIST_PAGE,
   LIST_RANK_LIMIT,
   LIST_ROW_LIMIT,
   PRIORITY_LABELS,
@@ -42,7 +46,7 @@ import {
   type Updater,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, FoldVertical, LocateFixed, UnfoldVertical } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DraftBadge, draftOf, shownId } from "@/components/draft-mark";
 import { AssigneeCell, ListEditingProvider, PointsCell, StateCell, TitleCell } from "@/components/list/list-cells";
@@ -62,7 +66,10 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { dayDate, shortDate } from "@/lib/format";
+import { api } from "@/lib/api";
+import { useChanges } from "@/lib/changes";
+import { itemRefText } from "@/lib/editing";
+import { dayDate, errorMessage, shortDate } from "@/lib/format";
 import { TagPickContext, withTagFilter } from "@/lib/tags";
 import { SOURCE_DOT } from "@/lib/tools";
 import { showsDrafts, type ListSpec } from "@/lib/view-spec";
@@ -189,6 +196,36 @@ const GROUP_COLUMNS = ["kind", "type", "state", "status", "assignee", "priority"
 
 const ROW_HEIGHT = 37;
 const NO_GROUP = "none";
+/** Pages "Go to the selected item" asks for at most, before it says the row is too far. */
+const GOAL_PAGES = 20;
+
+const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+
+/**
+ * Which groups are open: all but the ones flipped, or none but those. Collapsing or expanding
+ * all groups reaches the ones not loaded yet too. It lasts while the page does, and while the
+ * list is grouped by the same column.
+ */
+interface Folds {
+  groupBy: string | undefined;
+  closed: boolean;
+  flipped: ReadonlySet<string>;
+}
+const allOpen = (groupBy: string | undefined): Folds => ({ groupBy, closed: false, flipped: new Set() });
+const isOpen = (folds: Folds, key: string) => folds.closed === folds.flipped.has(key);
+const flip = (folds: Folds, key: string): Folds => {
+  const flipped = new Set(folds.flipped);
+  if (flipped.has(key)) flipped.delete(key);
+  else flipped.add(key);
+  return { ...folds, flipped };
+};
+
+/** Where "Go to the selected item" is taking the list: the row's group (null ungrouped), and how many rows come before it there. */
+interface Goal {
+  itemId: string;
+  group: string | null;
+  index: number;
+}
 
 /**
  * One row. Scrolling re-renders the list every frame, and the rows still on screen don't need
@@ -253,15 +290,10 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
   const data = useList(request);
   const { list } = data;
 
-  // Groups start open. Closing one only lasts while the page does.
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (key: string) =>
-    setClosed((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  // Groups start open, and open again when the list is grouped by another column.
+  const [folds, setFolds] = useState<Folds>(() => allOpen(groupBy));
+  if (folds.groupBy !== groupBy) setFolds(allOpen(groupBy));
+  const toggle = (key: string) => setFolds((current) => flip(current, key));
 
   // What the list draws, top to bottom.
   const { entries, items } = useMemo(() => {
@@ -284,7 +316,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     if (!groupBy) addRows(null);
     else {
       for (const group of data.groups) {
-        const open = !closed.has(group.key);
+        const open = isOpen(folds, group.key);
         entries.push({ kind: "group", group, open });
         if (open && group.count > 0) addRows(group.key);
       }
@@ -292,7 +324,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     }
     return { entries, items };
     // Not `data`: useList returns a new object each render, and the virtualizer renders this on every scroll frame.
-  }, [list, groupBy, data.rowsOf, data.groups, data.groupsNext, closed]);
+  }, [list, groupBy, data.rowsOf, data.groups, data.groupsNext, folds]);
 
   const table = useTable(
     {
@@ -332,6 +364,70 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     });
     if (pages.length > 0) load(pages);
   }, [virtualItems, entries, load]);
+
+  // Go to the selected item: where its row is (loaded, or the api says), then open its group, load up to it and scroll there.
+  const { notice } = useChanges();
+  const selected = spec.focus;
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [scrollGoal, setScrollGoal] = useState<string | null>(null);
+  const asked = useRef(new Set<string>());
+  useEffect(() => setGoal(null), [request]);
+  const goToSelected = useCallback(async () => {
+    if (!selected || !list) return;
+    asked.current = new Set();
+    for (const [key, loaded] of data.rows) {
+      if (loaded.rows.some((row) => row.id === selected)) return setGoal({ itemId: selected, group: key === "" ? null : key, index: 0 });
+    }
+    try {
+      const found = await api.listReveal({ ...request, itemId: selected });
+      if (found.found) setGoal({ itemId: selected, group: found.group, index: found.index });
+      else notice(`${itemRefText(selected)} isn't in this list. ${found.reason}`, "info");
+    } catch (error) {
+      notice(`Couldn't find where ${itemRefText(selected)} is in the list: ${errorMessage(error)}`, "warning");
+    }
+  }, [selected, list, data.rows, request, notice]);
+  useEffect(() => {
+    if (!goal) return;
+    const name = itemRefText(goal.itemId);
+    const stop = (message: string) => {
+      notice(message, "info");
+      setGoal(null);
+    };
+    // Each page once: an answer that changes nothing doesn't ask again, and too many means it's too far.
+    const ask = (page: ListPageRequest) => {
+      const key = JSON.stringify(page);
+      if (asked.current.has(key)) return;
+      if (asked.current.size >= GOAL_PAGES) return stop(`Couldn't load the list as far as ${name}. Filter or sort to bring it closer.`);
+      asked.current.add(key);
+      load([page]);
+    };
+    // Its group first, a page of groups at a time; then it opens, even one closed by hand.
+    if (goal.group !== null) {
+      const group = goal.group;
+      if (!data.groups.some((g) => g.key === group)) {
+        if (!data.groupsNext) return stop(`${name} isn't in the list any more: its group is gone. Try again.`);
+        return ask({ kind: "groups", after: data.groupsNext });
+      }
+      if (!isOpen(folds, group)) return setFolds((current) => (isOpen(current, group) ? current : flip(current, group)));
+    }
+    // Then its rows, as far as its row in one page.
+    const loaded = data.rowsOf(goal.group);
+    if (!loaded?.rows.some((row) => row.id === goal.itemId)) {
+      const size = clamp(goal.index + 1 - (loaded?.rows.length ?? 0) + LIST_PAGE, LIST_PAGE, LIST_ROW_LIMIT);
+      if (!loaded) return ask({ kind: "rows", group: goal.group, size });
+      if (!loaded.next) return stop(`${name} isn't where the list had it any more. Try again.`);
+      return ask({ kind: "rows", group: goal.group, after: loaded.next, size });
+    }
+    setScrollGoal(goal.itemId);
+    setGoal(null);
+  }, [goal, data.groups, data.groupsNext, data.rowsOf, load, folds, notice]);
+  // Its row is in what the list draws by now: scroll it to the middle.
+  useEffect(() => {
+    if (!scrollGoal) return;
+    const index = entries.findIndex((entry) => entry.kind === "row" && entry.id === scrollGoal);
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
+    setScrollGoal(null);
+  }, [scrollGoal, entries, virtualizer]);
 
   const before = virtualItems[0]?.start ?? 0;
   const after = virtualizer.getTotalSize() - (virtualItems.at(-1)?.end ?? 0);
@@ -399,6 +495,49 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      {/* At the line's end, as in every view: go to the selected item, with collapse and expand before it while the list is grouped. */}
+      <div className="flex items-center">
+        {groupBy && (
+          <>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              onClick={() => setFolds((current) => ({ ...current, closed: true, flipped: new Set() }))}
+              disabled={!list || (folds.closed && folds.flipped.size === 0)}
+              aria-label="Collapse all groups"
+              title="Collapse all groups"
+            >
+              <FoldVertical />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              onClick={() => setFolds((current) => ({ ...current, closed: false, flipped: new Set() }))}
+              disabled={!list || (!folds.closed && folds.flipped.size === 0)}
+              aria-label="Expand all groups"
+              title="Expand all groups"
+            >
+              <UnfoldVertical />
+            </Button>
+          </>
+        )}
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          onClick={() => void goToSelected()}
+          disabled={!selected || !list || list.total === 0}
+          aria-label="Go to the selected item"
+          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
+        >
+          <LocateFixed />
+        </Button>
+      </div>
     </ViewTools>
   );
 

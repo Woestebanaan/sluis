@@ -1192,7 +1192,13 @@ activity page.
   list scrolls, up to 10,000, and groups 100 at a time, each open with its count. A word search
   ranks by relevance, or newest first above 20,000 matches, and says so. Group by and Columns are
   on the filter bar's line ("The filter bar" below); how many items match is said to a screen
-  reader, not shown (since 2026-12-12).
+  reader, not shown (since 2026-12-12). Grouped, "Collapse all groups" and "Expand all groups"
+  follow them, which reach the groups not loaded yet too, and "Go to the selected item" comes
+  last, grouped or not (2026-12-12, asked for as "add the focus button, the expand and collapse
+  button when groupby is selected"): `POST /api/list/reveal` says which group the row is in and
+  how many rows come before it there, counted only as far as the list loads, and the list opens
+  that group, even one closed by hand, loads as far as the row in one page (`size`, as the
+  board's cells have it) and puts the row in the middle; or it says why the list doesn't show it.
 - **Planning.** A Gantt chart on the full site only (`components/plan`, M20): the tree as an
   outline with a bar per planned item on a time axis, the sprints as bands, blocking links as
   arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
@@ -1228,7 +1234,8 @@ them, and took up to four rows). All of it is the query in the view's address.
   every filter, the words and the exceptions with them, and so does closing the line with
   "Query". Show drafts stays as it is. With the line closed, each chip has its own ×.
 - **The view's own tools come after the filters, on the same line** (2026-12-12,
-  `components/view-tools.tsx`): the list's Group by and Columns; the board's name, Lanes and
+  `components/view-tools.tsx`): the list's Group by and Columns, and grouped, collapse and expand
+  all groups; the board's name, Lanes and
   Options; the chart's toolbar (M20); the graph's toolbar, which was on the canvas. **Go to the
   selected item is last in every view that has it, with collapse and expand just before it**
   (2026-12-12, asked for as "put the focus or goto button always to the right"). The bar holds
@@ -1932,7 +1939,9 @@ cell's next page under 300 ms; dragging drops no frames. Lane pages with a filte
 
 ### M12. A list for a million items
 Postgres sorts and groups every matching item (section 15, "Views"). Budget: the first page under
-a second for every sort and grouping, the next rows under 300 ms. Sorts without an index take 280
+a second for every sort and grouping, the next rows under 300 ms. Going to the selected item
+(`revealInList`, 2026-12-12) counts at most 10,000 rows before it, as far as a page there reads;
+not measured at a million. Sorts without an index take 280
 to 400 ms a page, and by assignee on a broad filter up to 624 ms (`docs/notes/board-list-scale.md`).
 
 ### M13. A phone version
