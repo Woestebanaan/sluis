@@ -1,15 +1,16 @@
 /**
- * AI on the settings page (PLAN.md milestone 24, "AI", and milestone 28): whether it's on, the
- * chat model the agent and the duplicate judge ask, the embeddings model duplicate detection
- * compares meanings with, and whether duplicate detection runs. Each is a setting, a row that
- * saves by itself (setting-row.tsx); a model's name and the efforts have controls of their own
+ * AI on the settings page (PLAN.md milestone 24, "AI", and milestone 28): the chat model the
+ * agent and the duplicate judge ask, the embeddings model duplicate detection compares meanings
+ * with, and whether duplicate detection runs. Each is a setting, a row that saves by itself
+ * (setting-row.tsx); a model's name and the efforts have controls of their own
  * (ai-controls.tsx). Both models are servers that speak OpenAI's API, any of them; the page
- * suggests llama.cpp's llama-server on your own machine and asks for nothing only it has.
+ * suggests llama.cpp's llama-server on your own machine, behind "Which server can I use?", and
+ * asks for nothing only it has.
  *
- * AI is off until I turn it on, and it's turned on only with a chat model: its address and its
- * name are set first, and "Use AI" says so under its switch when they aren't. Off, the app
- * shows no agent (meta's `ai`) and no model is asked anything on its own; duplicate detection
- * compares words then. The models stay as they're set for when AI is on again.
+ * There's no switch for AI (2026-12-12, at my request: "If a chat model is correctly configured
+ * it should enable otherwise it should not"): it's on while the chat model has its address and
+ * its name, and the chat model's heading says which it is. Off, the app shows no agent (meta's
+ * `ai`). Each model is used once it's set: the embeddings model needs no chat model.
  *
  * Duplicate detection has its embeddings model under three steps that say how a scan goes and
  * who does each: the embeddings model, the chat model, and me. The judge's effort is there
@@ -18,10 +19,11 @@
  * No key is here: a model's key is a secret, saved under Secrets, and its row names which.
  */
 import type { SettingsValues } from "@planner/core";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SettingsPart } from "@/components/settings-part";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { useSettings } from "@/lib/queries";
@@ -30,26 +32,21 @@ import { cn } from "@/lib/utils";
 
 /**
  * How a scan goes, in three steps, and who does each: the embeddings model, the chat model, and
- * me. A step whose model isn't named, or isn't asked because AI is off, says what happens without
- * it (PLAN.md section 13).
+ * me. A step whose model isn't named says what happens without it (PLAN.md section 13).
  */
-function ScanSteps({ embeddings, chat, ai }: { embeddings: string; chat: string; ai: boolean }) {
+function ScanSteps({ embeddings, chat }: { embeddings: string; chat: string }) {
   const steps = [
     {
       title: "Finds the closest",
       text: "Compares the item with every open item, and keeps the ten most alike.",
-      by: !ai ? "By words only: AI is off" : embeddings ? `By meaning and by words: ${embeddings}` : "By words only: no embeddings model yet",
-      missing: !ai || !embeddings,
+      by: embeddings ? `By meaning and by words: ${embeddings}` : "By words only: no embeddings model yet",
+      missing: !embeddings,
     },
     {
       title: "Judges each one",
       text: "Says of each of the ten whether it's a duplicate, an overlap, related or different.",
-      by: !ai
-        ? "Nobody: AI is off, so they show by how alike their titles are"
-        : chat
-          ? `The chat model: ${chat}`
-          : "Nobody: no chat model yet, so they show by how alike their titles are",
-      missing: !ai || !chat,
+      by: chat ? `The chat model: ${chat}` : "Nobody: no chat model yet, so they show by how alike their titles are",
+      missing: !chat,
     },
     {
       title: "You decide",
@@ -81,24 +78,33 @@ function ScanSteps({ embeddings, chat, ai }: { embeddings: string; chat: string;
 
 const code = "rounded bg-muted px-1 py-0.5 font-mono text-[0.8125rem] text-foreground";
 
-/** Above the models: any server that speaks OpenAI's API will do, and one to start with. */
-function Suggestion() {
+/**
+ * Above the models: any server that speaks OpenAI's API will do, and one to start with. Closed
+ * once there's a chat model, which no longer needs it; open until then.
+ */
+function Suggestion({ open }: { open: boolean }) {
   return (
-    <aside aria-label="Which server to use" className="flex flex-col gap-2 rounded-lg border border-dashed bg-muted/40 p-4 text-sm text-muted-foreground">
-      <p>
-        <span className="font-medium text-foreground">Any server that speaks OpenAI's API works here</span>, on your own machine or someone else's: give its address, name its key's secret when it
-        asks for one, and pick a model from its list.
-      </p>
-      <p>
-        A suggestion:{" "}
-        <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-foreground">
-          llama.cpp
-        </a>
-        's <code className={code}>llama-server</code> on your own machine. Start it with <code className={code}>--jinja</code>, so the model can call the agent's tools, and give{" "}
-        <code className={code}>http://localhost:8080/v1</code> as the address. It asks for a key only when started with <code className={code}>--api-key</code>. Duplicate detection wants an embeddings
-        model too: at the same address when the server has several models, or on a second server started with <code className={code}>--embedding --pooling last</code>.
-      </p>
-    </aside>
+    <details open={open} className="group rounded-lg border border-dashed bg-muted/40 text-sm text-muted-foreground">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
+        Which server can I use?
+      </summary>
+      <div className="flex flex-col gap-2 px-3 pb-3">
+        <p>
+          <span className="font-medium text-foreground">Any server that speaks OpenAI's API works here</span>, on your own machine or someone else's: give its address, name its key's secret when it
+          asks for one, and pick a model from its list.
+        </p>
+        <p>
+          A suggestion:{" "}
+          <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-foreground">
+            llama.cpp
+          </a>
+          's <code className={code}>llama-server</code> on your own machine. Start it with <code className={code}>--jinja</code>, so the model can call the agent's tools, and give{" "}
+          <code className={code}>http://localhost:8080/v1</code> as the address. It asks for a key only when started with <code className={code}>--api-key</code>. Duplicate detection wants an embeddings
+          model too: at the same address when the server has several models, or on a second server started with <code className={code}>--embedding --pooling last</code>.
+        </p>
+      </div>
+    </details>
   );
 }
 
@@ -115,15 +121,14 @@ export function AiSettings() {
   const [chat, embeddings] = [named(values, "chat"), named(values, "embeddings")];
 
   return (
-    <div className="flex flex-col gap-8">
-      <Setting id="ai.enabled" />
-
-      <Suggestion />
+    <div className="flex flex-col gap-6">
+      <Suggestion open={!chat} />
       <SettingsPart
         section="ai"
         part="chat"
         title="Chat model"
-        detail={chat ? "Answers the agent's questions, writes for you, and judges possible duplicates." : "AI needs one: give its server's address and the model's name."}
+        badge={<Badge variant={chat ? "secondary" : "outline"}>{chat ? "AI is on" : "AI is off"}</Badge>}
+        detail={chat ? "Answers the agent's questions, writes for you, and judges possible duplicates." : "AI is on once this model is set: its server's address, and its name."}
       >
         <Setting id="ai.chat.address" />
         <Setting id="ai.chat.key" />
@@ -133,7 +138,7 @@ export function AiSettings() {
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">
         <Setting id="duplicates.enabled" />
-        <ScanSteps embeddings={embeddings} chat={chat} ai={values["ai.enabled"]} />
+        <ScanSteps embeddings={embeddings} chat={chat} />
         <section aria-label="Embeddings model" className="flex flex-col gap-5">
           <header className="flex flex-col gap-1">
             <h4 className="text-sm font-medium">Embeddings model</h4>

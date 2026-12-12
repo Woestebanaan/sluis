@@ -174,16 +174,11 @@
 
   // ── AI ─────────────────────────────────────────────────────────────────────────────────────
 
-  // Use AI
-  // Whether sluis asks a model at all. Off, there's no agent and no writing help, and the
-  // duplicate judge and the embeddings aren't asked; the models stay as they're set. On needs a
-  // chat model.
-  // "ai.enabled": false,
-
   // Chat model: address
   // The address of the server with the model for the agent, its writing help and the duplicate
-  // judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, under
-  // Secrets.
+  // judge. AI is on while this and the model's name are set, and off without them: there's no
+  // other switch. Any server that speaks OpenAI's API works. Its key is saved in Settings,
+  // under Secrets.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
   // "ai.chat.address": "http://localhost:8080/v1",
@@ -227,8 +222,8 @@
   // "ai.embeddings.key": "${secret:embeddings.key}",
 
   // Duplicate detection
-  // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs
-  // with AI off too, by words.
+  // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a
+  // chat model it still runs, by words.
   // "duplicates.enabled": false,
 
   // Judge effort

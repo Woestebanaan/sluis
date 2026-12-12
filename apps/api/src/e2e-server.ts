@@ -85,7 +85,6 @@ const START_SETTINGS = {
   // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the read token's owner,
   // as the sync would have found; in Azure DevOps chosen in the settings.
   "azureDevOps.me": "sanne@example.com",
-  "ai.enabled": true,
   "ai.chat.address": LLM_BASE_URL,
   "ai.chat.model": "fake",
   "duplicates.enabled": true,

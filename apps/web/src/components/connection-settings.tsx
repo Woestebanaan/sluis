@@ -115,7 +115,7 @@ export function ConnectionSettings() {
   const connected = connectedTools(values);
   const changed = (id: string) => view.from[id] === "file";
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
       {!view.sampleData && !connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or both, and the first read starts by itself.</Note>}
       <Tool tool="azure-devops" values={values} changed={changed} />

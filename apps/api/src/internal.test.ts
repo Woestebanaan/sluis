@@ -84,7 +84,6 @@ describe("the internal port's route table", () => {
       "jira.projects": ["SHOP"],
       "azureDevOps.organization": "example",
       "azureDevOps.projects": ["Phoenix"],
-      "ai.enabled": true,
       "ai.chat.address": "http://localhost:8080/v1",
       "ai.chat.model": "qwen3.8-27b",
       "ai.chat.effort": "medium",
@@ -104,14 +103,14 @@ describe("the internal port's route table", () => {
       const everything = await Promise.all(["/internal/meta", "/internal/settings/model", "/internal/tags", "/internal/drafts"].map(async (path) => (await port.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));
       expect(everything.join("\n")).not.toMatch(/jira-read-token|jira-write-token|ado-read-token|ado-write-token/);
 
-      // The same port follows the settings: the key is the secret the setting names now, and there's no model once AI is off.
+      // The same port follows the settings: the key is the secret the setting names now, and there's no model once the chat model has no name.
       settings.set({ "ai.chat.key": "${secret:work.llm}" });
       expect(await (await model()).json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium" } });
-      settings.set({ "ai.enabled": false });
+      settings.set({ "ai.chat.model": undefined });
       expect(await (await model()).json()).toEqual({ chat: null });
     } finally {
       for (const name of Object.keys(secrets)) await removeNamedSecret(db, name, now);
-      settings.set({ "jira.address": undefined, "jira.email": undefined, "jira.projects": undefined, "azureDevOps.organization": undefined, "azureDevOps.projects": undefined, "ai.enabled": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
+      settings.set({ "jira.address": undefined, "jira.email": undefined, "jira.projects": undefined, "azureDevOps.organization": undefined, "azureDevOps.projects": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
     }
   });
 

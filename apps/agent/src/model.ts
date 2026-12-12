@@ -84,11 +84,11 @@ interface ChatModelInUse {
   reasoningEffort: ReasoningEffort;
 }
 
-/** Which model answers now. Null: AI is off in the settings. Throws when that can't be found out. */
+/** Which model answers now. Null: no chat model is set, so AI is off. Throws when that can't be found out. */
 export type ModelSource = () => Promise<ChatModelInUse | null>;
 
-/** What the agent says while AI is off, which it is until it's turned on with a chat model. */
-export const AI_OFF = `AI is off, so the agent doesn't answer. Turn it on in ${SETTINGS_AI}, with a chat model: the address of a llama.cpp server, and the model it serves.`;
+/** What the agent says while AI is off, which it is until a chat model is set. */
+export const AI_OFF = `AI is off, so the agent doesn't answer. It's on once a chat model is set in ${SETTINGS_AI}: the address of a llama.cpp server, and the model it serves.`;
 
 /**
  * The chat model the settings page names, asked from the api before each answer, so a model I

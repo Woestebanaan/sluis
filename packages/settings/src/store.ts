@@ -34,6 +34,7 @@ import {
   checkSetting,
   effectsOf,
   FILLED_IN_MARK,
+  GONE_SETTINGS,
   newSettingsFile,
   resolveSettings,
   sameValue,
@@ -181,7 +182,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
   /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? await options.confirmed.read() : undefined;
-  const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, ...(confirmed ? { confirmed } : {}) });
+  const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, gone: GONE_SETTINGS, ...(confirmed ? { confirmed } : {}) });
   const first = resolveSettings(SETTINGS, layers({}));
   let current: SettingsState = { ...first, withoutFile: first.values, lineNumbers: {}, revision: 0 };
 
@@ -302,6 +303,11 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     // A setting written under its name of today no longer needs the line under an earlier one.
     for (const id of [...Object.keys(toSet), ...toRemove]) {
       for (const old of (isSettingId(id) ? SETTINGS[id].was : undefined) ?? []) toRemove.add(old);
+    }
+    // Nor does the file need the line of a setting there no longer is, which sluis wrote itself
+    // and passes over now. One that's said as a problem stays, for me to see and take out.
+    for (const [id, wrongWith] of Object.entries(GONE_SETTINGS)) {
+      if (Object.hasOwn(lines, id) && wrongWith(lines[id]) === undefined) toRemove.add(id);
     }
 
     const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN);

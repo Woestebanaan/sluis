@@ -345,19 +345,19 @@ describe("the worker's models", () => {
     expect(await models()).toEqual({ settings: { enabled: false }, problems: [], judges: undefined, embeds: undefined });
 
     await saveToken("chat.key", "llama-key");
-    settings.set({ "ai.enabled": true, ...chat, ...embeddings, "duplicates.enabled": true });
+    settings.set({ ...chat, ...embeddings, "duplicates.enabled": true });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: "qwen3.8-27b:llama-key", embeds: "qwen3-embedding-0.6b:no key" });
 
-    // AI off: the models stay in the settings, and the jobs ask neither.
-    settings.set({ "ai.enabled": false });
-    expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: undefined });
+    // The chat model taken out: nobody judges, and the embeddings model is still asked.
+    settings.set({ "ai.chat.address": undefined, "ai.chat.model": undefined });
+    expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: "qwen3-embedding-0.6b:no key" });
 
-    settings.set({ "ai.enabled": true, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.embeddings.address": undefined, "ai.embeddings.model": undefined });
+    settings.set({ "ai.embeddings.address": undefined, "ai.embeddings.model": undefined });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: undefined });
   });
 
   it("are the same clients from job to job, and new ones once a key was saved, removed, or named otherwise", async () => {
-    const settings = settingsOf({ "ai.enabled": true, ...chat, ...embeddings });
+    const settings = settingsOf({ ...chat, ...embeddings });
     const models = liveModels(db(), workerKeys, settings, clients);
     const first = await models();
     expect(first).toMatchObject({ judges: "qwen3.8-27b:no key", embeds: "qwen3-embedding-0.6b:no key", problems: [] });
@@ -377,7 +377,7 @@ describe("the worker's models", () => {
   });
 
   it("say why a key can't be used: one saved for changing isn't the jobs' to open", async () => {
-    const settings = settingsOf({ "ai.enabled": true, ...chat });
+    const settings = settingsOf(chat);
     await saveToken("chat.key", "not-a-key", "write");
     const { judges, problems } = await liveModels(db(), workerKeys, settings, clients)();
     expect(judges).toBe("qwen3.8-27b:no key");

@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AI_NEEDS_CHAT_MODEL, DEFAULT_SETTINGS, settingsViewSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, settingsViewSchema } from "@planner/core";
 import { confirmedSettings, readFoundSettings, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
@@ -216,24 +216,20 @@ describe("PATCH /api/settings", () => {
     expect(lines()).toEqual({ "jira.readToken": "${secret:work.jira}" });
   });
 
-  it("turns AI on only with a chat model, and keeps the model while AI is on", async () => {
-    const alone = await change({ set: { "ai.enabled": true } });
-    expect(alone.status).toBe(409);
-    expect(await refusal(alone)).toEqual({ error: `${AI_NEEDS_CHAT_MODEL} Nothing was saved.`, fields: { "ai.enabled": AI_NEEDS_CHAT_MODEL } });
-    // An address without the model's name isn't a model yet.
-    expect((await change({ set: { "ai.enabled": true, "ai.chat.address": chat.baseUrl } })).status).toBe(409);
-    expect(existsSync(store.file)).toBe(false);
+  it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
+    // Nothing has to be turned on first, or off before the model is taken away.
+    expect((await change({ set: { "ai.chat.address": chat.baseUrl } })).status).toBe(200);
+    expect((await change({ set: { "ai.chat.model": chat.model } })).status).toBe(200);
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model });
+    expect((await change({ reset: ["ai.chat.model"] })).status).toBe(200);
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl });
 
-    const together = await change({ set: { "ai.enabled": true, "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model } });
-    expect(together.status).toBe(200);
-    expect((await viewOf(together)).values).toMatchObject({ "ai.enabled": true, "ai.chat.address": chat.baseUrl, "ai.chat.model": chat.model });
-
-    // Taking the model away while AI is on is the same mistake from the other side.
-    const without = await change({ reset: ["ai.chat.model"] });
-    expect(without.status).toBe(409);
-    expect((await refusal(without)).fields).toEqual({ "ai.enabled": AI_NEEDS_CHAT_MODEL });
-    expect(lines()).toMatchObject({ "ai.enabled": true, "ai.chat.model": chat.model });
-    expect((await change({ set: { "ai.enabled": false }, reset: ["ai.chat.model"] })).status).toBe(200);
+    // The switch there was isn't a setting any more.
+    const gone = await change({ set: { "ai.enabled": true } });
+    expect(gone.status).toBe(400);
+    expect((await refusal(gone)).fields).toEqual({ "ai.enabled": expect.stringMatching(/isn't a setting|no setting/) });
+    expect(Object.keys((await viewOf(await app().request("/api/settings"))).values)).not.toContain("ai.enabled");
+    expect(lines()).toEqual({ "ai.chat.address": chat.baseUrl });
   });
 
   it("takes as me only someone the sync has seen, and whoever the read token belongs to once I let go", async () => {

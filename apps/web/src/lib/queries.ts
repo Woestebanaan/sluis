@@ -29,7 +29,7 @@ export function useMeta() {
 const AI_KEY = "planner.ai";
 
 /**
- * Whether AI is on (Settings, under AI). Off, nothing of the agent shows: its sidebar, Ask the
+ * Whether AI is on, which it is while a chat model is set (Settings, under AI). Off, nothing of the agent shows: its sidebar, Ask the
  * agent, and the buttons that have it write. Until the api says, it's what the api said last in
  * this window, so a load doesn't show the agent a moment later; off when it never said.
  */

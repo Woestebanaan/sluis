@@ -21,7 +21,6 @@
  * built from the settings (readers, writers, model clients) is still right.
  */
 import {
-  aiOn,
   aiSettingsOf,
   connectedTools,
   foundSettings,
@@ -311,8 +310,8 @@ async function modelKeys(db: Db, keys: SettingsKeys, values: SettingsValues, mod
 
 /**
  * The models with each one's key, for the worker's embeddings and duplicate judge, and for the
- * settings page asking a server with a saved key. With AI off they're here too: the worker asks
- * aiOn before it uses one.
+ * settings page asking a server with a saved key. An embeddings model is here without a chat
+ * model too, and the worker uses it: each model counts once it's set.
  */
 export async function readModelAccess(db: Db, keys: SettingsKeys, values: SettingsValues): Promise<ModelAccess> {
   const ai = aiSettingsOf(values);
@@ -340,11 +339,11 @@ export async function readModelKeyFor(db: Db, keys: SettingsKeys, values: Settin
   return key && "value" in key ? key.value : undefined;
 }
 
-/** The chat model for the agent, which has no database and no settings file: the api's internal port hands it this. None while AI is off. */
+/** The chat model for the agent, which has no database and no settings file: the api's internal port hands it this. None while none is set, which is AI off. */
 export async function readAgentModel(db: Db, keys: SettingsKeys, values: SettingsValues): Promise<AgentModel> {
   const ai = aiSettingsOf(values);
   const { chat } = ai;
-  if (!chat || !aiOn(ai)) return { chat: null };
+  if (!chat) return { chat: null };
   const key = (await modelKeys(db, keys, values, ["chat"])).chat;
   return { chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: chat.reasoningEffort, ...(key && "value" in key ? { apiKey: key.value } : {}) } };
 }

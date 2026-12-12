@@ -375,15 +375,9 @@
         ]
       ]
     },
-    "ai.enabled": {
-      "title": "Use AI",
-      "description": "Whether sluis asks a model at all. Off, there's no agent and no writing help, and the duplicate judge and the embeddings aren't asked; the models stay as they're set. On needs a chat model.",
-      "default": false,
-      "type": "boolean"
-    },
     "ai.chat.address": {
       "title": "Chat model: address",
-      "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
+      "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. AI is on while this and the model's name are set, and off without them: there's no other switch. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
       "type": "string",
       "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
       "examples": [
@@ -454,7 +448,7 @@
     },
     "duplicates.enabled": {
       "title": "Duplicate detection",
-      "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",
+      "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a chat model it still runs, by words.",
       "default": false,
       "type": "boolean"
     },

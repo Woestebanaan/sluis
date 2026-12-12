@@ -26,7 +26,7 @@ try {
     log.info(`agent listening on :${port}. The chat model is the one the settings page names.`);
     // Says at start what the settings name, without failing when it's nothing or the api isn't up yet.
     api.model().then(
-      ({ chat }) => log.info(chat ? `Chat model: ${chat.model} at ${chat.baseUrl}, reasoning effort ${chat.reasoningEffort}.` : "AI is off, so the agent doesn't answer. It answers once AI is turned on in Settings, under AI, with a chat model."),
+      ({ chat }) => log.info(chat ? `Chat model: ${chat.model} at ${chat.baseUrl}, reasoning effort ${chat.reasoningEffort}.` : "AI is off, so the agent doesn't answer. It answers once a chat model is set in Settings, under AI."),
       () => log.info("The api's internal port doesn't answer yet, so the chat model isn't known."),
     );
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
 import { RESET_PARTS } from "./reset";
-import { AI_NEEDS_CHAT_MODEL, aiOn, aiSettingsSchema, NO_AI } from "./settings";
+import { aiOn, aiSettingsSchema, NO_AI } from "./settings";
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import {
@@ -20,7 +20,6 @@ import {
   settingsChangeSchema,
   settingsConfirmSchema,
   settingsResetBy,
-  settingsTogether,
   settingsViewSchema,
   tokenDatesOf,
   tokenExpiryOf,
@@ -55,7 +54,6 @@ describe("the settings of a new installation", () => {
     expect(jobSchedulesOf(DEFAULT_SETTINGS)).toEqual(DEFAULT_JOB_SCHEDULES);
     expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true }, commentPreview: false });
     expect(myIdsOf(DEFAULT_SETTINGS)).toEqual([]);
-    expect(settingsTogether(DEFAULT_SETTINGS)).toEqual({});
   });
 
   it("knows a setting's id from a word that isn't one", () => {
@@ -322,8 +320,7 @@ describe("AI as its users take it", () => {
   const chat = { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen" } as const;
 
   it("has a model once its address and its name are set", () => {
-    expect(aiSettingsOf(valuesOf({ ...chat, "ai.enabled": true }))).toEqual({
-      enabled: true,
+    expect(aiSettingsOf(valuesOf(chat))).toEqual({
       chat: { baseUrl: "http://localhost:8080/v1", model: "qwen", reasoningEffort: "low", judgeEffort: "off" },
       embeddings: null,
       duplicates: false,
@@ -340,24 +337,17 @@ describe("AI as its users take it", () => {
     expect(ai.duplicates).toBe(true);
   });
 
-  it("is what its own check reads, holds no key, and is on only when turned on with a chat model", () => {
-    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.enabled": true, "ai.chat.key": "${secret:openrouter}", "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" }));
+  it("is what its own check reads, holds no key, and is on with a chat model and off without one: there's no switch", () => {
+    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.chat.key": "${secret:openrouter}", "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" }));
     expect(aiSettingsSchema.parse(ai)).toEqual(ai);
     expect(JSON.stringify(ai)).not.toMatch(/secret|key/i);
     expect(aiOn(ai)).toBe(true);
-    expect(aiOn(aiSettingsOf(valuesOf(chat)))).toBe(false);
-  });
-});
-
-describe("two settings that don't go together", () => {
-  it("refuses AI turned on without a chat model, at the setting that turns it on", () => {
-    expect(settingsTogether(valuesOf({ "ai.enabled": true }))).toEqual({ "ai.enabled": AI_NEEDS_CHAT_MODEL });
-    expect(settingsTogether(valuesOf({ "ai.enabled": true, "ai.chat.address": "http://localhost:8080/v1" }))).toEqual({ "ai.enabled": AI_NEEDS_CHAT_MODEL });
-  });
-
-  it("lets AI on with a chat model, and off with or without one", () => {
-    expect(settingsTogether(valuesOf({ "ai.enabled": true, "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen" }))).toEqual({});
-    expect(settingsTogether(valuesOf({ "ai.chat.address": "http://localhost:8080/v1" }))).toEqual({});
+    // The address alone, or the name alone, is no model yet; nor is an embeddings model one to talk to.
+    expect(aiOn(aiSettingsOf(valuesOf({ "ai.chat.address": chat["ai.chat.address"] })))).toBe(false);
+    expect(aiOn(aiSettingsOf(valuesOf({ "ai.chat.model": "qwen" })))).toBe(false);
+    expect(aiOn(aiSettingsOf(valuesOf({ "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" })))).toBe(false);
+    expect(aiOn(aiSettingsOf(DEFAULT_SETTINGS))).toBe(false);
+    expect(Object.keys(SETTINGS)).not.toContain("ai.enabled");
   });
 });
 
@@ -385,7 +375,6 @@ describe("what a reset takes out", () => {
     expect(new Set(settingsResetBy(["connections"]).map(sectionOf))).toEqual(new Set(["connections", "mapping"]));
     expect(settingsResetBy(["connections"])).toEqual(expect.arrayContaining(["jira.address", "jira.me", "azureDevOps.writeToken", "mapping.jira.boards", "mapping.azureDevOps.timeZone"]));
     expect(settingsResetBy(["ai"])).toEqual([
-      "ai.enabled",
       "ai.chat.address",
       "ai.chat.model",
       "ai.chat.key",

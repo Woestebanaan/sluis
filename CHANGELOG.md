@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+- **No more "Use AI" switch.** AI is on as soon as the chat model has its address and its
+  name, and off without them; Chat model says which beside its heading. If you had a chat model
+  set with AI turned off, AI is on after this update: take the model's name out to keep it off.
+  The embeddings model is used whenever it's set, with or without a chat model.
+- **A shorter Settings page.** Each setting shows one sentence of what it does, with the rest
+  behind More, and no longer its id (the gear copies it, the search finds it). Short controls
+  sit beside the title. Duplicate detection keeps its full explanation.
 - **A new settings.jsonc lists every setting.** When sluis makes the file (there's none yet, or
   you did a factory reset), each setting is in it with what it does and its default, as a
   comment. Take the `//` off a line to set it, or set it in Settings, which does the same;

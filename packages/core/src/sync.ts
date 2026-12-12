@@ -237,7 +237,7 @@ export const metaSchema = z.object({
   /** Whether duplicate detection is on in Settings. Off, the app shows no possible duplicates. */
   duplicates: z.boolean(),
   /**
-   * Whether AI is on in Settings, with a chat model (settings.ts, aiOn). Off, the app shows no
+   * Whether AI is on: whether Settings has a chat model (settings.ts, aiOn). Off, the app shows no
    * agent: no sidebar, no agent mode, no Ask the agent, and no button that has it write. An api
    * from before it says nothing, which is off.
    */

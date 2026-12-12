@@ -478,9 +478,10 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    field says why and you type the name. A server that asks for a key (such as a `llama-server` started with
    `--api-key`) gets it under **Secrets**: select **Add** beside `chat.key`. **Agent effort** is one of the levels
    the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
-   It stays on Low unless you've measured better. Then turn **Use AI** on: it's off until you do, while it's off
-   the app shows no agent at all, and it can't be turned on without a chat model. Each row saves by itself. No
-   restart: the agent asks which chat model before each answer, and its sidebar appears on the right of every page.
+   It stays on Low unless you've measured better. There's no switch for AI: it's on once the chat model has its
+   address and its name, which **Chat model** says beside its heading (**AI is on**), and off without them, when
+   the app shows no agent at all. Each row saves by itself. No restart: the agent asks which chat model before each
+   answer, and its sidebar appears on the right of every page.
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
@@ -499,8 +500,8 @@ closest after about a second, and the AI judge gives them a verdict a few second
 searches in the background, and nothing changes in the tools until you decide.
 
 They're off by default, because comparing by meaning needs an embeddings model. On the Settings page, in **AI**,
-with AI on, turn **Duplicate detection** on and fill in the embeddings model (with AI off, duplicate detection
-compares words only): its **address**, its **name**, and its key under **Secrets** (`embeddings.key`) when the
+turn **Duplicate detection** on and fill in the embeddings model (without one, duplicate detection
+compares words only; without a chat model, nobody judges what it finds): its **address**, its **name**, and its key under **Secrets** (`embeddings.key`) when the
 server asks for one. A `llama-server` that has several models answers for an embeddings model too, at the chat model's
 address; or run a second one with `--embedding --pooling last`. Type the address and pick the model from the list.
 The model has to make 1,024-wide vectors, as Qwen3-Embedding 0.6B does. Without an embeddings model a scan compares
@@ -864,8 +865,8 @@ signed in (`gh auth login`) with the right to write the repository's releases.
 | The board says items aren't on a board | No boards switched on yet. **Settings**, **Mapping** lists them under **Boards to read**. Saving reads everything again |
 | Nothing syncs, and the app says "Nothing is connected yet" | No connection is saved. Open Settings and connect a tool: step 5c |
 | A token "was sealed with another key" | `settings.key` or `write.key` in the data folder changed or was lost. Nothing else is lost: paste the token again on the Settings page. To keep the old ones, put the old file back with sluis stopped |
-| There's no agent: no sidebar, no Ask the agent | AI is off, which it is until you turn it on: Settings, AI, with a chat model (step 12) |
-| The agent says "AI is off" | AI was turned off on the Settings page meanwhile. Turn it on there, in AI (step 12) |
+| There's no agent: no sidebar, no Ask the agent | AI is off, which it is until a chat model is set, its address and its name: Settings, AI (step 12) |
+| The agent says "AI is off" | The chat model was taken out on the Settings page meanwhile. Set it again there, in AI (step 12) |
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
 | `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |

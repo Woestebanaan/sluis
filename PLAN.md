@@ -677,8 +677,9 @@ gives: a narrower one gets zeros, a wider one keeps its first 1,024 at length 1,
 trained for that (Qwen3-Embedding is, up to 4,096). A refusal is said in the app's words, and a 501
 means a llama.cpp server that didn't start that model with `--embeddings` (issue 9,
 `docs/notes/embeddings.md`). Off, the details' Links have no Possible duplicates, and scans and the
-agent's `analyze_item` say it's off. With AI off it still runs when it's on, by words only: neither
-the embeddings model nor the judge is asked (`modelSettingsOf` in `apps/worker/src/models.ts`).
+agent's `analyze_item` say it's off. Each model is used once it's set (`modelSettingsOf` in
+`apps/worker/src/models.ts`): without an embeddings model a scan compares words only, and without
+a chat model nobody judges.
 
 1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
    no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each tool so one tool
@@ -1130,7 +1131,7 @@ command menu as a chip, and Clear filters. All of it is the query in the view's 
 
 On the right edge of every page (`components/agent-sidebar.tsx`), built like the details sidebar,
 while AI is on (Settings, under AI; `meta.ai`, `useAiOn`; what the api said last is kept in the
-window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until I turn it on with a chat model, nothing of the agent
+window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until a chat model is set (there's no switch: M28), nothing of the agent
 shows anywhere: no sidebar, no Ask
 the agent in the command menu, and no button that has it write (New item's title, the
 description's wording).
@@ -1515,7 +1516,7 @@ PGlite only, as the app ships (M27): no Postgres server, no Docker.
   that seal them are files in the data folder; `.env` holds no tool, token, model or key.
 - `pnpm sync:check`, `pnpm sync:verify`, `pnpm fixtures:record` and `pnpm eval:duplicates` open
   the same folder (`apps/desktop/src/cli/data-folder.ts`), so `pnpm dev` is stopped first.
-- For the agent, turn AI on under Settings, AI, and name a model server there, or run
+- For the agent, name a chat model under Settings, AI, or run
   `apps/agent/test/fake-llm.ts`, an OpenAI-compatible fake that returns scripted tool calls (used
   by e2e tests).
 - The tests run on PGlite in memory (`packages/db/src/test-support.ts`); Playwright starts an
@@ -2260,6 +2261,8 @@ the chart or the ExternalSecrets. Hard rule 7 was reworded for it. Built that da
   chat and writing routes (`AI_OFF`); and the worker asks neither the embeddings model nor the
   judge, so duplicate detection, which keeps its own switch, compares words only. The MCP
   endpoint is left as it was: it asks no model of its own, and only a client I set up reaches it.
+  **The switch is gone since 2026-12-12** (M28, "No switch for AI"): AI is on while a chat
+  model is set.
 - [x] **A change is used without a restart.** Every change counts up a revision, and what a
   process built from the settings is built again when it moved (`fromSettings`): the worker's
   readers and model clients when a job starts (`apps/worker/src/live.ts`), the api's writers at
@@ -3291,8 +3294,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   mapping, AI, Background jobs) and the secrets those lines name out of the database
   (`secretsResetBy`); a factory reset takes `settings.jsonc` and its schema with the rest.
 - [x] **The page** (2026-12-11; `apps/web/src/components/setting-row.tsx`, `setting.tsx`,
-  `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does,
-  its id as the file has it, **Changed** while its value is from the file, and **Reset** then
+  `lib/setting-rows.ts`): every setting is a row made from the list: its title, what it does
+  (short since 2026-12-12: "Short rows", below), **Changed** while its value is from the file, and **Reset** then
   (which says what it goes back to: the default, or what sluis found). A row saves by itself:
   a switch or a choice at once, a text field when I leave it or press Enter (Escape puts back
   what was there; emptied, its line is taken out). Under it: why the last change was refused,
@@ -3409,6 +3412,35 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     the secret's own row. New secret, beside the title, opens the form in a dialog. At the top
     is what keeps secrets apart. The table's last column stays in sight when the window is
     narrower than the table.
+- [x] **No switch for AI** (asked 2026-12-12: "can you remove the ai enabled toggle? If a chat
+  model is correctly configured it should enable otherwise it should not"). The setting
+  `ai.enabled` is gone: AI is on while the chat model has its address and its name (`aiOn` in
+  `packages/core/src/settings.ts`), and off without them. "Correctly configured" is read as
+  set, not as answering: a server that sleeps or is restarted doesn't make the agent come and
+  go. Nothing is refused any more because two settings don't go together (`settingsTogether`
+  and "AI needs a chat model" are gone): the address and the name are saved and taken away
+  one at a time. On the page the chat model's heading has the badge **AI is on** or **AI is
+  off**, and says what turns it on.
+  - **Each model is used once it's set** (mine to decide, and decided so): the switch also
+    kept the embeddings model from being asked, and without it that would hang on the chat
+    model, which has nothing to do with comparing meanings. So an embeddings model alone makes
+    a scan compare meanings, with nobody to judge; duplicate detection keeps its own switch.
+  - **The line the switch left in a file** (`GONE_SETTINGS` in `settings-list.ts`): sluis
+    wrote `"ai.enabled": true` itself, so it isn't called a mistake. It's passed over, and the
+    store takes it out with the next change made in the window; reading alone never writes.
+    One that says `false` no longer keeps AI off, which could have a model asked that wasn't
+    before, so that one is said where the file's problems are, and stays until I take it out.
+- [x] **Short rows** (asked 2026-12-12: "make the right side of the settingspage ui a bit more
+  compact? its a bit too verbose. Except where it really matters (for example the duplicate
+  detection)"). A row shows the first sentence of what its setting does, small, with the rest
+  behind **More** (`briefOf` in `lib/setting-rows.ts`; all of it stays the control's
+  description for a screen reader). Its id is no longer shown: the gear copies it and the
+  search finds it. A short control (a switch, a time, a pick from a list) sits beside the
+  title, and "Saved." beside the gear. The sections' opening lines are a sentence or two, and
+  no longer each say that nothing changes in Jira or Azure DevOps. The note on which model
+  server to use is folded away once there's a chat model. **What stays whole** (`WHOLE` in
+  `setting.tsx`): duplicate detection's rows with its three steps, the write tokens' (without
+  one the app only reads) and the time zone's.
 
 ## 20. Questions to ask me along the way
 

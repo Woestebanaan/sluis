@@ -70,7 +70,6 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.endDateFields": ["Microsoft.VSTS.Scheduling.TargetDate", "Microsoft.VSTS.Scheduling.DueDate", "Microsoft.VSTS.Scheduling.FinishDate"],
       "mapping.azureDevOps.timeZone": "Europe/Amsterdam",
       "mapping.azureDevOps.boards": [],
-      "ai.enabled": false,
       "ai.chat.effort": "low",
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
@@ -90,7 +89,7 @@ describe("the list of settings", () => {
   });
 
   it("has the defaults the forms have", () => {
-    expect({ enabled: defaults["ai.enabled"], duplicates: defaults["duplicates.enabled"] }).toEqual({ enabled: NO_AI.enabled, duplicates: NO_AI.duplicates });
+    expect(defaults["duplicates.enabled"]).toBe(NO_AI.duplicates);
     expect({
       poll: { on: defaults["sync.changes.enabled"], everyMinutes: defaults["sync.changes.everyMinutes"] },
       full: { on: defaults["sync.full.enabled"], at: defaults["sync.full.at"] },

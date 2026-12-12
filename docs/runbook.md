@@ -133,7 +133,7 @@ first, with the word typed, since nothing of it comes back.
 | Part | What goes |
 |---|---|
 | Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.jsonc` |
-| AI | Whether AI is on, the chat and embeddings models with the keys their settings name, and whether duplicate detection runs: their lines go out of `settings.jsonc` |
+| AI | The chat and embeddings models with the keys their settings name, and whether duplicate detection runs: their lines go out of `settings.jsonc`. With the chat model gone, AI is off |
 | Work items | Everything read from your tools; read again when sluis starts, while a tool is connected |
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |

@@ -110,7 +110,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.connections,
     icon: Plug,
     title: "Connections",
-    description: "Where sluis reads your work. A token isn't a setting: it's kept in Secrets, and its row here shows which secret it is and takes the token. Setting a connection changes nothing in Jira or Azure DevOps.",
+    description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
     parts: () => TOOL_PARTS,
     content: () => <ConnectionSettings />,
   },
@@ -118,7 +118,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.mapping,
     icon: Shuffle,
     title: "Mapping",
-    description: "Which of your tools' fields hold what, and which boards are read. sluis looks in a tool and fills this in before its first read; change it here when it guessed wrong. A change changes nothing in Jira or Azure DevOps, and reads everything again.",
+    description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
     // A tool's mapping shows once the tool is connected.
     parts: (values) => {
       const connected = connectedTools(values);
@@ -130,7 +130,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.ai,
     icon: Bot,
     title: "AI",
-    description: "Whether sluis uses AI, and the models it asks: one for the agent, its writing and the duplicate judge, and one that compares meanings for duplicate detection. Off until you turn it on.",
+    description: "The models sluis asks. AI is on while a chat model is set, and off without one.",
     parts: () => [
       { key: "chat", label: "Chat model" },
       { key: "duplicates", label: "Duplicate detection" },
@@ -148,21 +148,21 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.notifications,
     icon: Bell,
     title: "Notifications",
-    description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis. A notification only tells you: it changes nothing anywhere.",
+    description: "What sluis tells you about while it runs, as your system's own notifications. A click on one opens it in sluis.",
     content: () => <NotificationSettings />,
   },
   jobs: {
     label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
-    description: "What the worker does on its own, and when. Every job only reads from Jira and Azure DevOps: none of them changes anything there.",
+    description: "What sluis does on its own, and when. A job only reads from Jira and Azure DevOps.",
     content: () => <JobSettings />,
   },
   secrets: {
     label: "Secrets",
     icon: KeyRound,
     title: "Secrets",
-    description: "The tokens and keys sluis keeps, each under a name. They aren't settings: a setting only says which one it uses. Saving one changes nothing in Jira or Azure DevOps.",
+    description: "The tokens and keys sluis keeps, each under a name. A setting only says which one it uses.",
     words: "token tokens key keys password credentials PAT runs out expires",
     action: () => <NewSecretButton />,
     content: () => <SecretSettings />,
@@ -386,7 +386,7 @@ export function SettingsPage() {
         </div>
         {view && !view.canOpen && (
           <p className="text-xs text-muted-foreground">
-            Every setting is a line of settings.jsonc, which holds only what you changed. It's at <code className="font-mono break-all select-all">{view.file}</code>
+            Every setting is a line of settings.jsonc. It's at <code className="font-mono break-all select-all">{view.file}</code>
           </p>
         )}
         <div ref={body} className="flex flex-col gap-4 md:flex-row md:items-start md:gap-8">
@@ -466,7 +466,7 @@ export function SettingsPage() {
                 <SearchResults query={query} listed={listed} onOpen={showSection} />
               ) : showingList ? (
                 // Room under the last section, so it comes further up than the window's bottom edge.
-                <div className="flex flex-col gap-10 pb-24">
+                <div className="flex flex-col gap-8 pb-24">
                   {LIST_SECTIONS.map((key) => (
                     <SectionBlock key={key} section={key} />
                   ))}
@@ -753,9 +753,9 @@ function SearchResults({ query, listed, onOpen }: { query: string; listed: reado
 function Block({ id, title, description, action, children }: { id?: string; title: string; description?: string; action?: ReactNode; children: ReactNode }) {
   const titleId = useId();
   return (
-    <section id={id} {...(id ? { [ANCHOR]: "" } : {})} aria-labelledby={titleId} className="flex flex-col gap-5">
+    <section id={id} {...(id ? { [ANCHOR]: "" } : {})} aria-labelledby={titleId} className="flex flex-col gap-4">
       <header className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <h2 id={titleId} className="text-lg font-semibold">
             {title}
           </h2>

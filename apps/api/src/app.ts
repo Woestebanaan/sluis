@@ -95,7 +95,7 @@ const activityParamsSchema = z.strictObject({
 });
 
 /** Why a duplicate scan is refused while duplicate detection is off. */
-const DUPLICATES_OFF = `Duplicate detection is turned off. Turn it on in ${SETTINGS_AI}: it works best with AI on and an embeddings model named there.`;
+const DUPLICATES_OFF = `Duplicate detection is turned off. Turn it on in ${SETTINGS_AI}: it works best with a chat model and an embeddings model named there.`;
 
 /** An idle event stream sends a comment this often, so a stream that's gone is noticed. */
 const HEARTBEAT_MS = 30_000;

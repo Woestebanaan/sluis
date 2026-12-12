@@ -212,6 +212,15 @@ export function titleParts(title: string): { of?: string; what: string } {
   return at > 0 ? { of: title.slice(0, at), what: title.slice(at + 2) } : { what: title };
 }
 
+/**
+ * What a setting does, in two: its first sentence, which is what its row shows, and the rest,
+ * which the row keeps behind "More". A description of one sentence has no rest.
+ */
+export function briefOf(description: string): { first: string; rest: string } {
+  const first = /^.*?[.!?](?=\s|$)/.exec(description)?.[0] ?? description;
+  return { first, rest: description.slice(first.length).trim() };
+}
+
 // ---------------------------------------------------------------------------
 // What the page lists
 // ---------------------------------------------------------------------------

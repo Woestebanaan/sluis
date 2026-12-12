@@ -6,8 +6,8 @@
  * setting's id is spelled where it's declared, here and on the page.
  *
  * It also holds what goes the other way round: what sluis found in the tools as the layer under
- * the file (foundSettings), which lines a reset takes out, what a change is refused for when
- * two settings don't go together, and what the api tells the page (settingsViewSchema).
+ * the file (foundSettings), which lines a reset takes out, and what the api tells the page
+ * (settingsViewSchema).
  *
  * Pure like the rest of core: whoever calls hands in the values, the secrets' days, the time.
  */
@@ -18,7 +18,7 @@ import type { NotificationSettings, TokenExpiry } from "./notifications";
 import type { ResetPart } from "./reset";
 import type { Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
-import { AI_NEEDS_CHAT_MODEL, type AdoConnection, type AiSettings, type JiraConnection } from "./settings";
+import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import { earliestDate } from "./sync";
@@ -212,7 +212,6 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
 export function aiSettingsOf(values: SettingsValues): AiSettings {
   const { "ai.chat.address": chatAddress, "ai.chat.model": chatModel, "ai.embeddings.address": embeddingsAddress, "ai.embeddings.model": embeddingsModel } = values;
   return {
-    enabled: values["ai.enabled"],
     chat: chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["duplicates.judgeEffort"] } : null,
     embeddings: embeddingsAddress && embeddingsModel ? { baseUrl: embeddingsAddress, model: embeddingsModel } : null,
     duplicates: values["duplicates.enabled"],
@@ -239,16 +238,6 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 // ---------------------------------------------------------------------------
 // A change, and a reset
 // ---------------------------------------------------------------------------
-
-/**
- * Why a change of the settings is refused although every value passes its own check: two of
- * them don't go together. Keyed by the setting the page marks. Only a change made in the app's
- * window is refused; the same in the file is said as a problem and AI simply isn't on (aiOn).
- */
-export function settingsTogether(values: SettingsValues): Partial<Record<SettingId, string>> {
-  if (values["ai.enabled"] && aiSettingsOf(values).chat === null) return { "ai.enabled": AI_NEEDS_CHAT_MODEL };
-  return {};
-}
 
 /** The sections of the page a part of Reset puts back as they were on the first start. */
 const RESET_SECTIONS: Partial<Record<ResetPart, readonly Setting["section"][]>> = {

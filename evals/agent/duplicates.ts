@@ -53,8 +53,6 @@ const env = z
   .parse(process.env);
 const address = (value: string) => value.replace(/\/+$/, "");
 const settings = modelSettingsOf({
-  // AI on: the models this eval names are asked, as Settings asks them with AI on.
-  enabled: true,
   chat: env.LLM_BASE_URL && env.LLM_MODEL ? { baseUrl: address(env.LLM_BASE_URL), model: env.LLM_MODEL, reasoningEffort: "low", judgeEffort: env.JUDGE_REASONING_EFFORT } : null,
   embeddings: env.EMBED_BASE_URL && env.EMBED_MODEL ? { baseUrl: address(env.EMBED_BASE_URL), model: env.EMBED_MODEL } : null,
   duplicates: true,

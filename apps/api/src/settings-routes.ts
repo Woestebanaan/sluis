@@ -27,7 +27,6 @@ import {
   SETTINGS,
   settingsChangeSchema,
   settingsConfirmSchema,
-  settingsTogether,
   type ModelEfforts,
   type SettingId,
   type SettingsValues,
@@ -146,7 +145,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     }
     if (Object.keys(fields).length > 0) return refused(c, fields, 400);
 
-    // Then what only two settings together, or the database, can say.
+    // Then what only the database can say.
     const candidate = after as SettingsValues;
     for (const id of ME) {
       const person = Object.hasOwn(set, id) ? candidate[id] : undefined;
@@ -155,7 +154,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       }
     }
     if (Object.keys(fields).length > 0) return refused(c, fields, 400);
-    const together = settingsTogether(candidate);
+    // What's refused although every value passes its own check.
+    const together: Partial<Record<SettingId, string>> = {};
     const organization = await otherOrganization(state.values, candidate["azureDevOps.organization"]);
     if (organization) together["azureDevOps.organization"] = organization;
     if (Object.keys(together).length > 0) return refused(c, together, 409);

@@ -311,21 +311,14 @@ export const SETTINGS = {
   }),
 
   // -------------------------------------------------------------------------
-  // AI. A model's key is saved in the app, with the address it's for.
+  // AI. A model's key is saved in the app, with the address it's for. There's no switch: AI is
+  // on while the chat model's address and name are set (settings.ts, aiOn).
   // -------------------------------------------------------------------------
-  "ai.enabled": setting({
-    section: "ai",
-    title: "Use AI",
-    description:
-      "Whether sluis asks a model at all. Off, there's no agent and no writing help, and the duplicate judge and the embeddings aren't asked; the models stay as they're set. On needs a chat model.",
-    schema: aiSettingsSchema.shape.enabled,
-    follows: "ai",
-  }),
   "ai.chat.address": setting({
     section: "ai",
     title: "Chat model: address",
     description:
-      "The address of the server with the model for the agent, its writing help and the duplicate judge. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
+      "The address of the server with the model for the agent, its writing help and the duplicate judge. AI is on while this and the model's name are set, and off without them: there's no other switch. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
     schema: chatModel.baseUrl.optional(),
     follows: "ai",
     restricted: true,
@@ -383,7 +376,7 @@ export const SETTINGS = {
   "duplicates.enabled": setting({
     section: "ai",
     title: "Duplicate detection",
-    description: "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",
+    description: "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a chat model it still runs, by words.",
     schema: aiSettingsSchema.shape.duplicates.default(false),
     follows: "ai",
   }),
@@ -490,6 +483,21 @@ export const SETTINGS = {
     follows: "schedules",
   }),
 } as const satisfies SettingList;
+
+/**
+ * Settings there once were, which a file may still have a line for: sluis wrote it itself, so it
+ * isn't called a mistake. Each says what's wrong with a line of that value, or nothing: then the
+ * line is passed over, and the store takes it out with the next change the window makes.
+ *
+ * ai.enabled (until 2026-12-12) turned AI on. Now AI is on while a chat model is set, so a line
+ * that says true says nothing new. One that says false no longer keeps AI off, and that is said.
+ */
+export const GONE_SETTINGS: Readonly<Record<string, (value: unknown) => string | undefined>> = {
+  "ai.enabled": (value) =>
+    value === false
+      ? "ai.enabled is no longer a setting, so this line doesn't keep AI off: AI is on while a chat model is set, its address and its name. To keep it off, take the chat model's name out in Settings, under AI. Then take this line out."
+      : undefined,
+};
 
 export type SettingId = keyof typeof SETTINGS;
 export type SettingsValues = ValuesOf<typeof SETTINGS>;

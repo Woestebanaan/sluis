@@ -1,7 +1,7 @@
 /**
- * The models duplicate detection uses (PLAN.md section 13): which ones Settings names under AI
- * (PLAN.md milestone 24), none while AI is off, and the call to the embeddings model. The judge's
- * call is judge.ts.
+ * The models duplicate detection uses (PLAN.md section 13): the ones Settings names under AI
+ * (PLAN.md milestone 24), each used once it's set, and the call to the embeddings model. The
+ * judge's call is judge.ts.
  */
 import { SETTINGS_AI, type JudgeEffort, type ModelAccess } from "@planner/core";
 import { z } from "zod";
@@ -20,19 +20,17 @@ export interface ModelSettings {
 }
 
 /**
- * The models as the jobs use them. On, without an embeddings model a scan compares words only,
- * and without a chat model nobody judges: the closest pairs show by how alike they are. With AI
- * off neither is asked, though both stay saved: duplicate detection goes by words alone.
+ * The models as the jobs use them: each one that's set, and neither needs the other (there's no
+ * switch for AI since 2026-12-12). Without an embeddings model a scan compares words only, and
+ * without a chat model nobody judges: the closest pairs show by how alike they are.
  */
 export function modelSettingsOf(access: ModelAccess): ModelSettings {
-  // AI's switch: Settings turns it on only with a chat model, and the evals name the models they use.
-  const on = access.enabled;
   return {
     enabled: access.duplicates,
-    ...(on && access.embeddings
+    ...(access.embeddings
       ? { embeddings: { baseUrl: access.embeddings.baseUrl, model: access.embeddings.model, ...(access.embeddingsKey ? { apiKey: access.embeddingsKey } : {}) } }
       : {}),
-    ...(on && access.chat
+    ...(access.chat
       ? { chat: { baseUrl: access.chat.baseUrl, model: access.chat.model, judgeEffort: access.chat.judgeEffort, ...(access.chatKey ? { apiKey: access.chatKey } : {}) } }
       : {}),
   };
