@@ -496,18 +496,6 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             {board.boards.length === 1 ? <BoardName board={board.boards[0]!} /> : `${board.boards.length} boards, by status`}
           </p>
         )}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          disabled={!selected || !board || goal !== null}
-          onClick={() => void goToSelected()}
-          aria-label="Go to the selected item"
-          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
-        >
-          <LocateFixed />
-        </Button>
         {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
         <Select
           value={groupBy}
@@ -562,6 +550,19 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             </p>
           )}
         </ViewOptions>
+        {/* At the line's end, as in every view. */}
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          disabled={!selected || !board || goal !== null}
+          onClick={() => void goToSelected()}
+          aria-label="Go to the selected item"
+          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
+        >
+          <LocateFixed />
+        </Button>
       </ViewTools>
 
       {board && board.unplaced > 0 && board.boards.length > 0 && (

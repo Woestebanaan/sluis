@@ -3,7 +3,8 @@
  * place (ViewToolsContext), the filter bar draws it after its own controls, and the view under the
  * bar puts its tools there (ViewTools), so they're the view's to draw and the bar's to lay out.
  * Also what those tools share: how many items show (ViewCount), and "Options" over switches that
- * each say what they do (ViewOptions, OptionSwitch).
+ * each say what they do (ViewOptions, OptionSwitch). A view's "Go to the selected item" is the
+ * last of its tools, with its expand and collapse just before it.
  */
 import { SlidersHorizontal } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
@@ -25,10 +26,12 @@ export function ViewTools({ children }: { children: ReactNode }) {
 /**
  * How many items show ("37 items", "12 shown"): first among a view's tools and with room kept for it, so the
  * tools and the bar's own controls stay put when it changes and while the view loads (no children then).
+ * `unseen`: said to a screen reader only, as it changes, and not on the line (the graph's and the list's, since
+ * 2026-12-12: the line is for buttons).
  */
-export function ViewCount({ children }: { children: ReactNode }) {
+export function ViewCount({ children, unseen = false }: { children: ReactNode; unseen?: boolean }) {
   return (
-    <p role="status" className="min-w-[4.5rem] px-1 text-right text-sm text-muted-foreground tabular-nums">
+    <p role="status" className={unseen ? "sr-only" : "min-w-[4.5rem] px-1 text-right text-sm text-muted-foreground tabular-nums"}>
       {children}
     </p>
   );

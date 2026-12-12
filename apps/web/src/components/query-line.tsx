@@ -1,8 +1,8 @@
 /**
  * The filter bar's query line (PLAN.md M22): the view's filters as one line of text, to read and
  * to type, with what the fields' lists can't say: "or" between fields, "not", brackets. "Query"
- * beside Filter opens it in the chips' place as one field: "Query" at its start, which closes it
- * and clears the filters, and Show and "?" at its end. Enter shows the view for what's typed;
+ * beside Filter opens it in the chips' place as one field, as wide as the view's tools leave room
+ * for: "Query" at its start, which closes it and clears the filters, and Show and "?" at its end. Enter shows the view for what's typed;
  * Escape clears the filters. A mistake changes nothing: "?" becomes a warning's triangle that says
  * what's wrong. The line and the chips are two views of the same query (the address), so each
  * says what the other did. packages/core/src/query-text.ts reads and writes the text.
@@ -169,11 +169,12 @@ export function QueryLine({
   };
 
   return (
-    <InputGroup className="h-8 min-w-80 flex-1 bg-background">
+    // As wide as the room the view's tools leave, down to 12rem: when it's narrow, Query and Show are their icons alone.
+    <InputGroup className="@container/query h-8 min-w-48 flex-1 bg-background">
       <InputGroupAddon className="gap-1.5 pl-1 has-[>button]:ml-0">
         <InputGroupButton size="xs" aria-pressed className="gap-1.5 px-2 text-foreground [&>svg:not([class*='size-'])]:size-4" title="Clear the filters and close the query line" onClick={onClose}>
           <TextCursorInput />
-          Query
+          <span className="@max-sm/query:sr-only">Query</span>
         </InputGroupButton>
         <span aria-hidden className="h-4 w-px bg-border" />
       </InputGroupAddon>
@@ -212,7 +213,7 @@ export function QueryLine({
       <InputGroupAddon align="inline-end" className="gap-1 pr-1 has-[>button]:mr-0">
         <InputGroupButton size="xs" variant={dirty ? "secondary" : "ghost"} disabled={!names || !dirty} onClick={show} title="Show the view for this query (Enter)">
           <CornerDownLeft />
-          Show
+          <span className="@max-sm/query:sr-only">Show</span>
         </InputGroupButton>
         <Help problem={problem} open={help} onOpenChange={setHelp} />
       </InputGroupAddon>

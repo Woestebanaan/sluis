@@ -772,6 +772,12 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
   const tools = (
     <ViewTools>
       <ViewCount>{top && `${visible.filter((id) => tree.items.has(id)).length.toLocaleString()} shown`}</ViewCount>
+      <Button type="button" size="sm" variant="ghost" className="px-2" disabled={!top || top.total === 0} onClick={() => scrollToDay(today, "smooth")} title="Scroll the chart to today">
+        <CalendarDays />
+        Today
+      </Button>
+      <PlanSwitches spec={spec} onChange={onChange} />
+      {/* At the line's end, as in every view: go to the selected item, with collapse and expand before it. */}
       <div className="flex items-center">
         <Button type="button" size="icon" variant="ghost" className="size-8" onClick={() => setExpanded(() => collapsedOneLess)} disabled={collapsedOneLess === expanded} aria-label="Collapse one level" title="Collapse one level">
           <FoldVertical />
@@ -791,12 +797,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
         >
           <LocateFixed />
         </Button>
-        <Button type="button" size="sm" variant="ghost" className="px-2" disabled={!top || top.total === 0} onClick={() => scrollToDay(today, "smooth")} title="Scroll the chart to today">
-          <CalendarDays />
-          Today
-        </Button>
       </div>
-      <PlanSwitches spec={spec} onChange={onChange} />
     </ViewTools>
   );
   if (!top) {

@@ -1127,9 +1127,9 @@ activity page.
   kind halfway along and an arrow at the card a directed link points to (`POST /api/tree/links`
   for the loaded cards, `relation-lines.ts`). The selected card's lines stand out; with drafts
   shown, a link a draft adds is amber and one a draft removes has no line. Hovering a line names
-  both items, says when the app keeps it, and gives its comment. A toggle in the toolbar, after
-  "Go to the selected item", turns the lines off and on, remembered in this browser; they're on
-  at first. Web links and possible duplicates are only in the item's details.
+  both items, says when the app keeps it, and gives its comment. A toggle in the toolbar, before
+  collapse, expand and "Go to the selected item" (last, as in every view), turns the lines off
+  and on, remembered in this browser; they're on at first. Web links and possible duplicates are only in the item's details.
 - **Board.** shadcn Card, Badge and ScrollArea with @dnd-kit/react for dragging between columns
   and reordering within a column (keyboard and touch sensors on; `docs/notes/dnd-kit.md`). The
   column mapping is `packages/core/src/board.ts`. The tools' own swimlanes
@@ -1148,9 +1148,10 @@ activity page.
   says to filter. Only the lanes and cards on screen are in the page. The toolbar, on the filter
   bar's line ("The filter bar" below), left to right: the one board's name,
   a link to that board in its tool (`config.url`, built by the connectors at sync;
-  `docs/notes/board-links.md`), or "2 boards, by status" for several; Go to the selected item;
-  Lanes; the status switch; and "Options", with Stack under parents and, for several boards, why
-  the columns are the three. "Go to the
+  `docs/notes/board-links.md`), or "2 boards, by status" for several;
+  Lanes; the status switch; "Options", with Stack under parents and, for several boards, why
+  the columns are the three; and Go to the selected item, last as in every view (it came first
+  from 2026-11-26 to 2026-12-12). "Go to the
   selected item" (as on the graph) finds the card of the item in the details: loaded already, or
   `POST /api/board/reveal` says its lane, column and how many lanes and cards come before it (or why
   the board doesn't show it, in a toast: the filters, no board, past the 2,000). The board then
@@ -1189,8 +1190,9 @@ activity page.
   Sorting and grouping happen in Postgres over every matching item (milestone 12, `POST /api/list`,
   `/api/list/pages`), in the order each column had in the table; rows load 100 at a time as the
   list scrolls, up to 10,000, and groups 100 at a time, each open with its count. A word search
-  ranks by relevance, or newest first above 20,000 matches, and says so. How many items match,
-  Group by and Columns are on the filter bar's line ("The filter bar" below).
+  ranks by relevance, or newest first above 20,000 matches, and says so. Group by and Columns are
+  on the filter bar's line ("The filter bar" below); how many items match is said to a screen
+  reader, not shown (since 2026-12-12).
 - **Planning.** A Gantt chart on the full site only (`components/plan`, M20): the tree as an
   outline with a bar per planned item on a time axis, the sprints as bands, blocking links as
   arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
@@ -1226,14 +1228,21 @@ them, and took up to four rows). All of it is the query in the view's address.
   every filter, the words and the exceptions with them, and so does closing the line with
   "Query". Show drafts stays as it is. With the line closed, each chip has its own ×.
 - **The view's own tools come after the filters, on the same line** (2026-12-12,
-  `components/view-tools.tsx`): the list's count, Group by and Columns; the board's name, Go to
-  the selected item, Lanes and Options; the chart's toolbar (M20); the graph's toolbar, which was
-  on the canvas. The bar holds the place and the view under it draws its tools there, first how
-  many items show, with room kept for it, so nothing moves when it changes. The tools are there
+  `components/view-tools.tsx`): the list's Group by and Columns; the board's name, Lanes and
+  Options; the chart's toolbar (M20); the graph's toolbar, which was on the canvas. **Go to the
+  selected item is last in every view that has it, with collapse and expand just before it**
+  (2026-12-12, asked for as "put the focus or goto button always to the right"). The bar holds
+  the place and the view under it draws its tools there, first how many items show, with room
+  kept for it, so nothing moves when it changes; on the graph and the list that count is said to
+  a screen reader only, as it changes, and not shown (2026-12-12, asked for as "remove the
+  'shown' in the graph and list view"). The tools are there
   while the view loads and when it shows nothing, so the bar doesn't jump with each filter and
   "Options" stays open from one switch to the next. They share the line while everything fits on
-  it; when it doesn't (many filters, the query line, a narrow window), they take a line of their
-  own under the filters, at the same edge: never more rows than before. To take less of the line,
+  it; when it doesn't (many filters, a narrow window), they take a line of their own under the
+  filters, at the same edge: never more rows than before. The open query line takes only the room
+  the tools leave, down to 12rem, where "Query" and "Show" in it are their icons alone, so the
+  tools stay on its row unless even that doesn't fit (2026-12-12, asked for as "the query field
+  should only grow to the space that is actually available"). To take less of the line,
   Group by and Lanes carry their name inside the dropdown, as a chip does ("Group by None"), and a
   view's switches that aren't for every day are under its "Options", each with a sentence that
   says what it does (the board's Stack under parents, the chart's three).
@@ -2081,7 +2090,7 @@ four are built; the open boxes are things only I can try.
   leaves out what's false. **The filter bar is the same component**; the chart's switches are in
   the chart's own toolbar (`components/plan/plan-switches.tsx`): Week, Month, Quarter beside
   Today, and Sprints, Critical path and Only planned items under "Options", each with a sentence
-  that says what it does. (They sat in the filter bar until 2026-12-12, where they made it two
+  that says what it does; after them collapse, expand and Go to the selected item, last. (They sat in the filter bar until 2026-12-12, where they made it two
   rows wide.) The toolbar itself is on the filter bar's line, with every view's own tools
   (section 15, "The filter bar"), also while the chart loads and with nothing to chart.
 - [x] **Rows are the graph's tree as an outline** (`components/plan/plan-view.tsx`): read through

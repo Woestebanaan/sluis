@@ -521,10 +521,10 @@ test.describe("opening views from their URLs", () => {
     const link = page.getByRole("link", { name: "SHOP board" });
     await expect(link).toHaveAttribute("href", "https://example.atlassian.net/secure/RapidBoard.jspa?rapidView=42&projectKey=SHOP");
     await expect(link).toHaveAttribute("target", "_blank");
-    // Go to the selected item comes first in the toolbar, before Lanes.
+    // Go to the selected item is last in the toolbar, after Options, as in every view (it came first from 2026-11-26).
     const goTo = await page.getByRole("button", { name: "Go to the selected item" }).boundingBox();
-    const lanes = await page.getByText("Lanes", { exact: true }).boundingBox();
-    expect(goTo!.x).toBeLessThan(lanes!.x);
+    const options = await viewTools(page).getByRole("button", { name: "Options" }).boundingBox();
+    expect(goTo!.x).toBeGreaterThan(options!.x);
   });
 
   test("one board can show To do, In progress and Done instead, from a switch beside the lanes", async ({ page }) => {
@@ -862,6 +862,24 @@ test.describe("the query line", () => {
     await expect(filters(page).getByRole("button", { name: "Kind: Story, Bug" })).toBeVisible();
   });
 
+  test("takes the room the view's tools leave, so they stay on its row", async ({ page }) => {
+    // The details open beside the chart, which has the widest tools.
+    await page.goto(`/views/plan?focus=jira:SHOP-14&query=${search({ kinds: ["story", "bug"], status: ["todo", "in_progress"], sources: ["jira"] })}`);
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    const go = viewTools(page).getByRole("button", { name: "Go to the selected item" });
+    await expect(go).toBeVisible();
+    const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+    const field = (await line(page).boundingBox())!;
+    expect(Math.abs(middle((await go.boundingBox())!) - middle(field))).toBeLessThan(4);
+    expect(Math.abs(middle((await viewTools(page).getByRole("button", { name: "Options" }).boundingBox())!) - middle(field))).toBeLessThan(4);
+    // Narrow, Query and Show are their icons, and keep their names.
+    await expect(filters(page).getByRole("button", { name: "Query", exact: true })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Show", exact: true })).toBeVisible();
+    // Without the details, it's wider.
+    await details(page).getByRole("button", { name: "Clear selection" }).click();
+    await expect.poll(async () => (await line(page).boundingBox())!.width).toBeGreaterThan(field.width + 200);
+  });
+
   test("a mistake's warning opens how to write a query, and the ? opens it by itself", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["story"] })}`);
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
@@ -1163,15 +1181,23 @@ test.describe("back and forward", () => {
     await expect(viewTools(page).getByRole("status")).toHaveText("4 items");
     expect((await columns.boundingBox())!.x).toBe(before.x);
 
-    // Too narrow for the filters and the chart's toolbar on one line: the toolbar goes under them, at the bar's end.
+    // Too narrow for the filters and the chart's toolbar on one line: the toolbar goes under them, at the bar's end,
+    // which is Go to the selected item's, with collapse and expand before it, in every view.
     await page.setViewportSize({ width: 820, height: 900 });
     await page.goto(`/views/plan?query=${search({ kinds: ["story", "bug"], status: ["todo", "in_progress"] })}`);
-    const options = viewTools(page).getByRole("button", { name: "Options" });
-    await expect(options).toBeVisible();
-    expect((await middle(options)) - (await middle(filter))).toBeGreaterThan(30);
+    const go = viewTools(page).getByRole("button", { name: "Go to the selected item" });
+    await expect(go).toBeVisible();
+    expect((await middle(go)) - (await middle(filter))).toBeGreaterThan(30);
     const bar = (await filters(page).boundingBox())!;
-    const optionsBox = (await options.boundingBox())!;
-    expect(Math.abs(optionsBox.x + optionsBox.width - (bar.x + bar.width))).toBeLessThan(2);
+    const goBox = (await go.boundingBox())!;
+    expect(Math.abs(goBox.x + goBox.width - (bar.x + bar.width))).toBeLessThan(2);
+    const names = async () => (await viewTools(page).getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())));
+    expect((await names()).slice(-3)).toEqual(["Collapse one level", "Expand one level", "Go to the selected item"]);
+    for (const view of ["graph", "board"]) {
+      await page.goto(`/views/${view}?query=${search({})}`);
+      await expect(viewTools(page).getByRole("button", { name: "Go to the selected item" })).toBeVisible();
+      expect((await names()).at(-1), `${view}: Go to the selected item is last`).toBe("Go to the selected item");
+    }
   });
 
   test("a filter is a step, and carries to the other views", async ({ page }) => {

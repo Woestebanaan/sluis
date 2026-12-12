@@ -361,7 +361,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
   // The list's own tools, on the filter bar's line (components/view-tools.tsx): there while the list loads too, first in the same element each time, so they're the same tools throughout.
   const tools = (
     <ViewTools>
-      <ViewCount>{list && `${list.total.toLocaleString()} ${list.total === 1 ? "item" : "items"}`}</ViewCount>
+      <ViewCount unseen>{list && `${list.total.toLocaleString()} ${list.total === 1 ? "item" : "items"}`}</ViewCount>
       {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
       <Select value={groupBy ?? NO_GROUP} onValueChange={setGroup}>
         <SelectTrigger size="sm" aria-label="Group by" className="gap-1.5 px-2.5">

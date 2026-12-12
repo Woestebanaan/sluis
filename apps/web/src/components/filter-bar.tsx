@@ -10,7 +10,8 @@
  *
  * The line ends with a place for the view's own tools (components/view-tools.tsx): the view under
  * the bar draws them there. They share the line while everything fits on it, and take a line of
- * their own when it doesn't.
+ * their own when it doesn't. The query line takes the room they leave, so they stay beside it
+ * unless the window is too narrow for both.
  */
 import type { Query } from "@planner/core";
 import { TextCursorInput, X } from "lucide-react";
@@ -63,8 +64,9 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
 
   return (
     <div className="@container flex flex-wrap items-start gap-x-4 gap-y-2">
-      {/* As wide as what's in it asks for, so the view's tools share the line only while everything fits on it. The query line asks for room to type in. */}
-      <div className={cn("flex max-w-full flex-auto flex-wrap items-center gap-2", line.open && "min-w-[min(60rem,100%)]")} role="group" aria-label="Filters">
+      {/* As wide as what's in it asks for, so the view's tools share the line only while everything fits on it. The query
+          line takes what the tools leave, down to its least, so they stay on the line beside it. */}
+      <div className={cn("flex max-w-full items-center gap-2", line.open ? "flex-1 flex-nowrap" : "flex-auto flex-wrap")} role="group" aria-label="Filters">
         <FilterMenu fields={fields} drafts={{ shown: showsDrafts(query), waiting }} onPick={set} open={menu} onOpenChange={setMenu} />
         {line.open ? (
           <QueryLine

@@ -1,8 +1,8 @@
 /**
  * The graph's toolbar, on the filter bar's line with every view's own tools (components/view-tools.tsx):
- * how many cards show, collapse and expand a level, go to the selected item, and show or hide the
- * dashed lines for the links between cards (PLAN.md, "Graph"). Hiding done items is the filter
- * bar's Status.
+ * show or hide the dashed lines for the links between cards, then collapse and expand a level and
+ * go to the selected item, at the line's end (PLAN.md, "Graph"). How many cards show is said to a
+ * screen reader only. Hiding done items is the filter bar's Status.
  */
 import { cn } from "cn";
 import { FoldHorizontal, LocateFixed, UnfoldHorizontal } from "lucide-react";
@@ -46,7 +46,18 @@ function linksTitle({ linksShown, linkCount, linksFailed }: GraphToolbarProps): 
 export function GraphToolbar(props: GraphToolbarProps) {
   return (
     <>
-      <ViewCount>{props.shownCount !== null && `${props.shownCount.toLocaleString()} shown`}</ViewCount>
+      <ViewCount unseen>{props.shownCount !== null && `${props.shownCount.toLocaleString()} shown`}</ViewCount>
+      <Toggle
+        size="sm"
+        className={cn("size-8 min-w-8 p-0", props.linksShown && props.linksFailed && "text-destructive data-[state=on]:text-destructive")}
+        pressed={props.linksShown}
+        onPressedChange={props.onLinksShownChange}
+        aria-label="Links between cards"
+        title={linksTitle(props)}
+      >
+        <LinksIcon />
+      </Toggle>
+      {/* At the line's end, as in every view: go to the selected item, with collapse and expand before it. */}
       <div className="flex items-center">
         {/* Collapse on the left and expand on the right, the way the tree grows to the right. */}
         <Button type="button" size="icon" variant="ghost" className="size-8" onClick={props.onCollapseLevel} disabled={!props.canCollapse} aria-label="Collapse one level" title="Collapse one level">
@@ -67,16 +78,6 @@ export function GraphToolbar(props: GraphToolbarProps) {
         >
           <LocateFixed />
         </Button>
-        <Toggle
-          size="sm"
-          className={cn("size-8 min-w-8 p-0", props.linksShown && props.linksFailed && "text-destructive data-[state=on]:text-destructive")}
-          pressed={props.linksShown}
-          onPressedChange={props.onLinksShownChange}
-          aria-label="Links between cards"
-          title={linksTitle(props)}
-        >
-          <LinksIcon />
-        </Toggle>
       </div>
     </>
   );
