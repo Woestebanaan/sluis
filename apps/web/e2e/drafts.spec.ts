@@ -1,6 +1,6 @@
 /**
  * Milestone 5's flows against the pretend tools: draft changes by hand, see them in each
- * view (on unless "Show drafts" is turned off), and apply or discard one where it
+ * view (unless the Filter menu's Drafts is at Hide; at Only, nothing else), and apply or discard one where it
  * waits: in its item's activity, or for a new item, in the draft item's details.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -20,10 +20,10 @@ test.afterAll(async ({ request }) => {
 });
 
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
-/** Turns Show drafts on or off: the last row of the filter bar's Filter menu. */
-async function toggleDrafts(page: Page) {
+/** Picks what the view does with drafts: the Drafts row, last in the filter bar's Filter menu. */
+async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
   await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
-  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: /^Show drafts/ }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("radiogroup", { name: "Drafts in this view" }).getByRole("radio", { name: mode }).click();
   await page.keyboard.press("Escape");
 }
 /** The filter bar's chip that says drafts are hidden. */
@@ -158,7 +158,7 @@ test.describe("drafts in the views", () => {
     expect(await cardsIn(todo)).toEqual(["jira:SHOP-14", "jira:SHOP-25", "jira:SHOP-23", "jira:SHOP-27"]);
 
     // Off, the board is what the tools have, and the address keeps it off.
-    await toggleDrafts(page);
+    await draftsTo(page, "Hide");
     await expect(page).toHaveURL(/includeDrafts%22%3Afalse/);
     await expect(page.locator("[data-ghost]")).toHaveCount(0);
     expect(await cardsIn(todo)).toEqual(["jira:SHOP-25", "jira:SHOP-14", "jira:SHOP-23", "jira:SHOP-27"]);
@@ -190,10 +190,44 @@ test.describe("drafts in the views", () => {
   });
 });
 
+test.describe("only drafts", () => {
+  test("shows only what open drafts touch, in the list and on the graph, and Show has everything again", async ({ page, request }) => {
+    const made = await makeDrafts(request, [
+      retitle("jira:SHOP-14", "Show the delivery date under the cart total"),
+      { op: { kind: "update", itemId: "ado:1215", fields: { priority: 2 } }, reason: "Not that urgent." },
+      { op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Export the order history as CSV" } } },
+    ]);
+    const newId = newItemOf(made);
+    const rows = page.locator("[data-row]");
+    await page.goto("/views/list");
+    await expect(rows.first()).toBeVisible();
+
+    await draftsTo(page, "Only");
+    await expect(page).toHaveURL(/drafted%22%3Atrue/);
+    await expect(rows).toHaveCount(3);
+    await expect(page.locator("[data-row='jira:SHOP-14']")).toContainText("Show the delivery date under the cart total");
+    await expect(page.locator("[data-row='ado:1215']")).toBeVisible();
+    await expect(rows.filter({ hasText: "Export the order history as CSV" })).toContainText("Draft");
+    // The address carries it to another view.
+    await page.goto(`/views/graph?query=${search({ drafted: true })}`);
+    await expect(page.locator(`[data-node='${newId}']`)).toBeVisible();
+    await expect(page.locator("[data-node='jira:SHOP-14']")).toBeVisible();
+    await expect(page.locator("[data-node='jira:SHOP-25']")).toHaveCount(0);
+
+    // Show: everything, drafts among it.
+    await page.goto(`/views/list?query=${search({ drafted: true })}`);
+    await expect(rows).toHaveCount(3);
+    await draftsTo(page, "Show");
+    await expect(page).not.toHaveURL(/drafted/);
+    await expect.poll(() => rows.count()).toBeGreaterThan(3);
+    await expect(rows.filter({ hasText: "Export the order history as CSV" })).toBeVisible();
+  });
+});
+
 test.describe("a drafted link, on the graph", () => {
   test.use({ viewport: { width: 1920, height: 1600 } });
 
-  test("draws a line marked as a draft, and none with Show drafts off; a link a draft removes loses its line", async ({ page, request }) => {
+  test("draws a line marked as a draft, and none with drafts hidden; a link a draft removes loses its line", async ({ page, request }) => {
     await makeDrafts(request, [
       { op: { kind: "add-link", relation: { from: "jira:SHOP-23", to: "jira:SHOP-15", type: "blocks", source: { system: "jira", rawType: "Blocks" } } } },
       { op: { kind: "remove-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "relates", source: { system: "jira", rawType: "Relates", linkId: "10233" } } } },
@@ -206,7 +240,7 @@ test.describe("a drafted link, on the graph", () => {
     await expect(page.locator('[data-relation="link:jira:SHOP-15|blocks|jira:SHOP-14"]')).toBeAttached();
     await expect(removed).toHaveCount(0);
 
-    await toggleDrafts(page);
+    await draftsTo(page, "Hide");
     await expect(removed).toBeAttached();
     await expect(added).toHaveCount(0);
   });

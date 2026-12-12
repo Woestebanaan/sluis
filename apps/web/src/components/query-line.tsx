@@ -157,8 +157,9 @@ export function QueryLine({
       setProblem(null);
       setHelp(false);
       setTyped(null);
-      // The agent's neighborhood, the limit and Show drafts aren't in the text: they stay as they are.
-      onChange(cleanQuery({ ...parsed, around: query.around, limit: query.limit, includeDrafts: query.includeDrafts }));
+      // The agent's neighborhood, the limit and Hide drafts aren't in the text: they stay as they are, but drafted = yes is
+      // Only drafts, which Hide would contradict.
+      onChange(cleanQuery({ ...parsed, around: query.around, limit: query.limit, includeDrafts: parsed.drafted ? undefined : query.includeDrafts }));
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
       setProblem(error.message);

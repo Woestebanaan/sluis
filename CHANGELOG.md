@@ -10,6 +10,14 @@ shown beside it.
 
 ## Unreleased
 
+- **See only the drafts.** The Filter menu's last row is **Drafts**, with **Show**, **Only** and
+  **Hide**. **Only** keeps just the items open drafts touch, and draft items, in any view; a
+  "Drafts only" chip says so, and its × shows everything again. Typing "only drafts" in the
+  menu and pressing Enter picks it too.
+- **The sidebar agent can run a field's agent at many items.** Ask "run the title agent for
+  each item in this list": it runs that field's agent at each item, and what each gives is a
+  draft for you to review and apply. Its step shows how far it got.
+
 ## 0.62.0 — 2026-12-12
 
 - **A field can have an agent of its own.** In an item's details, point at a field such as

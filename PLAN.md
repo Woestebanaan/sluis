@@ -302,7 +302,7 @@ export interface Query {
   parentId?: string;               // direct children
   around?: { id: string; depth: 1 | 2 | 3; links?: EdgeType[] };   // neighborhood traversal
   updatedSince?: string;
-  includeDrafts?: boolean;         // overlay open drafts (ghost changes, draft items); the web app's views send true unless "Show drafts" is off
+  includeDrafts?: boolean;         // overlay open drafts (ghost changes, draft items); the web app's views send true unless Drafts is at Hide
   drafted?: boolean;               // only items an open draft changes or creates; turns includeDrafts on
   limit?: number;                  // default 500
   also?: {                         // exceptions (M21): what shows whatever the filters say
@@ -1220,10 +1220,12 @@ activity page.
   arrows, the critical path as a switch, and bars that drag into drafts. What it does is under M20.
 - **Ctrl+F** (⌘F) on the board and the list opens the command menu's search, since only what's on
   screen is in the page; pressed again, it leaves the browser's find to the browser.
-- **Show drafts** on every view, on unless I turn it off (only "off" goes in the URL,
-  `includeDrafts: false`): open drafts appear as ghosts (dashed links, faded card in its target
-  column, draft items with a "Draft" badge). It's the last row of the filter bar's Filter menu
-  ("The filter bar" below).
+- **Drafts** on every view: Show, Only or Hide, the last row of the filter bar's Filter menu
+  ("The filter bar" below). At Show, the default and nothing in the URL, open drafts appear as
+  ghosts (dashed links, faded card in its target column, draft items with a "Draft" badge). Only
+  keeps just what open drafts touch, draft items and the items a draft changes, shown the same
+  way: the query's `drafted`, which the query line writes `drafted = yes`. Hide is
+  `includeDrafts: false`, the view as the tools have it.
 
 ### The filter bar
 
@@ -1242,13 +1244,17 @@ them, and took up to four rows). All of it is the query in the view's address.
   "Status To do, In progress +1", "Tags all of ux, cart". A click opens that field's choices; its
   × takes the filter away. It stays while its choices are open, also with the last one unticked.
 - The words from the command menu are a chip too ("Words “checkout”").
-- **Show drafts** is the last row of the Filter menu, with its switch and how many drafts wait
-  (since 2026-12-12, asked for as "make 'show drafts' part of the filter"); typing "drafts" there
-  finds it. While drafts are hidden, a chip says "Drafts hidden", beside the query line too; its ×
-  shows them again.
+- **Drafts** is the last row of the Filter menu, with how many drafts wait and three buttons:
+  Show, Only and Hide (a switch, Show drafts, from 2026-12-12, asked for as "make 'show drafts'
+  part of the filter"; three ways since the same day, asked for as "I want be able to filter all
+  drafts so I just see the drafts"). Typing "drafts" there finds it, and with a mode's name ("only
+  drafts"), Enter picks that mode; otherwise Enter on the row goes to the next. At Only, a chip
+  says "Drafts only" while the query line is closed (open, it's the line's `drafted = yes`); at
+  Hide, a chip says "Drafts hidden", beside the query line too. Either chip's × is Show.
 - **No Clear button** (removed on 2026-12-12, at my request): Escape in the query line clears
   every filter, the words and the exceptions with them, and so does closing the line with
-  "Query". Show drafts stays as it is. With the line closed, each chip has its own ×.
+  "Query". Hide drafts stays as it is; Only drafts, which is in the line's text, goes with the
+  rest. With the line closed, each chip has its own ×.
 - **The view's own tools come after the filters, on the same line** (2026-12-12,
   `components/view-tools.tsx`): the list's Group by and Columns, and grouped, collapse and expand
   all groups; the board's name, Lanes and

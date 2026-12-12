@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanQuery, lastView, parseViewSearch, rememberView, toSearch } from "./view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, lastView, nextDraftsMode, parseViewSearch, rememberView, showsDrafts, toSearch } from "./view-spec";
 
 describe("parseViewSearch", () => {
   it("opens an old link that grouped the board by the tools' swimlanes without lanes", () => {
@@ -63,6 +63,34 @@ describe("cleanQuery", () => {
   });
 });
 
+
+describe("what a view does with drafts", () => {
+  it("shows them unless the query says Only or Hide", () => {
+    expect(draftsModeOf({})).toBe("show");
+    expect(draftsModeOf({ drafted: true })).toBe("only");
+    expect(draftsModeOf({ includeDrafts: false })).toBe("hide");
+    // drafted = yes typed with drafts hidden: Only, and the view has to read the drafts to find them.
+    expect(draftsModeOf({ drafted: true, includeDrafts: false })).toBe("only");
+  });
+
+  it("sets one of the two and clears the other, and each comes back as itself through the URL", () => {
+    for (const mode of ["show", "only", "hide"] as const) {
+      const query = cleanQuery({ kinds: ["bug"], drafted: true, includeDrafts: false, ...draftsPatch(mode) });
+      expect(draftsModeOf(query)).toBe(mode);
+      expect(query.kinds).toEqual(["bug"]);
+      const back = parseViewSearch("list", toSearch({ view: "list", query }));
+      expect(back.ok && draftsModeOf(back.spec.query)).toBe(mode);
+    }
+    // Show is nothing in the URL; Only shows drafts as the views send them.
+    expect(cleanQuery(draftsPatch("show"))).toEqual({});
+    expect(showsDrafts(cleanQuery(draftsPatch("only")))).toBe(true);
+    expect(showsDrafts(cleanQuery(draftsPatch("hide")))).toBe(false);
+  });
+
+  it("goes round on Enter: Show, Only, Hide", () => {
+    expect([nextDraftsMode("show"), nextDraftsMode("only"), nextDraftsMode("hide")]).toEqual(["only", "hide", "show"]);
+  });
+});
 
 describe("the last view", () => {
   const store = new Map<string, string>();

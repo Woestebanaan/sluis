@@ -10,10 +10,10 @@ const bar = (page: Page, id: string) => page.locator(`[data-bar="${id}"]`);
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
 const arrow = (page: Page, from: string, to: string) => page.locator(`[data-arrow="${from} ${to}"]`);
 const pathNote = (page: Page) => page.getByTestId("critical-path");
-/** Turns Show drafts on or off: the last row of the filter bar's Filter menu. */
-async function toggleDrafts(page: Page) {
+/** Picks what the view does with drafts: the Drafts row, last in the filter bar's Filter menu. */
+async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
   await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
-  await page.getByRole("dialog", { name: "Filter" }).getByRole("option", { name: /^Show drafts/ }).click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("radiogroup", { name: "Drafts in this view" }).getByRole("radio", { name: mode }).click();
   await page.keyboard.press("Escape");
 }
 /** Turns one of the chart's switches, under Options in its toolbar. */
@@ -494,7 +494,7 @@ test("with drafts shown, the critical path counts a dragged bar's dates before t
   await expect(pathNote(page)).toHaveText(/2 items decide when “Refund API for partial refunds” ends/);
   await expect(bar(page, "ado:1220")).toHaveAttribute("data-critical", "");
   // With drafts off, the path is the tools' own again.
-  await toggleDrafts(page);
+  await draftsTo(page, "Hide");
   await expect(pathNote(page)).toHaveText(/Nothing holds up “Refund API for partial refunds”/);
   await expect(bar(page, "ado:1220")).toHaveAttribute("title", /9 Feb to 20 Feb/);
 });

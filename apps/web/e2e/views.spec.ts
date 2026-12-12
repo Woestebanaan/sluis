@@ -32,10 +32,10 @@ async function pickFilter(page: Page, field: string, choice: string) {
 }
 /** The query line: "Query" beside Filter opens it in the chips' place. */
 const queryLine = (page: Page) => filters(page).getByRole("textbox", { name: "Query" });
-/** Turns Show drafts on or off: the last row of the Filter menu. */
-async function toggleDrafts(page: Page) {
+/** Picks what the view does with drafts: the Drafts row, last in the filter bar's Filter menu. */
+async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
   await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
-  await filterMenu(page).getByRole("option", { name: /^Show drafts/ }).click();
+  await filterMenu(page).getByRole("radiogroup", { name: "Drafts in this view" }).getByRole("radio", { name: mode }).click();
   await page.keyboard.press("Escape");
 }
 /** The chip that says drafts are hidden. */
@@ -1075,7 +1075,7 @@ test.describe("back and forward", () => {
     await page.goto("/views/graph");
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
 
-    await toggleDrafts(page);
+    await draftsTo(page, "Hide");
     await expect(page).toHaveURL(/includeDrafts/);
     await expect(draftsHidden(page)).toBeVisible();
 
@@ -1192,29 +1192,65 @@ test.describe("back and forward", () => {
     await expect(count).toHaveText(/^24 items/);
   });
 
-  test("Show drafts is the last row of the Filter menu, and a chip says when drafts are hidden", async ({ page }) => {
+  test("Drafts is the last row of the Filter menu: Show, Only or Hide, each with what it does to the address and the bar", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
-    const option = filterMenu(page).getByRole("option", { name: /^Show drafts/ });
-    await expect(option).toHaveAttribute("aria-checked", "true");
+    const modes = filterMenu(page).getByRole("radiogroup", { name: "Drafts in this view" });
+    await expect(modes.getByRole("radio", { name: "Show" })).toHaveAttribute("aria-checked", "true");
     // Typing finds it, as it finds a field.
     await filterMenu(page).getByPlaceholder("Filter by…").fill("drafts");
-    await option.click();
-    await expect(option).toHaveAttribute("aria-checked", "false");
+    await expect(filterMenu(page).getByRole("option", { name: /^Drafts/ })).toBeVisible();
+
+    // Hide: drafts off, kept in the address, and a chip says so, also beside the query line, whose Escape leaves it.
+    await modes.getByRole("radio", { name: "Hide" }).click();
+    await expect(modes.getByRole("radio", { name: "Hide" })).toHaveAttribute("aria-checked", "true");
     await expect(page).toHaveURL(/includeDrafts%22%3Afalse/);
     await page.keyboard.press("Escape");
-
-    // Off, a chip says so, also beside the query line, whose Escape leaves it: it isn't in the line's text.
     await expect(draftsHidden(page)).toBeVisible();
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
     await expect(draftsHidden(page)).toBeVisible();
     await queryLine(page).press("Escape");
     await expect(page).not.toHaveURL(/kinds/);
     await expect(page).toHaveURL(/includeDrafts/);
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(queryLine(page)).toHaveCount(0);
     // The chip shows them again.
     await draftsHidden(page).click();
     await expect(page).not.toHaveURL(/includeDrafts/);
     await expect(draftsHidden(page)).toHaveCount(0);
+
+    // Only, from the keyboard: the mode typed, then Enter. It's drafted = yes, a filter like the others.
+    const draftsOnly = filters(page).getByRole("button", { name: "Only drafts are shown: show everything again" });
+    await page.keyboard.press("f");
+    await filterMenu(page).getByPlaceholder("Filter by…").fill("only drafts");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/drafted%22%3Atrue/);
+    await expect(modes.getByRole("radio", { name: "Only" })).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(draftsOnly).toBeVisible();
+    await expect(draftsHidden(page)).toHaveCount(0);
+    // In the query line it's the text, not a chip; Escape there clears it with the rest.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(queryLine(page)).toHaveValue("drafted = yes");
+    await expect(draftsOnly).toHaveCount(0);
+    await queryLine(page).press("Escape");
+    await expect(page).not.toHaveURL(/drafted/);
+    await queryLine(page).fill("drafted = yes");
+    await queryLine(page).press("Enter");
+    await expect(page).toHaveURL(/drafted%22%3Atrue/);
+    // Closing the line clears it too.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(queryLine(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/drafted/);
+    // Hide after Only is Hide alone, and the chip's × shows everything.
+    await draftsTo(page, "Hide");
+    await expect(page).not.toHaveURL(/drafted/);
+    await expect(draftsHidden(page)).toBeVisible();
+    await draftsTo(page, "Only");
+    await expect(page).not.toHaveURL(/includeDrafts/);
+    await draftsOnly.click();
+    await expect(page).not.toHaveURL(/drafted/);
+    await expect(draftsOnly).toHaveCount(0);
   });
 
   test("a view's own tools are at the end of the filter bar's line, and on a line of their own when they don't fit", async ({ page }) => {

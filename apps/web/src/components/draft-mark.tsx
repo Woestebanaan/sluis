@@ -1,6 +1,6 @@
 /**
- * How a view shows drafts when "Show drafts" is on (PLAN.md section 15): a "Draft" badge
- * on draft items, and on items drafts change, which fields. Ghost cards on the board and
+ * How a view shows drafts unless the Filter menu's Drafts is at Hide (PLAN.md section 15): a
+ * "Draft" badge on draft items, and on items drafts change, which fields. Ghost cards on the board and
  * dashed outlines come from the views themselves, with draftClasses. A draft item opens in
  * the details like any item, with Apply and Discard.
  */

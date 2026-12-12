@@ -203,7 +203,7 @@ describe("printQueryText", () => {
     expect(print({ where: { or: [{ field: "parent", in: ["jira:SHOP-1"] }, { field: "id", in: ["ado:1207", "jira:SHOP-14"] }] } })).toBe("parent = SHOP-1 or id in (#1207, SHOP-14)");
     expect(print({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:1207", "group:jira:bug"] } })).toBe("kind = bug also SHOP-14, children of #1207, children of group:jira:bug");
     expect(print({ also: { ids: ["jira:SHOP-14"] } })).toBe("also SHOP-14");
-    // The agent's neighborhood, the limit and Show drafts aren't filters to type.
+    // The agent's neighborhood, the limit and Hide drafts aren't filters to type.
     expect(print({ around: { id: "jira:SHOP-1", depth: 2 }, limit: 10, includeDrafts: false })).toBe("");
   });
 });

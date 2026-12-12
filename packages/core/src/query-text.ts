@@ -615,7 +615,8 @@ function writeWhere(where: Where, inside: "top" | "or" | "and" | "not", names: Q
 
 /**
  * A query as text: the filter bar's filters, then `where`, joined by "and", then `also` and the
- * exceptions. The agent's neighborhood (`around`), `limit` and "Show drafts" aren't in the text.
+ * exceptions. The agent's neighborhood (`around`), `limit` and Hide drafts (`includeDrafts`)
+ * aren't in the text; Only drafts is, as `drafted = yes`.
  */
 export function printQueryText(query: Query, names: QueryNames = {}): string {
   const parts = [...conditionsOfFlat(query), ...(query.where ? ("and" in query.where ? query.where.and : [query.where]) : [])];

@@ -1,8 +1,8 @@
 /**
  * Filters for any view, on one line. They're the query in the URL, so a filtered view can be
- * linked to. "Filter" opens the fields and their choices, and Show drafts at their end
- * (components/filter-fields.tsx); a field that's filtering is a chip that says what's picked, and
- * so are the words from the command menu and drafts that are hidden. Beside them, "Also showing":
+ * linked to. "Filter" opens the fields and their choices, and Drafts at their end: Show, Only or
+ * Hide (components/filter-fields.tsx); a field that's filtering is a chip that says what's picked,
+ * and so are the words from the command menu and Drafts at Only or Hide. Beside them, "Also showing":
  * the view's exceptions (PLAN.md M21, components/also-showing.tsx). "Query", beside Filter, opens
  * the same filters as one field of text to read and type in the chips' place (PLAN.md M22,
  * components/query-line.tsx); what the fields can't show of it is a chip among theirs. There's no
@@ -24,7 +24,7 @@ import { isTyping } from "@/lib/keys";
 import { useDrafts } from "@/lib/queries";
 import { remember, remembered } from "@/lib/remembered";
 import { cn } from "@/lib/utils";
-import { cleanQuery, showsDrafts } from "@/lib/view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch } from "@/lib/view-spec";
 
 /** Whether the query line shows, remembered in this browser. It doesn't unless I turned it on. */
 const LINE_KEY = "planner.queryLine";
@@ -54,20 +54,22 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // What the query line's text holds: every filter and exception but the agent's neighborhood, the limit and Show drafts.
+  // What the query line's text holds: every filter and exception, Only drafts among them (drafted = yes), but the agent's
+  // neighborhood, the limit and Hide drafts.
   const filtered = Object.keys(cleanQuery({ ...query, around: undefined, limit: undefined, includeDrafts: undefined })).length > 0;
   // There's no button for it: Escape in the query line clears, and so does closing the line.
   const clear = () => {
     if (filtered) onChange(cleanQuery({ around: query.around, limit: query.limit, includeDrafts: query.includeDrafts }));
   };
   const waiting = useDrafts().data?.drafts.filter((draft) => draft.state === "open").length ?? 0;
+  const drafts = draftsModeOf(query);
 
   return (
     <div className="@container flex flex-wrap items-start gap-x-4 gap-y-2">
       {/* As wide as what's in it asks for, so the view's tools share the line only while everything fits on it. The query
           line takes what the tools leave, down to its least, so they stay on the line beside it. */}
       <div className={cn("flex max-w-full items-center gap-2", line.open ? "flex-1 flex-nowrap" : "flex-auto flex-wrap")} role="group" aria-label="Filters">
-        <FilterMenu fields={fields} drafts={{ shown: showsDrafts(query), waiting }} onPick={set} open={menu} onOpenChange={setMenu} />
+        <FilterMenu fields={fields} drafts={{ mode: drafts, waiting }} onPick={set} open={menu} onOpenChange={setMenu} />
         {line.open ? (
           <QueryLine
             query={query}
@@ -99,11 +101,19 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
               </Button>
             )}
             <WhereChip query={query} onChange={onChange} onEdit={() => showLine(true)} />
+            {drafts === "only" && (
+              // In the query line's text as drafted = yes, so it's a chip only while the line is closed.
+              <Button variant="secondary" size="sm" className="gap-1.5 pr-1.5" aria-label="Only drafts are shown: show everything again" title="Only what open drafts touch shows in this view. Click to show everything again." onClick={() => set(draftsPatch("show"))}>
+                <span className="font-normal text-muted-foreground">Drafts</span>
+                only
+                <X className="text-muted-foreground" />
+              </Button>
+            )}
           </>
         )}
-        {!showsDrafts(query) && (
+        {drafts === "hide" && (
           // Not in the query line's text, so it shows beside the line too.
-          <Button variant="secondary" size="sm" className="gap-1.5 pr-1.5" aria-label="Drafts are hidden: show them again" title="Open drafts don't show in this view. Click to show them again." onClick={() => set({ includeDrafts: undefined })}>
+          <Button variant="secondary" size="sm" className="gap-1.5 pr-1.5" aria-label="Drafts are hidden: show them again" title="Open drafts don't show in this view. Click to show them again." onClick={() => set(draftsPatch("show"))}>
             <span className="font-normal text-muted-foreground">Drafts</span>
             hidden
             <X className="text-muted-foreground" />

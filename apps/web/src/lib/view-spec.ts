@@ -38,8 +38,25 @@ export function parseViewSearch(type: ViewType, search: ViewSearch): ParsedView 
 /** Shared with the agent's MCP endpoint, which links to views by the same URL. */
 export { cleanQuery, toSearch } from "@planner/core";
 
-/** Views show drafts unless "Show drafts" is turned off, which is the only one the URL keeps (cleanQuery). */
+/** Views show drafts unless Drafts is at Hide, which the URL keeps as `includeDrafts: false` (cleanQuery). */
 export const showsDrafts = (query: Query): boolean => query.includeDrafts ?? true;
+
+/**
+ * What a view does with open drafts, the Filter menu's last row (PLAN.md section 15, "The filter
+ * bar"): shows them with everything else, shows only what they touch, or leaves them out. Only is
+ * the query's `drafted`, which the query line writes as `drafted = yes`; Hide is
+ * `includeDrafts: false`. Only wins when a URL holds both.
+ */
+export type DraftsMode = "show" | "only" | "hide";
+
+export const draftsModeOf = (query: Query): DraftsMode => (query.drafted ? "only" : query.includeDrafts === false ? "hide" : "show");
+
+/** The query's change for a mode, to spread over the query: it sets one of the two and clears the other. */
+export const draftsPatch = (mode: DraftsMode): Pick<Query, "drafted" | "includeDrafts"> =>
+  mode === "only" ? { drafted: true, includeDrafts: undefined } : mode === "hide" ? { drafted: undefined, includeDrafts: false } : { drafted: undefined, includeDrafts: undefined };
+
+/** Enter on the row goes round: Show, Only, Hide. */
+export const nextDraftsMode = (mode: DraftsMode): DraftsMode => (mode === "show" ? "only" : mode === "only" ? "hide" : "show");
 
 const LAST_VIEW_KEY = "planner.lastView";
 
