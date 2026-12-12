@@ -10,6 +10,23 @@ shown beside it.
 
 ## Unreleased
 
+## 0.61.0 — 2026-12-12
+
+- **A shorter filter bar.** One **Filter** button, or the F key, opens the fields: Tool, Project,
+  Kind, Status, Assignee, Sprint and Tags. A field opens its choices, and typing at the fields
+  finds a choice in any of them ("bug", a name, a tag). Each field that's filtering is a chip
+  that says what's picked, not how many: click it to change it, or its × to take it off. The
+  bar was seven dropdowns over up to four rows; with a few filters it's one line now.
+- **Each view's own tools are on that line too**, after Show drafts and Query: the list's count,
+  Group by and Columns, the board's name, Lanes and "To do · In progress · Done", and the
+  Planning view's and the graph's toolbar, which is no longer on the canvas. With many filters
+  or in a narrow window they take a line of their own under the filters.
+- **Options holds the switches that aren't for every day**, each with a sentence that says what
+  it does: on the Planning view Sprints, Critical path and Only planned items, which left the
+  filter bar, and on the board Stack under parents. The chart's zoom is beside Today.
+- **The graph stays where you left it** after Expand one level or Collapse one level. It went
+  back to the whole tree, or to its top-left corner, each time.
+
 ## 0.60.1 — 2026-12-12
 
 - **The embeddings model says when it doesn't work.** A model server can list a model it won't
