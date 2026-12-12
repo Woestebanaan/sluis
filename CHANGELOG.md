@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.60.1 — 2026-12-12
+
 - **The embeddings model says when it doesn't work.** A model server can list a model it won't
   make embeddings with, and until now duplicate detection then compared words only without a
   word about it, except under Background jobs. Now a change of the embeddings model is tried
