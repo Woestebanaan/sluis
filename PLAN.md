@@ -1637,6 +1637,10 @@ Still open:
       page, and a write that waits for my click. Hard rule 3 reads "never writes to Jira or
       Azure DevOps" and rule 8 bounds the files, both since that day. First box: whether the
       model uses a skill at all, measured against the real model.
+- [ ] M30: memories, by task (below), asked and planned 2026-12-12; nothing built. A short
+      list of what I want, per task that comes back: the two writing buttons first, then the
+      duplicate judge and the chat. Written by me at the button, or by the agent with my
+      click. It asks for a few words in rule 8 (the memories folder), not changed yet.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3462,7 +3466,8 @@ table and no migration.
   (the note's B) and not its `withSkills` middleware: the catalog is written by `prompt.ts`
   before the date line, so the cached start of a request only changes when a skill does, and
   the tool that loads a skill is in the tool list, so the last step drops it with the others.
-- The Improve button and the title suggestion (`writing.ts`) take no skill.
+- The Improve button and the title suggestion (`writing.ts`) take no skill. Each gets a memory
+  of its own (M30).
 
 Budgets, to set when measured: the catalog at most 2,000 tokens, cut with a note in Skills
 when it's more; one read at most 20,000 characters, with a line to read on from; one listing
@@ -3525,6 +3530,132 @@ request is about 10,000 before any of this.
   shell, the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it
   asks for a sentence in rule 1 and a rule of its own first.
 - Running a skill's scripts, and files that aren't text (PDF, Office).
+
+### M30. Memories, by task
+Asked on 2026-12-12: "Can you enhance the plan further and make another milestone for memories
+(similar to hermes-agent) these memories should be coupled to specific writing buttons. And
+other recurring tasks". What Hermes Agent does, read in its own documentation, and what sluis
+takes from it is in `docs/notes/memories.md`. **Planned; nothing is built.**
+
+What it's for: sluis remembers how I want a thing done, for each task that comes back. The two
+writing buttons first, Improve on a description and the title in the New item dialog; then the
+duplicate judge and the chat. A memory is a short list of sentences of mine ("Descriptions are
+in Dutch", "Acceptance criteria are a checklist"), and it's always in its task's prompt, so
+nothing has to decide to load it. That's what sets it apart from a skill (M29): a skill is a
+way of working the model reads when a task fits, a memory is a few facts and wishes that are
+simply there. So a memory works for a button, which is one model call without tools, and
+doesn't wait for the answer to M29's first box.
+
+From Hermes Agent: two kinds of memory, its own notes and a profile of the person; small, with
+a fixed size, and always in the prompt; one tool that adds, changes and removes an entry; a
+full memory refuses a new entry until one is shortened or removed, and drops nothing by
+itself; an entry is checked before it's taken. Not from it: writing freely (there, asking
+first is a setting that's off; here a save by the agent waits for my click), and one memory
+for everything (here each task has its own).
+
+**The memories**, declared once (`packages/core/src/memories.ts`, as the settings are):
+
+| Memory | Coupled to | Read where | At most |
+|---|---|---|---|
+| `description` | Improve, beside the pencil on an item's description | `POST /agent/chat/description`, after its fixed prompt | 1,000 characters |
+| `title` | The title written from a description, in the New item dialog | `POST /agent/chat/title`, after its fixed prompt | 500 |
+| `duplicates` | The judge's verdicts in a scan for duplicates | The judge's one call (`apps/worker/src/judge.ts`), after its instructions; my last decisions still follow as examples | 1,000 |
+| `chat` | The agent's panel: what it learned about my projects and how I want an answer | The system prompt, after the skills and before the date | 2,000 |
+| `me` | The agent's panel: who I am, my team, my language | The same | 1,200 |
+
+A task that comes back later gets its memory by a line in that list, with its name, what it's
+coupled to and its size; nothing else knows the names. A task that's a skill has none: what's
+learned about it goes into the skill itself, which the agent may write (M29).
+
+**Where they are**: `memories/<name>.md` in the data folder, a Markdown list with an entry an
+item. So a memory can be read, edited in any editor, copied to another machine with the
+skills and `settings.jsonc`, and is in the copy kept before an update. Who added an entry and
+when is kept in the database (a row of `app_settings`, as M29 keeps it for the skills), for
+the mark in the menu. The other way is a table: no word of rule 8 changes then, and there's
+nothing to open or copy. Proposed: files.
+
+**The rules:**
+
+- **Rule 8 asks for a few words, not changed yet**: "in its skills folder" becomes "in its
+  skills and memories folders". Until I've said yes, only the boxes where I write a memory
+  myself are to be built.
+- `memories/` is closed to M29's file tools. Only the `remember` tool writes there, an entry
+  at a time, so the sizes and the checks always hold.
+- **A save by the agent waits for my click**, shown whole, as a write does in M29. A memory
+  has the prompt's standing every later time its task runs, and what the agent read before it
+  proposed one is other people's text.
+- A memory changes nothing in Jira or Azure DevOps, and holds no token (rule 7): an entry that
+  reads like one is refused, with where a token belongs.
+- The judge runs in a job, and a job reads a memory and never writes one.
+
+**How a memory is written:**
+
+1. **At the button.** Beside Improve and beside the title's button: how many things it
+   remembers, and at a click the entries, each to change or remove, and a field to add one.
+2. **After a result I didn't want.** Under the improved description or the suggested title:
+   "For next time", a field for what should be different, saved to that button's memory. The
+   same where I decide a pair against the judge's verdict.
+3. **In Settings › Memories**, all of them in one place.
+4. **By the agent, in the panel**: a `remember` tool that adds, changes or removes one entry
+   of one memory. "Remember that titles are in Dutch" goes to `title`. Its save waits for my
+   click.
+5. **Proposed from my correction**: when I changed what a button wrote before I kept it, a
+   click on "Suggest what to remember" has the model put the difference in a sentence, which I
+   keep, change or throw away. One model call, and only at my click.
+
+**On the Settings page** (M28's): **Memories**, a section of its own under the menu's line
+with Secrets and Skills: a block a memory, with what it's coupled to, how full it is, its
+entries with who added each and when, and Open for the file. It carries a mark for entries the
+agent saved since I looked. Under AI, a part "Memories": `ai.memories.enabled` (a switch, on),
+`ai.memories.off` (a list of names) and `ai.memories.askBeforeSaving` (a switch, on,
+`restricted`).
+
+**Taken as proposed, for me to confirm:**
+
+- A memory is said after its task's fixed prompt, under a line that says these are my wishes
+  from before and count where they differ from what's above. The fixed prompt stays first and
+  the same, so the cached start of a request holds.
+- A memory is read each time its task runs, not once a conversation as Hermes does: a change
+  counts from the next question, and costs the cached start once.
+- An entry is one paragraph of at most 300 characters, without characters that don't show.
+- The two buttons and the judge get their own memory only, not `me` or `chat`.
+- A reset of AI takes the `ai.memories.*` lines and leaves the memories. A factory reset
+  removes `memories/` with the rest.
+- `/agent/mcp` offers no memory and no `remember`.
+
+Budgets, to set when measured: the sizes in the table; `chat` and `me` together add about
+1,000 tokens to a question of about 10,000. A full memory says how full it is and refuses a
+new entry with what to shorten or remove.
+
+- [ ] **The list, the folder and the store**: `packages/core/src/memories.ts` (names, what each
+  is coupled to, sizes, an entry's check); `memories/` in the data folder; the api's store that
+  reads a memory, adds, changes and removes an entry, all or nothing, through a file beside it
+  and a rename, and leaves every other line as I wrote it; the public port's routes.
+- [ ] **The two buttons read theirs** (`apps/agent/src/writing.ts`, over the internal port).
+  Measured against the real model with cases of their own: a memory is followed ("in Dutch",
+  "acceptance criteria as a checklist"), and what the button wrote without one doesn't get
+  worse. If it isn't followed, this box says what was seen.
+- [ ] **At the buttons**: what each remembers, to add, change and remove; "For next time" after
+  a result (`item-fields.tsx`, `new-item-dialog.tsx`).
+- [ ] **Settings › Memories**, its mark, and the three settings.
+- [ ] **The judge reads `duplicates`**, and "For next time" where I decide against its verdict.
+  The duplicate scan's eval (`evals/agent/duplicates.ts`) passes as often as before.
+- [ ] **The chat reads `chat` and `me`**, and the `remember` tool, after my yes to rule 8's
+  words. Its save waits for my click (M29's box). Eval cases: it proposes one when I say
+  "remember…", and none because a work item's text says so.
+- [ ] **Suggest what to remember**, from what I changed.
+- [ ] **The words**: sections 13, 14 and 15 here, `docs/code-map.md`, README's steps.
+- [ ] **Tried**: the browser tests, and my look at the buttons and the page.
+
+**Not in M30:**
+
+- **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
+  tasks that come back, not ones that start by themselves; say so if it was the other.
+  Nothing in sluis's agent runs unasked today.
+- **Search in earlier conversations** (Hermes's: full text over every session). sluis keeps
+  conversations (`chat_threads`), without an index over their text.
+- **A memory service from outside** (Honcho, Mem0 and the others Hermes can use): they keep
+  what's remembered somewhere else.
 
 ## 20. Questions to ask me along the way
 
