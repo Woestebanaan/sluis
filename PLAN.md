@@ -1621,8 +1621,9 @@ Still open:
       answered that day; 9b to 9e built since, and the update taken on Windows on 2026-12-11).
       Open: my look at Linux's window and both title bars (step 7), and the update tried on the
       Mac and Linux (9f).
-- [ ] M28: settings in a `settings.jsonc` (below; issue #8), in `main` and released in v0.59.0
-      (2026-12-11; built on the branch `settings-json`, which is merged and gone): the
+- [x] M28: settings in a `settings.jsonc` (below; issue #8, which I had closed on 2026-12-12),
+      in `main` and released in v0.59.0 (2026-12-11; built on the branch `settings-json`, which
+      is merged and gone), with what I asked for after my look at it in v0.60.0 (2026-12-12): the
       list of settings, the file's schema and the store that reads, watches and writes it, and,
       since 2026-12-11, the file in use: sluis reads every setting from it, the window writes
       it, what depends on a setting follows a change while the app runs, a restricted line
@@ -1631,7 +1632,12 @@ Still open:
       every token and key has a name that a setting names as `${secret:name}`, a search
       over the list of settings, and every setting as a row made from that list, saved as
       it's changed. The page is one list to scroll with Secrets apart in its menu. Every box
-      below is ticked. Open: my look at it, and the built app tried with a real connection.
+      below is ticked. My look at it was on 2026-12-11 and 12, in the built app on my own
+      data with Azure DevOps connected, and what it brought is below: a tool that says what it
+      still needs, the search row, Open settings.jsonc as a command, a model server's key, a
+      filled-in new file, no switch for AI, and short rows. Not built from the issue: an editor
+      for the file in the app, a read-only view of the defaults (the filled-in new file shows
+      them), and `SYNC_DONE_DAYS` as a setting. Not tried in the built app: a real Jira connection.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
