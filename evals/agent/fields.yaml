@@ -176,3 +176,61 @@
   expect:
     answer: [value]
     fields: { parentId: ["jira:SHOP-1"] }
+
+# An item that isn't saved yet, as the New item dialog holds it, and a question answered under
+# the field (PLAN.md M30, "The buttons in their other places").
+
+- id: new-parent-an-epic
+  field: parentId
+  newItem:
+    target: { system: jira, project: SHOP, type: Story }
+    fields:
+      title: "Show the gift card balance at checkout"
+      description: "At checkout the customer sees what's left on their gift card before paying. Part of the checkout redesign."
+  expect:
+    answer: [value]
+    fields: { parentId: ["jira:SHOP-1"] }
+    reads: true
+
+- id: new-parent-no-title-yet
+  field: parentId
+  newItem:
+    target: { system: jira, project: SHOP, type: Story }
+    fields:
+      description: "A refund through the payment platform takes three days. Show the customer the day the money arrives."
+  expect:
+    answer: [value]
+    fields: { parentId: ["jira:SHOP-26"] }
+    reads: true
+
+- id: new-parent-nothing-to-go-on
+  field: parentId
+  newItem:
+    target: { system: jira, project: SHOP, type: Story }
+    fields:
+      title: "Tidy up"
+  expect:
+    answer: [question, nothing]
+
+- id: new-parent-answered
+  field: parentId
+  newItem:
+    target: { system: jira, project: SHOP, type: Story }
+    fields:
+      title: "Tidy up"
+  asked:
+    - question: "Which epic does this belong under?"
+      answer: "The checkout one."
+  expect:
+    answer: [value]
+    fields: { parentId: ["jira:SHOP-1"] }
+
+- id: priority-answered
+  field: priority
+  item: jira:SHOP-23
+  asked:
+    - question: "How urgent is this?"
+      answer: "It blocks next week's release."
+  expect:
+    answer: [value]
+    fields: { priority: [1, 2] }

@@ -119,14 +119,29 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
     expect(await drafts()).toBe(before);
   });
 
+  it("takes an item that isn't saved yet, as it stands in the New item dialog, and stores nothing for it", async () => {
+    const drafts = async () => (await listDrafts(db, {})).drafts.length;
+    const before = await drafts();
+    const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Gift cards at checkout", description: "Customers can pay with a gift card." } };
+    const told = fieldPressSchema.parse(await (await call("POST", "/internal/field-agents/parentId/press", { newItem })).json());
+    expect(told).toMatchObject({ item: { id: "new:unsaved", title: "Gift cards at checkout", type: "Story", project: "SHOP" }, takes: { kind: "item", kinds: ["epic"] }, now: "none", isNew: true });
+    const checked = async (value: unknown) => fieldCheckSchema.parse(await (await call("POST", "/internal/field-agents/parentId/check", { newItem, value })).json());
+    expect(await checked("jira:SHOP-1")).toEqual({ ok: true, fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false });
+    expect(await checked("jira:SHOP-14")).toMatchObject({ ok: false });
+    expect(await drafts()).toBe(before);
+  });
+
   it("says in words what it can't be asked", async () => {
     const said = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
     expect(await said(await press("title", "jira:SHOP-14"))).toEqual([409, "Title's agent writes its text where the field is edited. It has no value to suggest."]);
     expect(await said(await check("description", "jira:SHOP-14", "text"))).toEqual([409, "Description's agent writes its text where the field is edited. It has no value to suggest."]);
     expect((await press("mood", "jira:SHOP-14")).status).toBe(404);
     expect(await said(await press("priority", "jira:SHOP-999"))).toEqual([404, "There's no item jira:SHOP-999, so Priority's agent has nothing to look at. Open the item again."]);
-    expect((await press("priority", "new:dft_1")).status).toBe(409);
+    // A draft item that's gone: applied or discarded since.
+    expect((await press("priority", "new:dft_1")).status).toBe(404);
     expect((await call("POST", "/internal/field-agents/priority/press", { item: "jira:SHOP-14" })).status).toBe(400);
+    // One item or the other, never both.
+    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:SHOP-14", newItem: { target: { system: "jira", project: "SHOP", type: "Story" }, fields: {} } })).status).toBe(400);
     expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:SHOP-14" }, null)).status).toBe(401);
     expect((await call("POST", "/internal/field-agents/priority/check", { itemId: "jira:SHOP-14", value: "High" }, null)).status).toBe(401);
   });

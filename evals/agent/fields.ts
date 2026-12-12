@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, FIELD_AGENTS, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse } from "@planner/core";
+import { AGENT_TOKEN_HEADER, FIELD_AGENTS, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
 import { editItemFields, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi } from "@planner/tools";
@@ -98,7 +98,8 @@ interface Pressed {
 }
 
 async function press(one: FieldCase, run: number): Promise<Pressed> {
-  const { id, field, item } = one;
+  const { id, field } = one;
+  const item: FieldPressSubject = one.newItem ? { newItem: one.newItem } : { itemId: one.item ?? "" };
   if (!isSuggestedField(field)) throw new Error(`Case ${id}: ${field} is a field its agent writes; pnpm eval:memories measures those.`);
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
   await db.execute(sql.raw("TRUNCATE field_memories, memory_changes"));
@@ -106,8 +107,8 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
   calls = one.calls ?? callsForAll;
   const kept = await saveFieldMemory(db, field, { task: one.task ?? FIELD_AGENTS[field].task, entries: one.keeps.map((text) => ({ text })) }, "me", clock.now());
   if ("problem" in kept) throw new Error(`Case ${id}: its memory can't be kept. ${kept.problem}`);
-  if (one.drafted) {
-    const drafted = await editItemFields(db, item, { fields: one.drafted }, clock);
+  if (one.drafted && "itemId" in item) {
+    const drafted = await editItemFields(db, item.itemId, { fields: one.drafted }, clock);
     if (!drafted.ok) throw new Error(`Case ${id}: its draft doesn't fit the sample data. ${drafted.error}`);
   }
   const read = await api.fieldPress(field, item);
@@ -115,14 +116,14 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
   const memory = read.value.agent.memory;
   if (!memory) throw new Error(`Case ${id}: ${field} has no memory to press with.`);
   if (values.show || !adapter) {
-    console.log(`--- ${id}\n${fieldPressPrompt(field, memory)}\n\n${fieldPressMessage(field, read.value, today)}\n`);
+    console.log(`--- ${id}\n${fieldPressPrompt(field, memory)}\n\n${fieldPressMessage(field, read.value, today, one.asked)}\n`);
     return { id, run, ms: 0, failures: [] };
   }
   const labels = read.value.item.labels;
   const started = Date.now();
   const reads: string[] = [];
   try {
-    const pressed = await pressField(adapter, api, field, item, read.value, memory, { today, onToolCall: (call) => void reads.push(call.tool) });
+    const pressed = await pressField(adapter, api, field, item, read.value, memory, { today, onToolCall: (call) => void reads.push(call.tool), ...(one.asked ? { asked: one.asked } : {}) });
     return { id, run, ms: Date.now() - started, press: pressed, failures: checkPress(one, { answer: pressed.answer, reads: pressed.reads }, { labels }) };
   } catch (thrown) {
     // With what was wrong with the model's two answers, where the press gave up on them.

@@ -321,6 +321,16 @@ export async function fieldEditProblem(db: Db, item: WorkItem, fields: EditableF
 }
 
 /**
+ * What's wrong with a new item's draft as it would be stored, without storing it, or null: the
+ * checks saveDrafts and editDraft run. For a value a field's agent suggests for an item that
+ * isn't in a tool yet (field-presses.ts).
+ */
+export async function newItemProblem(db: Db, op: DraftOp): Promise<string | null> {
+  const problems = checkDrafts([op], await loadDraftFacts(db, [op]));
+  return problems.length > 0 ? [...new Set(problems.map((problem) => problem.message))].join("\n") : null;
+}
+
+/**
  * POST /api/items/:id/draft: an edit in an item's details, draft first (PLAN.md, M14). The
  * fields go into the drafts that wait for the item by core's rules (planFieldEdit): into
  * the draft that sets each one, or my draft for the item. Every resulting draft is checked

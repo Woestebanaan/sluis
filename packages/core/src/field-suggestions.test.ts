@@ -4,6 +4,7 @@ import {
   alreadyHas,
   fieldPressMessage,
   fieldPressPrompt,
+  fieldPressRequestSchema,
   fieldShownNow,
   fieldTakes,
   isSuggestedField,
@@ -202,6 +203,13 @@ describe("the value an answer stands for, as a draft would set it", () => {
     expect(suggestionOf("type", "Incident", facts())).toEqual({ ok: false, problem: `"Incident" isn't a type of SHOP. Use one of: Epic, Story, Bug.` });
   });
 
+  it("gives an item that isn't in a tool yet its type alone: nothing has a state there that has to follow", () => {
+    const unsaved = facts(story, { newItem: true });
+    expect(suggestionOf("type", "bug", unsaved)).toEqual({ ok: true, fields: { type: "Bug" }, shown: "Bug", same: false });
+    expect(suggestionOf("type", "Story", unsaved)).toMatchObject({ ok: true, same: true });
+    expect(suggestionOf("type", "Incident", unsaved)).toMatchObject({ ok: false });
+  });
+
   it("takes a state its type has", () => {
     expect(suggestionOf("state", "in review", facts())).toEqual({ ok: true, fields: { state: "In Review" }, shown: "In Review", same: false });
     expect(suggestionOf("state", "Fixing", facts())).toEqual({ ok: false, problem: `"Fixing" isn't a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.` });
@@ -292,6 +300,40 @@ describe("what a press says to the model", () => {
     );
     expect(fieldPressMessage("priority", { item: compact, takes: fieldTakes("priority", facts()), now: "Medium" }, "2026-02-04")).toContain("Priority takes one of these:\n- Critical\n- High\n- Medium\n- Low");
     expect(fieldPressMessage("labels", { item: compact, takes: fieldTakes("labels", facts()), now: "cart, ux" }, "2026-02-04")).toContain("In use here, the most used first: ux, Tech-Debt, cart, urgent.");
+  });
+
+  it("says that an item is new, and what it asked before with my answer, last", () => {
+    const compact = { id: "new:unsaved", title: "Gift cards at checkout" } as never;
+    const takes = fieldTakes("priority", facts());
+    const asked = [
+      { question: "Is it for the checkout?", answer: 'Yes, the "new" one.' },
+      { question: "Before the sale?", answer: "No." },
+    ];
+    const message = fieldPressMessage("priority", { item: compact, takes, now: "none", isNew: true }, "2026-02-04", asked);
+    expect(message.split("\n\n")).toEqual([
+      'The item:\n{"id":"new:unsaved","title":"Gift cards at checkout"}',
+      "The item is new: it isn't in its tool yet, so reading it by its id finds nothing more than this. Other items can be read as always.",
+      "Your field: Priority. It has now: none.",
+      "Priority takes one of these:\n- Critical\n- High\n- Medium\n- Low",
+      "Today is 2026-02-04.",
+      'You asked the person: "Is it for the checkout?"\nThe person answered: "Yes, the \\"new\\" one."\nYou asked the person: "Before the sale?"\nThe person answered: "No."\nGo by what the person answered, and don\'t ask that again.',
+    ]);
+    // Without either, the message is what it was.
+    expect(fieldPressMessage("priority", { item: compact, takes, now: "none" }, "2026-02-04", [])).not.toContain("asked");
+  });
+
+  it("takes a press at an item by its id or at one that isn't saved yet, never both, and up to three answers", () => {
+    const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { description: "Customers can pay with a gift card." } };
+    const one = { question: "Which?", answer: "That one." };
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:SHOP-14" }).success).toBe(true);
+    // The title may still be missing; the type is where it would go, never a field.
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem }).success).toBe(true);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [one, one, one] }).success).toBe(true);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem: { ...newItem, fields: { type: "Bug" } } }).success).toBe(false);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:SHOP-14", newItem }).success).toBe(false);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId" }).success).toBe(false);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [one, one, one, one] }).success).toBe(false);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [{ question: "Which?", answer: " " }] }).success).toBe(false);
   });
 
   it("adds the item's own sprint with its days, which the item itself doesn't name", () => {

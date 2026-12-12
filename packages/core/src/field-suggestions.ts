@@ -7,6 +7,10 @@
  * The agent suggests and never drafts: what comes out of here is shown at the field, and
  * becomes a draft only at my click on Use.
  *
+ * The item is one in a tool, a draft item, or one that isn't saved yet, which the New item
+ * dialog sends as it stands there (unsavedItemSchema). A question answered under its field
+ * comes back with the next press (`asked`) and is said to the model with it.
+ *
  * Pure: the item, the catalog, the tags in use and the day are given. The check a draft gets
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
@@ -19,7 +23,7 @@ import type { FieldName } from "./drafts/field-edit";
 import { stateForNewType } from "./drafts/type-change";
 import { FIELD_AGENTS, fieldAgentPressSchema, fieldMemoryPrompt, fieldNameSchema, type FieldMemory } from "./field-agents";
 import { labelsProblems, LABELS_WORD, tagMeaning, type TagInUse } from "./labels";
-import { editableFieldsSchema, kindSchema, type EditableFields, type Priority, type WorkItem } from "./schemas";
+import { draftTargetSchema, editableFieldsSchema, kindSchema, type EditableFields, type Priority, type WorkItem } from "./schemas";
 import type { Meta } from "./sync";
 import { allowedParentKinds, describeAllowedParents } from "./tree";
 
@@ -53,6 +57,8 @@ export interface SuggestionFacts {
   tags: readonly TagInUse[];
   /** For a parent: the item the answer names, or null when there's none by that id. */
   parent?: WorkItem | null;
+  /** The item isn't in a tool yet: a draft item, or one the New item dialog still holds. */
+  newItem?: boolean;
 }
 
 /** The words for no value, as the model says them. */
@@ -280,6 +286,8 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       const types = typesOf(facts);
       const type = types.find((one) => one.name === text) ?? types.find((one) => same(one.name, text));
       if (!type) return refused(types.length > 0 ? `"${text}" isn't a type of ${item.source.project}. Use one of: ${listed(types.map((one) => one.name))}.` : `The types of ${item.source.project} aren't known yet, so none can be suggested.`);
+      // A new item's type is where its draft makes it: nothing has a state there yet that has to follow.
+      if (facts.newItem) return { ok: true, fields: { type: type.name }, shown: type.name, same: type.name === item.source.type };
       const state = stateForNewType(type.states, { state: item.source.state, status: item.status });
       const moves = state !== undefined && state !== item.source.state;
       return { ok: true, fields: { type: type.name, ...(state ? { state } : {}) }, shown: moves ? `${type.name}, in ${state}` : type.name, same: type.name === item.source.type };
@@ -355,7 +363,33 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
 // ---------------------------------------------------------------------------
 
 /** POST /agent/field, and the two reads of the api's internal port behind it. */
-export const fieldPressRequestSchema = z.strictObject({ field: fieldNameSchema, itemId: z.string().min(1).max(200) });
+const itemIdSchema = z.string().min(1).max(200);
+
+/**
+ * An item that isn't saved yet, as the New item dialog holds it: where it would go, and what's
+ * typed so far. Its title may still be missing.
+ */
+export const unsavedItemSchema = z.strictObject({ target: draftTargetSchema, fields: editableFieldsSchema.omit({ type: true }) });
+export type UnsavedItem = z.infer<typeof unsavedItemSchema>;
+
+/**
+ * The item a press is about: one by its id (in a tool, or a draft item by the id its draft gave
+ * it), or one that isn't saved yet.
+ */
+export const fieldPressSubjectSchema = z.union([z.strictObject({ itemId: itemIdSchema }), z.strictObject({ newItem: unsavedItemSchema })]);
+export type FieldPressSubject = z.infer<typeof fieldPressSubjectSchema>;
+
+/**
+ * What a press asked me and what I answered, where a question is answered under its field (the
+ * New item dialog). The press that follows is told, so it goes by my answer.
+ */
+const fieldAskedSchema = z.array(z.strictObject({ question: z.string().trim().min(1).max(600), answer: z.string().trim().min(1).max(600) })).max(3);
+export type FieldAsked = z.infer<typeof fieldAskedSchema>;
+
+export const fieldPressRequestSchema = z.union([
+  z.strictObject({ field: fieldNameSchema, itemId: itemIdSchema, asked: fieldAskedSchema.optional() }),
+  z.strictObject({ field: fieldNameSchema, newItem: unsavedItemSchema, asked: fieldAskedSchema.optional() }),
+]);
 export type FieldPressRequest = z.infer<typeof fieldPressRequestSchema>;
 
 /** POST /internal/field-agents/:field/press: the field's agent, the item, and what the field takes for it. */
@@ -368,13 +402,18 @@ export const fieldPressSchema = z.object({
   now: z.string(),
   /** The item's sprint with its days, in words (`itemSprintWords`). Left out while it has none. */
   sprint: z.string().optional(),
+  /** The item isn't in a tool yet, so reading it by its id finds nothing more. */
+  isNew: z.boolean().optional(),
   /** How many times this press may call the model (`ai.fieldAgents.calls`). */
   calls: z.number().int().min(2).max(8),
 });
 export type FieldPress = z.infer<typeof fieldPressSchema>;
 
 /** POST /internal/field-agents/:field/check: the model's value, and whether the field takes it. */
-export const fieldCheckRequestSchema = z.strictObject({ itemId: z.string().min(1).max(200), value: z.unknown() });
+export const fieldCheckRequestSchema = z.union([
+  z.strictObject({ itemId: itemIdSchema, value: z.unknown() }),
+  z.strictObject({ newItem: unsavedItemSchema, value: z.unknown() }),
+]);
 export const fieldCheckSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), fields: editableFieldsSchema, shown: z.string(), same: z.boolean() }),
   z.object({ ok: z.literal(false), problem: z.string() }),
@@ -441,14 +480,26 @@ function takesWords(takes: FieldTakes): string {
 }
 
 /** The person's side of a press: the item, the field, what it has and what it takes, and the day. */
-export function fieldPressMessage(field: SuggestedField, press: { item: CompactItem; takes: FieldTakes; now: string; sprint?: string | undefined }, today: string): string {
+export function fieldPressMessage(
+  field: SuggestedField,
+  press: { item: CompactItem; takes: FieldTakes; now: string; sprint?: string | undefined; isNew?: boolean | undefined },
+  today: string,
+  asked: FieldAsked = [],
+): string {
   const label = FIELD_AGENTS[field].label;
   return [
     `The item:\n${JSON.stringify(press.item)}`,
+    ...(press.isNew ? ["The item is new: it isn't in its tool yet, so reading it by its id finds nothing more than this. Other items can be read as always."] : []),
     ...(press.sprint ? [`The item's sprint: ${press.sprint}.`] : []),
     `Your field: ${label}. It has now: ${press.now}.`,
     `${label} takes ${takesWords(press.takes)}`,
     `Today is ${today}.`,
+    // Last, where it's read just before the answer.
+    ...(asked.length > 0
+      ? [
+          `${asked.map((one) => `You asked the person: ${JSON.stringify(one.question)}\nThe person answered: ${JSON.stringify(one.answer)}`).join("\n")}\nGo by what the person answered, and don't ask that again.`,
+        ]
+      : []),
   ].join("\n\n");
 }
 

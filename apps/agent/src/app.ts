@@ -199,20 +199,20 @@ export function createAgentApp(deps: AgentDeps): Hono {
   app.post("/agent/field", async (c) => {
     const body: unknown = await c.req.json().catch(() => undefined);
     const parsed = fieldPressRequestSchema.safeParse(body);
-    if (!parsed.success) return c.json({ error: "Send the field and the item as { field, itemId }." }, 400);
-    const { field, itemId } = parsed.data;
+    if (!parsed.success) return c.json({ error: "Send the field and the item as { field, itemId }, or { field, newItem } for an item that isn't saved yet." }, 400);
+    const { field, asked, ...item } = parsed.data;
     const label = FIELD_AGENTS[field].label;
     if (!isSuggestedField(field)) return c.json({ error: `${label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409);
     try {
       const model = await writingModel();
-      const press = await deps.api.fieldPress(field, itemId);
+      const press = await deps.api.fieldPress(field, item);
       if (!("value" in press)) throw new FieldPressError(press.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : press.error, press.status === undefined ? 503 : 409);
       const { agent } = press.value;
       if (!agent.agentsOn) throw new FieldPressError(FIELD_AGENTS_OFF, 409);
       if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or in Settings, under Memories.`, 409);
       if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
       // The day in UTC, as the chat's prompt has it.
-      return c.json(await pressField(model, deps.api, field, itemId, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing }));
+      return c.json(await pressField(model, deps.api, field, item, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...tracing }));
     } catch (error) {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);

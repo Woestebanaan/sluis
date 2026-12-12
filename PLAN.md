@@ -3837,7 +3837,9 @@ answers from the item alone).
   description in the New item dialog.
 - In the New item dialog only the agent's button shows, at the fields that have a memory;
   the + and the balloon are in the details, since the dialog lies over the sidebar. A
-  question there shows under the field, with a field to answer in.
+  question there shows under the field, with a field to answer in. The dialog's fields are
+  the title, the description and Parent; the rest of a new item is filled in in its details
+  once it's saved as a draft, where each field has its agent as an item in a tool has.
 - The title's and the description's agent are given what today's buttons give, the
   description. More of the item (its type, its parent's title) would change what's sent.
 - May ask first is off for the title and the description to start with.
@@ -3988,8 +3990,37 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   only related, an estimate no item has), which an entry in the end date's memory stopped
   15 of 15. Four presses gave up after two answers; a reason that's still missing the second
   time no longer counts as one.
-- [ ] **The buttons in their other places**: the title's in the details, the description's
+- [x] **The buttons in their other places** (2026-12-12): the title's in the details, the description's
   in the New item dialog, and the agent's button at the dialog's other fields.
+  **Built**: the title's agent button stands at the title's end in the details, left of its
+  balloon (`TitleField` in `item-fields.tsx`). Its title, written from the description as
+  drafted, opens in the title's own field with "The agent's title: Enter keeps it, Esc keeps
+  yours", so nothing is drafted until I keep it; without a description it says to write that
+  first. In the New item dialog (`new-item-dialog.tsx`) each field whose agent is on has the
+  agent's button inside it, at its right end, and nothing else of the agent's. The
+  description's improves the wording of what I wrote, in the field, and "put mine back" under
+  it undoes that. Parent, the dialog's one field I choose, has its agent's button too.
+  **A press at an item that isn't in a tool yet.** A draft item in the details is pressed at
+  by the id its draft gave it: the api reads it from its create draft, and checks a value as
+  that draft with the value in it (core's `editedOp`, then the checks a draft gets when it's
+  stored). Use changes the create draft, and for Type moves it to that type, as choosing it
+  does; a new item's type comes without a state, since nothing has one there that has to
+  follow. The dialog's item isn't saved at all, so the press carries it as it stands there
+  (`newItem`: where it would be made, and what's typed, the title perhaps still missing): the
+  api builds the item from that for the model and for the check, and stores nothing. The
+  model is told the item is new, so it doesn't look for it by its id. Use in the dialog picks
+  the parent as choosing it from the list does; nothing is saved until Save draft.
+  **A question is answered under the field in the dialog**, as planned: a field to type in
+  and Answer, and the press that follows carries what was asked and what I answered (`asked`,
+  at most three), said to the model last in its message with "Go by what the person
+  answered, and don't ask that again." In the details a question keeps For next time alone
+  until "Asking in the sidebar". For next time is no form of its own any more, so Enter in it
+  never saves the dialog it stands in.
+  **Measured** (`pnpm eval:fields`, five new cases, ten presses each, `docs/notes/memories.md`):
+  47 of 50. A parent for an unsaved story whose description names the epic's work 10 of 10,
+  with nothing to go on a question 10 of 10, and after my answer the value it named 10 of
+  10, for Priority too; without a title yet, 7 of 10 a value and 3 a question or nothing.
+  Median 4.5 s a press, slowest 7.9 s.
 - [ ] **Asking in the sidebar**: a question's conversation, `suggest_field`, and May ask
   first for the two fields I write, as a switch in their form on the Memories page. Eval cases: with nothing to go on it asks, and with
   enough it doesn't.

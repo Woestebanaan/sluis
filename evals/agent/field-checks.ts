@@ -3,38 +3,45 @@
  * agent's button at a field I choose or set"), and whether one press met it. Pure, so it's tested
  * without a model.
  */
-import { fieldNameSchema, type FieldAnswer } from "@planner/core";
+import { fieldNameSchema, unsavedItemSchema, type FieldAnswer } from "@planner/core";
 import { z } from "zod";
 
 const answerKind = z.enum(["value", "question", "nothing"]);
 
-export const fieldCaseSchema = z.strictObject({
-  id: z.string().min(1),
-  field: fieldNameSchema,
-  /** The item its button is pressed at, by its id in the sample data. */
-  item: z.string().min(1),
-  /** The field's task. Left out: the one proposed for the field. */
-  task: z.string().min(1).optional(),
-  /** What the field's memory keeps in mind. */
-  keeps: z.array(z.string().min(1)).default([]),
-  /** A draft of mine that waits for the item first, as fields: the press sees the item with it. */
-  drafted: z.record(z.string(), z.unknown()).optional(),
-  /** How many model calls the press may take. Left out: the setting's default. */
-  calls: z.number().int().optional(),
-  expect: z.strictObject({
-    /** The kinds of answer that are right. */
-    answer: z.array(answerKind).min(1),
-    /** For a value: per field Use would draft, the values that are right. */
-    fields: z.record(z.string(), z.array(z.unknown()).min(1)).optional(),
-    /** For tags: ones the value has to add, and ones it may not. */
-    adds: z.array(z.string()).optional(),
-    addsNot: z.array(z.string()).optional(),
-    /** Whether it has to read other items first (true) or may not (false). */
-    reads: z.boolean().optional(),
-    /** Words of which the reason, the question or the why has to hold one, whatever their case. */
-    says: z.array(z.string().min(1)).optional(),
-  }),
-});
+export const fieldCaseSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    field: fieldNameSchema,
+    /** The item its button is pressed at, by its id in the sample data. */
+    item: z.string().min(1).optional(),
+    /** Or an item that isn't saved yet, as the New item dialog holds it: where it would go and what's typed. */
+    newItem: unsavedItemSchema.optional(),
+    /** The field's task. Left out: the one proposed for the field. */
+    task: z.string().min(1).optional(),
+    /** What the field's memory keeps in mind. */
+    keeps: z.array(z.string().min(1)).default([]),
+    /** What an earlier press here asked and I answered under the field: this press is told. */
+    asked: z.array(z.strictObject({ question: z.string().min(1), answer: z.string().min(1) })).max(3).optional(),
+    /** A draft of mine that waits for the item first, as fields: the press sees the item with it. */
+    drafted: z.record(z.string(), z.unknown()).optional(),
+    /** How many model calls the press may take. Left out: the setting's default. */
+    calls: z.number().int().optional(),
+    expect: z.strictObject({
+      /** The kinds of answer that are right. */
+      answer: z.array(answerKind).min(1),
+      /** For a value: per field Use would draft, the values that are right. */
+      fields: z.record(z.string(), z.array(z.unknown()).min(1)).optional(),
+      /** For tags: ones the value has to add, and ones it may not. */
+      adds: z.array(z.string()).optional(),
+      addsNot: z.array(z.string()).optional(),
+      /** Whether it has to read other items first (true) or may not (false). */
+      reads: z.boolean().optional(),
+      /** Words of which the reason, the question or the why has to hold one, whatever their case. */
+      says: z.array(z.string().min(1)).optional(),
+    }),
+  })
+  .refine((one) => (one.item === undefined) !== (one.newItem === undefined), { error: "A case names an item of the sample data, or gives a new one: one of the two." })
+  .refine((one) => !(one.newItem && one.drafted), { error: "A draft of mine is for an item of the sample data: a new item's fields are its own." });
 export type FieldCase = z.infer<typeof fieldCaseSchema>;
 
 export interface PressOutcome {

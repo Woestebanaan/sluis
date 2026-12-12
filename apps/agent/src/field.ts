@@ -4,6 +4,9 @@
  *
  * - It's said the field's memory, the item as the details show it and what the field takes
  *   (core's field-suggestions.ts; the api hands them over, since this process has no database).
+ *   The item is named by its id, or sent as it stands in the New item dialog while it isn't
+ *   saved; either way this process passes it on to the api and keeps nothing of it. What an
+ *   earlier press asked and the person answered under the field is said with it.
  * - It may read what the chat reads of items and tags (fieldAgentTools) and nothing else: it has
  *   no tool that drafts, proposes or remembers.
  * - Its answer is one of three in a form the model's server holds it to (TanStack AI's
@@ -30,7 +33,9 @@ import {
   shortReason,
   type FieldAnswer,
   type FieldMemory,
+  type FieldAsked,
   type FieldPress,
+  type FieldPressSubject,
   type FieldPressResponse,
   type ModelFieldAnswer,
   type SuggestedField,
@@ -69,6 +74,8 @@ export interface FieldPressOptions {
   tracer?: Tracer;
   meter?: Meter;
   onToolCall?: (call: ToolCallRecord) => void;
+  /** What an earlier press at this item asked and the person answered under the field. */
+  asked?: FieldAsked;
 }
 
 /** `form`: the answer left out what its kind needs. Without it, the value isn't one the field takes. */
@@ -82,7 +89,7 @@ export async function pressField(
   adapter: AnyTextAdapter,
   api: InternalApi,
   field: SuggestedField,
-  itemId: string,
+  item: FieldPressSubject,
   press: FieldPress,
   memory: Pick<FieldMemory, "task" | "entries">,
   options: FieldPressOptions,
@@ -115,7 +122,7 @@ export async function pressField(
   ];
 
   const system = fieldPressPrompt(field, memory);
-  const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today) };
+  const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
   const reading = press.calls - CALLS_AFTER_READING;
   // Its own thread each time: a press isn't part of a conversation.
   const threadId = `field-${randomUUID()}`;
@@ -151,7 +158,7 @@ export async function pressField(
     if (answer.answer === "nothing") return why || again ? { answer: { kind: "nothing", why } } : { problem: 'You answered "nothing" without saying why. Say why in reason, in one short sentence.', form: true };
     if (answer.value === null) return { problem: 'You answered "value" without a value. Give the value, or answer "question" or "nothing".', form: true };
     if (!why && !again) return { problem: "You gave a value without a reason. Give the same value again, and in reason what in the item or in what you read points to it.", form: true };
-    const checked = await api.checkFieldValue(field, itemId, answer.value);
+    const checked = await api.checkFieldValue(field, item, answer.value);
     if (!("value" in checked)) throw new FieldPressError(checked.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : checked.error, checked.status === undefined ? 503 : 409);
     if (!checked.value.ok) return { problem: checked.value.problem };
     const reason = shortReason(answer.reason ?? "");

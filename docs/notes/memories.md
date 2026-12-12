@@ -453,3 +453,69 @@ tag never to suggest.
   prints what was wrong with both answers (`FieldPressError.detail`); the agent's log doesn't,
   since the check's sentence can quote a value.
 - **A press that reads nothing still takes two model calls** (`docs/refactor-backlog.md`).
+
+## The buttons in their other places (built and measured 2026-12-12)
+
+The title's agent in the details, the description's in the New item dialog, and Parent's in
+the dialog, which meant a press at an item that isn't in a tool yet.
+
+**Two kinds of item that isn't in a tool.** A draft item has an id (`new:dft_…`) and a stored
+create draft, so a press names it as any item and the api reads it from that draft
+(`readDraftItemDetail`). The dialog's item has neither: saving it first, to have something to
+press at, would leave a draft behind for an item I may never save. So the press carries the
+item as the dialog holds it, `newItem: { target, fields }`, and the api builds the same
+details from a create draft it never stores (`draftItemDetailOf`). Both ways the model reads
+one item in the form it reads every item, with `"draft": true` and no revision, and one more
+sentence: "The item is new: it isn't in its tool yet, so reading it by its id finds nothing
+more than this. Other items can be read as always." It's there because `get_work_item` on
+`new:unsaved` finds no such item, and at 3 calls a press has one read to spend. Leaving the
+sentence out wasn't measured.
+
+**The check is the draft's own.** For an item in a tool a value is checked as a field edit
+(`fieldEditProblem`). For one that isn't, it's put into the create draft with core's
+`editedOp`, the same merge the chat agent's `edit_draft` uses, and the result goes through
+`checkDrafts` as a draft does when it's stored (`newItemProblem`). So a parent of the other
+tool, a draft item as a parent, or an end date before the start is refused in the words a
+draft gets. An unsaved item that's wrong apart from the field asked about is refused before
+the model is called, with what's wrong; the field asked about is left out of that check,
+since its agent is there to put it right.
+
+**A new item's type.** For an item in a tool, a suggested type comes with a state of that
+type (`stateForNewType`), because the state it has may not exist there. A new item has no
+state unless I chose one, and its type is where its draft makes it (the draft's target, not
+a field). So the suggestion is the type alone, and Use moves the draft there with the
+details' own `setTarget`, which leaves out what doesn't fit the new type and says so.
+
+**A question answered under the field.** The dialog lies over the sidebar, so a question
+can't open a conversation there. The answer goes back with the next press as
+`asked: [{ question, answer }]`, at most three, and is said to the model last in its
+message, after the day:
+
+    You asked the person: "Which epic does this belong under?"
+    The person answered: "The checkout one."
+    Go by what the person answered, and don't ask that again.
+
+One message, not three turns: the press's first message changes anyway when the dialog's
+text does, and llama.cpp gets the form in a call of its own, where an assistant turn of JSON
+in between would read as an answer already given. The agent's port takes the question back
+from the page, which is the page's own words to it: it's quoted to the model as what "you
+asked", inside JSON quotes, as an item's text is.
+
+### Measured
+
+`pnpm eval:fields --runs 10` on the five cases added for it (`new-parent-…`,
+`priority-answered` in `fields.yaml`), `qwen4-35b-a3b`, effort low, 3 calls: **47 of 50**,
+median 4.5 s a press, slowest 7.9 s, 2 model calls nearly always.
+
+| Case | Right |
+| --- | --- |
+| A parent for an unsaved story whose description names the epic's work | 10 of 10 |
+| The same with no title yet, from the description alone | 7 of 10 (2 asked, 1 had nothing) |
+| "Tidy up", nothing to go on: a question, or nothing to suggest | 10 of 10 |
+| The same after "The checkout one." | 10 of 10, the checkout's epic |
+| Priority with nothing to go on, after "It blocks next week's release." | 10 of 10, High |
+
+With nothing to go on its questions named the two epics there are ("Checkout redesign
+(SHOP-1) or Payment platform improvements (SHOP-26)?"), which is the question I'd want. None
+of the 40 presses at an unsaved item read one item by its id: each searched, once or twice.
+

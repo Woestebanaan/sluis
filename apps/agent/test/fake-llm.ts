@@ -80,11 +80,18 @@ function fieldPressOf(messages: FakeMessage[]) {
   const user = textOf(messages.find((m) => m.role === "user")?.content);
   const field = /^Your field: (.+?)\. It has now: (.*)\.$/m.exec(user);
   const takes = user.slice(user.indexOf(" takes "));
+  // What the person answered to its question, the last one: a JSON string, as the app wrote it.
+  const answered = [...user.matchAll(/^The person answered: (".*")$/gm)].at(-1)?.[1];
   return {
     label: field?.[1] ?? "",
     now: field?.[2] ?? "",
+    // The item's own words: its line of JSON after "The item:".
+    item: user.split("\n")[1] ?? "",
+    answered: answered ? (JSON.parse(answered) as string) : undefined,
     options: [...takes.matchAll(/^- (.+?)(?:: .*)?$/gm)].map((match) => match[1]!),
     tagsInUse: (/In use here, the most used first: (.+)\.$/m.exec(takes)?.[1] ?? "").split(", ").filter(Boolean),
+    // For a parent: the kinds of item it may be, as the tools' queries name them ("epic", "feature").
+    kinds: (/one that is (.+?), as the tools give it/.exec(takes)?.[1] ?? "").split(" or ").filter(Boolean).map((kind) => kind.toLowerCase()),
     always: /^- always (?:suggest )?(.+?)\.?$/im.exec(system.slice(system.indexOf("Your task for it:")))?.[1],
   };
 }
@@ -102,9 +109,10 @@ const fieldAnswer = (answer: { value: unknown; reason: string } | { question: st
   );
 
 /**
- * What the scripted model does at a press. Parent's agent searches for epics before it answers,
+ * What the scripted model does at a press. Parent's agent searches for items of the kinds a parent may be (epics, for a story in Jira) before it answers,
  * with the first one found that isn't the parent already (and the next one, when that was sent
- * back); every other field answers from what it was sent. What its memory
+ * back); at an item that says it belongs "somewhere" it asks which epic, and takes the one my
+ * answer names by a word of its title. Every other field answers from what it was sent. What its memory
  * says to do "always" wins ("Always suggest Low."). Otherwise: Points asks, the end date has
  * nothing to suggest, the start date is 2 February 2026, Labels adds the most used tag the item
  * hasn't got, and a field with a list takes the first value that isn't the one it has.
@@ -114,7 +122,7 @@ function fieldPressReply(press: FieldPressRead, messages: FakeMessage[], request
   const results = toolResults(messages.filter((m) => m.role !== "user"));
   // The reading: only Parent's agent reads, once.
   if (!request.response_format) {
-    if (press.label === "Parent" && results.length === 0) return { toolCalls: [{ name: "search_work_items", arguments: { kinds: ["epic"] } }] };
+    if (press.label === "Parent" && results.length === 0) return { toolCalls: [{ name: "search_work_items", arguments: { kinds: press.kinds.length > 0 ? press.kinds : ["epic"] } }] };
     return { text: "I have what I need." };
   }
   if (press.always) {
@@ -135,9 +143,15 @@ function fieldPressReply(press: FieldPressRead, messages: FakeMessage[], request
     }
     case "Parent": {
       // The first epic that isn't its parent already; sent back, the one after it.
-      const rows = ((results.at(-1)?.result as { rows?: { id: string }[] } | undefined)?.rows ?? []).filter((row) => row.id !== press.now);
+      const rows = ((results.at(-1)?.result as { rows?: { id: string; title?: string }[] } | undefined)?.rows ?? []).filter((row) => row.id !== press.now);
+      // An item that says it belongs "somewhere" makes it ask, and the answer names the epic by a word of its title.
+      if (press.answered !== undefined) {
+        const named = rows.find((row) => row.title?.toLowerCase().includes(press.answered!.toLowerCase()));
+        return { text: named ? fieldAnswer({ value: named.id, reason: "You said so." }) : fieldAnswer({ nothing: `Nothing it could go under is called anything like "${press.answered}".` }) };
+      }
+      if (/\bsomewhere\b/i.test(press.item)) return { text: fieldAnswer({ question: `Which ${press.kinds[0] ?? "epic"} does it belong under?` }) };
       const epic = rows[messages.filter((m) => m.role === "user" && textOf(m.content).startsWith("That value can't be used")).length];
-      return { text: epic ? fieldAnswer({ value: epic.id, reason: "The first epic there is." }) : fieldAnswer({ nothing: "No epic was found to put it under." }) };
+      return { text: epic ? fieldAnswer({ value: epic.id, reason: `The first ${press.kinds[0] ?? "epic"} there is.` }) : fieldAnswer({ nothing: "No item was found to put it under." }) };
     }
     default: {
       const other = press.options.find((one) => one.toLowerCase() !== press.now.toLowerCase());

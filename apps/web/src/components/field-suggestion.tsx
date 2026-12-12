@@ -8,18 +8,24 @@
  * - a value, with its reason, and **Use** and **Not this**. Use is the same as choosing it
  *   myself: it goes into my draft for the item, which waits for Apply as every draft does. The
  *   button itself drafts nothing;
- * - a question, in the agent's words. Answering it there comes with asking in the sidebar; until
- *   then what I'd answer can be said for next time;
+ * - a question, in the agent's words. In the New item dialog, which lies over the sidebar, I
+ *   answer it under the field and the agent goes on from my answer. In the details, answering
+ *   comes with asking in the sidebar; until then what I'd answer can be said for next time;
  * - that it has nothing to suggest, with why.
  *
  * After any of them: **For next time**, a field to type what should be different, which adds it
  * to what that field's agent keeps in mind at once, as mine (`PATCH /api/memories/:field`), and
  * offers to try again.
+ *
+ * It's pressed at an item in the details (useFieldPress), a draft item among them: that one is
+ * read from its create draft, and Use changes that draft. And in the New item dialog, at an item
+ * that isn't saved yet (useFieldPressAt, with the dialog as the place): it's sent as it stands
+ * there, and Use fills in the dialog's field.
  */
-import { FIELD_AGENTS, isSuggestedField, type FieldAgentsResponse, type FieldAnswer, type FieldName, type SuggestedField } from "@planner/core";
+import { FIELD_AGENTS, isSuggestedField, type FieldAgentsResponse, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AgentIcon } from "@/components/field-agent";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,13 +45,36 @@ type Step =
   | { step: "next"; saving: boolean; problem?: string }
   | { step: "kept"; text: string };
 
+type ValueAnswer = Extract<FieldAnswer, { kind: "value" }>;
+
+/** How long a question and my answer to it may be, as the agent's port takes them (core's fieldPressRequestSchema). */
+const ASKED_LIMIT = 600;
+
+/** Where a field's agent is pressed: the item it's about, and what Use does there. */
+export interface PressPlace {
+  /** Changes with the item: what the agent gave for another one goes away. */
+  key: string | undefined;
+  /** The item as the press sends it, or why there's nothing to press at yet. Read when the button is pressed. */
+  subject: () => FieldPressSubject | { problem: string };
+  /** Use: the value goes where choosing it myself would put it. Resolves false when it didn't. */
+  use: (answer: ValueAnswer) => Promise<boolean>;
+  /** What Use does here, for its tooltip. */
+  useTitle: string;
+  /** A question is answered under the field here, and the agent goes on from the answer. */
+  answers?: boolean;
+  busy: boolean;
+}
+
 export interface FieldPress {
   field: SuggestedField;
   label: string;
   state: Step;
   busy: boolean;
+  useTitle: string;
   press: () => void;
   use: () => void;
+  /** Where a question is answered under the field: my answer to it, which the agent goes on from. */
+  answer?: (text: string) => void;
   /** Not this, and the way on from a question or from nothing to suggest. */
   drop: () => void;
   keep: (text: string) => void;
@@ -53,52 +82,70 @@ export interface FieldPress {
 }
 
 /**
- * A field's agent at one item's field: null for a field that isn't one I choose or set, while
- * the field has no agent that's on, and for an item that isn't in a tool yet. What it gave goes
- * away with the item.
+ * A field's agent at one place: null for a field that isn't one I choose or set, while the field
+ * has no agent that's on, and without a place. What it gave goes away with the item.
  */
-export function useFieldPress(named: FieldName | undefined, fields: ItemDrafts | undefined): FieldPress | null {
+export function useFieldPressAt(named: FieldName | undefined, place: PressPlace | undefined): FieldPress | null {
   const field = named && isSuggestedField(named) ? named : undefined;
   // Asked for every field, so the hooks run the same each time; the title's stands in where there's none.
   const on = useFieldAgentOn(field ?? "title");
   const client = useQueryClient();
   const [state, setState] = useState<Step>({ step: "idle" });
   const asking = useRef<AbortController | null>(null);
-  const itemId = fields?.item.id;
+  const key = place?.key;
+  // The place as it is now: the item's text may have changed since the last render's press.
+  const at = useRef(place);
+  at.current = place;
 
-  // Another item, or the details closed: its suggestion isn't wanted any more.
+  // Another item, or its place closed: its suggestion isn't wanted any more.
   useEffect(
     () => () => {
       asking.current?.abort();
       asking.current = null;
       setState({ step: "idle" });
     },
-    [itemId],
+    [key],
   );
 
-  const press = useCallback(() => {
-    if (!itemId || !field) return;
+  // What this press asked and I answered so far; a press of the button starts over.
+  const asked = useRef<FieldAsked>([]);
+  const ask = useCallback(() => {
+    const subject = at.current?.subject();
+    if (!subject || !field) return;
     asking.current?.abort();
+    if ("problem" in subject) return setState({ step: "problem", message: subject.problem });
     const controller = new AbortController();
     asking.current = controller;
     setState({ step: "asking" });
-    suggestField({ field, itemId }, controller.signal)
+    suggestField({ field, ...subject, ...(asked.current.length > 0 ? { asked: asked.current } : {}) }, controller.signal)
       .then((answer) => {
         if (!controller.signal.aborted) setState({ step: "answer", answer });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setState({ step: "problem", message: errorMessage(error, "Try again in a minute.") });
       });
-  }, [field, itemId]);
+  }, [field]);
+  const press = useCallback(() => {
+    asked.current = [];
+    ask();
+  }, [ask]);
+  const answer = useCallback(
+    (text: string) => {
+      if (state.step !== "answer" || state.answer.kind !== "question" || !text.trim()) return;
+      // The last three, cut to what the agent's port takes.
+      asked.current = [...asked.current, { question: state.answer.question.slice(0, ASKED_LIMIT), answer: text.trim().slice(0, ASKED_LIMIT) }].slice(-3);
+      ask();
+    },
+    [ask, state],
+  );
 
-  const set = fields?.set;
   const use = useCallback(() => {
-    if (state.step !== "answer" || state.answer.kind !== "value" || !set) return;
-    // As choosing it myself: into my draft for the item. What can't be drafted is said by the draft, as it is for a choice of mine.
-    void set(state.answer.fields).then((drafted) => {
-      if (drafted) setState({ step: "next", saving: false });
+    if (state.step !== "answer" || state.answer.kind !== "value" || !at.current) return;
+    // As choosing it myself. What can't be drafted is said by the draft, as it is for a choice of mine.
+    void at.current.use(state.answer).then((used) => {
+      if (used) setState({ step: "next", saving: false });
     });
-  }, [set, state]);
+  }, [state]);
 
   const keep = useCallback(
     (text: string) => {
@@ -127,9 +174,34 @@ export function useFieldPress(named: FieldName | undefined, fields: ItemDrafts |
     setState({ step: "idle" });
   }, []);
 
-  // A draft item isn't in a tool yet: its fields get their agent with the New item dialog's.
-  if (!field || !on || !fields || fields.newItem) return null;
-  return { field, label: FIELD_AGENTS[field].label, state, busy: fields.busy, press, use, drop, keep, close };
+  if (!field || !on || !place) return null;
+  return { field, label: FIELD_AGENTS[field].label, state, busy: place.busy, useTitle: place.useTitle, press, use, ...(place.answers ? { answer } : {}), drop, keep, close };
+}
+
+/**
+ * A field's agent at an item's field in the details. Use is the same as choosing the value
+ * myself: it goes into my draft for the item, and for a draft item into the draft that makes it,
+ * where a type is where the draft makes the item.
+ */
+export function useFieldPress(named: FieldName | undefined, fields: ItemDrafts | undefined): FieldPress | null {
+  const itemId = fields?.item.id;
+  const set = fields?.set;
+  const setTarget = fields?.setTarget;
+  const busy = fields?.busy ?? false;
+  const place = useMemo<PressPlace | undefined>(
+    () =>
+      itemId && set
+        ? {
+            key: itemId,
+            subject: () => ({ itemId }),
+            use: ({ fields: suggested }) => (setTarget && suggested.type !== undefined ? setTarget({ type: suggested.type }) : set(suggested)),
+            useTitle: "Puts it into your draft for the item, as choosing it yourself does. Nothing reaches the tool until you apply the draft.",
+            busy,
+          }
+        : undefined,
+    [itemId, set, setTarget, busy],
+  );
+  return useFieldPressAt(named, place);
 }
 
 /** The agent's button at the field: a press asks for a suggestion. `className` hides it until the pointer or the focus is at the field. */
@@ -153,19 +225,28 @@ export function FieldPressButton({ press, className }: { press: FieldPress; clas
   );
 }
 
+/** Enter in a field under a field sends what's typed there. It never saves what the field stands in: in the New item dialog that's the dialog's form. */
+const onEnter = (send: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
+  if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  send();
+};
+
 function ForNextTime({ press, saving, problem }: { press: FieldPress; saving: boolean; problem?: string | undefined }) {
   const [text, setText] = useState("");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    press.keep(text);
+  const add = () => {
+    if (!saving && text.trim()) press.keep(text);
   };
   return (
-    <form className="flex flex-col gap-1" onSubmit={submit}>
+    // Not a form of its own: in the New item dialog it stands inside the dialog's form.
+    <div className="flex flex-col gap-1">
       <label className="flex flex-col gap-1">
         <span className="font-medium">For next time</span>
         <Input
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={onEnter(add)}
           placeholder="What should be different?"
           aria-describedby={problem ? `${press.field}-next-problem` : undefined}
           maxLength={300}
@@ -179,14 +260,48 @@ function ForNextTime({ press, saving, problem }: { press: FieldPress; saving: bo
         </p>
       )}
       <div className="flex items-center gap-1.5">
-        <Button type="submit" size="xs" variant="outline" disabled={saving || !text.trim()} title={`Adds it to what ${press.label}'s agent keeps in mind, from the next press on`}>
+        <Button type="button" size="xs" variant="outline" disabled={saving || !text.trim()} title={`Adds it to what ${press.label}'s agent keeps in mind, from the next press on`} onClick={add}>
           {saving ? "Adding…" : "Add"}
         </Button>
         <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" disabled={saving} onClick={press.close}>
           Close
         </Button>
       </div>
-    </form>
+    </div>
+  );
+}
+
+/** A question answered under its field: what I type goes back to the agent, which goes on from it. */
+function AnswerField({ press, answer }: { press: FieldPress; answer: (text: string) => void }) {
+  const [text, setText] = useState("");
+  const send = () => {
+    if (text.trim()) answer(text);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Input
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onEnter(send)}
+        aria-label={`Your answer to ${press.label}'s agent`}
+        placeholder="Your answer"
+        maxLength={ASKED_LIMIT}
+        autoFocus
+        className="h-7 text-xs md:text-xs"
+      />
+      <div className="flex items-center gap-1.5">
+        <Button type="button" size="xs" disabled={!text.trim()} onClick={send}>
+          Answer
+        </Button>
+        <Button type="button" size="xs" variant="outline" title={`Say what ${press.label}'s agent should know or do differently from now on`} onClick={press.drop}>
+          For next time
+        </Button>
+        <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={press.close}>
+          <X aria-hidden />
+          Close
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -245,7 +360,7 @@ export function FieldPressAnswer({ press, className }: { press: FieldPress; clas
           </p>
           {answer.reason && <p className="wrap-anywhere text-muted-foreground">{answer.reason}</p>}
           <div className="flex items-center gap-1.5">
-            <Button type="button" size="xs" disabled={press.busy} title="Puts it into your draft for the item, as choosing it yourself does. Nothing reaches the tool until you apply the draft." onClick={press.use}>
+            <Button type="button" size="xs" disabled={press.busy} title={press.useTitle} onClick={press.use}>
               Use
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={press.drop}>
@@ -262,15 +377,19 @@ export function FieldPressAnswer({ press, className }: { press: FieldPress; clas
               {answer.kind === "question" ? answer.question : answer.why}
             </span>
           </p>
-          <div className="flex items-center gap-1.5">
-            <Button type="button" size="xs" variant="outline" title={`Say what ${label}'s agent should know or do differently from now on`} onClick={press.drop}>
-              For next time
-            </Button>
-            <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={press.close}>
-              <X aria-hidden />
-              Close
-            </Button>
-          </div>
+          {answer.kind === "question" && press.answer ? (
+            <AnswerField press={press} answer={press.answer} />
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <Button type="button" size="xs" variant="outline" title={`Say what ${label}'s agent should know or do differently from now on`} onClick={press.drop}>
+                For next time
+              </Button>
+              <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={press.close}>
+                <X aria-hidden />
+                Close
+              </Button>
+            </div>
+          )}
         </>
       )}
     </section>

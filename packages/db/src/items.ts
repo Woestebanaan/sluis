@@ -211,7 +211,14 @@ export async function readDraftItemDetail(db: Db, tempId: string): Promise<ItemD
     const change = create.state === "applied" && create.appliedChangeId ? await readAppliedChange(db, create.appliedChangeId) : null;
     return change ? readItemDetail(db, change.itemId) : null;
   }
+  return draftItemDetailOf(db, create);
+}
 
+/**
+ * The details of the item a create draft makes. The draft needn't be stored: a field's agent is
+ * pressed in the New item dialog before there is one (field-presses.ts).
+ */
+export async function draftItemDetailOf(db: Db, create: Draft): Promise<ItemDetail> {
   // No other draft can name a draft item, so its own draft and its parent are all there is.
   const named = namedItemIds(create.op).filter((id) => !isTempId(id));
   const syncedRows = named.length > 0 ? await selectItems(db, { omitDescription: true }).where(inArray(workItems.id, named)) : [];

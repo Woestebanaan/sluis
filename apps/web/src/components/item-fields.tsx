@@ -22,7 +22,9 @@
  * field-agent.tsx): a + while it has none, the balloon once it has one. The description has it
  * right of its agent's button. A field I choose or set has its agent's button left of the
  * balloon once its memory is on, and what a press gives shows under the field
- * (field-suggestion.tsx).
+ * (field-suggestion.tsx), for a draft item too. The title has its agent's button as well, left
+ * of its balloon: the title it writes from the description opens in the title's field, to change
+ * and keep or to drop, as the description's improved wording opens in its editor.
  */
 import { END_DATE_LABELS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
@@ -38,7 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
-import { improveDescription } from "@/lib/agent-writing";
+import { improveDescription, suggestTitle } from "@/lib/agent-writing";
 import { hasFiles, imagesOf, imagesRefusal, useDescriptionImages } from "@/lib/description-images";
 import { TagEditor } from "@/components/tag-editor";
 import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/lib/editing";
@@ -219,6 +221,12 @@ function ChoiceField({
  * puts it back. Escape is marked handled, so it doesn't collapse the details as well
  * (CollapseOnEscape). `check` says what's wrong with a value, and keeps the input open.
  */
+/** A text a field opens with, and what's said under it meanwhile. A new one opens the field again. */
+interface TextOffer {
+  text: string;
+  note: string;
+}
+
 function TextField({
   label,
   value,
@@ -226,6 +234,7 @@ function TextField({
   placeholder = "None",
   check,
   onSave,
+  offer,
   className,
   inputClassName,
   children,
@@ -236,6 +245,8 @@ function TextField({
   placeholder?: string;
   check?: (text: string) => string | null;
   onSave: (text: string) => Promise<boolean>;
+  /** A text the field opens with, such as its agent's: changed, kept or dropped as one I typed. */
+  offer?: TextOffer | null;
   className?: string;
   inputClassName?: string;
   /** What shows while it isn't edited. Default: the value. */
@@ -245,14 +256,25 @@ function TextField({
   const [text, setText] = useState(value);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // What's said under the field while it holds an offered text.
+  const [note, setNote] = useState<string | null>(null);
   const finished = useRef(false);
 
   const begin = () => {
     finished.current = false;
     setText(value);
     setProblem(null);
+    setNote(null);
     setEditing(true);
   };
+  useEffect(() => {
+    if (!offer) return;
+    finished.current = false;
+    setText(offer.text);
+    setProblem(null);
+    setNote(offer.note);
+    setEditing(true);
+  }, [offer]);
   const finish = (keep: boolean) => {
     if (finished.current) return;
     if (!keep || text.trim() === value.trim()) {
@@ -301,10 +323,12 @@ function TextField({
             inputClassName,
           )}
         />
-        {problem && (
+        {problem ? (
           <span role="alert" className="text-xs text-destructive">
             {problem}
           </span>
+        ) : (
+          note && <span className="text-xs font-normal text-muted-foreground">{note}</span>
         )}
       </span>
     );
@@ -367,6 +391,50 @@ const pointsProblem = (text: string) => {
 /** The title in the header, in place, with Keep at its end while a draft changes it. */
 export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
   const drafted = fields.byField.has("title");
+  // The title's agent: AI is on, and so is its memory (PLAN.md M30).
+  const ai = useFieldAgentOn("title");
+  const [writing, setWriting] = useState(false);
+  const [offer, setOffer] = useState<TextOffer | null>(null);
+  const asked = useRef<AbortController | null>(null);
+  const itemId = fields.item.id;
+
+  // Another item, or the details closed: its title isn't wanted any more.
+  useEffect(
+    () => () => {
+      asked.current?.abort();
+      asked.current = null;
+      setWriting(false);
+      setOffer(null);
+    },
+    [itemId],
+  );
+
+  /** The agent's title for the description, in the title's field: nothing is drafted until I keep it there. */
+  const write = async () => {
+    const description = fields.drafted.description?.trim() ?? "";
+    if (!description) {
+      toast.add({ type: "info", title: "Write the description first", description: "The agent makes the title from it.", timeout: 8_000, priority: "low" });
+      return;
+    }
+    asked.current?.abort();
+    const controller = new AbortController();
+    asked.current = controller;
+    setWriting(true);
+    try {
+      const title = await suggestTitle(description, controller.signal);
+      if (controller.signal.aborted) return;
+      setOffer({ text: title, note: "The agent's title: Enter keeps it, Esc keeps yours." });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      toast.add({ type: "error", title: "The agent couldn't write a title", description: errorMessage(error, "Try again in a minute."), timeout: 10_000, priority: "high" });
+    } finally {
+      if (asked.current === controller) {
+        asked.current = null;
+        setWriting(false);
+      }
+    }
+  };
+
   return (
     <div data-field="title" data-drafted={drafted ? "" : undefined} className="group/field flex items-start gap-1">
       <H id={id} className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", className, drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
@@ -375,12 +443,32 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
           value={fields.drafted.title}
           check={(text) => (text ? null : "An item needs a title.")}
           onSave={(title) => fields.set({ title })}
+          offer={offer}
           className={className}
           inputClassName={cn("h-auto py-0.5 text-base leading-snug font-semibold", className)}
         />
       </H>
       {drafted && <KeepButton fields={fields} field="title" label="Title" className="my-0.5 ml-1" />}
-      <MemoryButton field="title" className={cn("my-0.5", ON_FIELD)} />
+      {/* Its agent's button, and right of it the + or the balloon, as a field in Fields has them. */}
+      <span className="my-0.5 flex shrink-0 items-center">
+        {ai && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            // Shown while it writes, wherever the pointer is.
+            className={cn("size-5 text-foreground", !writing && ON_FIELD)}
+            aria-label="Write the title from the description"
+            title={writing ? "The agent is writing a title…" : "Let the agent write the title from the description: you see it before anything is drafted"}
+            aria-busy={writing || undefined}
+            disabled={writing || fields.busy}
+            onClick={() => void write()}
+          >
+            {writing ? <Loader2 className="animate-spin" /> : <AgentIcon />}
+          </Button>
+        )}
+        <MemoryButton field="title" className={ON_FIELD} />
+      </span>
     </div>
   );
 }
@@ -462,7 +550,8 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           <Field label="Project">
             <ChoiceField label="Project" value={item.source.project} options={withCurrent(projects, item.source.project).map((key) => ({ value: key, label: key }))} onChoose={(project) => setTarget({ project })} />
           </Field>
-          <Field label="Type">
+          {/* A draft item's type has its agent too: Use moves the draft to that type, as choosing it does. */}
+          <Field label="Type" field="type" fields={fields}>
             <ChoiceField label="Type" value={item.source.type} options={withCurrent(types, item.source.type).map((name) => ({ value: name, label: name }))} onChoose={(type) => setTarget({ type })} shown={typeShown} />
           </Field>
         </>

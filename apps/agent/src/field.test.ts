@@ -54,6 +54,8 @@ interface Given {
 /** The api as a press needs it: what it hands over, and a check that answers from a list. */
 function fakeApi(given: Given = {}) {
   const checked: unknown[] = [];
+  /** The item each press and each check was about, as the api was sent it. */
+  const about: unknown[] = [];
   const searched: unknown[] = [];
   const checks = [...(given.checks ?? [])];
   const api: InternalApi = {
@@ -75,15 +77,18 @@ function fakeApi(given: Given = {}) {
       searched.push(query);
       return { rows: [{ id: "jira:SHOP-18", kind: "bug", title: "Coupon field accepts expired codes", state: "In Progress", status: "in_progress", project: "SHOP", type: "Bug" }], truncated: false };
     },
-    fieldPress: async (field) =>
-      given.press && "error" in given.press ? given.press : { value: { agent: agentOf(field, { task: "Say how urgent it is." }), item: ITEM, takes: TAKES, now: "High", calls: 4, ...given.press } },
-    checkFieldValue: async (_field, _itemId, value) => {
+    fieldPress: async (field, item) => {
+      about.push(item);
+      return given.press && "error" in given.press ? given.press : { value: { agent: agentOf(field, { task: "Say how urgent it is." }), item: ITEM, takes: TAKES, now: "High", calls: 4, ...given.press } };
+    },
+    checkFieldValue: async (_field, item, value) => {
+      about.push(item);
       checked.push(value);
       const next = checks.shift() ?? { ok: true, fields: { priority: 1 }, shown: String(value), same: false };
       return "error" in next ? next : { value: next };
     },
   };
-  return { api, checked, searched };
+  return { api, checked, searched, about };
 }
 
 interface Sent {
@@ -285,12 +290,45 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     const off = await agent({ ai: false });
     expect(await off.press()).toEqual({ status: 409, body: { error: AI_OFF } });
     expect(await off.press({ field: "title", itemId: ITEM.id })).toEqual({ status: 409, body: { error: "Title's agent writes its text where the field is edited. It has no value to suggest." } });
-    expect(await off.press({ field: "priority" })).toEqual({ status: 400, body: { error: "Send the field and the item as { field, itemId }." } });
+    expect(await off.press({ field: "priority" })).toEqual({ status: 400, body: { error: "Send the field and the item as { field, itemId }, or { field, newItem } for an item that isn't saved yet." } });
     expect(off.sent()).toEqual([]);
   });
 
   it("says so when the check can't be made, without showing a value nobody checked", async () => {
     const { press } = await agent({ answers: [value("Critical")], checks: [{ error: "The planner's api didn't answer." }] });
     expect(await press()).toEqual({ status: 503, body: { error: "The agent can't reach the planner's api right now. Try again in a minute." } });
+  });
+
+  it("presses at an item that isn't saved yet: the api is sent it as it stands, for the press and for the check", async () => {
+    const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Gift cards at checkout", description: "Customers can pay with a gift card." } };
+    const { press, sent, about } = await agent({
+      press: { item: { ...ITEM, id: "new:unsaved", title: "Gift cards at checkout" }, takes: { kind: "item", kinds: ["epic"] }, now: "none", isNew: true },
+      answers: [value("jira:SHOP-1", "It's about the checkout.")],
+      checks: [{ ok: true, fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false }],
+    });
+    const answered = await press({ field: "parentId", newItem });
+    expect(answered).toMatchObject({ status: 200, body: { answer: { kind: "value", fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", reason: "It's about the checkout." } } });
+    expect(about).toEqual([{ newItem }, { newItem }]);
+    // The model is told the item is new, so it doesn't go looking for it by its id.
+    expect(sent()[0]?.messages[1]?.content).toContain("The item is new: it isn't in its tool yet");
+  });
+
+  it("tells the model what it asked before and what I answered, last in its message", async () => {
+    const asked = [{ question: "Is this for the checkout or for search?", answer: "The checkout." }];
+    const { press, sent } = await agent({ answers: [value("High")] });
+    expect((await press({ field: "priority", itemId: ITEM.id, asked })).status).toBe(200);
+    const message = String(sent()[0]?.messages[1]?.content);
+    expect(message).toBe(fieldPressMessage("priority", { item: ITEM, takes: TAKES, now: "High" }, "2026-02-04", asked));
+    expect(message.endsWith('You asked the person: "Is this for the checkout or for search?"\nThe person answered: "The checkout."\nGo by what the person answered, and don\'t ask that again.')).toBe(true);
+  });
+
+  it("refuses a press that names no item, both kinds of item, or more answers than three", async () => {
+    const { press, sent } = await agent();
+    const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "x" } };
+    const one = { question: "Which?", answer: "That one." };
+    for (const body of [{ field: "priority" }, { field: "priority", itemId: ITEM.id, newItem }, { field: "priority", newItem: { ...newItem, fields: { type: "Bug" } } }, { field: "priority", itemId: ITEM.id, asked: [one, one, one, one] }]) {
+      expect(await press(body)).toMatchObject({ status: 400, body: { error: "Send the field and the item as { field, itemId }, or { field, newItem } for an item that isn't saved yet." } });
+    }
+    expect(sent()).toEqual([]);
   });
 });

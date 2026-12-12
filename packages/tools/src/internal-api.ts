@@ -20,6 +20,7 @@ import {
   fieldAgentsResponseSchema,
   fieldCheckSchema,
   fieldPressSchema,
+  type FieldPressSubject,
   memoryProposalResponseSchema,
   tagsInUseSchema,
   traverseResponseSchema,
@@ -79,9 +80,9 @@ export interface InternalApi {
    * agent, the item as the details show it, what the field takes for it, and how many model calls
    * the press may take. Not a tool: the agent's app asks before the press's first model call.
    */
-  fieldPress(field: SuggestedField, itemId: string): Promise<{ value: FieldPress } | ApiRefusal>;
+  fieldPress(field: SuggestedField, item: FieldPressSubject): Promise<{ value: FieldPress } | ApiRefusal>;
   /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
-  checkFieldValue(field: SuggestedField, itemId: string, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
+  checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
   /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
   memories(): Promise<FieldAgentsResponse | ApiProblem>;
   /**
@@ -176,8 +177,8 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       if ("error" in result) throw new Error(result.error);
       return result;
     },
-    fieldPress: (field, itemId) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/press`, fieldPressSchema, { itemId }),
-    checkFieldValue: (field, itemId, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { itemId, value }),
+    fieldPress: (field, item) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/press`, fieldPressSchema, item),
+    checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
     memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
     proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
