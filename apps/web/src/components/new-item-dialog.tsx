@@ -9,10 +9,18 @@
  * with; it isn't there when the type can't have one. The rest
  * (the type itself, the state, assignee, sprint…) is filled in afterwards in
  * the draft item's details, which open once it's saved, and nothing reaches the tool until
- * Apply there. Both fields are needed. While AI is on (Settings, under AI), the agent button
- * inside the title field writes a title from the description with the chat model
- * (lib/agent-writing.ts), which I can keep, edit or ask again; with AI off it isn't there. Enter in the title goes on to the description while that's empty; Ctrl+Enter or
- * ⌘Enter saves from either field.
+ * Apply there. Both fields are needed. Enter in the title goes on to the description while
+ * that's empty; Ctrl+Enter or ⌘Enter saves from either field.
+ *
+ * The fields' agents (PLAN.md M30): each field whose agent is on has the agent's button inside
+ * it, at its right end, and nothing else of the agent's, since the dialog lies over the sidebar.
+ * The title's writes a title from the description, which I can keep, edit or ask again. The
+ * description's improves the wording of what I wrote, in the field, and Put mine back undoes it.
+ * Parent's suggests an item to put it under (field-suggestion.tsx): the item goes to the agent
+ * as it stands here, nothing is stored for it, and Use picks the parent as I would. A question
+ * it asks is answered under the field, and so is the one question the title's or the
+ * description's agent asks first while its memory says it may: the agent then writes from my
+ * answer. With AI off, or a field's agent, the button isn't there.
  *
  * A long description scrolls inside its field, so the title and Save draft stay on screen: the
  * field grows with its text up to half the window's height.
@@ -30,30 +38,32 @@ import {
   newItemId,
   SOURCE_LABELS,
   type AttachmentFile,
+  type FieldAsked,
   type HierarchyOptions,
   type WorkItem,
 } from "@planner/core";
 import { useForm } from "@tanstack/react-form";
-import { Bot, Loader2, Paperclip, X } from "lucide-react";
+import { Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { draftOf } from "@/components/draft-mark";
+import { AgentIcon } from "@/components/field-agent";
+import { FieldPressAnswer, useFieldPressAt, WrittenQuestion, type FieldPress, type PressPlace } from "@/components/field-suggestion";
 import { ParentList } from "@/components/parent-list";
 import { PickedItem, PICKER_BUTTON } from "@/components/parent-search";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupTextarea } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { useSelectItem } from "@/lib/details";
 import { isMac } from "@/lib/keys";
 import { hierarchyOptions } from "@/lib/editing";
 import { childChoice, newItemSubject, readLastChoice, startingChoice } from "@/lib/new-item";
-import { useAiOn, useMeta } from "@/lib/queries";
-import { suggestTitle } from "@/lib/agent-writing";
+import { useFieldAgentOn, useMeta } from "@/lib/queries";
+import { improveDescription, suggestTitle } from "@/lib/agent-writing";
 import { errorMessage, fileSize } from "@/lib/format";
 import { imagesRefusal, STILL_ADDING, useDescriptionImages } from "@/lib/description-images";
 
@@ -91,22 +101,44 @@ function ParentField({
   hierarchy,
   parent,
   onChange,
+  press,
 }: {
   subject: Pick<WorkItem, "kind" | "source">;
   hierarchy: HierarchyOptions;
   parent: WorkItem | null;
   onChange: (parent: WorkItem | null) => void;
+  /** Parent's agent, while it's on: its button at the field's right end, and what it gave under the field. */
+  press: FieldPress | null;
 }) {
   const [open, setOpen] = useState(false);
+  const asking = press?.state.step === "asking";
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor="new-parent">Parent</Label>
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button id="new-parent" type="button" variant="outline" role="combobox" aria-expanded={open} className={PICKER_BUTTON}>
-            <PickedItem item={parent} placeholder="No parent" />
-          </Button>
-        </PopoverTrigger>
+        {/* The agent's button lies on the field's right end, as the title's does; it's no part of the list's button. */}
+        <div className="relative">
+          <PopoverTrigger asChild>
+            <Button id="new-parent" type="button" variant="outline" role="combobox" aria-expanded={open} className={cn(PICKER_BUTTON, press && "pr-10 has-[>svg]:pr-10")}>
+              <PickedItem item={parent} placeholder="No parent" />
+            </Button>
+          </PopoverTrigger>
+          {press && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="absolute top-1.5 right-1.5 text-muted-foreground"
+              aria-label="Ask Parent's agent"
+              title={asking ? "Parent's agent is at it…" : "Let Parent's agent suggest one: you see it before it's picked"}
+              aria-busy={asking || undefined}
+              disabled={asking}
+              onClick={press.press}
+            >
+              {asking ? <Loader2 className="animate-spin" /> : <AgentIcon className="size-4" />}
+            </Button>
+          )}
+        </div>
         <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-80 p-0">
           <ParentList
             subject={subject}
@@ -122,6 +154,7 @@ function ParentField({
           />
         </PopoverContent>
       </Popover>
+      {press && <FieldPressAnswer press={press} className="mt-0" />}
     </div>
   );
 }
@@ -143,14 +176,23 @@ export function NewItemDialog({
   onSaved?: (id: string) => void;
 }) {
   const { data: meta } = useMeta();
-  // The agent writes the title only while AI is on (Settings, under AI).
-  const ai = useAiOn();
+  // The agent writes the title only while AI is on (Settings, under AI) and the title's agent is (PLAN.md M30).
+  const ai = useFieldAgentOn("title");
+  // The description's agent, the same way: it improves the wording of what's written.
+  const descriptionAi = useFieldAgentOn("description");
+  const [improving, setImproving] = useState(false);
+  // What I wrote, while the field holds the agent's version of it.
+  const [mine, setMine] = useState<string | null>(null);
+  const improvement = useRef<AbortController | null>(null);
   const { saveDraft } = useChanges();
   const select = useSelectItem();
   const [problem, setProblem] = useState<string | null>(null);
   const [missing, setMissing] = useState<ReadonlySet<FieldName>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
   const suggestion = useRef<AbortController | null>(null);
+  // What the title's or the description's agent asks first, while its memory says it may: answered
+  // under the field, since this dialog lies over the sidebar. `asked` is what it asked before.
+  const [question, setQuestion] = useState<{ field: "title" | "description"; question: string; asked: FieldAsked } | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -221,19 +263,61 @@ export function NewItemDialog({
       setProblem(null);
       setMissing(new Set());
       setFiles([]);
+      setMine(null);
+      setQuestion(null);
       setParent(fitsUnder(startParent) ? startParent : null);
     }
     return () => {
       suggestion.current?.abort();
       suggestion.current = null;
       setSuggesting(false);
+      improvement.current?.abort();
+      improvement.current = null;
+      setImproving(false);
     };
   }, [open]);
 
-  /** The agent's title for the description, in the title field. One typed in the meantime stays. */
-  const writeTitle = async () => {
+  // Parent's agent (field-suggestion.tsx): pressed at the item as it stands here, which isn't saved yet.
+  const parentPlace = useMemo<PressPlace | undefined>(() => {
+    const { system, project, type } = target;
+    if (!open || !parentField || !system || !project || !type) return undefined;
+    return {
+      key: `${system}:${project}:${type}`,
+      subject: () => {
+        const title = form.state.values.title.trim();
+        const description = form.state.values.description.trim();
+        if (!title && !description) return { problem: "Write the title or the description first: Parent's agent goes by them." };
+        return { newItem: { target: { system, project, type }, fields: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(parent ? { parentId: parent.id } : {}) } } };
+      },
+      use: async ({ fields: suggested }) => {
+        if (suggested.parentId === undefined) return false;
+        if (suggested.parentId === null) {
+          setParent(null);
+          return true;
+        }
+        try {
+          setParent((await api.item(suggested.parentId)).item);
+          return true;
+        } catch (error) {
+          setProblem(`The parent wasn't picked: ${errorMessage(error, "it couldn't be read. Pick it from the list.")}`);
+          return false;
+        }
+      },
+      useTitle: "Picks it as the parent here, as choosing it from the list does. Nothing is saved until Save draft.",
+      answers: true,
+      busy: false,
+    };
+  }, [open, target, parentField, parent]);
+  const parentPress = useFieldPressAt("parentId", parentPlace);
+
+  /** What it asked so far with my answer to the last of it: the last three, as the agent's port takes them. */
+  const answered = (field: "title" | "description", answer: string): FieldAsked => (question?.field === field ? [...question.asked, { question: question.question.slice(0, 600), answer }].slice(-3) : []);
+
+  /** The agent's title for the description, in the title field. One typed in the meantime stays. `asked`: my answers to what it asked first. */
+  const writeTitle = async (asked: FieldAsked = []) => {
     const description = form.state.values.description.trim();
     setProblem(null);
+    setQuestion(null);
     if (!description) {
       setMissing((was) => new Set([...was, "description"]));
       setProblem("Write the description first: the agent makes the title from it.");
@@ -246,10 +330,11 @@ export function NewItemDialog({
     const before = form.state.values.title;
     setSuggesting(true);
     try {
-      const title = await suggestTitle(description, controller.signal);
+      const written = await suggestTitle(description, controller.signal, asked);
       if (controller.signal.aborted) return;
+      if ("question" in written) return setQuestion({ field: "title", question: written.question, asked });
       if (form.state.values.title === before) {
-        form.setFieldValue("title", title);
+        form.setFieldValue("title", written.text);
         filled("title");
       }
       titleRef.current?.focus();
@@ -260,6 +345,40 @@ export function NewItemDialog({
       if (suggestion.current === controller) {
         suggestion.current = null;
         setSuggesting(false);
+      }
+    }
+  };
+
+  /** The agent's wording of the description, in the field. What I wrote is kept, to put back. */
+  const improve = async (asked: FieldAsked = []) => {
+    const description = form.state.values.description;
+    setProblem(null);
+    setQuestion(null);
+    if (!description.trim()) {
+      setMissing((was) => new Set([...was, "description"]));
+      setProblem("Write the description first: the agent improves the wording of what's there.");
+      descriptionRef.current?.focus();
+      return;
+    }
+    improvement.current?.abort();
+    const controller = new AbortController();
+    improvement.current = controller;
+    setImproving(true);
+    try {
+      const written = await improveDescription(description, controller.signal, asked);
+      if (controller.signal.aborted) return;
+      if ("question" in written) return setQuestion({ field: "description", question: written.question, asked });
+      form.setFieldValue("description", written.text);
+      // Asked again of its own version: what I wrote first is still mine.
+      setMine((was) => was ?? description);
+      descriptionRef.current?.focus();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setProblem(errorMessage(error, "The agent couldn't improve the description. Try again in a minute."));
+    } finally {
+      if (improvement.current === controller) {
+        improvement.current = null;
+        setImproving(false);
       }
     }
   };
@@ -347,11 +466,14 @@ export function NewItemDialog({
                     disabled={suggesting}
                     onClick={() => void writeTitle()}
                   >
-                    {suggesting ? <Loader2 className="animate-spin" /> : <Bot />}
+                    {suggesting ? <Loader2 className="animate-spin" /> : <AgentIcon className="size-4" />}
                   </InputGroupButton>
                 </InputGroupAddon>
               )}
             </InputGroup>
+            {question?.field === "title" && !suggesting && (
+              <WrittenQuestion field="title" question={question.question} onAnswer={(answer) => void writeTitle(answered("title", answer))} onClose={() => setQuestion(null)} />
+            )}
           </Field>
         )}
       </form.Field>
@@ -359,28 +481,70 @@ export function NewItemDialog({
       <form.Field name="description">
         {(field) => (
           <Field name="description" label="Description" missing={missing.has("description")}>
-            <Textarea
-              id="new-description"
-              ref={descriptionRef}
-              value={field.state.value}
-              onChange={(event) => {
-                field.handleChange(event.target.value);
-                if (event.target.value.trim()) filled("description");
-              }}
-              onBlur={field.handleBlur}
-              {...images.handlers}
-              rows={6}
-              // Grows with its text up to half the window; then it scrolls.
-              className="max-h-[50dvh] overflow-y-auto"
-              placeholder={imagesRefusal(target.system) ? "What it's about, and what done looks like. Markdown works." : "What it's about, and what done looks like. Markdown works, and you can paste or drop images."}
-              aria-invalid={missing.has("description") || undefined}
-              aria-describedby={missing.has("description") ? "new-description-problem" : undefined}
-            />
+            <InputGroup data-disabled={improving || undefined}>
+              <InputGroupTextarea
+                id="new-description"
+                ref={descriptionRef}
+                value={field.state.value}
+                onChange={(event) => {
+                  field.handleChange(event.target.value);
+                  if (event.target.value.trim()) filled("description");
+                  // Emptied to start over: there's no wording of the agent's left to go back from.
+                  else setMine(null);
+                }}
+                onBlur={field.handleBlur}
+                {...images.handlers}
+                rows={6}
+                // While the agent is at it, what's there stays as it was sent.
+                readOnly={improving}
+                // Grows with its text up to half the window; then it scrolls.
+                className="max-h-[50dvh] overflow-y-auto py-2"
+                placeholder={imagesRefusal(target.system) ? "What it's about, and what done looks like. Markdown works." : "What it's about, and what done looks like. Markdown works, and you can paste or drop images."}
+                aria-invalid={missing.has("description") || undefined}
+                aria-describedby={missing.has("description") ? "new-description-problem" : undefined}
+              />
+              {descriptionAi && (
+                // At the top of the field's right end, where the title has its own.
+                <InputGroupAddon align="inline-end" className="self-start pt-2">
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label="Improve the description with the agent"
+                    title={improving ? "The agent is improving the wording…" : "Let the agent improve the wording of what you wrote: you can put yours back"}
+                    aria-busy={improving || undefined}
+                    disabled={improving}
+                    onClick={() => void improve()}
+                  >
+                    {improving ? <Loader2 className="animate-spin" /> : <AgentIcon className="size-4" />}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+            {question?.field === "description" && !improving && (
+              <WrittenQuestion field="description" question={question.question} onAnswer={(answer) => void improve(answered("description", answer))} onClose={() => setQuestion(null)} />
+            )}
+            {mine !== null && !improving && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+                The agent's wording. Change it as you like, or
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => {
+                    form.setFieldValue("description", mine);
+                    setMine(null);
+                    descriptionRef.current?.focus();
+                  }}
+                >
+                  put mine back
+                </Button>
+              </p>
+            )}
           </Field>
         )}
       </form.Field>
 
-      {parentField && <ParentField subject={parentField} hierarchy={hierarchy} parent={parent} onChange={setParent} />}
+      {parentField && <ParentField subject={parentField} hierarchy={hierarchy} parent={parent} onChange={setParent} press={parentPress} />}
 
       <div className="flex flex-col gap-1.5">
         {files.length > 0 && (

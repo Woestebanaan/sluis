@@ -88,6 +88,12 @@ function Help({ problem, open, onOpenChange }: { problem: string | null; open: b
         className={cn("text-sm", problem && !howTo ? "w-80" : "w-[30rem]")}
         // A mistake opens it while the line has the keyboard, which stays there to go on typing.
         onOpenAutoFocus={(event) => problem && event.preventDefault()}
+        // And when it closes while the keyboard is somewhere else, which is the line after I typed
+        // on, it stays there too. Radix would hand it to this button, and the next letters were
+        // lost. With the keyboard in the popover, which is gone by now, it goes to the button.
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+        }}
       >
         {problem ? (
           <div className="flex flex-col gap-3">

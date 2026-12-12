@@ -6,45 +6,24 @@
  * - POST /agent/chat/description: a description improved in its wording and formatted as Markdown
  *   (an item's details).
  *
+ * What's said to the model first is the field's memory (PLAN.md M30): its task, and after it
+ * what it keeps in mind (core's fieldMemoryPrompt). The app reads it from the api before each
+ * call (app.ts). With the memory as sluis comes with it, the request is what these two sent
+ * before they had one, to the byte: test/fixtures/writing-requests.json holds them to it.
+ *
+ * While a field's memory says its agent may ask first, a sentence after the task says so, and
+ * an answer that starts with "QUESTION:" comes back as that question in place of the text. What
+ * it asked and I answered under the field goes with the next call, as the turns they were.
+ *
  * They sit under /agent/chat, beside the chat, and answer only what carries the agent's token
  * like every route of the agent (auth.ts).
  */
 import { randomUUID } from "node:crypto";
-import { chat, type AnyTextAdapter } from "@tanstack/ai";
+import { chat, type AnyTextAdapter, type ModelMessage } from "@tanstack/ai";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
-import { cleanDescription, cleanTitle } from "@planner/core";
+import { cleanDescription, cleanTitle, WRITTEN_QUESTION, writtenQuestion, type FieldAsked } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { chatModelOptions } from "./model";
-
-/** Said first, the same every time, so llama.cpp reuses its cached prefix. */
-export const TITLE_PROMPT = `You write titles for work items in Jira and Azure DevOps. The person sends a work item's description; answer with one title for it and nothing else.
-
-A good title:
-- says what needs doing or what's wrong, in at most 10 words;
-- is in the same language as the description;
-- starts with a capital letter and has no full stop at the end;
-- has no quotes, no "Title:", no id, no Markdown and no emoji.`;
-
-export const DESCRIPTION_PROMPT = `You edit the descriptions of work items in Jira and Azure DevOps. The person sends a description, as plain text or Markdown; answer with the same description, improved in its wording and formatted as Markdown, and nothing else.
-
-Improve the wording:
-- spelling, grammar and punctuation;
-- clarity: plain words, short sentences, one idea per sentence.
-
-Format it as Markdown:
-- short paragraphs, with a blank line between them;
-- a bulleted list for things that belong together, a numbered list for steps that go in order;
-- when it has several parts, such as background, what to do and acceptance criteria, a "##" heading for each, named after what the part says; a short description needs none;
-- **bold** for the few words that matter most, sparingly;
-- \`code\` for ids, field names, file paths, commands, ports, network addresses and versions;
-- links as Markdown links; a table only for data that already comes in rows and columns.
-
-Keep:
-- the language it's written in;
-- every fact, requirement, name, number, date, id, link and code exactly as they are;
-- its meaning and its tone; the contents of code blocks.
-
-Don't add information, questions or a title, don't answer questions it asks, and don't remove anything it says. Answer with the description only: no "Here is", no code fence around it, no notes.`;
 
 /** Long enough for a model that has to load first (about 12 s) and then think a little. */
 const TITLE_TIMEOUT_MS = 60_000;
@@ -66,6 +45,18 @@ export interface WritingOptions {
   /** A span for the model call, without the text sent or written (captureContent is off). */
   tracer?: Tracer;
   meter?: Meter;
+  /** The field's memory says its agent may ask first: an answer that's a question is read as one. */
+  mayAsk?: boolean;
+  /** What it asked before and I answered under the field. */
+  asked?: FieldAsked;
+}
+
+/** What a writing call gives: the text, or the one question the agent asks first. */
+export type Written<K extends string> = { [key in K]: string } | { question: string };
+
+/** The description, and after it what was asked and answered before, as the turns they were. */
+function messagesOf(text: string, asked: FieldAsked = []): ModelMessage[] {
+  return [{ role: "user", content: text }, ...asked.flatMap((one): ModelMessage[] => [{ role: "assistant", content: `${WRITTEN_QUESTION} ${one.question}` }, { role: "user", content: one.answer }])];
 }
 
 /**
@@ -78,7 +69,7 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
   try {
     const { text: written, chunks } = await chat({
       adapter,
-      messages: [{ role: "user", content: text }],
+      messages: messagesOf(text, options.asked),
       // Its own thread each time: this isn't part of a conversation.
       threadId: `writing-${randomUUID()}`,
       systemPrompts: [prompt],
@@ -99,18 +90,24 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
   }
 }
 
-export async function suggestTitle(adapter: AnyTextAdapter, description: string, options: WritingOptions = {}): Promise<string> {
-  const { text } = await write(adapter, TITLE_PROMPT, description, options.timeoutMs ?? TITLE_TIMEOUT_MS, ", or write the title yourself", options);
+/** `prompt` is the title's memory as it's said to the model. */
+export async function suggestTitle(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<Written<"title">> {
+  const { text } = await write(adapter, prompt, description, options.timeoutMs ?? TITLE_TIMEOUT_MS, ", or write the title yourself", options);
+  const question = options.mayAsk ? writtenQuestion(text) : null;
+  if (question) return { question };
   const title = cleanTitle(text);
   if (!title) throw new WritingError("The model didn't come up with a title. Try again, or write one yourself.", 502);
-  return title;
+  return { title };
 }
 
-export async function improveDescription(adapter: AnyTextAdapter, description: string, options: WritingOptions = {}): Promise<string> {
-  const { text, cut } = await write(adapter, DESCRIPTION_PROMPT, description, options.timeoutMs ?? DESCRIPTION_TIMEOUT_MS, "", options);
+/** `prompt` is the description's memory as it's said to the model. */
+export async function improveDescription(adapter: AnyTextAdapter, prompt: string, description: string, options: WritingOptions = {}): Promise<Written<"description">> {
+  const { text, cut } = await write(adapter, prompt, description, options.timeoutMs ?? DESCRIPTION_TIMEOUT_MS, "", options);
+  const question = options.mayAsk ? writtenQuestion(text) : null;
+  if (question) return { question };
   // Half a description would lose what it left out once saved: none at all is better.
   if (cut) throw new WritingError("The description is too long for the model to rewrite in one go. Improve it a part at a time in the editor.", 502);
   const improved = cleanDescription(text);
   if (!improved) throw new WritingError("The model didn't come up with a description. Try again.", 502);
-  return improved;
+  return { description: improved };
 }

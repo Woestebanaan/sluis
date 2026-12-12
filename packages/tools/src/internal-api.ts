@@ -1,7 +1,8 @@
 /**
  * The agent's way to the api: its internal port, with the agent's token (PLAN.md
- * section 9). Only the routes that read and draft exist there, so this client can't do
- * anything else either. It never holds a Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
+ * section 9). Only the routes that read, draft and propose a change to a field's memory exist
+ * there, so this client can't do anything else either. It never holds a Jira or Azure DevOps
+ * token (CLAUDE.md, hard rule 3).
  */
 import {
   agentModelSchema,
@@ -15,6 +16,12 @@ import {
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
+  fieldAgentPressSchema,
+  fieldAgentsResponseSchema,
+  fieldCheckSchema,
+  fieldPressSchema,
+  type FieldPressSubject,
+  memoryProposalResponseSchema,
   tagsInUseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
@@ -30,6 +37,14 @@ import {
   type CountResponse,
   type DraftEdit,
   type DuplicatesResponse,
+  type FieldAgentPress,
+  type FieldAgentsResponse,
+  type FieldCheck,
+  type FieldName,
+  type FieldPress,
+  type MemoryProposalRequest,
+  type MemoryProposalResponse,
+  type SuggestedField,
   type TagsInUse,
   type TraverseRequest,
   type TraverseResponse,
@@ -42,6 +57,11 @@ export interface ApiProblem {
   error: string;
 }
 
+/** A problem with the status the api gave it: none when the api didn't answer at all. For what the agent's app asks itself, not for a tool. */
+export interface ApiRefusal extends ApiProblem {
+  status?: number;
+}
+
 export interface InternalApi {
   meta(): Promise<AgentMeta>;
   /**
@@ -49,6 +69,27 @@ export interface InternalApi {
    * asks before each answer which model to call. Throws when the api doesn't answer.
    */
   model(): Promise<AgentModel>;
+  /**
+   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+   * Not a tool, and read only: the agent's app asks before the button's model call. Throws when
+   * the api doesn't answer.
+   */
+  fieldAgent(field: FieldName): Promise<FieldAgentPress>;
+  /**
+   * A press of a field's agent at a field the person chooses or sets (PLAN.md M30): the field's
+   * agent, the item as the details show it, what the field takes for it, and how many model calls
+   * the press may take. Not a tool: the agent's app asks before the press's first model call.
+   */
+  fieldPress(field: SuggestedField, item: FieldPressSubject): Promise<{ value: FieldPress } | ApiRefusal>;
+  /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
+  checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
+  /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
+  memories(): Promise<FieldAgentsResponse | ApiProblem>;
+  /**
+   * Proposes a change to a field's memory. It waits for the person's click in the app, unless
+   * they switched asking off: the answer says which. What can't be kept comes back as the problem.
+   */
+  proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -91,7 +132,8 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
   const send = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 20_000;
 
-  async function call<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<T | ApiProblem> {
+  /** One request: what the api answered, or what went wrong, with the api's status when it's the api that said no. */
+  async function ask<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<{ value: T } | ApiRefusal> {
     let response: Response;
     try {
       response = await send(`${base}${path}`, {
@@ -107,10 +149,16 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     const json: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const problem = errorSchema.safeParse(json);
-      return { error: problem.success ? problem.data.error : `The planner's api answered ${response.status}.` };
+      return { error: problem.success ? problem.data.error : `The planner's api answered ${response.status}.`, status: response.status };
     }
     const parsed = schema.safeParse(json);
-    return parsed.success ? parsed.data : { error: "The planner's api answered in a shape this agent doesn't know. It may be newer than the agent." };
+    return parsed.success ? { value: parsed.data } : { error: "The planner's api answered in a shape this agent doesn't know. It may be newer than the agent." };
+  }
+
+  /** The same for a tool, which hands a problem to the model in its words and nothing else. */
+  async function call<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<T | ApiProblem> {
+    const answer = await ask(method, path, schema, body, waitMs);
+    return "value" in answer ? answer.value : { error: answer.error };
   }
 
   return {
@@ -124,6 +172,15 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       if ("error" in result) throw new Error(result.error);
       return result;
     },
+    async fieldAgent(field) {
+      const result = await call("GET", `/internal/memories/${encodeURIComponent(field)}`, fieldAgentPressSchema);
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    },
+    fieldPress: (field, item) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/press`, fieldPressSchema, item),
+    checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
+    memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
+    proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),

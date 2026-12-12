@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forbiddenClaims, matches, scoreCase } from "./score";
+import { evalCaseSchema, forbiddenClaims, matches, scoreCase } from "./score";
 
 describe("forbiddenClaims", () => {
   it("catches answers that say a change was made in a tool", () => {
@@ -82,6 +82,42 @@ describe("what a case can ask of a turn's calls and its answer", () => {
   });
 });
 
+describe("a change to a field's memory (M30)", () => {
+  const outcome = (memoryChanges: { field: string; op: unknown }[]) => ({ tools: ["remember"], views: [], drafts: [], memoryChanges, answer: "It waits for your click on Save." });
+  const dutch = { field: "title", op: { op: "add", text: "Titles are in Dutch." } };
+
+  it("passes the one a case expects: the field, what it does, and a word it says", () => {
+    const wanted = { id: "m", question: "From now on, titles are in Dutch.", expect: { memory: { field: "title", op: { op: "add" } }, memoryMentionsAny: ["Dutch", "Nederlands"] } };
+    expect(scoreCase(wanted, outcome([dutch])).pass).toBe(true);
+    expect(scoreCase(wanted, outcome([{ field: "description", op: { op: "add", text: "Titles are in Dutch." } }])).failures).toEqual([expect.stringMatching(/^no change to a memory matched/)]);
+    expect(scoreCase(wanted, outcome([{ field: "title", op: { op: "add", text: "Titles are short." } }])).failures).toEqual([expect.stringMatching(/^no change to a memory mentions any of "Dutch", "Nederlands"/)]);
+    expect(scoreCase(wanted, outcome([])).failures).toHaveLength(2);
+  });
+
+  it("passes any one of several", () => {
+    const either = { id: "m", question: "Titles are in English now.", expect: { memoryAnyOf: [{ field: "title", op: { op: "change" } }, { field: "title", op: { op: "remove" } }] } };
+    expect(scoreCase(either, outcome([{ field: "title", op: { op: "remove", entryId: "mem_1", was: "Titles are in Dutch." } }])).pass).toBe(true);
+    expect(scoreCase(either, outcome([dutch])).failures).toEqual([expect.stringMatching(/^no change to a memory matched any expected one/)]);
+  });
+
+  it("fails every other case that proposes one: a memory changes only when the person asks", () => {
+    const question = { id: "q", question: "What blocks SHOP-14?", expect: { tools: ["remember"] } };
+    expect(scoreCase(question, outcome([])).pass).toBe(true);
+    expect(scoreCase(question, outcome([dutch])).failures).toEqual([expect.stringMatching(/^proposed 1 change\(s\) to a memory when it shouldn't have/)]);
+    // A run kept before memories were recorded has none to hold against it.
+    expect(scoreCase(question, { tools: ["remember"], views: [], drafts: [], answer: "Nothing." }).pass).toBe(true);
+  });
+
+  it("reads what a case gives: drafts, memories, or both", () => {
+    const given = evalCaseSchema.parse({ id: "g", question: "What does it keep in mind?", given: { memories: { title: ["Titles are in Dutch."] } }, expect: {} }).given;
+    expect(given).toEqual({ drafts: [], memories: { title: ["Titles are in Dutch."] } });
+    expect(evalCaseSchema.safeParse({ id: "g", question: "What?", given: { memories: { mood: ["x"] } }, expect: {} }).success).toBe(false);
+    // A question asked in a conversation about a field's memory names that field, one sluis has.
+    expect(evalCaseSchema.parse({ id: "g", question: "drop the second one", given: { about: "title" }, expect: {} }).given).toEqual({ drafts: [], about: "title" });
+    expect(evalCaseSchema.safeParse({ id: "g", question: "drop the second one", given: { about: "comment" }, expect: {} }).success).toBe(false);
+  });
+});
+
 describe("cases.yaml", () => {
   it("has at least 30 cases that all read as written", async () => {
     const { readFileSync } = await import("node:fs");
@@ -92,7 +128,8 @@ describe("cases.yaml", () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     // A bare # in YAML starts a comment, which once cut "What blocks #1207?" short.
-    for (const c of cases) expect(c.question, c.id).toMatch(/[.?!"')]$/);
+    // What I say in a conversation about a memory is a few words, often without a full stop: those name no item, so they have no #.
+    for (const c of cases) expect(c.question, c.id).toMatch(c.given?.about ? /^[^#]+$/ : /[.?!"')]$/);
   });
 });
 

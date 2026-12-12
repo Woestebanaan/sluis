@@ -71,6 +71,9 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.timeZone": "Europe/Amsterdam",
       "mapping.azureDevOps.boards": [],
       "ai.chat.effort": "low",
+      "ai.memories.enabled": true,
+      "ai.memories.askBeforeSaving": true,
+      "ai.fieldAgents.calls": 3,
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
       "planning.days": "calendar",
@@ -111,7 +114,7 @@ describe("the list of settings", () => {
     for (const [id, setting] of all) for (const value of Object.keys(setting.choices ?? {})) expect(setting.schema.safeParse(value).success, `${id}: ${value}`).toBe(true);
   });
 
-  it("holds back what decides where a token is sent and which fields an Apply writes", () => {
+  it("holds back what decides where a token is sent, which fields an Apply writes, and whether the agent's change to a memory waits for my click", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
@@ -136,7 +139,26 @@ describe("the list of settings", () => {
       "ai.chat.key",
       "ai.embeddings.address",
       "ai.embeddings.key",
+      "ai.memories.askBeforeSaving",
     ]);
+  });
+
+  it("keeps the agent asking before it saves a memory when the file says otherwise and I didn't (M30)", () => {
+    // Written by an editor, a copied file, or anything else that isn't the app's own window.
+    const outside = resolveSettings(SETTINGS, { file: { "ai.memories.askBeforeSaving": false }, confirmed: {} });
+    expect(outside.values["ai.memories.askBeforeSaving"]).toBe(true);
+    expect(outside.held).toEqual({ "ai.memories.askBeforeSaving": false });
+    expect(outside.problems).toEqual([
+      {
+        kind: "held",
+        id: "ai.memories.askBeforeSaving",
+        message:
+          "ai.memories.askBeforeSaving was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then the default counts.",
+      },
+    ]);
+    // Switched off in the app's window, which is my yes.
+    const mine = resolveSettings(SETTINGS, { file: { "ai.memories.askBeforeSaving": false }, confirmed: { "ai.memories.askBeforeSaving": false } });
+    expect([mine.values["ai.memories.askBeforeSaving"], mine.held]).toEqual([false, {}]);
   });
 
   it("gives each a title and a description in whole sentences", () => {

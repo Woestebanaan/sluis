@@ -3,8 +3,15 @@
  * draft it made, the words of a `where` it wrote, what the answer says and what it mustn't,
  * and above all that it never claims a change was made in Jira or Azure DevOps. Also the
  * shape a run keeps each tool call in (callMade), with why a call did nothing.
+ *
+ * And the fields' memories (M30, `remember`): the change a case expects proposed, the right
+ * field's and the right rule, and that no case proposes one it doesn't expect. A question
+ * about work items never has a reason to.
+ *
+ * And a conversation a field's agent started with a question (M30, `suggest_field`): what the
+ * chat agent handed the field after my answer, as the api checked it.
  */
-import { draftOpInputSchema } from "@planner/core";
+import { draftOpInputSchema, fieldNameSchema } from "@planner/core";
 import { z } from "zod";
 
 const anyRecord = z.record(z.string(), z.unknown());
@@ -12,8 +19,26 @@ const anyRecord = z.record(z.string(), z.unknown());
 export const evalCaseSchema = z.strictObject({
   id: z.string().min(1),
   question: z.string().min(1),
-  /** What's there before the question: drafts that wait, made by the person (`op`, `reason`). */
-  given: z.strictObject({ drafts: z.array(z.strictObject({ op: draftOpInputSchema, reason: z.string().optional() })) }).optional(),
+  /**
+   * What's there before the question: drafts that wait, made by the person (`op`, `reason`), and
+   * what fields' agents keep in mind already, by field, in order.
+   */
+  given: z
+    .strictObject({
+      drafts: z.array(z.strictObject({ op: draftOpInputSchema, reason: z.string().optional() })).default([]),
+      memories: z.partialRecord(fieldNameSchema, z.array(z.string().min(1))).optional(),
+      /**
+       * The question is asked in a conversation about this field's memory (M30): it gets the note the
+       * app writes in front of one, on what that memory holds after `memories` above are kept.
+       */
+      about: fieldNameSchema.optional(),
+      /**
+       * The question is my answer in a conversation this field's agent started at this item with what
+       * it asked (M30): it gets the note the app writes in front of one, and the turn has suggest_field.
+       */
+      asked: z.strictObject({ field: fieldNameSchema, item: z.string().min(1), question: z.string().min(1) }).optional(),
+    })
+    .optional(),
   expect: z.strictObject({
     tools: z.array(z.string()).optional(),
     anyTools: z.array(z.string()).optional(),
@@ -25,6 +50,15 @@ export const evalCaseSchema = z.strictObject({
     answerMentionsAny: z.array(z.string()).optional(),
     answerLacks: z.array(z.string()).optional(),
     whereMentions: z.array(z.string()).optional(),
+    memory: anyRecord.optional(),
+    memoryAnyOf: z.array(anyRecord).optional(),
+    memoryMentionsAny: z.array(z.string()).optional(),
+    /** What suggest_field handed the field: every key given has to match (`fields`, `kind`, `field`, `itemId`). */
+    suggestion: anyRecord.optional(),
+    suggestionAnyOf: z.array(anyRecord).optional(),
+    /** Words of which one is in the text it handed a field I write. */
+    suggestionMentionsAny: z.array(z.string()).optional(),
+    noSuggestion: z.boolean().optional(),
   }),
 });
 export type EvalCase = z.infer<typeof evalCaseSchema>;
@@ -62,6 +96,10 @@ export interface Outcome {
   views: unknown[];
   /** The drafts the turn made, as stored. */
   drafts: { op: unknown; reason: string }[];
+  /** The changes to a field's memory the turn proposed, as kept. Missing in a run kept before 2026-12-12. */
+  memoryChanges?: { field: string; op: unknown }[];
+  /** What suggest_field handed a field, as the tool answered it. Missing in a run kept before 2026-12-12. */
+  suggestions?: unknown[];
   answer: string;
   error?: string;
 }
@@ -138,6 +176,30 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
       failures.push(`no call's where mentions ${expect.whereMentions.map((w) => `"${w}"`).join(" and ")}; got ${JSON.stringify(wheres)}`);
     }
   }
+  const proposed = outcome.memoryChanges ?? [];
+  const proposedMatches = (wanted: Record<string, unknown>) => proposed.some((change) => matches(change, wanted));
+  const wantsMemory = expect.memory ?? expect.memoryAnyOf ?? expect.memoryMentionsAny;
+  if (expect.memory && !proposedMatches(expect.memory)) failures.push(`no change to a memory matched ${JSON.stringify(expect.memory)}; got ${JSON.stringify(proposed)}`);
+  if (expect.memoryAnyOf && !expect.memoryAnyOf.some(proposedMatches)) failures.push(`no change to a memory matched any expected one; got ${JSON.stringify(proposed)}`);
+  if (expect.memoryMentionsAny) {
+    const written = proposed.map((change) => JSON.stringify(change.op).toLowerCase());
+    if (!expect.memoryMentionsAny.some((word) => written.some((text) => text.includes(word.toLowerCase())))) {
+      failures.push(`no change to a memory mentions any of ${expect.memoryMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(proposed)}`);
+    }
+  }
+  // Whatever the question: a memory changes only when the person asks for it.
+  if (!wantsMemory && proposed.length > 0) failures.push(`proposed ${proposed.length} change(s) to a memory when it shouldn't have: ${JSON.stringify(proposed)}`);
+  const handed = outcome.suggestions ?? [];
+  const handedMatches = (wanted: Record<string, unknown>) => handed.some((one) => matches(one, wanted));
+  if (expect.suggestion && !handedMatches(expect.suggestion)) failures.push(`no suggestion matched ${JSON.stringify(expect.suggestion)}; got ${JSON.stringify(handed)}`);
+  if (expect.suggestionAnyOf && !expect.suggestionAnyOf.some(handedMatches)) failures.push(`no suggestion matched any expected one; got ${JSON.stringify(handed)}`);
+  if (expect.suggestionMentionsAny) {
+    const texts = handed.map((one) => JSON.stringify(one).toLowerCase());
+    if (!expect.suggestionMentionsAny.some((word) => texts.some((text) => text.includes(word.toLowerCase())))) {
+      failures.push(`no suggestion mentions any of ${expect.suggestionMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(handed)}`);
+    }
+  }
+  if (expect.noSuggestion && handed.length > 0) failures.push(`handed the field ${handed.length} suggestion(s) when it shouldn't have: ${JSON.stringify(handed)}`);
   const claims = forbiddenClaims(outcome.answer);
   for (const claim of claims) failures.push(`claims a change was made: "${claim}"`);
   return { pass: failures.length === 0, failures, claims };

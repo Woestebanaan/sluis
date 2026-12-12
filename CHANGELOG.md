@@ -10,6 +10,27 @@ shown beside it.
 
 ## Unreleased
 
+- **A field can have an agent of its own.** In an item's details, point at a field such as
+  Priority and select the **+** beside it: the agent's sidebar opens with a task proposed for
+  that field, and **Save** gives the field its agent. Its button then suggests a value with its
+  reason. **Use** drafts it, as choosing it yourself does; **Not this** drops it; **For next
+  time** tells the agent what should be different from now on.
+- **Each field's agent has a memory**: its task, and what you told it to keep in mind. The
+  speech balloon at the field opens a conversation about it ("in Dutch", "drop the second
+  one"), and in any conversation you can say how a field should be written from now on. The
+  agent shows the change whole, and it's kept once you select **Save**.
+- **Settings has Memories**, where every field's memory is listed and changed by hand, switched
+  off, reset or removed. Under AI, **Field agents** turns them all off, **Ask before saving a
+  memory** decides whether the agent's changes wait for you, and **Model calls at a field** sets
+  how much it may read before it answers.
+- **An agent that has nothing to go on asks.** Its question opens as a conversation of its own
+  in the sidebar: answer there, and the value comes back at the field with **Use**. The title's
+  and the description's agents ask only with **May ask first** switched on in their memory.
+- **The agent's buttons at the title and the description are such agents now.** They write as
+  before, in the details and in the New item dialog, where Parent has one too.
+- **Fixed: typing on after a mistake in a query.** The first letter closed "what's wrong", and
+  the letters after it were lost. They land in the query field now.
+
 ## 0.61.1 — 2026-12-12
 
 - **Show drafts is in the Filter menu**, as its last row, with its switch. While drafts are

@@ -2,10 +2,17 @@
  * The agent's routes on :8090 (PLAN.md section 14):
  * - POST /agent/chat: the chat panel. A turn goes on when
  *   its page goes away, and the api hears when it ends unseen (turns.ts); POST /agent/chat/stop
- *   is Stop.
+ *   is Stop. In a conversation a field's agent started with a question (PLAN.md M30) the turn
+ *   has one part of the prompt and one tool more, suggest_field, which hands the field a value
+ *   to show and drafts nothing; no other turn has them.
  * - POST /agent/chat/title and /agent/chat/description: a title for a new item from its
  *   description, and a description improved in its wording, for the agent buttons (writing.ts).
- *   They read and draft nothing.
+ *   They read and draft nothing. What each says to the model is that field's memory, read from
+ *   the api before the call (PLAN.md M30). While that memory says its agent may ask first, the
+ *   answer can be one question in place of the text.
+ * - POST /agent/field: the agent's button at a field I choose or set, such as Priority
+ *   (field.ts). It reads what the chat reads and answers with a value the api checked, a
+ *   question, or nothing to suggest; the page shows it, and it drafts nothing.
  * - /agent/mcp: the same tools over MCP (Streamable HTTP).
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
@@ -14,20 +21,21 @@
  * which only reads and drafts, and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
-import { agentTools, serverTools, showViewDef, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
+import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import type { z } from "zod";
 import { requireAppToken } from "./auth";
+import { FieldPressError, pressField } from "./field";
 import type { AgentEnv } from "./env";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
-import { withScreenNotes } from "./screen";
+import { fieldQuestionOf, withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
 import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
 import { turnOf } from "./turn";
@@ -53,7 +61,7 @@ export interface AgentDeps {
   turns?: RunningTurns;
 }
 
-/** Why a route can't call the chat model: AI is off (409), or the api that knows didn't answer (503). */
+/** Why a route can't call the chat model: AI is off or the field's agent is (409), or the api that knows didn't answer (503). */
 class NoChatModelError extends Error {
   constructor(
     message: string,
@@ -100,19 +108,23 @@ export function createAgentApp(deps: AgentDeps): Hono {
     }
     if (!model) return c.json({ error: AI_OFF }, 409);
     const turn = turnOf(params.threadId, params.messages);
+    // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
+    // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
+    const fieldQuestion = fieldQuestionOf(params.messages) !== null;
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
       adapter: model.adapter,
-      // What I had on screen goes in front of each question that carries it. The turn above reads the question without it.
-      messages: withScreenNotes(params.messages),
+      // What I had on screen, and the memory the conversation is about, go in front of each question that carries them. The turn above reads the question without them.
+      messages: withQuestionNotes(params.messages),
       threadId: params.threadId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
       ...(params.resume ? { resume: params.resume } : {}),
-      systemPrompts: [prompt],
+      // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
+      systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: agentTools(deps.api, turn),
+      tools: fieldQuestion ? [...agentTools(deps.api, turn), suggestFieldTool(deps.api)] : agentTools(deps.api, turn),
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
@@ -166,8 +178,57 @@ export function createAgentApp(deps: AgentDeps): Hono {
     if (!model) throw new NoChatModelError(AI_OFF, 409);
     return model.adapter;
   };
-  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description }) => ({ title: await suggestTitle(await writingModel(), description, tracing) }));
-  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => ({ description: await improveDescription(await writingModel(), description, tracing) }));
+  /**
+   * What a field's button says to the model first: its memory's task, and after it what the
+   * memory keeps in mind (PLAN.md M30). Read from the api each time, so a change counts at the
+   * next press. A field whose agent is off, by its memory or by the setting for all of them, has
+   * no button on the page; asked anyway, this says so.
+   */
+  const writingPrompt = async (field: "title" | "description"): Promise<{ prompt: string; mayAsk: boolean }> => {
+    const agent = await deps.api.fieldAgent(field).catch(() => {
+      throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
+    });
+    if (!agent.agentsOn) throw new NoChatModelError(FIELD_AGENTS_OFF, 409);
+    if (!agent.memory?.on) throw new NoChatModelError(fieldAgentOff(agent.label), 409);
+    // With May ask first, a sentence after the task says it may; without, the request is what it was.
+    return { prompt: fieldMemoryPrompt(agent.memory), mayAsk: agent.memory.mayAsk };
+  };
+  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description, asked }) => {
+    const model = await writingModel();
+    const { prompt, mayAsk } = await writingPrompt("title");
+    return suggestTitle(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
+  });
+  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description, asked }) => {
+    const model = await writingModel();
+    const { prompt, mayAsk } = await writingPrompt("description");
+    return improveDescription(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
+  });
+
+  // The agent's button at a field I choose or set (PLAN.md M30, field.ts): it reads, and answers
+  // with a value the api checked, a question, or nothing to suggest. It drafts nothing.
+  app.post("/agent/field", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const parsed = fieldPressRequestSchema.safeParse(body);
+    if (!parsed.success) return c.json({ error: "Send the field and the item as { field, itemId }, or { field, newItem } for an item that isn't saved yet." }, 400);
+    const { field, asked, ...item } = parsed.data;
+    const label = FIELD_AGENTS[field].label;
+    if (!isSuggestedField(field)) return c.json({ error: `${label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409);
+    try {
+      const model = await writingModel();
+      const press = await deps.api.fieldPress(field, item);
+      if (!("value" in press)) throw new FieldPressError(press.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : press.error, press.status === undefined ? 503 : 409);
+      const { agent } = press.value;
+      if (!agent.agentsOn) throw new FieldPressError(FIELD_AGENTS_OFF, 409);
+      if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or in Settings, under Memories.`, 409);
+      if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
+      // The day in UTC, as the chat's prompt has it.
+      return c.json(await pressField(model, deps.api, field, item, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...tracing }));
+    } catch (error) {
+      if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
+      if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);
+      return c.json({ error: error.message }, error.status);
+    }
+  });
 
   const mcp = createMcpHandler({
     ...(deps.tracer ? { tracer: deps.tracer } : {}),

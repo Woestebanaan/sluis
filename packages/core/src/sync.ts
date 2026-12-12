@@ -342,6 +342,8 @@ export const plannerEventSchema = z.discriminatedUnion("type", [
    * The api's writers follow it, and every open settings page and the status banner read again.
    */
   z.object({ type: z.literal("settings.changed") }),
+  /** A field's memory was defined, changed or taken away (PLAN.md M30). The fields' buttons and the Memories page read again. */
+  z.object({ type: z.literal("memories.changed") }),
 ]);
 export type PlannerEvent = z.infer<typeof plannerEventSchema>;
 

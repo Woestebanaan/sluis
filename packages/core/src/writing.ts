@@ -7,9 +7,15 @@
  *   an item's description in the details.
  *
  * Nothing is drafted or changed: the text only lands in the field or the editor, for me to keep,
- * edit or throw away.
+ * edit or throw away. What each says to the model is its field's memory (field-agents.ts,
+ * PLAN.md M30); here are what goes in and how the answer is cleaned.
+ *
+ * While a field's memory says its agent may ask first, the answer can be one question in place
+ * of the text (`writtenQuestion`), and a request can carry what was asked and answered before.
  */
 import { z } from "zod";
+import { WRITTEN_QUESTION } from "./field-agents";
+import { fieldAskedSchema } from "./field-suggestions";
 
 /** The most of a description that's sent for a title: enough to say what it's about, little enough to answer fast. */
 const TITLE_DESCRIPTION_LIMIT = 8_000;
@@ -30,9 +36,36 @@ export const titleSuggestionRequestSchema = z.strictObject({
     .trim()
     .min(1, { error: "Write a description first: the title is made from it." })
     .max(TITLE_DESCRIPTION_LIMIT, { error: `The description is too long for a title suggestion (over ${TITLE_DESCRIPTION_LIMIT.toLocaleString("en")} characters). Write the title yourself.` }),
+  /** What the agent asked before and I answered under the field (the New item dialog). */
+  asked: fieldAskedSchema.optional(),
 });
 
-export const titleSuggestionResponseSchema = z.object({ title: z.string().min(1) });
+/** A question in place of the text, while the field's memory says its agent may ask first. */
+const writtenQuestionSchema = z.object({ question: z.string().min(1) });
+
+export const titleSuggestionResponseSchema = z.union([z.object({ title: z.string().min(1) }), writtenQuestionSchema]);
+
+/**
+ * The question a field's agent asked in place of writing, or null when its answer is the text.
+ * Read only while the field's memory says it may ask: a description may well start with
+ * "Question:" otherwise.
+ */
+export function writtenQuestion(answer: string): string | null {
+  const text = answer
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim()
+    .replace(/^```[\w-]*[ \t]*\r?\n?/, "")
+    .replace(/\r?\n?```$/, "")
+    .trim();
+  const start = new RegExp(`^[*_"'\\s]*${WRITTEN_QUESTION.slice(0, -1)}[*_]*\\s*:[*_"'\\s]*`, "i").exec(text);
+  if (!start) return null;
+  const question = text
+    .slice(start[0].length)
+    .replace(/\s+/g, " ")
+    .replace(/[*_"']+$/, "")
+    .trim();
+  return question ? question.slice(0, 600) : null;
+}
 
 /**
  * The model's answer as a title: its first line with words in it, without the wrapping a model
@@ -79,9 +112,10 @@ export const descriptionImprovementRequestSchema = z.strictObject({
     .max(IMPROVE_DESCRIPTION_LIMIT, {
       error: `The description is too long for the agent to improve in one go (over ${IMPROVE_DESCRIPTION_LIMIT.toLocaleString("en")} characters). Improve it a part at a time in the editor.`,
     }),
+  asked: fieldAskedSchema.optional(),
 });
 
-export const descriptionImprovementResponseSchema = z.object({ description: z.string().min(1) });
+export const descriptionImprovementResponseSchema = z.union([z.object({ description: z.string().min(1) }), writtenQuestionSchema]);
 
 /**
  * The model's answer as a description: without thinking out loud, a code fence around all of

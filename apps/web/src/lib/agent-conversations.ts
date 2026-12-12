@@ -3,11 +3,13 @@
  * opens with, and saving one after each answer, so a reload or another window picks it up.
  * The sidebar shows them (components/agent-sidebar.tsx).
  */
-import { chatIdSchema, chatTitle, type ChatMessage, type ChatThread } from "@planner/core";
+import { chatIdSchema, chatTitle, fieldQuestionTitle, memoryTalkTitle, type ChatMessage, type ChatThread } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { api, ApiError } from "./api";
+import { fieldQuestionIn } from "./field-question";
+import { talkOf } from "./memory-talk";
 import { remembered } from "./remembered";
 
 export const THREAD_KEY = "planner.chat.thread";
@@ -76,6 +78,20 @@ export async function startingConversation(): Promise<{ conversation: Conversati
 export const questionText = (message: UIMessage) => message.parts.map((part) => (part.type === "text" ? part.content : "")).join("");
 
 /**
+ * What a conversation is called in the list of earlier ones: its first question, and for one
+ * about a field's memory (M30), whose agent it's about in front of that. One a field's agent
+ * started with a question is called after the field and the item, with my answer after it.
+ */
+export function conversationTitle(messages: readonly UIMessage[]): string {
+  const first = messages.find((message) => message.role === "user");
+  const asked = chatTitle(first ? questionText(first) : "");
+  const question = fieldQuestionIn(messages);
+  if (question) return chatTitle(`${fieldQuestionTitle(question)}: ${asked}`);
+  const talk = talkOf(messages);
+  return talk ? chatTitle(`${memoryTalkTitle(talk.field)}: ${asked}`) : asked;
+}
+
+/**
  * Saves the conversation once the agent is done answering, one save at a time, in order.
  * What it started with isn't saved again, so opening a conversation doesn't move it up the
  * history; nor is what came from another device (`adopted`). `onSaved` gets the stored copy's
@@ -96,8 +112,7 @@ export function useSavedConversation(threadId: string, messages: readonly UIMess
     }
     if (json === saved.current) return;
     saved.current = json;
-    const first = messages.find((message) => message.role === "user");
-    const body = { title: chatTitle(first ? questionText(first) : ""), messages: messages as unknown as ChatMessage[] };
+    const body = { title: conversationTitle(messages), messages: messages as unknown as ChatMessage[] };
     inFlight.current += 1;
     queue.current = queue.current.then(async () => {
       try {

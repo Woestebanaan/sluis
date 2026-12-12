@@ -18,6 +18,11 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.chats });
     return;
   }
+  // A field's memory defined, changed or taken away: the fields' agent buttons follow (useFieldAgentOn).
+  if (event.type === "memories.changed") {
+    void client.invalidateQueries({ queryKey: queryKeys.memories });
+    return;
+  }
   if (event.type === "duplicates.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.items });
     return;
@@ -33,6 +38,8 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
   // secrets, which share the key's start), what the app can change and the jobs follow.
   if (event.type === "settings.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.settings });
+    // Whether fields have their agents is a setting.
+    void client.invalidateQueries({ queryKey: queryKeys.memories });
     void client.invalidateQueries({ queryKey: queryKeys.meta });
     void client.invalidateQueries({ queryKey: queryKeys.jobs });
     return;

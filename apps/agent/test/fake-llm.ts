@@ -11,8 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { splitScreenNote } from "@planner/core";
-import { DESCRIPTION_PROMPT, TITLE_PROMPT } from "../src/writing";
+import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -38,11 +37,14 @@ const textOf = (content: unknown): string =>
 
 const lastUserText = (messages: FakeMessage[]) => textOf([...messages].reverse().find((m) => m.role === "user")?.content);
 
-/** What the person asked last, without the note on what they had on screen. */
-export const lastQuestion = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).question;
+/** What the person asked last, without the notes the app put in front of it. */
+export const lastQuestion = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).question;
 
 /** The note on what the person had on screen when they asked last, if the app sent one. */
-export const lastScreenNote = (messages: FakeMessage[]) => splitScreenNote(lastUserText(messages)).note;
+export const lastScreenNote = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).note;
+
+/** The note on the memory the conversation is about, if the app sent one with the last question. */
+const lastAboutNote = (messages: FakeMessage[]) => splitQuestionNotes(lastUserText(messages)).about;
 
 /** The tool results since the person asked, newest last. */
 export function toolResults(messages: FakeMessage[]): { name: string; result: unknown }[] {
@@ -64,6 +66,104 @@ export function toolResults(messages: FakeMessage[]): { name: string; result: un
   return results;
 }
 
+/** How a press of a field's agent starts what it says to the model (core's field-suggestions.ts): the same for every field. */
+const FIELD_PRESS_START = fieldPressPrompt("priority", { task: "", entries: [] }).slice(0, 60);
+
+/**
+ * A press of a field's agent at a field the person chooses or sets, read back from what the app
+ * said to the model: the field's label, what it has now, the values it takes, the tags in use,
+ * and what its memory says to do always, if anything.
+ */
+function fieldPressOf(messages: FakeMessage[]) {
+  const system = textOf(messages.find((m) => m.role === "system")?.content);
+  if (!system.startsWith(FIELD_PRESS_START)) return undefined;
+  const user = textOf(messages.find((m) => m.role === "user")?.content);
+  const field = /^Your field: (.+?)\. It has now: (.*)\.$/m.exec(user);
+  const takes = user.slice(user.indexOf(" takes "));
+  // What the person answered to its question, the last one: a JSON string, as the app wrote it.
+  const answered = [...user.matchAll(/^The person answered: (".*")$/gm)].at(-1)?.[1];
+  return {
+    label: field?.[1] ?? "",
+    now: field?.[2] ?? "",
+    // The item's own words: its line of JSON after "The item:".
+    item: user.split("\n")[1] ?? "",
+    answered: answered ? (JSON.parse(answered) as string) : undefined,
+    options: [...takes.matchAll(/^- (.+?)(?:: .*)?$/gm)].map((match) => match[1]!),
+    tagsInUse: (/In use here, the most used first: (.+)\.$/m.exec(takes)?.[1] ?? "").split(", ").filter(Boolean),
+    // For a parent: the kinds of item it may be, as the tools' queries name them ("epic", "feature").
+    kinds: (/one that is (.+?), as the tools give it/.exec(takes)?.[1] ?? "").split(" or ").filter(Boolean).map((kind) => kind.toLowerCase()),
+    always: /^- always (?:suggest )?(.+?)\.?$/im.exec(system.slice(system.indexOf("Your task for it:")))?.[1],
+  };
+}
+
+type FieldPressRead = NonNullable<ReturnType<typeof fieldPressOf>>;
+
+/** The answer to a press in the form the app asks for: a key that doesn't apply is null. */
+const fieldAnswer = (answer: { value: unknown; reason: string } | { question: string } | { nothing: string }) =>
+  JSON.stringify(
+    "value" in answer
+      ? { answer: "value", reason: answer.reason, question: null, value: answer.value }
+      : "question" in answer
+        ? { answer: "question", reason: null, question: answer.question, value: null }
+        : { answer: "nothing", reason: answer.nothing, question: null, value: null },
+  );
+
+/**
+ * What the scripted model does at a press. Parent's agent searches for items of the kinds a parent may be (epics, for a story in Jira) before it answers,
+ * with the first one found that isn't the parent already (and the next one, when that was sent
+ * back); at an item that says it belongs "somewhere" it asks which epic, and takes the one my
+ * answer names by a word of its title. Every other field answers from what it was sent. What its memory
+ * says to do "always" wins ("Always suggest Low."). Otherwise: Points asks, the end date has
+ * nothing to suggest, the start date is 2 February 2026, Labels adds the most used tag the item
+ * hasn't got, and a field with a list takes the first value that isn't the one it has.
+ */
+function fieldPressReply(press: FieldPressRead, messages: FakeMessage[], request: Record<string, unknown>): FakeReply {
+  // Everything it read, also before a value was sent back to it.
+  const results = toolResults(messages.filter((m) => m.role !== "user"));
+  // The reading: only Parent's agent reads, once.
+  if (!request.response_format) {
+    if (press.label === "Parent" && results.length === 0) return { toolCalls: [{ name: "search_work_items", arguments: { kinds: press.kinds.length > 0 ? press.kinds : ["epic"] } }] };
+    return { text: "I have what I need." };
+  }
+  if (press.always) {
+    const option = press.options.find((one) => one.toLowerCase() === press.always!.toLowerCase());
+    return { text: fieldAnswer({ value: press.label === "Labels" ? [press.always] : press.label === "Points" ? Number(press.always) : (option ?? press.always), reason: "You told me to, for next time." }) };
+  }
+  switch (press.label) {
+    case "Points":
+      return { text: fieldAnswer({ question: "How many points is a story like this one here?" }) };
+    case "End date":
+      return { text: fieldAnswer({ nothing: "Nothing in its sprint or its links points to a day." }) };
+    case "Start date":
+      return { text: fieldAnswer({ value: "2026-02-02", reason: "Its sprint starts then." }) };
+    case "Labels": {
+      const has = press.now.split(", ");
+      const tag = press.tagsInUse.find((one) => !has.includes(one));
+      return { text: tag ? fieldAnswer({ value: [tag], reason: "Items like it have that tag." }) : fieldAnswer({ nothing: "It has every tag in use already." }) };
+    }
+    case "Parent": {
+      // The first epic that isn't its parent already; sent back, the one after it.
+      const rows = ((results.at(-1)?.result as { rows?: { id: string; title?: string }[] } | undefined)?.rows ?? []).filter((row) => row.id !== press.now);
+      // An item that says it belongs "somewhere" makes it ask, and the answer names the epic by a word of its title.
+      if (press.answered !== undefined) {
+        const named = rows.find((row) => row.title?.toLowerCase().includes(press.answered!.toLowerCase()));
+        return { text: named ? fieldAnswer({ value: named.id, reason: "You said so." }) : fieldAnswer({ nothing: `Nothing it could go under is called anything like "${press.answered}".` }) };
+      }
+      if (/\bsomewhere\b/i.test(press.item)) return { text: fieldAnswer({ question: `Which ${press.kinds[0] ?? "epic"} does it belong under?` }) };
+      const epic = rows[messages.filter((m) => m.role === "user" && textOf(m.content).startsWith("That value can't be used")).length];
+      return { text: epic ? fieldAnswer({ value: epic.id, reason: `The first ${press.kinds[0] ?? "epic"} there is.` }) : fieldAnswer({ nothing: "No item was found to put it under." }) };
+    }
+    default: {
+      const other = press.options.find((one) => one.toLowerCase() !== press.now.toLowerCase());
+      return { text: other ? fieldAnswer({ value: other, reason: "It reads like one, from its title." }) : fieldAnswer({ nothing: "There's nothing else it could be." }) };
+    }
+  }
+}
+
+/** The tools a request offers, by name. */
+const toolNames = (request: Record<string, unknown>): string[] =>
+  (Array.isArray(request.tools) ? (request.tools as { function?: { name?: unknown } }[]) : []).flatMap((tool) => (typeof tool.function?.name === "string" ? [tool.function.name] : []));
+
 const ITEM = /\b([A-Z][A-Z0-9]+-\d+)\b|#(\d+)/;
 const itemIdIn = (text: string): string | undefined => {
   const match = ITEM.exec(text);
@@ -75,19 +175,39 @@ const itemIdIn = (text: string): string | undefined => {
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
  * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
- * what's on screen, "List my items" answers with item ids and a link into the app, anything
- * else answers in words. After a tool
+ * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
+ * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
+ * title" proposes taking it out, anything else answers in words. After a tool
  * result, it says what happened in one sentence.
+ *
+ * In a conversation about a field's memory (the question has the app's [About …] note) it goes
+ * by the note's field: "What is this about?" repeats the note and says which messages it was
+ * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
+ * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
+ * or, for a field that has no agent yet, as its task.
+ *
+ * A press of a field's agent at a field I choose or set answers as fieldPressReply says. In a
+ * conversation such an agent started with a question, what I answer is handed to the field with
+ * suggest_field, as I said it.
  */
-export const defaultScript: FakeScript = (messages) => {
-  // A title for a description (title.ts): its first sentence, quoted the way a model might.
-  if (messages.some((m) => m.role === "system" && textOf(m.content) === TITLE_PROMPT)) {
-    const sentence = lastUserText(messages).trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";
-    return { reasoning: "A short title.", text: `Title: "${sentence}"` };
-  }
-  // A description improved (writing.ts): "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
-  if (messages.some((m) => m.role === "system" && textOf(m.content) === DESCRIPTION_PROMPT)) {
-    const fixed = lastUserText(messages).trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+export const defaultScript: FakeScript = (messages, request) => {
+  // A press at a field the person chooses or sets (field.ts).
+  const press = fieldPressOf(messages);
+  if (press) return fieldPressReply(press, messages, request);
+  // A field the person writes (writing.ts). While its memory says it may ask first (the sentence after
+  // its task names "QUESTION:"), a description that says "somewhere" gets a question, once: after the
+  // person's answer it writes, with the answer where "somewhere" stood.
+  const written = (["title", "description"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
+  if (written) {
+    const system = textOf(messages.find((m) => m.role === "system")?.content);
+    const given = textOf(messages.find((m) => m.role === "user")?.content).trim();
+    const answered = messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(WRITTEN_QUESTION));
+    if (system.includes(`"${WRITTEN_QUESTION}"`) && !answered && /\bsomewhere\b/i.test(given)) return { reasoning: "It doesn't say where.", text: `${WRITTEN_QUESTION} Where does it happen?` };
+    const text = answered ? given.replace(/\bsomewhere\b/i, lastUserText(messages).trim().replace(/[.!?]+$/, "")) : given;
+    // A title: the description's first sentence, quoted the way a model might.
+    if (written === "title") return { reasoning: "A short title.", text: `Title: "${text.split(/(?<=[.!?])\s|\n/)[0] ?? ""}"` };
+    // A description improved: "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
+    const fixed = text.replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
     return { reasoning: "Fix the spelling.", text: `\`\`\`markdown\n${fixed}\n\`\`\`` };
   }
   const results = toolResults(messages);
@@ -102,10 +222,39 @@ export const defaultScript: FakeScript = (messages) => {
     if (last.name === "show_view") return { text: typeof result.items === "number" ? `I opened it for you: ${result.items} items.` : "I opened it for you." };
     if (last.name === "edit_draft") return { text: result.error ? `That didn't work: ${result.error}` : "I changed the draft. Review and apply it in the item's details." };
     if (last.name === "search_work_items") return { text: `I found ${result.rows?.length ?? 0} items.` };
+    if (last.name === "suggest_field") {
+      const handed = last.result as { error?: string; kind?: string; shown?: string };
+      if (handed.error) return { text: `That didn't work: ${handed.error}` };
+      if (handed.kind === "text") return { text: "I wrote it. It's open at the field, for you to keep or drop." };
+      return { text: handed.kind === "same" ? `It's ${handed.shown} already, and that fits.` : `I suggested ${handed.shown}. Use it at the field, or don't.` };
+    }
+    if (last.name === "remember") {
+      const proposed = last.result as { error?: string; waits?: boolean };
+      return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
+    }
     return { text: result.error ?? "Done looking." };
   }
 
   const question = lastQuestion(messages);
+  const about = lastAboutNote(messages);
+  const aboutField = about ? /\(field (\w+)\)/.exec(about)?.[1] : undefined;
+  // A conversation a field's agent started with a question (PLAN.md M30): what the person answers is
+  // handed to the field as its value, as they said it. "I don't know" leaves it with nothing to suggest.
+  if (about?.startsWith("[About a question from ") && aboutField) {
+    const itemId = / at item (\S+) "/.exec(about)?.[1] ?? "";
+    if (/^what is this about\b/i.test(question)) return { text: `About this: ${about} My tools: ${toolNames(request).join(", ")}.` };
+    if (/^i don't know\b/i.test(question)) return { text: "Then I have nothing to suggest for it." };
+    return { reasoning: "The person answered the field's question.", toolCalls: [{ name: "suggest_field", arguments: { field: aboutField, itemId, value: question.replace(/[.!?]+$/, ""), reason: "You said so." } }] };
+  }
+  if (about && aboutField) {
+    const propose = (action: string, text = "", entry = 0) => ({ toolCalls: [{ name: "remember", arguments: { action, field: aboutField, text, entry, reason: "Asked for in the conversation about it." } }] });
+    if (/^what is this about\b/i.test(question)) return { text: `About this: ${about} I was sent: ${messages.map((m) => m.role).join(", ")}.` };
+    const turn = /^switch it (on|off)\b/i.exec(question);
+    if (turn) return propose(turn[1]!.toLowerCase() === "on" ? "switch_on" : "switch_off");
+    const drop = /^drop (?:the )?(first|second|third|number (\d+))\b/i.exec(question);
+    if (drop) return propose("remove", "", drop[2] ? Number(drop[2]) : ["first", "second", "third"].indexOf(drop[1]!.toLowerCase()) + 1);
+    return propose(about.startsWith("[About giving") ? "set_task" : "add", question);
+  }
   const id = itemIdIn(question);
   const state = /\bto ([A-Z][\w ]+?)\.?$/.exec(question)?.[1];
   if (/^draft\b/i.test(question) && id && state) {
@@ -118,6 +267,11 @@ export const defaultScript: FakeScript = (messages) => {
   if (parentOf) {
     return { reasoning: "The new item's parent lives in its draft.", toolCalls: [{ name: "edit_draft", arguments: { draftId: parentOf[2], fields: { parentId: parentOf[1] }, remove: [], type: "", reason: "" } }] };
   }
+  // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
+  const keep = /^remember for (\w+): (.+)$/i.exec(question);
+  if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };
+  const forget = /^forget number (\d+) of (\w+)\.?$/i.exec(question);
+  if (forget) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: forget[2], text: "", entry: Number(forget[1]), reason: "Asked for in the chat." } }] };
   if (/^what am i looking at\b/i.test(question)) {
     const note = lastScreenNote(messages);
     return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };

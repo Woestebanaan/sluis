@@ -4,7 +4,8 @@
  * Conversations are stored so a reload, or another device, picks up where I left off.
  * Each question can carry what I had on screen when I asked it: the page, its filters
  * and the item selected in the details. The agent turns that into a one-line note in
- * front of the question, so "this item" means something.
+ * front of the question, so "this item" means something. A question asked in a conversation
+ * about a field's memory carries a note on that too (memory-talk.ts), in front of this one.
  */
 import { z } from "zod";
 import { agentQueryOf } from "./agent";
@@ -56,12 +57,24 @@ export function withScreenNote(question: string, screen: ScreenContext): string 
   return `${screenNote(screen)}\n\n${question}`;
 }
 
-const NOTE = /^(\[On screen: [^\n]*\])\n\n/;
+/** A note the agent wrote in front of a question: what was on screen, or the memory the conversation is about. */
+const NOTE = /^(\[(On screen:|About) [^\n]*\])\n\n/;
 
-/** The question without its note, for anything that reads what was asked. */
-export function splitScreenNote(text: string): { note?: string; question: string } {
-  const match = NOTE.exec(text);
-  return match ? { note: match[1]!, question: text.slice(match[0].length) } : { question: text };
+/**
+ * The question without the notes in front of it, for anything that reads what was asked.
+ * `note` is the one on what was on screen, `about` the one on the memory its conversation is about.
+ */
+export function splitQuestionNotes(text: string): { note?: string; about?: string; question: string } {
+  const found: { note?: string; about?: string } = {};
+  let question = text;
+  for (let match = NOTE.exec(question); match; match = NOTE.exec(question)) {
+    const kind = match[2] === "About" ? "about" : "note";
+    // Each kind once, as the agent writes them: a second one is what I typed.
+    if (found[kind]) break;
+    found[kind] = match[1]!;
+    question = question.slice(match[0].length);
+  }
+  return { ...found, question };
 }
 
 // ---------------------------------------------------------------------------
@@ -112,5 +125,5 @@ export type ChatThread = z.infer<typeof chatThreadSchema>;
 
 /** A conversation is named after its first question. */
 export function chatTitle(question: string): string {
-  return oneLine(splitScreenNote(question).question, 80) || "Conversation";
+  return oneLine(splitQuestionNotes(question).question, 80) || "Conversation";
 }

@@ -1,7 +1,7 @@
-import { querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit } from "@planner/core";
+import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, modelQuerySchema, serverTools, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -17,6 +17,11 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     counts,
     draftsAsked,
     model: async () => ({ chat: null }),
+    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
+    memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
+    fieldPress: async () => ({ error: "No press in this test." }),
+    checkFieldValue: async () => ({ error: "No press in this test." }),
+    proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: fieldAgentOf(field, null).label, words: `${request.action} at ${field}`, waits: true }),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);
@@ -122,7 +127,8 @@ describe("the tools' own schemas, as the chat model gets them", () => {
   const required = (tool: string) => (parameters[tool]?.required as string[] | undefined) ?? [];
 
   it("are there for every tool", () => {
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view"]);
+    // And suggest_field, which a conversation has only when a field's agent started it with a question.
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "suggest_field"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -133,6 +139,10 @@ describe("the tools' own schemas, as the chat model gets them", () => {
     expect(required("show_view")).toEqual(["view"]);
     expect(required("edit_draft")).toEqual(["draftId"]);
     expect(required("propose_work_item")).toEqual(["reason", "target", "fields"]);
+    expect(required("remember")).toEqual(["action"]);
+    // The field is one of the names, for the model to pick from.
+    const field = (parameters.remember?.properties as { field: { enum?: string[] } }).field;
+    expect(field.enum).toContain("assigneeId");
     // A field of a draft is never "or null" by the adapter's doing: null there clears it.
     const fields = (parameters.edit_draft?.properties as { fields: { required?: string[] } }).fields;
     expect(fields.required ?? []).toEqual([]);
@@ -261,5 +271,245 @@ describe("the server tools", () => {
 
   it("pass the api's problems on as they are", async () => {
     expect(await run(serverTools(fakeApi(), { batchId: "b" }), "get_work_item", { id: "jira:SHOP-999" })).toEqual({ error: "There's no item jira:SHOP-999." });
+  });
+});
+
+describe("suggest_field", () => {
+  const hand = (api: InternalApi, input: unknown) => run([suggestFieldTool(api)], "suggest_field", input);
+
+  it("isn't among the chat's tools or the MCP endpoint's: only a field's question has it", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("suggest_field");
+    expect(suggestFieldDef.description).toContain("It drafts nothing");
+    expect(toolParameters().suggest_field?.required).toEqual(["field", "itemId", "value"]);
+  });
+
+  it("hands over a value the api checked for that item, as Use would draft it, and drafts nothing", async () => {
+    const checks: unknown[] = [];
+    const api = fakeApi({
+      checkFieldValue: async (field, item, value) => {
+        checks.push({ field, item, value });
+        return { value: { ok: true, fields: { assigneeId: "sanne@example.com" }, shown: "Sanne de Vries", same: false } };
+      },
+    });
+    const reason = "She built the cart page and knows the delivery dates better than anyone else on the whole team does.";
+    expect(await hand(api, { field: "assigneeId", itemId: "jira:SHOP-14", value: " Sanne de Vries ", reason })).toEqual({
+      kind: "value",
+      field: "assigneeId",
+      itemId: "jira:SHOP-14",
+      fields: { assigneeId: "sanne@example.com" },
+      shown: "Sanne de Vries",
+      // Cut to the words a press's reason gets.
+      reason: expect.stringMatching(/^She built the cart page .*…$/),
+      note: expect.stringContaining("Nothing is drafted"),
+    });
+    expect(checks).toEqual([{ field: "assigneeId", item: { itemId: "jira:SHOP-14" }, value: "Sanne de Vries" }]);
+    expect(api.proposed).toEqual([]);
+  });
+
+  it("sends tags as a list and points as a number", async () => {
+    const values: unknown[] = [];
+    const api = fakeApi({
+      checkFieldValue: async (_field, _item, value) => {
+        values.push(value);
+        return { value: { ok: true, fields: {}, shown: "x", same: false } };
+      },
+    });
+    await hand(api, { field: "labels", itemId: "ado:1207", value: "checkout, payments" });
+    await hand(api, { field: "points", itemId: "ado:1207", value: "5" });
+    expect(values).toEqual([["checkout", "payments"], 5]);
+  });
+
+  it("says that the field has the value already", async () => {
+    const api = fakeApi({ checkFieldValue: async () => ({ value: { ok: true, fields: { priority: 2 }, shown: "High", same: true } }) });
+    expect(await hand(api, { field: "priority", itemId: "jira:SHOP-14", value: "High", reason: "Customers can't pay." })).toEqual({
+      kind: "same",
+      field: "priority",
+      itemId: "jira:SHOP-14",
+      shown: "High",
+      reason: "Customers can't pay.",
+      note: "Priority is High already. Tell the person that what's there fits.",
+    });
+  });
+
+  it("gives a refused value back with what the field takes for that item", async () => {
+    const api = fakeApi({
+      checkFieldValue: async () => ({ value: { ok: false, problem: `There's no person "Sam" that Jira can assign. Use an id from the list you were given, or "nobody".` } }),
+      fieldPress: async () => ({
+        value: { agent: { ...fieldAgentOf("assigneeId", null), agentsOn: true }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "sanne@example.com", label: "Sanne de Vries" }], none: "nobody" }, now: "Nobody", calls: 3 },
+      }),
+    });
+    expect(await hand(api, { field: "assigneeId", itemId: "jira:SHOP-14", value: "Sam" })).toEqual({
+      error: `That value can't be used: There's no person "Sam" that Jira can assign. Use an id from the list you were given, or "nobody".\nAssignee takes one of these, by what stands before the colon:\n- sanne@example.com: Sanne de Vries\n- nobody: to leave it empty`,
+    });
+    // Without a press to read, the problem alone.
+    const bare = fakeApi({ checkFieldValue: async () => ({ value: { ok: false, problem: "Not that." } }) });
+    expect(await hand(bare, { field: "priority", itemId: "jira:SHOP-14", value: "Soon" })).toEqual({ error: "That value can't be used: Not that." });
+  });
+
+  it("says in words what the api refused: an item that's gone, a field whose agent is off", async () => {
+    const api = fakeApi({ checkFieldValue: async () => ({ error: "There's no item jira:SHOP-99." }) });
+    expect(await hand(api, { field: "priority", itemId: "jira:SHOP-99", value: "High" })).toEqual({ error: "There's no item jira:SHOP-99." });
+  });
+
+  it("hands a field I write its text, cleaned as the writing buttons clean theirs, without asking the api", async () => {
+    const api = fakeApi({
+      checkFieldValue: async () => {
+        throw new Error("A text isn't checked as a value.");
+      },
+    });
+    expect(await hand(api, { field: "title", itemId: "jira:SHOP-14", value: 'Title: "Show the delivery date on the cart page."' })).toEqual({
+      kind: "text",
+      field: "title",
+      itemId: "jira:SHOP-14",
+      text: "Show the delivery date on the cart page",
+      note: expect.stringContaining("opens where the field is edited"),
+    });
+    expect(await hand(api, { field: "description", itemId: "new:dft_1", value: "```markdown\nThe checkout breaks.\n\n- On the cart page\n```" })).toMatchObject({ kind: "text", text: "The checkout breaks.\n\n- On the cart page" });
+    expect(await hand(api, { field: "title", itemId: "jira:SHOP-14", value: '""' })).toEqual({ error: "That leaves Title without words. Give the text itself in value." });
+  });
+});
+
+describe("remember", () => {
+  const NOW = new Date("2026-12-12T09:00:00.000Z");
+  let ids = 0;
+  const titleWith = (...texts: string[]) => {
+    const made = changeFieldMemory("title", null, { entries: texts.map((text) => ({ text })) }, "me", NOW, () => `mem_${(ids += 1)}`);
+    if ("problem" in made) throw new Error(made.problem);
+    return made.stored;
+  };
+  const waitingChange = (field: FieldName, words: string): MemoryChange => ({
+    id: "mch_9",
+    field,
+    label: fieldAgentOf(field, null).label,
+    op: { op: "add", text: "No abbreviations." },
+    words,
+    was: null,
+    becomes: "No abbreviations.",
+    reason: null,
+    status: "waiting",
+    seen: false,
+    createdAt: NOW.toISOString(),
+    decidedAt: null,
+    threadId: null,
+  });
+  /** An api that records what was proposed. */
+  function memoryApi(overrides: Partial<InternalApi> = {}) {
+    const proposals: { field: FieldName; request: MemoryProposalRequest }[] = [];
+    const api = fakeApi({
+      proposeMemoryChange: async (field, request) => {
+        proposals.push({ field, request });
+        return { id: "mch_1", field, label: fieldAgentOf(field, null).label, words: 'Keep in mind for Title: "Titles are in Dutch."', waits: true };
+      },
+      ...overrides,
+    });
+    // As the chat runs a tool: its input checked first, which is where a field's name is read.
+    return { api, proposals, remember: (input: unknown, threadId?: string) => run([rememberTool(api, { batchId: "bat_1", threadId })], "remember", rememberDef.inputSchema.parse(input)) };
+  }
+
+  it("is the chat's, and not among the tools the MCP endpoint offers", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).toContain("remember");
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("remember");
+  });
+
+  it("shows every memory, what it keeps in mind numbered, and which fields have none", async () => {
+    const { remember } = memoryApi({ memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([titleWith("Titles are in Dutch.", "No abbreviations.")]), fromAgent: [] }) });
+    const shown = (await remember({ action: "show" })) as { memories: { field: string; keepsInMind: unknown[]; task: string; on: boolean }[]; fieldsWithoutAgent: string[] };
+    expect(shown.memories.map((memory) => memory.field)).toEqual(["title", "description"]);
+    expect(shown.memories[0]).toMatchObject({
+      label: "Title",
+      on: true,
+      task: expect.stringMatching(/^You write titles/),
+      keepsInMind: [
+        { number: 1, text: "Titles are in Dutch." },
+        { number: 2, text: "No abbreviations." },
+      ],
+    });
+    expect(shown.fieldsWithoutAgent).toEqual(["type", "state", "assigneeId", "priority", "sprintId", "labels", "points", "parentId", "startDate", "endDate"]);
+    expect(shown).not.toHaveProperty("note");
+    expect(shown).not.toHaveProperty("waitingForThePerson");
+  });
+
+  it("shows one field's, with what waits for my click and whether field agents are off", async () => {
+    const { remember } = memoryApi({
+      memories: async () => ({ agentsOn: false, fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]), fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("description", "Switch Description's agent off")] }),
+    });
+    expect(await remember({ action: "show", field: "title", text: "", entry: 0, reason: "" })).toEqual({
+      memories: [{ field: "title", label: "Title", on: true, task: expect.any(String), keepsInMind: [{ number: 1, text: "Titles are in Dutch." }] }],
+      waitingForThePerson: ['Keep in mind for Title: "No abbreviations."'],
+      note: expect.stringMatching(/^Field agents are switched off in Settings, under AI/),
+    });
+  });
+
+  it("says that a field has no agent yet, with the task proposed for it", async () => {
+    const { remember } = memoryApi();
+    expect(await remember({ action: "show", field: "priority" })).toEqual({
+      memories: [],
+      note: 'Priority has no agent yet. The task proposed for it: "Say how urgent the item is, from what the description says is at stake." To give it one, propose that task or the person\'s own with action set_task.',
+    });
+  });
+
+  it("proposes a change, in this conversation, and says that it waits", async () => {
+    const { remember, proposals } = memoryApi();
+    const result = await remember({ action: "add", field: "title", text: " Titles are in Dutch. ", reason: "You said so." }, "chat_7");
+    expect(proposals).toEqual([{ field: "title", request: { action: "add", text: "Titles are in Dutch.", reason: "You said so.", threadId: "chat_7" } }]);
+    expect(result).toEqual({ id: "mch_1", field: "title", label: "Title", change: 'Keep in mind for Title: "Titles are in Dutch."', waits: true, note: expect.stringMatching(/^Proposed, not saved: it waits for the person's click on Save/) });
+  });
+
+  it("says so when it was saved at once, because I switched asking off", async () => {
+    const { remember } = memoryApi({ proposeMemoryChange: async (field) => ({ id: "mch_2", field, label: "Title", words: "Switch Title's agent off", waits: false }) });
+    expect(await remember({ action: "switch_off", field: "title" })).toMatchObject({ waits: false, note: expect.stringMatching(/^Saved as yours: the person switched asking off/) });
+  });
+
+  it("takes a field by what the app calls it, and leaves out what the model filled in for nothing", async () => {
+    const { remember, proposals } = memoryApi();
+    await remember({ action: "remove", field: "Status", text: "", entry: 2, reason: "None" });
+    await remember({ action: "switch_off", field: "assignee", text: "  ", entry: 0, reason: "" });
+    await remember({ action: "set_task", field: "tags", text: "Say which tags fit.", entry: null });
+    await remember({ action: "forget", field: "Start date" });
+    expect(proposals).toEqual([
+      { field: "state", request: { action: "remove", entry: 2 } },
+      { field: "assigneeId", request: { action: "switch_off" } },
+      { field: "labels", request: { action: "set_task", text: "Say which tags fit." } },
+      { field: "startDate", request: { action: "forget" } },
+    ]);
+  });
+
+  it("asks for the field, and for a task that fits, in words", async () => {
+    const { remember, proposals } = memoryApi();
+    expect(await remember({ action: "add", text: "Titles are in Dutch." })).toEqual({ error: expect.stringMatching(/^Say which field's memory to change: field is one of title, description, /) });
+    expect(await remember({ action: "add", field: "", text: "Titles are in Dutch." })).toMatchObject({ error: expect.stringMatching(/Say which field/) });
+    expect(await remember({ action: "set_task", field: "title", text: "a".repeat(2_001) })).toEqual({ error: "A task is at most 2,000 characters; this is 2,001. Say it shorter." });
+    expect(proposals).toEqual([]);
+    // A field there isn't is refused by the check, which names the ones there are.
+    expect(rememberDef.inputSchema.safeParse({ action: "add", field: "colour", text: "x" }).success).toBe(false);
+    expect(rememberDef.inputSchema.safeParse({ action: "apply", field: "title" }).success).toBe(false);
+  });
+
+  it("passes the api's problem on, for the model to act on", async () => {
+    const { remember } = memoryApi({
+      proposeMemoryChange: async () => ({ error: "Title's agent keeps one thing in mind; there's no number 3. Call remember with action show to see them." }),
+      memories: async () => ({ error: "The planner's api didn't answer. Say so, and don't guess what it would have said." }),
+    });
+    expect(await remember({ action: "remove", field: "title", entry: 3 })).toEqual({ error: expect.stringMatching(/there's no number 3/) });
+    expect(await remember({ action: "show" })).toEqual({ error: expect.stringMatching(/didn't answer/) });
+  });
+});
+
+describe("what a field's agent may read (PLAN.md M30)", () => {
+  it("is what the chat reads of items and tags, and nothing that drafts, remembers or opens a view", () => {
+    const names = fieldAgentTools(fakeApi()).map((tool) => tool.name);
+    expect(names).toEqual(["search_work_items", "count_work_items", "get_work_item", "traverse", "list_tags"]);
+    // Each is one the chat has too, so it's sent with its own schema (toolParameters) and described as there.
+    for (const name of names) expect(TOOL_NAMES).toContain(name);
+    for (const name of names) expect(name).not.toMatch(/propose|edit|remember|show|draft|analyze/);
+  });
+
+  it("asks the api as the chat's tools do", async () => {
+    const api = fakeApi();
+    const [search] = fieldAgentTools(api);
+    await search.execute?.({ text: "coupon", limit: 5 } as never, undefined as never);
+    expect(api.queries).toEqual([{ text: "coupon", limit: 5 }]);
+    expect(api.proposed).toEqual([]);
   });
 });

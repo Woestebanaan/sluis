@@ -169,8 +169,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     return answer(c);
   });
 
-  // Yes to lines of the file that were changed outside the app and decide where a token is sent
-  // or what a change of mine writes. Each comes with what the page showed for it, and the store
+  // Yes to lines of the file that were changed outside the app and decide where a token is sent,
+  // what a change of mine writes, or what the agent may save without asking. Each comes with what the page showed for it, and the store
   // takes only a line that still says that; one that isn't held (any more) is left as it is.
   app.post("/api/settings/confirm", async (c) => {
     const body = await formBody(c, settingsConfirmSchema);

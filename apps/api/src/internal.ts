@@ -7,8 +7,15 @@
  * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
  * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
  * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
- * api decides from that turn's drafts (milestone 16). The security test in internal.test.ts
- * lists the route table to keep it that way. Nothing here imports the apply path or a writer.
+ * api decides from that turn's drafts (milestone 16). It reads the fields' memories, for a field's
+ * button and for `remember`, and proposes a change to one, which waits for my click on the public
+ * port as a draft waits for Apply: no route here saves, drops or removes one (M30). Only while I've
+ * switched "Ask before saving a memory" off in the app's own window is a proposal saved as it
+ * comes in, as the agent's. The security test in internal.test.ts lists the route table to keep
+ * it that way. For a press of a field's agent it hands over the item and what the field takes,
+ * and checks the value the model answered with by the check a draft gets; the suggestion becomes
+ * a draft only at my click on Use, on the public port. Nothing here imports the apply path or a
+ * writer.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -20,7 +27,13 @@ import {
   analyzeRequestSchema,
   countRequestSchema,
   draftEditSchema,
+  FIELD_AGENTS,
+  fieldCheckRequestSchema,
+  fieldNameSchema,
+  fieldPressSubjectSchema,
+  isSuggestedField,
   isTempId,
+  memoryProposalRequestSchema,
   queryOfAgent,
   QueryTextError,
   targetItemId,
@@ -29,6 +42,7 @@ import {
   type AgentQuery,
   type Query,
   type SettingsValues,
+  type SuggestedField,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -40,10 +54,16 @@ import {
   agentNames,
   agentQuery,
   agentTraverse,
+  checkFieldValue,
   draftEntries,
   editDraftWith,
+  listFieldAgents,
+  listMemoryChangesToSee,
   notifyEvent,
+  proposeMemoryChange,
   readAgentModel,
+  readFieldAgent,
+  readFieldPress,
   readTags,
   withoutAgentNoOps,
   safeErrorText,
@@ -119,6 +139,77 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
   app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
+
+  const memoryFieldOf = (c: Context) => {
+    const field = fieldNameSchema.safeParse(c.req.param("field"));
+    if (field.success) return { field: field.data };
+    return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404) };
+  };
+
+  /** The field of a press: one whose agent suggests a value. The two it writes have their own routes on the agent. */
+  const suggestedFieldOf = (c: Context) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named || isSuggestedField(named.field)) return named as { field: SuggestedField } | { response: Response };
+    return { response: c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409) };
+  };
+
+  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+  // and whether fields have their agents at all (the setting "Field agents"). Read only.
+  app.get("/internal/memories/:field", async (c) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named) return named.response;
+    return c.json({ ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] });
+  });
+
+  // Every field with its agent, and the agent's changes that want looking at, for `remember`
+  // to show. Read only.
+  app.get("/internal/memories", async (c) => c.json({ agentsOn: values()["ai.memories.enabled"], fields: await listFieldAgents(db), fromAgent: await listMemoryChangesToSee(db) }));
+
+  // A press of a field's agent at a field I choose or set (PLAN.md M30): the field's agent, the
+  // item as the details show it with what's drafted, what the field takes for it, and how many
+  // model calls the press may take (the setting). The item is one by its id, a draft item among
+  // them, or one the New item dialog still holds, sent as it stands there. Read only.
+  app.post("/internal/field-agents/:field/press", async (c) => {
+    const named = suggestedFieldOf(c);
+    if ("response" in named) return named.response;
+    const body = await jsonBody(c, fieldPressSubjectSchema, "item");
+    if ("response" in body) return body.response;
+    const press = await readFieldPress(db, named.field, body.value);
+    if (!press.ok) return c.json({ error: press.error }, press.status);
+    return c.json({ agent: { ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] }, ...press.value, calls: values()["ai.fieldAgents.calls"] });
+  });
+
+  // Whether the field takes the value its agent answered with: the field's own check, then the
+  // one a draft gets, so what I'm shown is something Use can draft. It drafts nothing itself.
+  app.post("/internal/field-agents/:field/check", async (c) => {
+    const named = suggestedFieldOf(c);
+    if ("response" in named) return named.response;
+    const body = await jsonBody(c, fieldCheckRequestSchema, "value");
+    if ("response" in body) return body.response;
+    const { value, ...subject } = body.value;
+    const checked = await checkFieldValue(db, named.field, subject, value);
+    if (!checked.ok) return c.json({ error: checked.error }, checked.status);
+    return c.json(checked.value);
+  });
+
+  // A change the chat agent proposes to a field's memory. It's kept as it's shown and waits for
+  // my click on the public port; what can't be kept comes back as the problem in words, for the
+  // model to fix, and nothing is kept of it. Saved here only while I've switched asking off.
+  app.post("/internal/memories/:field/proposals", async (c) => {
+    const named = memoryFieldOf(c);
+    if ("response" in named) return named.response;
+    const body = await jsonBody(c, memoryProposalRequestSchema, "change to a memory");
+    if ("response" in body) return body.response;
+    const proposed = await proposeMemoryChange(db, named.field, body.value, values()["ai.memories.askBeforeSaving"], clock.now());
+    if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
+    try {
+      await notifyEvent(db, { type: "memories.changed" });
+    } catch (error) {
+      log(`Couldn't announce the agent's change to a memory: ${safeErrorText(error)}`);
+    }
+    const { id, field, label, words, status } = proposed.change;
+    return c.json({ id, field, label, words, waits: status === "waiting" });
+  });
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and

@@ -184,3 +184,29 @@ without thinking (below): it queues behind chat like any request.
 min_p 0. The GPU writes about 51 tokens a second in every setting, so a scan's ten verdicts take
 about 7 s without thinking and 22 to 36 s with it (`duplicate-scan.md`). The judge no longer waits
 for `/slots` to be idle: a scan is something I'm waiting for, so it queues behind chat like any request.
+
+## An answer in a form, together with tools, 2026-12-12
+
+Seen on the cluster's server at the first press of a field's agent (M30, `apps/agent/src/field.ts`),
+which reads with tools and answers in a form (`chat({ tools, outputSchema })`):
+
+- **llama.cpp refuses a request that has both `tools` and `response_format`**: 400, "Cannot use
+  response_format or json_schema with tools." Its grammar holds the output either to a tool call
+  or to the schema, not to both. I didn't find the sentence in llama.cpp's own documentation (one
+  search, 2026-12-12); it's what the server answered, to the letter.
+- **TanStack AI's OpenAI adapter says it can do both in one request**
+  (`supportsCombinedToolsAndSchema()` is true in `@tanstack/openai-base`, which is right for
+  OpenAI's own servers), so `chat` sent them together. `llamaAdapter` (`apps/agent/src/model.ts`)
+  now answers false. The engine then runs the tool loop without the form, and asks for the answer
+  in a call of its own, without tools (`structuredOutput`; a middleware's `onConfig` sees it as
+  `ctx.phase === "structuredOutput"`, and each call of the loop as `"beforeModel"`). With no tools
+  at all there's no loop, and the answer is the one call.
+- **What the model wrote to end its reading isn't sent with that last call**: the conversation
+  goes up to the last tool result. So "say what you found in one sentence" in the prompt costs a
+  call's worth of tokens and reaches nobody; the prompt keeps it because a call without a tool
+  call is what ends the loop.
+- **The model doesn't see the form**: llama.cpp turns the schema into a grammar and shows the
+  model none of it. A key named `text` came back as "High — customers lose money" in a field
+  meant for the reason alone. The keys are named for what they hold (`answer`, `reason`,
+  `question`, `value`) and the prompt names each one.
+- The judge and the chat's title are unaffected: neither sends tools with a form.

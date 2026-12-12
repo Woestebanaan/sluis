@@ -13,6 +13,13 @@ describe("messageContent", () => {
     expect(messageContent("Which items are blocked?", null)).toBe("Which items are blocked?");
     expect(messageContent("Draft this one to Done", { page: "board" })).toEqual({ content: "Draft this one to Done", metadata: { screen: { page: "board" } } });
   });
+
+  it("carries the memory its conversation is about, alone or beside what was on screen", () => {
+    const memory = { field: "title" as const, memory: { on: true, task: "Write a title.", entries: ["Titles are in Dutch."] } };
+    expect(messageContent("drop the first one", null, memory)).toEqual({ content: "drop the first one", metadata: { memory } });
+    expect(messageContent("drop the first one", { page: "list" }, memory)).toEqual({ content: "drop the first one", metadata: { screen: { page: "list" }, memory } });
+    expect(messageContent("drop the first one", undefined, null)).toBe("drop the first one");
+  });
 });
 
 describe("withText", () => {

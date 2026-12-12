@@ -829,6 +829,12 @@ test.describe("the query line", () => {
     await line(page).pressSequentially("s");
     await expect(filters(page).getByRole("alert")).toHaveCount(0);
     await expect(filters(page).getByRole("button", { name: "How to write a query" })).toBeVisible();
+    // The mistake's popover closed because I typed on: the keyboard is still in the line, so the
+    // next letter lands there. (It went to the "?" button once the popover was gone.)
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.type("x");
+    await expect(line(page)).toBeFocused();
+    await expect(line(page)).toHaveValue(/x/);
 
     // Escape clears every filter: the line stays open and empty, for a new query.
     await line(page).press("Escape");

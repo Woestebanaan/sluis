@@ -1,8 +1,9 @@
 /**
  * AI on the settings page (PLAN.md milestone 24, "AI", and milestone 28): the chat model the
- * agent and the duplicate judge ask, the embeddings model duplicate detection compares meanings
- * with, and whether duplicate detection runs. Each is a setting, a row that saves by itself
- * (setting-row.tsx); a model's name and the efforts have controls of their own
+ * agent and the duplicate judge ask, whether the fields of a work item have their agents
+ * (PLAN.md M30; what each does is in Memories), the embeddings model duplicate detection
+ * compares meanings with, and whether duplicate detection runs. Each is a setting, a row that
+ * saves by itself (setting-row.tsx); a model's name and the efforts have controls of their own
  * (ai-controls.tsx). Both models are servers that speak OpenAI's API, any of them; the page
  * suggests llama.cpp's llama-server on your own machine, behind "Which server can I use?", and
  * asks for nothing only it has.
@@ -175,6 +176,12 @@ export function AiSettings() {
         <Setting id="ai.chat.key" />
         <Setting id="ai.chat.model" />
         <Setting id="ai.chat.effort" />
+      </SettingsPart>
+
+      <SettingsPart section="ai" part="agents" title="Field agents" detail="The agent at a field of a work item: it writes a title from the description, improves a description's wording, and suggests a value at a field you choose or set once you gave that field a memory. What each one does and keeps in mind is in Memories.">
+        <Setting id="ai.memories.enabled" />
+        <Setting id="ai.memories.askBeforeSaving" />
+        <Setting id="ai.fieldAgents.calls" />
       </SettingsPart>
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">

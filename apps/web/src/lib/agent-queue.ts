@@ -7,8 +7,11 @@
  * The app's own queue, not TanStack AI's: that one drops what's queued on Stop and on an error,
  * and can't change a queued message. The sidebar keeps it (components/agent-sidebar.tsx) and
  * shows it above the message box (components/agent-queue.tsx).
+ *
+ * messageContent is a message as the chat sends it: its words, and what it carries for the
+ * agent's notes (what's on screen, the memory or the field's question its conversation is about).
  */
-import type { ScreenContext } from "@planner/core";
+import type { FieldQuestion, MemoryTalk, ScreenContext } from "@planner/core";
 
 export interface QueuedMessage {
   id: string;
@@ -17,8 +20,15 @@ export interface QueuedMessage {
   screen?: ScreenContext;
 }
 
-/** A message as the chat sends it: the words, and what was on screen when it carries that. */
-export const messageContent = (text: string, screen?: ScreenContext | null) => (screen ? { content: text, metadata: { screen } } : text);
+/**
+ * A message as the chat sends it: the words, with what was on screen when it carries that; in a
+ * conversation about a field's memory, what that memory holds as it's sent; and in one a
+ * field's agent started with a question, that question.
+ */
+export function messageContent(text: string, screen?: ScreenContext | null, memory?: MemoryTalk | null, fieldQuestion?: FieldQuestion | null) {
+  if (!screen && !memory && !fieldQuestion) return text;
+  return { content: text, metadata: { ...(screen ? { screen } : {}), ...(memory ? { memory } : {}), ...(fieldQuestion ? { fieldQuestion } : {}) } };
+}
 
 export const without = (queue: readonly QueuedMessage[], id: string): QueuedMessage[] => queue.filter((message) => message.id !== id);
 

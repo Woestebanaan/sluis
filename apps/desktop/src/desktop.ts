@@ -254,7 +254,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       // I asked for this in the app's own window: the parts' lines go out of the file, back to their defaults.
       await store.change({ reset: settingsResetBy(parts) }).catch((error: unknown) => {
         log.warn(
-          `The reset couldn't take its settings out of settings.jsonc, so those lines stay in the file. The ones that decide where a token is sent or what a change of yours writes aren't used until you say so in Settings. ${safeErrorText(error)}`,
+          `The reset couldn't take its settings out of settings.jsonc, so those lines stay in the file. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)}`,
         );
       });
       // Once the secrets they sealed are gone: the new keys couldn't open them.

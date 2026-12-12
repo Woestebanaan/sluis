@@ -589,7 +589,7 @@ test.describe("settings.jsonc and the page", () => {
 
     // Listed, with what's in use and what the file says, and why sluis asks.
     await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
-    await expect(waiting(page)).toContainText("This setting decides where a token is sent or what a change of yours writes, so sluis asks before it uses what the file says now.");
+    await expect(waiting(page)).toContainText("This setting decides where a token is sent, what a change of yours writes, or what the agent may save without asking, so sluis asks before it uses what the file says now.");
     const address = waitingFor(page, "Jira's address");
     await expect(address).toContainText("In use nowhttps://example.atlassian.net");
     await expect(address).toContainText("The file sayshttps://other.atlassian.net");
@@ -619,7 +619,7 @@ test.describe("settings.jsonc and the page", () => {
     await openListening(page, "/settings?section=mapping");
     await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.embeddings.address": "http://localhost:8081/v1" });
     await expect(waiting(page).getByRole("list", { name: "Settings that wait for your yes" }).getByRole("listitem")).toHaveCount(3);
-    await expect(waiting(page)).toContainText("These settings decide where a token is sent or what a change of yours writes");
+    await expect(waiting(page)).toContainText("These settings decide where a token is sent, what a change of yours writes, or what the agent may save without asking");
     // The notice is above every section, and the row itself says it waits.
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
     await expect(row(page, "mapping.jira.rankField")).toContainText("settings.jsonc says customfield_1 here, which isn't used until you say so, above.");
@@ -880,7 +880,7 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Planning", "Notifications", "Background jobs", /^Secrets/, "Memories", "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
@@ -907,6 +907,7 @@ test.describe("the Settings page's sections", () => {
     // What isn't a setting shows on its own, in place of the list.
     for (const [link, region, address] of [
       ["Secrets", "Secrets", /\/settings\?section=secrets$/],
+      ["Memories", "Memories", /\/settings\?section=memories$/],
       ["About", "About sluis", /\/settings\?section=about$/],
     ] as const) {
       await sections(page).getByRole("link", { name: link }).click();
@@ -1012,7 +1013,7 @@ test.describe("the Settings page's sections", () => {
     // Another section's parts take their place when it's the one in view.
     await sections(page).getByRole("link", { name: "AI" }).click();
     await expect(parts("Connections")).toHaveCount(0);
-    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Duplicate detection"]);
+    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Field agents", "Duplicate detection"]);
     await parts("AI").getByRole("link", { name: "Duplicate detection" }).click();
     await expect(ai(page).getByRole("heading", { name: "Duplicate detection", exact: true })).toBeInViewport();
     await expect(page).toHaveURL(/\/settings\?section=ai$/);

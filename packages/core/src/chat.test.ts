@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatTitle, saveChatRequestSchema, screenContextSchema, screenNote, splitScreenNote, withScreenNote } from "./chat";
+import { chatTitle, saveChatRequestSchema, screenContextSchema, screenNote, splitQuestionNotes, withScreenNote } from "./chat";
 
 describe("screenNote", () => {
   it("names the page, its filters and the selected item on one line", () => {
@@ -12,8 +12,8 @@ describe("screenNote", () => {
 
   it("comes off the question again, whatever the title holds", () => {
     const text = withScreenNote("What blocks this?\n\nAnd why?", { page: "list", focus: { id: "jira:SHOP-1", title: "Checkout [v2]\n\nredesign" } });
-    expect(splitScreenNote(text)).toEqual({ note: '[On screen: the list; selected in the details: jira:SHOP-1 "Checkout [v2] redesign"]', question: "What blocks this?\n\nAnd why?" });
-    expect(splitScreenNote("[On screen: is what I typed")).toEqual({ question: "[On screen: is what I typed" });
+    expect(splitQuestionNotes(text)).toEqual({ note: '[On screen: the list; selected in the details: jira:SHOP-1 "Checkout [v2] redesign"]', question: "What blocks this?\n\nAnd why?" });
+    expect(splitQuestionNotes("[On screen: is what I typed")).toEqual({ question: "[On screen: is what I typed" });
   });
 
   it("refuses a page or field it doesn't know", () => {

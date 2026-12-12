@@ -11,17 +11,22 @@
  * The agent runs as in the app: its system prompt, tools and model options, with the
  * api's internal port in this process on an in-memory database. show_view runs here
  * instead of in a browser, and records the view with the items its filters find (`found`),
- * so a case can say which items a view should show however its filters are written. Nothing
+ * so a case can say which items a view should show however its filters are written. A case
+ * starts with the memories it gives and no other, and what `remember` proposed is kept as
+ * the api keeps it: waiting, since nobody clicks Save here. A case asked in a conversation a
+ * field's agent started with a question (`given.asked`) runs as the chat route runs one: with
+ * the app's note in front of my answer, that conversation's part of the prompt, and
+ * suggest_field, whose answers are kept (`suggestions`). Nothing
  * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
  * database.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, QueryTextError, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened } from "@planner/core";
-import { agentNames, countView, listDrafts, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, QueryTextError, fieldNameSchema, fieldSuggestionSchema, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, serverTools, showViewDef } from "@planner/tools";
+import { createInternalApi, rememberTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -88,8 +93,30 @@ const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY |
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
 
+/** What a field's agent asked at an item, as the page sends it with my answer: the item's name and title, and the field's memory as it is. */
+async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
+  const item = await api.item(asked.item);
+  if ("error" in item) throw new Error(`Case ${caseId}: its question is asked at an item that isn't in the sample data. ${item.error}`);
+  const agent = await readFieldAgent(db, asked.field);
+  return {
+    field: asked.field,
+    itemId: asked.item,
+    itemLabel: asked.item.replace(/^jira:/, "").replace(/^ado:/, "#"),
+    itemTitle: item.title,
+    question: asked.question,
+    // A field without a memory yet asks by the task New memory proposes for it.
+    task: agent.memory?.task ?? agent.proposedTask,
+    entries: agent.memory?.entries.map((entry) => entry.text) ?? [],
+  };
+}
+
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
+  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes"));
+  for (const [field, texts] of Object.entries(given?.memories ?? {})) {
+    const kept = await saveFieldMemory(db, fieldNameSchema.parse(field), { entries: texts.map((text) => ({ text })) }, "me", clock.now());
+    if ("problem" in kept) throw new Error(`Case ${id}: its given memory for ${field} can't be kept. ${kept.problem}`);
+  }
   // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
   ids = 0;
   if (given?.drafts.length) {
@@ -97,6 +124,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     if (!saved.ok) throw new Error(`Case ${id}: its given drafts don't fit the sample data. ${JSON.stringify(saved.problems)}`);
   }
   const turn = { batchId: `bat_eval_${id}`, threadId: `eval-${id}`, summary: question };
+  // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
+  // In one a field's agent started with a question, the note on that question, and the question is my answer.
+  const fieldQuestion = given?.asked ? await fieldQuestionOf(id, given.asked) : null;
+  const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, memoryTalkOf(await readFieldAgent(db, given.about))) : question;
+  const suggestions: unknown[] = [];
   const views: unknown[] = [];
   const tools: string[] = [];
   const calls: ToolCallMade[] = [];
@@ -121,17 +153,27 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   try {
     const stream = chat({
       adapter,
-      messages: [{ role: "user", content: question }],
+      messages: [{ role: "user", content: asked }],
       threadId: turn.threadId,
-      systemPrompts: [prompt],
-      tools: [...serverTools(api, turn), showView],
+      // As the chat route sends them: a field's question has its part of the prompt after the chat's own, and one tool more.
+      systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
+      // In the order the chat has them (agentTools).
+      tools: [...serverTools(api, turn), showView, rememberTool(api, turn), ...(fieldQuestion ? [suggestFieldTool(api)] : [])],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(effort),
       middleware: [
         answerOnLastStep(MAX_ITERATIONS),
         refusedInputInWords(),
         // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
-        { name: "eval-calls", onAfterToolCall: (_ctx, info) => void calls.push(callMade(info.toolName, info.toolCall.function.arguments, info.ok ? info.result : info.error)) },
+        {
+          name: "eval-calls",
+          onAfterToolCall: (_ctx, info) => {
+            calls.push(callMade(info.toolName, info.toolCall.function.arguments, info.ok ? info.result : info.error));
+            // What reached the field: a refused value is the model's to fix, and reaches nothing.
+            const handed = info.toolName === "suggest_field" && info.ok ? fieldSuggestionSchema.safeParse(info.result) : null;
+            if (handed?.success) suggestions.push(handed.data);
+          },
+        },
       ],
     });
     for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
@@ -144,7 +186,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     error = thrown instanceof Error ? thrown.message : String(thrown);
   }
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
-  return { tools, calls, views, drafts, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
+  return { tools, calls, views, drafts, memoryChanges, suggestions, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}.\n`);
@@ -167,5 +210,6 @@ console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Mat
 console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
 const made = results.flatMap((r) => r.outcome.calls ?? []);
 console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}.`);
+console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}. Values handed to a field: ${results.reduce((sum, r) => sum + (r.outcome.suggestions?.length ?? 0), 0)}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
 await close();

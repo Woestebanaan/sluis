@@ -92,9 +92,10 @@ when sluis next starts.
   editor when there's none. To choose: select the file in Finder, **File › Get Info**, **Open
   with**, **Change All…**.
 
-- **A line I changed in the file isn't used.** Settings that decide where a token is sent or
-  what a change of yours writes (a tool's address, the projects, which secret is a token, the
-  mapping, the models' addresses) count only as you said yes to them in the app. Changed
+- **A line I changed in the file isn't used.** Settings that decide where a token is sent,
+  what a change of yours writes, or what the agent may save without asking (a tool's address,
+  the projects, which secret is a token, the mapping, the models' addresses, whether the agent
+  asks before it saves a field's memory) count only as you said yes to them in the app. Changed
   anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
   it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
@@ -133,11 +134,12 @@ first, with the word typed, since nothing of it comes back.
 | Part | What goes |
 |---|---|
 | Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.jsonc` |
-| AI | The chat and embeddings models with the keys their settings name, and whether duplicate detection runs: their lines go out of `settings.jsonc`. With the chat model gone, AI is off |
+| AI | The chat and embeddings models with the keys their settings name, and whether field agents and duplicate detection run: their lines go out of `settings.jsonc`. With the chat model gone, AI is off |
 | Work items | Everything read from your tools; read again when sluis starts, while a tool is connected |
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
 | Chats | Your conversations with the agent |
+| Memories | What each field's agent does and keeps in mind, and the changes to them the agent proposed; the title's and the description's go back to how sluis came with them |
 | Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
 | New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
 

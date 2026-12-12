@@ -16,27 +16,41 @@
  *
  * A draft item, which isn't in the tool yet, edits the same way, in its own create draft, and
  * its tool, project and type are a choice too, until it's applied (lib/item-drafts.ts).
+ *
+ * Every field that can have an agent shows, with the pointer over it or the focus in it, the
+ * button that starts a conversation about its memory in the agent's sidebar (PLAN.md M30,
+ * field-agent.tsx): a + while it has none, the balloon once it has one. The description has it
+ * right of its agent's button. A field I choose or set has its agent's button left of the
+ * balloon once its memory is on, and what a press gives shows under the field
+ * (field-suggestion.tsx), for a draft item too. The title has its agent's button as well, left
+ * of its balloon: the title it writes from the description opens in the title's field, to change
+ * and keep or to drop, as the description's improved wording opens in its editor. While their
+ * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
+ * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
-import { END_DATE_LABELS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
+import { END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
-import { Bot, Loader2, Pencil, Undo2 } from "lucide-react";
+import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { DatePicker } from "@/components/date-picker";
-import { DRAFT_OUTLINE } from "@/components/draft-mark";
+import { DRAFT_OUTLINE, shownId } from "@/components/draft-mark";
+import { AgentIcon, MemoryButton, ON_FIELD } from "@/components/field-agent";
+import { FieldPressAnswer, FieldPressButton, useFieldPress } from "@/components/field-suggestion";
 import { Markdown } from "@/components/markdown";
 import { ItemTypeIcon, StateBadge } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
-import { improveDescription } from "@/lib/agent-writing";
+import { improveDescription, suggestTitle } from "@/lib/agent-writing";
 import { hasFiles, imagesOf, imagesRefusal, useDescriptionImages } from "@/lib/description-images";
 import { TagEditor } from "@/components/tag-editor";
 import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/lib/editing";
 import type { ItemDraftRow, ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
-import { useAiOn, useMeta } from "@/lib/queries";
+import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
+import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useFilterByTag } from "@/lib/tags";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
@@ -130,15 +144,25 @@ function Field({
   children: ReactNode;
 }) {
   const drafted = field && fields?.byField.has(field) ? { field, fields } : null;
+  // Its agent's button, once the field has a memory that's on (field-suggestion.tsx).
+  const press = useFieldPress(field, fields);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-0.5", className)} data-field={field} data-drafted={drafted ? "" : undefined}>
+    <div className={cn("group/field flex min-w-0 flex-col gap-0.5", className)} data-field={field} data-drafted={drafted ? "" : undefined}>
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {drafted && <KeepButton fields={drafted.fields} field={drafted.field} label={label} {...(keepAlso ? { also: keepAlso } : {})} />}
+        {/* Its agent's button, and right of it the + or the balloon: with the pointer over the field or the focus in it. As high as the label, so no row moves. */}
+        {(press || field) && (
+          <span className="-my-0.5 flex items-center">
+            {press && <FieldPressButton press={press} className={ON_FIELD} />}
+            {field && <MemoryButton field={field} className={cn("text-foreground", ON_FIELD)} />}
+          </span>
+        )}
       </dt>
       <dd className={cn("min-w-0 rounded-sm text-sm break-words", drafted && DRAFT_OUTLINE)} title={drafted ? draftedTitle(drafted.fields, drafted.field) : undefined}>
         {children}
       </dd>
+      {press && <FieldPressAnswer press={press} />}
     </div>
   );
 }
@@ -200,6 +224,12 @@ function ChoiceField({
  * puts it back. Escape is marked handled, so it doesn't collapse the details as well
  * (CollapseOnEscape). `check` says what's wrong with a value, and keeps the input open.
  */
+/** A text a field opens with, and what's said under it meanwhile. A new one opens the field again. */
+interface TextOffer {
+  text: string;
+  note: string;
+}
+
 function TextField({
   label,
   value,
@@ -207,6 +237,7 @@ function TextField({
   placeholder = "None",
   check,
   onSave,
+  offer,
   className,
   inputClassName,
   children,
@@ -217,6 +248,8 @@ function TextField({
   placeholder?: string;
   check?: (text: string) => string | null;
   onSave: (text: string) => Promise<boolean>;
+  /** A text the field opens with, such as its agent's: changed, kept or dropped as one I typed. */
+  offer?: TextOffer | null;
   className?: string;
   inputClassName?: string;
   /** What shows while it isn't edited. Default: the value. */
@@ -226,14 +259,25 @@ function TextField({
   const [text, setText] = useState(value);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // What's said under the field while it holds an offered text.
+  const [note, setNote] = useState<string | null>(null);
   const finished = useRef(false);
 
   const begin = () => {
     finished.current = false;
     setText(value);
     setProblem(null);
+    setNote(null);
     setEditing(true);
   };
+  useEffect(() => {
+    if (!offer) return;
+    finished.current = false;
+    setText(offer.text);
+    setProblem(null);
+    setNote(offer.note);
+    setEditing(true);
+  }, [offer]);
   const finish = (keep: boolean) => {
     if (finished.current) return;
     if (!keep || text.trim() === value.trim()) {
@@ -282,10 +326,12 @@ function TextField({
             inputClassName,
           )}
         />
-        {problem && (
+        {problem ? (
           <span role="alert" className="text-xs text-destructive">
             {problem}
           </span>
+        ) : (
+          note && <span className="text-xs font-normal text-muted-foreground">{note}</span>
         )}
       </span>
     );
@@ -345,22 +391,121 @@ const pointsProblem = (text: string) => {
   return Number.isFinite(points) && points >= 0 ? null : "Points have to be a number, 0 or more.";
 };
 
+
+const AGENTS_TITLE = "The agent's title: Enter keeps it, Esc keeps yours.";
+
+/**
+ * The question of a field I write, asked in the agent's sidebar (PLAN.md M30, May ask first): a
+ * new conversation opens there with it, and a note here says where it went.
+ */
+function useWrittenQuestion(field: "title" | "description", fields: ItemDrafts): (question: string) => void {
+  const memory = useFieldAgent(field)?.memory;
+  const { askFieldQuestion } = useAskAgent();
+  const { label } = FIELD_AGENTS[field];
+  return (question) => {
+    if (!memory) return;
+    askFieldQuestion({
+      field,
+      itemId: fields.item.id,
+      itemLabel: shownId(fields.item),
+      itemTitle: (fields.drafted.title ?? "").slice(0, 300),
+      question: question.slice(0, 600),
+      task: memory.task,
+      entries: memory.entries.map((entry) => entry.text),
+    });
+    toast.add({ type: "info", title: `${label}'s agent has a question`, description: "It's in the agent's sidebar. Answer it there, and what it writes opens here.", timeout: 8_000, priority: "low" });
+  };
+}
+
 /** The title in the header, in place, with Keep at its end while a draft changes it. */
 export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
   const drafted = fields.byField.has("title");
+  // The title's agent: AI is on, and so is its memory (PLAN.md M30).
+  const ai = useFieldAgentOn("title");
+  const [writing, setWriting] = useState(false);
+  const [offer, setOffer] = useState<TextOffer | null>(null);
+  const asked = useRef<AbortController | null>(null);
+  const itemId = fields.item.id;
+
+  // Another item, or the details closed: its title isn't wanted any more.
+  useEffect(
+    () => () => {
+      asked.current?.abort();
+      asked.current = null;
+      setWriting(false);
+      setOffer(null);
+    },
+    [itemId],
+  );
+
+  // While its memory says it may ask first, it asks in the sidebar, and what the chat agent writes
+  // from my answer opens here as its own title does.
+  const askInSidebar = useWrittenQuestion("title", fields);
+  useHandedSuggestion(itemId, "title", (handed) => {
+    if (handed.kind === "text") setOffer({ text: handed.text, note: AGENTS_TITLE });
+  });
+
+  /** The agent's title for the description, in the title's field: nothing is drafted until I keep it there. */
+  const write = async () => {
+    const description = fields.drafted.description?.trim() ?? "";
+    if (!description) {
+      toast.add({ type: "info", title: "Write the description first", description: "The agent makes the title from it.", timeout: 8_000, priority: "low" });
+      return;
+    }
+    asked.current?.abort();
+    const controller = new AbortController();
+    asked.current = controller;
+    setWriting(true);
+    try {
+      const written = await suggestTitle(description, controller.signal);
+      if (controller.signal.aborted) return;
+      if ("question" in written) askInSidebar(written.question);
+      else setOffer({ text: written.text, note: AGENTS_TITLE });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      toast.add({ type: "error", title: "The agent couldn't write a title", description: errorMessage(error, "Try again in a minute."), timeout: 10_000, priority: "high" });
+    } finally {
+      if (asked.current === controller) {
+        asked.current = null;
+        setWriting(false);
+      }
+    }
+  };
+
   return (
-    <div data-field="title" data-drafted={drafted ? "" : undefined} className="flex items-start gap-1">
+    <div data-field="title" data-drafted={drafted ? "" : undefined} className="group/field flex items-start gap-1">
       <H id={id} className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", className, drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
         <TextField
           label="Title"
           value={fields.drafted.title}
           check={(text) => (text ? null : "An item needs a title.")}
           onSave={(title) => fields.set({ title })}
+          offer={offer}
           className={className}
           inputClassName={cn("h-auto py-0.5 text-base leading-snug font-semibold", className)}
         />
       </H>
       {drafted && <KeepButton fields={fields} field="title" label="Title" className="my-0.5 ml-1" />}
+      {/* Its agent's button, and right of it the + or the balloon, as a field in Fields has them. */}
+      <span className="my-0.5 flex shrink-0 items-center">
+        {ai && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            // Shown while it writes, wherever the pointer is.
+            className={cn("size-5 text-foreground", !writing && ON_FIELD)}
+            aria-label="Write the title from the description"
+            title={writing ? "The agent is writing a title…" : "Let the agent write the title from the description: you see it before anything is drafted"}
+            aria-busy={writing || undefined}
+            disabled={writing || fields.busy}
+            onClick={() => void write()}
+          >
+            {writing ? <Loader2 className="animate-spin" /> : <AgentIcon />}
+          </Button>
+        )}
+        <MemoryButton field="title" className={ON_FIELD} />
+      </span>
     </div>
   );
 }
@@ -442,7 +587,8 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           <Field label="Project">
             <ChoiceField label="Project" value={item.source.project} options={withCurrent(projects, item.source.project).map((key) => ({ value: key, label: key }))} onChoose={(project) => setTarget({ project })} />
           </Field>
-          <Field label="Type">
+          {/* A draft item's type has its agent too: Use moves the draft to that type, as choosing it does. */}
+          <Field label="Type" field="type" fields={fields}>
             <ChoiceField label="Type" value={item.source.type} options={withCurrent(types, item.source.type).map((name) => ({ value: name, label: name }))} onChoose={(type) => setTarget({ type })} shown={typeShown} />
           </Field>
         </>
@@ -566,7 +712,8 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
   // Files the text area opened for, put in once it's there.
   const waitingFiles = useRef<readonly File[]>([]);
   const finished = useRef(false);
-  const ai = useAiOn();
+  // The description's agent: AI is on, and so is its memory (PLAN.md M30).
+  const ai = useFieldAgentOn("description");
   const drafted = fields.byField.has("description");
   const system = fields.item.source.system;
   const itemId = fields.item.id;
@@ -620,18 +767,30 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
     return () => document.removeEventListener("paste", onPaste);
   }, []);
 
+  /** The agent's wording, open in the editor: nothing is drafted until I save it there. */
+  const openImproved = (better: string) => {
+    finished.current = false;
+    setText(better);
+    setImproved(true);
+    setEditing(true);
+  };
+  // As the title's: a question goes to the sidebar, and what the chat agent writes from my answer opens here.
+  const askInSidebar = useWrittenQuestion("description", fields);
+  // Not while I'm writing in it: what was handed over waits until I'm done, and opens then.
+  useHandedSuggestion(editing ? undefined : fields.item.id, "description", (handed) => {
+    if (handed.kind === "text") openImproved(handed.text);
+  });
+
   const improve = async () => {
     improvement.current?.abort();
     const controller = new AbortController();
     improvement.current = controller;
     setImproving(true);
     try {
-      const better = await improveDescription(shown, controller.signal);
+      const written = await improveDescription(shown, controller.signal);
       if (controller.signal.aborted) return;
-      finished.current = false;
-      setText(better);
-      setImproved(true);
-      setEditing(true);
+      if ("question" in written) askInSidebar(written.question);
+      else openImproved(written.text);
     } catch (error) {
       if (controller.signal.aborted) return;
       toast.add({
@@ -761,24 +920,32 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
                 disabled={improving || fields.busy}
                 onClick={() => void improve()}
               >
-                {improving ? <Loader2 className="animate-spin" /> : <Bot />}
+                {improving ? <Loader2 className="animate-spin" /> : <AgentIcon />}
               </Button>
             )}
+            {/* Right of its agent's button, and there while that agent is switched off too. */}
+            <MemoryButton field="description" className="size-6" />
             <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit the description" title="Edit the description" disabled={improving} onClick={begin}>
               <Pencil />
             </Button>
           </div>
         </>
       ) : (
-        <button
-          type="button"
-          className={cn(
-            "-mx-1 w-[calc(100%+0.5rem)] rounded-sm px-1 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          )}
-          onClick={begin}
-        >
-          No description. Click to add one.
-        </button>
+        <>
+          <button
+            type="button"
+            className={cn(
+              "-mx-1 w-[calc(100%+0.5rem)] rounded-sm px-1 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            )}
+            onClick={begin}
+          >
+            No description. Click to add one.
+          </button>
+          {/* With nothing to improve there's no agent's button, and the balloon stands alone. */}
+          <div className="absolute top-0 right-0 flex rounded-sm bg-background opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+            <MemoryButton field="description" className="size-6" />
+          </div>
+        </>
       )}
     </div>
   );
