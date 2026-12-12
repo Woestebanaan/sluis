@@ -1908,18 +1908,18 @@ Still open:
       with Use, the buttons in the New item dialog and at a draft item, a question asked in
       the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
       tests with my look, and a memory for the chat, for me and for the duplicate judge.
-- [ ] M31: terminals (below), asked, planned and refined 2026-12-12 on the branch `terminals`;
-      nothing built but a prototype of the page. From a work item I start a short-lived
-      container on a remote I named (Docker, Podman or Kubernetes, all three treated alike),
-      with a terminal on it in sluis's window, where Claude Code, Qwen Code or anything else
-      does the work; a Terminals page between Planning and Activity lists them. A container
-      gets the task as a file, copies of the files I picked, the tokens its profile names and
-      a limited network; nothing of mine is mounted, and its files come back as downloads.
-      The agent may propose a terminal and starts none, and a harness can draft through
-      sluis's MCP server. Waiting for my yes: a hard rule 9 and a sentence each in rules 1, 7
-      and 8, worded again after my answers. Not ContainerSSH: it ends a container with its
-      connection. First box: whether it holds up on two remotes of mine, which this Mac
-      doesn't have yet.
+- [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
+      `terminals`; nothing built but a prototype of the page. From a work item I start a
+      short-lived container on a remote I named (Docker, Podman or Kubernetes, all three
+      treated alike), with a terminal on it in sluis's window, where Claude Code, Qwen Code or
+      anything else does the work; a Terminals page between Planning and Activity lists them.
+      A container gets the task as a file, copies of the files I picked, the secrets I
+      switched on for it at its start, and a limited network; nothing of mine is mounted, and
+      its files come back as downloads. The agent may propose a terminal and starts none, and
+      a harness can draft through sluis's MCP server. Waiting for my yes: a hard rule 9 and a
+      sentence each in rules 1, 7 and 8. Open: how it runs on Kubernetes (the cluster's API,
+      an operator, or ContainerSSH). First box: whether it holds up on Podman on my Mac,
+      which I'll install, and then on Kubernetes from my Windows PC.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4505,7 +4505,7 @@ around. There the agent handed a task to a program with my rights. Here I start 
 runs in a container somewhere else, and the harness is something I run in it.
 
 What it's for: from a work item, or from nothing, I start a container on a remote I named. It
-gets the task as a file, copies of the files I picked, and the tokens its profile names, and
+gets the task as a file, copies of the files I picked, and the secrets I shared with it, and
 sluis's window has a terminal on it. In it Claude Code, Qwen Code or anything else does the
 work. Several run at once; the Terminals page lists them, shows the one I pick, says which of
 them wants me, and gives me the files when it's done.
@@ -4514,29 +4514,33 @@ them wants me, and gives me the files when it's done.
 should also be able to use a forwarded sluis mcp server to draft new work items"; no to rule
 1's sentence, since "a terminal (or a container) should have access to specific configured
 tokens (otherwise it would not be able to run for example Claude-code)"; and for rule 8, "the
-agent should be able to propose to start an terminal. But the user needs to approve". Worded
-again for that, and for the copies. **Nothing is built until I said yes to this wording:**
+agent should be able to propose to start an terminal. But the user needs to approve". And on
+2026-12-13, to a wording that kept the tokens of sluis's own connections out of a container:
+"No not really. sharing secrets (like tokens) should be deliberate action by the user. But it
+could be any secret that's loaded in sluis". Worded again for that. **Nothing is built until I
+said yes to this wording:**
 
 - Hard rule 9: "**A terminal is a shell in a short-lived container on a remote I named on
   the settings page, and only I start one, in the app's own window.** An agent may propose
-  one; nothing starts before my click, with the task, the profile, the files and the tokens
+  one; nothing starts before my click, with the task, the profile, the files and the secrets
   shown. Never a shell on the machine itself: this machine's own Docker or Podman is a remote
   like any other. Nothing of mine is mounted into a container, and sluis edits no file in one:
   files go in as copies when it starts and come out as downloads when I ask. A container gets
-  the task, the copies, and the secrets I saved for containers that its profile names; never
-  the data folder or a copy of it, its keys, the run's key, or a token saved for a
-  connection. The code that talks to a remote lives in one place, `packages/remotes`, reached
-  only from the public port; the agent, its tools, the worker's jobs and the agent's port
-  never reach it."
-- Hard rule 1 gets a sentence, in place of the one I refused: "A program in a terminal is not
-  sluis. With a token I saved for containers it does what that token allows, which is mine to
-  scope and to answer for. The tokens sluis's own connections read and change with never go
-  to a container."
+  the task, the copies, and the secrets I shared with it: any secret sluis holds, each by my
+  own act in the app's own window, and none without it. Never the data folder or a copy of
+  it, its keys, or the run's key. The code that talks to a remote lives in one place,
+  `packages/remotes`, reached only from the public port; the agent, its tools, the worker's
+  jobs and the agent's port never reach it."
+- Hard rule 1 gets a sentence, in place of the two I refused: "A program in a terminal is not
+  sluis. A secret I shared with its container is in that program's hands, and it does what the
+  secret allows without asking me: with a token that changes Jira or Azure DevOps, it changes
+  them. Sharing one is my own act in the app's own window, and sluis shares none by itself."
+  That's a real exception to "only through an explicit action", made by me each time, and the
+  rule should say so in as many words.
 - Hard rule 8, where it reads "It runs no command": "It runs no command. It may propose a
   terminal (rule 9); it starts none, types in none and reads none."
-- Hard rule 7 gets a clause: a secret saved for containers is sent to the remote that runs a
-  container whose profile names it, and nowhere else: not to the browser, not to the log, not
-  into the task's file.
+- Hard rule 7 gets a clause: a secret I shared with a container is sent to the remote that
+  runs it, and nowhere else: not to the browser, not to the log, not into the task's file.
 - Hard rule 3 doesn't change: what calls the MCP endpoint drafts and no more, a harness in a
   terminal included.
 - Hard rule 5 as it reads: a remote, an image and a harness are not dependencies. sluis
@@ -4552,7 +4556,7 @@ What holds them:
   New rules in `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools`, `apps/worker` and
   `apps/api/src/internal.ts` away from both.
 - **A start is my click, with all of it shown**: the task's text, the remote, the image, the
-  command, the files with their count and size, the tokens by name and the network. The
+  command, the files with their count and size, the secrets by name and the network. The
   command and the setup are lines of the settings, never written by a model and never put
   together from an item's text. The task goes in as a file; it's never typed into the shell
   or put on a command line.
@@ -4561,11 +4565,17 @@ What holds them:
   to a memory (M30). The panel shows it whole with Start and Don't start; Start opens New
   terminal filled in, where my click is the public port's. The MCP endpoint doesn't have the
   tool, so a harness in a terminal can't ask for another.
-- **A secret has a use, and two are new** (M28's secrets have reading and changing): one that
-  opens a remote and never leaves sluis, and one that goes into a container. A setting takes
-  only a secret saved for its use, as today (`openSecrets`), so a profile can't name a
-  connection's token or a remote's, by mistake or by a line written elsewhere. Both are sealed
-  with a key of their own in the data folder, handed to the terminals' routes alone.
+- **A secret goes in by my own tick, and no other way.** New terminal lists the names a
+  profile's program looks for (`CLAUDE_CODE_OAUTH_TOKEN`), each with a switch that's off, and
+  Share another for any other secret of Settings › Secrets under a name I give it. sluis
+  remembers which secret I picked for a name, and never switches one on for me. A secret
+  saved for changing says in one line what a program can then do with it. An agent's proposal
+  names no secret, and neither does a line of the settings: there's nothing to write
+  elsewhere that shares one. (Proposed 2026-12-13, for my yes: a tick at each start, and not
+  once per secret on the settings page.)
+- **What opens a remote is a secret with a use of its own**, beside reading and changing
+  (M28): a cluster's token, an SSH key. It's opened by the terminals' routes alone and can't
+  be shared with a container.
 - **Remotes, profiles and folders are `restricted` settings** (M28): a line written outside
   the app's window waits for my yes on the page.
 - **Files only as copies.** In: sluis reads the folder I picked, which must be one of
@@ -4588,11 +4598,35 @@ Behind one seam in `packages/remotes`: is it there, start, attach (bytes both wa
 size), what it wrote before, copy in, copy out, list, stop, remove. Two clients cover the
 three kinds, one for Docker's API and one for Kubernetes'.
 
-**ContainerSSH**, which I thought of first, isn't under it (`docs/notes/terminals.md`): it
-ends a container with its connection, where a terminal should go on when sluis quits (my yes,
-2026-12-12) and keep its files until I fetched them; it has no Podman; and a webhook has to
-answer for every sign-in. What's taken from it is its list of backends and one way to reach
-all of them.
+**To try it on** (my answer, 2026-12-13): Podman on my Mac, which I'll install, and
+Kubernetes from my Windows PC, where Docker can't be installed for want of admin rights.
+Podman is built first.
+
+**On Kubernetes: open, and under discussion** (2026-12-13: "I was thinking that there should
+be a specific sluis-runners (similar to arc-runners) operator that will create the
+containers. But I was hoping to use ContainerSSH. But lets discuss this"). Three ways, with
+what each asks for in `docs/notes/terminals.md`, "On a cluster":
+
+- **a. The cluster's API, into a namespace made ready once** (`sluis-runners`). sluis makes
+  one Job per terminal there, with its NetworkPolicy; the namespace's own rules bound what a
+  pod may be, and the cluster ends and removes it by itself. Nothing runs in the cluster for
+  it. Proposed.
+- **b. An operator**, as ARC is for GitHub's runners: sluis asks for a terminal and a
+  controller in the cluster makes the pod. It keeps what a pod is in the cluster's hands. It
+  is a program of its own to build, publish and keep up, and its resource kind is
+  cluster-wide, so installing it takes rights over the whole cluster. ARC's own trick, a
+  listener that calls out so nothing calls in, doesn't carry over: sluis still has to reach
+  the pod for its terminal.
+- **c. ContainerSSH in the cluster**: sluis is an SSH client with a key and no rights in the
+  cluster, and gets files (SFTP) and a way back for the MCP server (reverse forwarding) from
+  SSH itself. But its containers "are started for a connection or session and are removed at
+  the end", with anything else "a future feature": a terminal ends when sluis quits or the
+  laptop sleeps, and its files with it, which is the opposite of my yes of 2026-12-12. It
+  also wants a service that answers its two webhooks, a port of its own open to my PC, and
+  its agent in every image.
+
+What decides it: whether a terminal must outlive its connection, whose cluster it is and what
+I may install there, and what my PC can reach of it.
 
 **A terminal** is one container, made for one task and removed after it:
 
@@ -4615,8 +4649,8 @@ the profile, the remote, what was copied in, when it started and ended.
 | What | Where in it | From |
 |---|---|---|
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
-| Copies of my files | `/workspace` | The folder I picked in New terminal, one of `terminals.folders`, without what its `.gitignore` leaves out. None is a choice: a harness can also fetch a repository itself, with a token |
-| Tokens | Its environment | What the profile names: `ANTHROPIC_API_KEY` to `${secret:anthropic}`. Whoever runs the remote can read them there |
+| Copies of my files | `/workspace` | The folder I picked in New terminal, one of `terminals.folders`, without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
+| Secrets | Its environment | The ones I switched on in New terminal, each under its name. Whoever runs the remote can read them there |
 | A network | | What the profile says, in the remote's own terms (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the tokens by name, the network, the image |
 
@@ -4624,9 +4658,9 @@ the profile, the remote, what was copied in, when it started and ended.
 
 - **Docker and Podman**: the name of a network on the remote. `none` is no network at all; any
   other is one I made there, such as one whose only way out is a proxy.
-- **Kubernetes**: sluis makes a NetworkPolicy with the pod and removes it with it, from what
-  the profile lists: nothing in, and out only DNS and the addresses and ports named. The
-  cluster has to enforce policies; k3s does, with its own controller.
+- **Kubernetes** (under a, above): sluis makes a NetworkPolicy with the pod and removes it
+  with it, from what the profile lists: nothing in, and out only DNS and the addresses and
+  ports named. The cluster has to enforce policies; k3s does, with its own controller.
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. A list of names takes a proxy the container must go
   through, which is a later box.
@@ -4657,8 +4691,8 @@ box.
 - **Files**: beside the terminal, what's in its folder, with what's new or changed since the
   copies went in marked, a download for each, and Download all.
 - **New terminal**: the task with Show, what starts (a profile: its command and image under
-  it), where (a remote), the files to copy with their count and size, and one line with the
-  tokens and the network it gets. Cancel and Start.
+  it), where (a remote), the files to copy with their count and size, the secrets to share,
+  each a switch that's off, and the network it gets. Cancel and Start.
 - **From an item**: Open a terminal in the details' actions, which opens that dialog with the
   item as its task. New terminal and Go to Terminals in the command menu. And the agent's
   proposal in its panel.
@@ -4669,7 +4703,7 @@ box.
 | Setting | What | |
 |---|---|---|
 | `terminals.remotes` | Where containers run: a name to a kind, an address and, for Kubernetes, a namespace; the secret that opens it by name | `restricted`. None to start with |
-| `terminals.profiles` | What can start: a name to an image, a setup, a command, the tokens it gets, its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
+| `terminals.profiles` | What can start: a name to an image, a setup, a command, the names its program looks for a secret under (never a secret itself), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
 | `terminals.folders` | The folders whose files may be copied into a container | `restricted`. None to start with |
 | `terminals.removeAfter` | How long an ended terminal's container stays, for its files | Proposed: a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
@@ -4679,9 +4713,9 @@ answers a ping in 20; a terminal back on screen within two seconds of opening it
 once without the page slowing; the task's file at most 60,000 characters and the copies at
 most 200 MB, each refused or cut with a line that says so.
 
-- [ ] **Does it hold?** First, before the rules are reworded, on two remotes of mine: Podman
-  or Docker, and a cluster. This Mac has neither a runtime nor a cluster's address, so which
-  ones comes first. To see, on each: a container with a TTY made through the API and attached
+- [ ] **Does it hold?** First, before the rules are reworded: on Podman on my Mac, once I
+  installed it, and then on Kubernetes from my Windows PC, once it's decided how (above). To
+  see, on each: a container with a TTY made through the API and attached
   from Node, shown by xterm.js in the app's own window; Claude Code, Qwen Code and `vim`
   usable in it; resize and paste; the page opened again after sluis restarted shows what was
   written and goes on (or the backend keeps the screen itself, `@xterm/headless`); files in
@@ -4697,8 +4731,8 @@ most 200 MB, each refused or cut with a line that says so.
 - [ ] **`packages/remotes`**: the seam and its two clients, every answer checked with zod,
   tested on recorded answers as the connectors are, and a pretend remote for the browser
   tests and `pnpm dev`, as `fake-tool.ts` is.
-- [ ] **The two uses for a secret**, their key in the data folder, and Settings › Secrets
-  showing them.
+- [ ] **Sharing a secret**: the switches in New terminal, what sluis remembers of them, the
+  line for a secret that changes, and the use for what opens a remote, in Settings › Secrets.
 - [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to
   Markdown, capped, with its tests.
 - [ ] **The copies**: a folder read into an archive without what its `.gitignore` leaves out,
@@ -4746,23 +4780,28 @@ After those, each for my yes when it's its turn:
   a container written back into a folder of mine by sluis.
 - **Anything the agent starts, types or reads in a terminal.** What a run produced reaches
   the agent only as drafts the harness made through the MCP server, or as what I tell it.
-- **ContainerSSH**, and a remote that's a plain SSH server.
+- **A remote that's a plain SSH server.** ContainerSSH is open, above.
 - Panes side by side, a recording of a session, a container's web page in the window, and an
   editor on its files.
 
+**The words** (2026-12-13). Where containers run gets no name of its own in the app ("maybe
+just terminals"): New terminal's row is Where, and Settings › Terminals lists where terminals
+run. "Remote" stays this plan's and the code's word. A **profile** is one line of that
+section: a kind of terminal I saved under a name, with the image it starts from, the lines
+that set it up, the command that runs, the network it gets and the names its program looks
+for a secret under. Claude Code, Qwen Code and Shell in the prototype's Start are three. In
+the app it has no name either: the row is Start.
+
 **Mine to decide before the first box:**
 
-1. The four rules' wording above, and with it: the tokens of sluis's own connections never
-   go to a container, while a token I save for containers may be anything, a Jira or Azure
-   DevOps one included.
-2. Which two remotes I set up to try it on, and which kind is built first.
-3. The network on Kubernetes: sluis makes the NetworkPolicy from the profile (proposed), or
-   I write the policies in the cluster and a profile only labels its pods.
-4. The copies: a whole folder without what `.gitignore` leaves out (proposed), with or
-   without its `.git`.
-5. How long an ended terminal stays (proposed: a day), and whether a profile must set a
-   longest run.
-6. The word: "remote" here, "device" in what I asked.
+1. The rules' wording above, and that sharing a secret is a tick at each start.
+2. Kubernetes: which of a, b and c, and for that: must a terminal outlive its connection,
+   whose cluster is it, and what can my PC reach of it.
+3. How long an ended terminal stays (proposed: a day), and whether a kind of terminal has a
+   longest run (proposed: it may, and needn't).
+
+Decided: Podman on my Mac first and Kubernetes from my Windows PC; the copies with their
+`.git`; terminals go on when sluis quits.
 
 ## 20. Questions to ask me along the way
 

@@ -122,14 +122,15 @@ My answers to the first plan changed its shape (`PLAN.md` M31 has them in my wor
 
 - **Every place containers run is a remote**, also this machine's own Docker or Podman, and
   there are three kinds: Docker, Podman, Kubernetes. So A above stays, on more than a local
-  socket, and the table's "this machine" no longer limits it. ContainerSSH itself is out: a
-  terminal should go on when sluis quits and keep its files until I fetched them, and it ends
-  a container with its connection.
+  socket, and the table's "this machine" no longer limits it. ContainerSSH ends a container
+  with its connection, where a terminal should go on when sluis quits and keep its files
+  until I fetched them; whether it's used on a cluster all the same is open ("On a cluster").
 - **Files go in as copies and come out as downloads.** Nothing of mine is mounted, and sluis
   edits no file in a container. That also makes the three kinds alike: a mount is a path of
   the machine the runtime is on, and a copy isn't.
-- **A container gets the tokens its profile names**, or Claude Code can't run in one. Not the
-  tokens sluis's own connections use.
+- **A container gets the secrets I share with it**, or Claude Code can't run in one: any
+  secret sluis holds, and each by my own act (2026-12-13; a first wording that kept the
+  connections' tokens out was refused).
 - **The agent may propose a terminal**, which waits for my click.
 - **sluis's MCP server can be forwarded into a terminal**, so a harness drafts.
 
@@ -177,6 +178,93 @@ Sources: <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources
 <https://docs.podman.io/en/latest/markdown/podman-remote.1.html>,
 <https://code.claude.com/docs/en/authentication.md>, <https://code.claude.com/docs/en/mcp.md>,
 <https://code.claude.com/docs/en/devcontainer.md>.
+
+## On a cluster (2026-12-13, under discussion)
+
+My answer to "who makes the NetworkPolicy": "I was thinking that there should be a specific
+sluis-runners (similar to arc-runners) operator that will create the containers. But I was
+hoping to use ContainerSSH. But lets discuss this." What was read for it:
+
+**ARC**, GitHub's Actions Runner Controller, is a controller with its own resource kinds
+("To install the operator and the custom resource definitions (CRDs) in your cluster"), by
+convention in a namespace `arc-systems`, and runner pods in `arc-runners`. A listener pod
+"connects to the GitHub Actions Service to authenticate and establish an HTTPS long poll
+connection", so the cluster calls out and nothing calls in; when a job waits, the controller
+makes a runner pod, and after the job "the Ephemeral RunnerSet deletes the runner". Its
+resource kinds are cluster-wide ("CustomResourceDefinitions themselves are non-namespaced").
+
+What carries over to sluis and what doesn't:
+
+- **Carries over**: a namespace of its own for the pods, one pod per task that's removed
+  after it, and what a pod may be kept in the cluster and not in the app.
+- **Doesn't**: the listener. GitHub is a service both sides can call; between sluis on my PC
+  and a pod there's none. sluis has to reach the cluster anyway, to ask for a terminal and to
+  be attached to it.
+- **What Kubernetes does by itself**, without a controller of ours: a Job is removed a set
+  time after it finished (`ttlSecondsAfterFinished`) and with it what it owns; a pod is
+  ended after `activeDeadlineSeconds`; a namespace labelled
+  `pod-security.kubernetes.io/enforce: restricted` refuses a pod that asks for more ("Policy
+  violations will cause the pod to be rejected"); a quota bounds how many and how big; and a
+  NetworkPolicy in the namespace denies what no other policy allows.
+
+**ContainerSSH again**, with its FAQ this time:
+
+- "all containers are started for a connection or session and are removed at the end. This
+  will be a future feature." And "there is no cleanup mechanism in case it crashes."
+- Files: SFTP, when "your container image must contain an SFTP server binary"; "ContainerSSH
+  does not support SCP."
+- The way back for an MCP server: reverse port forwarding, since 0.5, for which "the
+  ContainerSSH agent has to be enabled" in the image, and "Forwarding is disabled by default."
+- A client's environment variables are passed on, filtered by `security.env`.
+- In a cluster it wants a Role with every verb on pods, their logs and `exec` in the
+  namespace it makes pods in. How it's reached from outside isn't said: a Service with a port
+  of its own.
+- `sshproxy` "does not launch containers, instead it connects to a second SSH server".
+- Podman isn't mentioned on any page read.
+
+**Why a terminal survives a disconnect over a runtime's API and not over SSH.** Docker's and
+Kubernetes' APIs attach to a container's first program, again and again; the program doesn't
+notice who's watching. An SSH connection starts a program of its own, which ends with the
+connection, so going on would take `tmux` or the like in every image, and with ContainerSSH
+the container is gone anyway.
+
+Three ways, then:
+
+| | a. The cluster's API, a namespace made ready once | b. An operator of ours | c. ContainerSSH |
+|---|---|---|---|
+| Runs in the cluster for it | Nothing | A controller, with cluster-wide resource kinds | ContainerSSH, a service for its two webhooks, a port of its own |
+| sluis holds | A token for one namespace: Jobs, pods, their attach and `exec`, NetworkPolicies | A token to ask for a terminal, and still attach and `exec` on its pod | An SSH key |
+| What a pod may be | The profile's, bounded by the namespace's rules | The controller's templates | The webhook's answer |
+| Goes on when sluis quits or the laptop sleeps | Yes | Yes | No: removed at the end of the connection |
+| Files after it ended | Yes, until its time is up | Yes | No |
+| The MCP server's way in | Over `exec`, to try | The same | SSH's reverse forwarding, with its agent in the image |
+| The same as on Podman | Yes: one seam, two clients | Yes | No: Podman isn't a backend of it |
+| To build and keep up | A file of YAML | A program, its image, its chart, its updates | A webhook service, its image |
+
+Proposed: a, with the namespace named `sluis-runners` and the pod's shape kept where an
+operator could take it over later. Not decided.
+
+Sources: <https://containerssh.io/v0.5/getting-started/faq/>,
+<https://containerssh.io/v0.5/reference/forwarding/>,
+<https://containerssh.io/v0.5/reference/security/>,
+<https://containerssh.io/v0.5/reference/kubernetes/>,
+<https://containerssh.io/v0.5/reference/sshproxy/>,
+<https://docs.github.com/en/actions/concepts/runners/actions-runner-controller>,
+<https://docs.github.com/en/actions/tutorials/use-actions-runner-controller/get-started>,
+<https://kubernetes.io/docs/concepts/workloads/controllers/ttlafterfinished/>,
+<https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/>,
+<https://kubernetes.io/docs/concepts/security/pod-security-admission/>.
+
+## A folder's `.git` in a copy (asked 2026-12-13)
+
+"are there credentials in the .git folder? if not why bother?" As a rule, no: git keeps a
+sign-in with a credential helper, which on a Mac is the keychain and on Windows the
+Credential Manager, or in `~/.git-credentials`, none of which is in the folder. Two things in
+`.git/config` can hold one all the same: a remote's address written with a name and a
+password or token in it, and an `http.extraheader` line with an Authorization header, which
+build pipelines leave behind. A submodule has its own `config` under `.git/modules/`. This is
+from what git is known to do, not looked up again for this note. So the copy takes `.git`
+along, and sluis reads those `config` files first.
 
 ## Packages (npm, 2026-12-12)
 
