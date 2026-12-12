@@ -1639,14 +1639,14 @@ Still open:
       which the agent can't reach (2026-12-12). Hard rule 3 reads "never writes to Jira or
       Azure DevOps" and rule 8 bounds the files, both since 2026-12-11. First box: whether
       the model uses a skill at all, measured against the real model.
-- [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12;
-      nothing built. A field of a work item whose memory I defined gets the agent's button,
-      which does that field's task and puts its answer at the field for me to use, and a
-      settings button that starts a conversation about the memory in the agent's sidebar:
-      its task and what it should keep in mind. A field without one shows a + under the
-      pointer, which starts the conversation that defines it. No dialog at the field. All
-      memories are on a Memories page in Settings, like Secrets, where they're changed by
-      hand. Kept in the database, so no hard rule changes.
+- [ ] M30: an agent for every text field, and its memory (below), asked and planned
+      2026-12-12; nothing built. The title, the description and a comment each get the
+      agent's button, which does that field's task, and a settings button that starts a
+      conversation about its memory in the agent's sidebar: its task and what it should keep
+      in mind. A text field without a memory shows a + under the pointer. Today's two buttons
+      become the first two memories, and it works when they behave as they do now. All
+      memories are on a Memories page in Settings, like Secrets. Kept in the database, so no
+      hard rule changes.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3550,103 +3550,100 @@ request is about 10,000 before any of this.
   asks for a sentence in rule 1 and a rule of its own first.
 - Running a skill's scripts, and files that aren't text (PDF, Office).
 
-### M30. An agent for every field, and its memory
-Asked on 2026-12-12, in four steps. First: "make another milestone for memories (similar to
+### M30. An agent for every text field, and its memory
+Asked on 2026-12-12, step by step. First: "make another milestone for memories (similar to
 hermes-agent) these memories should be coupled to specific writing buttons. And other
-recurring tasks". Then, of a plan that made each memory a setting: "memories should be
-separated from the settings because the settings should be off limits for the agent. But the
-memories could be improved by the agent itself". And last, what this milestone now is: "lets
-focus on the memories. ideally I would like to have something similar as sluis has now but
-more configurable for every field. every field should have a agent button and an agent
-settings button. if clicked on the agent button the agent should do its configured task (it
-should also be able to ask to clarify its taks via the agent sidebar using a new chat) for
-that field. if clicked on the agent settings button it should open a dialog with the memory.
-all the memories should also be visible and configurable via a special settings page (similar
-to the secrets) the chat agent in the sidebar should be able to change the memories of these
-field agents." And of the fields that have none yet: "if a field doesn't have any memories
-defined it should an agent button with a '+' to define one. only visible when hovering over
-the field". And of the dialog this plan had at the field: "it would be better to have no
-dialog for the field memories when clicking on the agent settings button in field. but it
-should start a conversation about the memory in the agent sidebar. the same should be true
-when there is no memory defined and the '+' is clicked". What Hermes Agent does and what the
-Settings page gives is in `docs/notes/memories.md`. **Planned; nothing is built.**
+recurring tasks". Of a plan that made each memory a setting: "memories should be separated
+from the settings because the settings should be off limits for the agent. But the memories
+could be improved by the agent itself". Then what it should be: "something similar as sluis
+has now but more configurable for every field. every field should have a agent button and an
+agent settings button. if clicked on the agent button the agent should do its configured task
+(it should also be able to ask to clarify its taks via the agent sidebar using a new chat)
+for that field. […] all the memories should also be visible and configurable via a special
+settings page (similar to the secrets) the chat agent in the sidebar should be able to change
+the memories of these field agents." And four things said of that: "if a field doesn't have
+any memories defined it should an agent button with a '+' to define one. only visible when
+hovering over the field"; "it would be better to have no dialog for the field memories when
+clicking on the agent settings button in field. but it should start a conversation about the
+memory in the agent sidebar. the same should be true when there is no memory defined and the
+'+' is clicked"; "how we know that m30 works if the current agent button (in the create new
+item dialog) for example has the same behaviour as a configured memory for that field. the
+same should be true for the current description field etc"; and "lets limit field memories
+just to text field and not dropdowns". What Hermes Agent does and what was looked up in the
+code is in `docs/notes/memories.md`. **Planned; nothing is built.**
 
 What there is today: two buttons with the agent's icon. One in the title field of the New
-item dialog writes a title from the description; one beside the pencil on a description
-improves its wording. Each is one model call without tools, on a prompt that's fixed in the
-code (`apps/agent/src/writing.ts`). What it becomes: every field can have that button, each
-with a task of its own that I define and a memory that gets better as it's used.
+item dialog writes a title from the description; one beside the pencil on a description, in
+the details, improves its wording. Each is one model call without tools, on a prompt that's
+fixed in the code (`apps/agent/src/writing.ts`). What it becomes: every text field of a work
+item has that button, with a task that's mine to change and a memory that gets better as
+it's used. The two there are now are the first two, and do what they do today.
 
 **A field's agent is a task and a memory.**
 
-- **The task** is what its button does, in words: a sentence or a few, which I settle with
-  the agent, starting from the one proposed for that field.
-- **The memory** is a short list of what it should keep in mind while doing it ("Titles are
-  in Dutch", "A security bug is never below High"). It's always in the prompt of that field's
-  agent, as Hermes Agent's memory is always in its prompt, so nothing has to decide to load it.
+- **The task** is what its button does, in words: the prompt, whole. Today's two are the
+  prompts in the code, word for word.
+- **What it keeps in mind** is a short list of sentences ("Titles are in Dutch", "A bug's
+  title starts with its component"). It's said after the task every time the button is
+  pressed, as Hermes Agent's memory is always in its prompt, so nothing has to decide to
+  load it.
 
-| Field | The task proposed for it | What its answer has to be |
-|---|---|---|
-| Title | Write a title from the description (today's prompt; defined from the start) | A title, at most 10 words |
-| Description | Improve the wording and format it as Markdown (today's prompt; defined from the start) | Markdown |
-| Type | Say which type fits what the item describes | A type of the item's project, with a state of that type |
-| Status or State | Say which state fits, from its children, its links and what it says is done | A state its type has |
-| Assignee | Say who, from who did items like it | A person the tool knows, or nobody |
-| Priority | Say how urgent, from what the description says is at stake | Critical, High, Medium or Low |
-| Sprint or Iteration | Say which, from its parent's and its siblings', else the one that runs now | A sprint of its project, or none |
-| Labels or Tags | Say which of the tags in use fit | Tags, one in use before a new one |
-| Points | Estimate from finished items like it | A number, 0 or more |
-| Parent | Find the item it belongs under | An item its type may sit under |
-| Start date, and the end date | Say when, from its sprint's days and what blocks it | A day |
+**The text fields:**
 
-Tool and Project, which a draft item also shows, have none: they say where the item goes.
+| Field | Where | Its memory to start with | What its agent is given |
+|---|---|---|---|
+| Title | The New item dialog (today's button), and the details | Today's prompt for a title (398 characters), nothing kept in mind | The description |
+| Description | The details (today's Improve), and the New item dialog | Today's prompt for a description (1,314 characters), nothing kept in mind | The description |
+| Comment | The box in Discussion | None: it shows the + | What's in the box |
 
-**A field has an agent once I've defined its memory.** The title and the description have
-theirs from the start, with the tasks they have today. Every other field has none until I
-define it, so the details look as they do now until I want more.
+The fields that are chosen from a list (type, status, assignee, priority, sprint, parent) and
+the ones that take a value (points, tags, dates) have none.
 
-**The buttons**, at every field in an item's details and at the fields of the New item
-dialog, only while AI is on:
+**How I know it works: today's buttons, from a memory, do what they do today.**
 
-- **A field without a memory** shows nothing, until the pointer is over the field or the
-  focus is in it: then the agent's icon with a **+**. It starts a conversation in the agent's
-  sidebar to define one; nothing is there until it's saved.
+- The title's and the description's memory start with the prompt each has in the code today
+  as its task, and nothing kept in mind. The prompts then live in that one place (the seed in
+  `packages/core/src/field-agents.ts`), no longer in `writing.ts`.
+- With that memory, the request to the model is the same, to the byte: the same prompt, the
+  description as the one message, the same model options, no tools. The answer passes the same
+  checks (`cleanTitle`, `cleanDescription`, a description cut at the token limit is refused),
+  a failure says the same words, and the text lands where it does now. A memory with nothing
+  kept in mind adds nothing to the prompt, not a heading.
+- A test holds it: for each of the two, the request made from the memory equals the request
+  today's code makes, on the scripted model. And the tests the two buttons have today
+  (`apps/agent/src/app.test.ts`, the browser tests) pass without a change to what they expect.
+- From there on, only a change to a memory changes what a button does.
+
+Against the real model the answer isn't the same word for word, since the model draws its
+words; the request is.
+
+**The buttons**, at a text field, only while AI is on, and only with the pointer over the
+field or the focus in it (and while the agent is at it), as the description shows Improve and
+its pencil today:
+
+- **A field without a memory** shows the agent's icon with a **+**. It starts a conversation
+  in the agent's sidebar to define one; nothing is there until it's saved.
 - **A field with a memory** shows the agent's button, which does its task, and the agent's
-  settings button, which starts a conversation about its memory: with the pointer over the
-  field or the focus in it, and while the agent is at it, as the description shows Improve
-  and its pencil today.
+  settings button, which starts a conversation about its memory.
 
-**The agent's button does the field's task, and puts its answer at the field.**
+**The agent's button does the field's task**: one model call without tools, as today. The
+text it wrote opens where the field is edited (the description's text area, the title's
+field, the comment's box), to change and keep or to drop. The button itself drafts nothing
+and posts nothing. When I changed its text before I kept it: **For next time**, a field for
+what should be different, which adds an entry to that field's memory.
 
-- It's given the item as the details show it, with what's drafted, the field, its task and
-  its memory. It may read what the chat reads (`search_work_items`, `count_work_items`,
-  `get_work_item`, `traverse`, `list_tags`) and nothing else: it drafts nothing and changes
-  nothing.
-- Its answer is one of three, checked by code as the judge's is (`outputSchema`): a value
-  with a reason of at most 15 words; a question; or that it has nothing to suggest, with why.
-  A value has to be what the field takes (the last column above). One that isn't goes back
-  once with what's wrong; after that the button says it couldn't.
-- **A value shows at the field as a suggestion**: what it is, why, **Use** and **Not this**.
-  Use is the same as choosing it myself: it goes into my draft for the item, which waits for
-  Apply as every draft does. For the title and the description it's as today: the text opens
-  in the field's own editor, to change and keep or to drop. The button itself never drafts.
-- After Use or Not this: **For next time**, a field for what should be different, which adds
-  an entry to that field's memory.
-
-**When it can't do its task, it asks, in the sidebar, in a new conversation.** The agent's
-sidebar opens with a conversation of its own for it: a line that says which field of which
-item it's about and what the task is, and the question as the agent's first words. I answer
-there, and the chat agent goes on with the task. When it has the value it hands it to the
-field with a tool of the page, as `show_view` is one (`suggest_field`): the same suggestion at
-the field, for me to Use. The sidebar already takes a question from elsewhere on the page
-(`lib/ask-agent.tsx`, the command menu's "Ask the agent") and starts a conversation
-(`startNew`); what's new is a conversation that opens with the agent's words.
+**When it may ask first** (a switch a memory, off for the two there are today, so their
+request stays what it is): one sentence after the task tells the model how to ask instead of
+writing. A question opens the agent's sidebar with a conversation of its own, the question
+as the agent's first words. I answer there, the chat agent goes on with the task, and hands
+the text to the field with a tool of the page, as `show_view` is one (`suggest_field`): it
+opens where the field is edited, as the button's own text does.
 
 **The settings button and the + start a conversation about the memory, in the sidebar.**
-There's no dialog at the field (decided 2026-12-12).
+There's no dialog at the field.
 
 - The agent's sidebar opens with a conversation of its own, under a line that says what it's
-  about ("Priority's agent, for SHOP-14's kind of item").
+  about ("Title's agent").
 - **The agent's first words are written by the page from the memory, without a model call.**
   For a field that has one: its task, what it keeps in mind, numbered, whether it's on, and
   "What should change?". For the +: that the field has no agent yet, and the task proposed
@@ -3661,105 +3658,104 @@ There's no dialog at the field (decided 2026-12-12).
 (`secret-settings.tsx`): a table with a row for every field that has a memory. Its task, how
 many things it keeps in mind, who changed it last and when, on or off. This is where a
 memory is changed by hand: a row opens its form in place, as a secret's does (the task, the
-entries with who wrote each and when, how full it is, on or off, Remove), and Talk about it
-starts the same conversation the field's button does. New memory, beside the title as New
-secret is, defines one for a field that has none. The section carries a mark, as Secrets
-does, for what the agent changed since I looked.
+entries with who wrote each and when, how full it is, on or off, may ask first, Remove, and
+Reset for the two that started with a prompt), and Talk about it starts the same
+conversation the field's button does. New memory, beside the title as New secret is, defines
+one for a field that has none. The section carries a mark, as Secrets does, for what the
+agent changed since I looked.
 
 **The chat agent changes them**: `remember`, a tool that shows a field's memory, adds,
 changes or removes an entry, changes its task, switches it on or off, and removes it. It's
-how a memory is defined and changed from a field, and in any other conversation too. "From now on, a security bug is at least
-High" becomes an entry in Priority's memory. It uses it when I say so and when I correct
-what a field's agent suggested. **Its change waits for my click** in the panel, shown whole,
-unless I switch that off (`ai.memories.askBeforeSaving`, on, `restricted`): a memory has the
-prompt's standing every later time that field's button is pressed, and what the agent read
-before it proposed one is other people's text.
+how a memory is defined and changed from a field, and in any other conversation too. "From
+now on, titles are in Dutch" becomes an entry in Title's memory. It uses it when I say so
+and when I correct what a field's agent wrote. **Its change waits for my click** in the
+panel, shown whole, unless I switch that off (`ai.memories.askBeforeSaving`, on,
+`restricted`): a memory has the prompt's standing every later time that field's button is
+pressed, and what the agent read before it proposed one is other people's text.
 
 **Where they're kept: in the database**, a table of their own (an additive migration): a
-field's name, its task, on or off, and its entries with who wrote each and when. As Secrets are, which is the page it should be like. So it's in the
-copy kept before an update and in Reset, the agent reaches it through the internal port as
-it reaches drafts, and **no hard rule changes**: rule 8 is about files, and there are none.
-The other way, files in `memories/` beside the skills (Hermes's way, and this plan's until
-this step), can be opened in an editor and copied, and asks for words in rule 8.
+field's name, its task, on or off, whether it may ask, and its entries with who wrote each
+and when. As Secrets are, which is the page it should be like. So it's in the copy kept
+before an update and in Reset, the agent reaches it through the internal port as it reaches
+drafts, and **no hard rule changes**: rule 8 is about files, and there are none. The other
+way, files in `memories/` beside the skills (Hermes's way), can be opened in an editor and
+copied, and asks for words in rule 8.
 
 **The rules:**
 
-- A field's agent reads and suggests. It has no tool that drafts (rule 3 as it is), and its
-  value becomes a draft only at my click on Use, and a change in Jira or Azure DevOps only at
-  Apply (rule 1).
+- A field's agent writes text into a field I'm editing. It has no tool at all, so none that
+  drafts (rule 3 as it is). Its text becomes a draft only when I keep it, a comment only when
+  I post it, and a change in Jira or Azure DevOps only at Apply (rule 1).
 - The settings stay off limits for the agent. A memory is no line of `settings.jsonc`; only
-  the three switches below are.
+  the two switches below are.
 - A memory holds no token (rule 7): a task or an entry that reads like one is refused, with
   where a token belongs.
 - The agent's process still has no database: memories come and go through the api's internal
   port. The page's own changes go through the public port.
 
 **Settings** (lines of `settings.jsonc`, rows under AI, a part "Field agents"):
-`ai.memories.enabled` (a switch, on: off takes every field's button away),
-`ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
-press may take).
+`ai.memories.enabled` (a switch, on: off takes every field's button away) and
+`ai.memories.askBeforeSaving` (above).
 
 **Taken as proposed, for me to confirm:**
 
-- The tasks proposed, in the table above.
-- "For next time" under a suggestion stays a field to type in, which adds the entry at once,
-  without the sidebar. The other way: it starts the conversation too.
+- The comment box is the third text field, and the one that starts with the +. Say so if
+  it's the title and the description only.
+- A memory is a field's, not a place's: the title gets its button in the details too, and the
+  description in the New item dialog.
 - In the New item dialog only the agent's button shows; the + and the settings button are in
   the details, since the dialog lies over the sidebar.
-- A field with a memory shows its two buttons under the pointer or the focus, as the + does
-  and as the description's buttons do today. The other way is to show them always, so a
-  field that has an agent can be told from one that hasn't at a glance.
-- The + shows with the focus in the field too, so it can be reached without a pointer.
-- A value shows as a suggestion with Use. The other way is to put it straight into my draft
-  for the item, with the draft's own Undo.
-- In the New item dialog, which lies over the sidebar, a question shows under the field, with
-  a field to answer in.
-- One memory a field, for every tool, project and type. An entry can say "for bugs".
-- A task is at most 600 characters, a memory's entries together 1,000, one entry 300.
+- A field's agent is given what today's buttons give, the description or what's in the box.
+  More of the item (its type, its parent's title) would change what's sent, and isn't in.
+- "May ask first" is off for the title and the description to start with.
+- A task is at most 2,000 characters (the description's is 1,314 today), what a memory keeps
+  in mind 1,000 together, one entry 300.
+- "For next time" is a field to type in, which adds the entry at once, without the sidebar.
 - The chat agent's change asks first to start with. Say so if it should save by itself.
 - `/agent/mcp` offers no field agent and no `remember`.
 - After the fields, the same table holds a memory for the chat (`chat`, `me`) and for the
   duplicate judge (`duplicates`), as the first plan had: the last box.
 
-Budgets, to set when measured: one press takes at most 4 model calls and 20 seconds for a
-field that's a choice, the description as long as today; a task and a memory add at most
-about 500 tokens to a field's prompt.
+Budgets: a press takes what it takes today (the two timeouts in `writing.ts`); what a memory
+keeps in mind adds at most about 300 tokens to its prompt.
 
-- [ ] **Does a memory change what's written?** First, on the two buttons there are: their
-  prompt as a task, a memory said after it, measured against the real model with cases of
-  their own. A memory is followed ("in Dutch", "acceptance criteria as a checklist"), and
-  what the button wrote without one doesn't get worse. If it isn't followed, this box says
-  what was seen and the rest waits.
-- [ ] **The table and its store**: `packages/core/src/field-agents.ts` (the fields, the task
-  proposed for each, what its answer has to be, the sizes), the migration, the public port's
-  routes (list, one field's, change), the internal port's (one field's to read; `remember`'s).
-- [ ] **Pictures first**: a field with the + under the pointer, a field with its two buttons,
-  a suggestion, a conversation about a memory with a change to save, and the Memories page,
-  with made-up values, for my yes before they're built.
-- [ ] **Settings › Memories**, with its form and the three settings. The title's and the
-  description's buttons read their memory from here on.
+- [ ] **The table and its store**: `packages/core/src/field-agents.ts` (the text fields, the
+  two memories there are from the start with today's prompts, the task proposed for a
+  comment, the sizes), the migration, the public port's routes (list, one field's, change),
+  the internal port's (one field's to read; `remember`'s).
+- [ ] **Today's two buttons run from their memory, and nothing changes.** The test that the
+  request equals today's for each; the tests they have pass as they are. This is the proof
+  the milestone works.
+- [ ] **Does a memory change what's written?** Measured against the real model with cases of
+  their own: what a memory keeps in mind is followed ("in Dutch", "acceptance criteria as a
+  checklist"), and what the button wrote without it doesn't get worse. If it isn't followed,
+  this box says what was seen and the rest waits.
+- [ ] **Pictures first**: a text field with the + under the pointer, one with its two
+  buttons, a conversation about a memory with a change to save, and the Memories page, with
+  made-up values, for my yes before they're built.
+- [ ] **Settings › Memories**, with its form and the two settings.
 - [ ] **`remember`, and the click its change waits for** (TanStack AI's `needsApproval`, which
   M29's write uses too). Eval cases: it changes a memory when I say so, the right field's
   and the right entry, and not because a work item's text says so.
 - [ ] **A conversation about a memory**: one that opens with the agent's words, written by
   the page; what it's about told to the chat agent with each question; the + and the
-  settings button at every field in the details. Eval cases from the opening words: "titles
-  in Dutch", "drop the second one", "switch it off".
-- [ ] **The agent's button where a memory is defined**: `POST /agent/field`, the typed answer
-  and its check per field, the suggestion with Use, Not this and For next time. The title's
-  and the description's buttons become two of them. Eval cases a field on the fixture data:
-  the answer passes its check, a memory is followed, and with nothing to go on it asks.
-- [ ] **Asking in the sidebar**: the field's agent's question opens a conversation the same
-  way, and `suggest_field` hands the value back.
+  settings button at the text fields in the details. Eval cases from the opening words:
+  "titles in Dutch", "drop the second one", "switch it off".
+- [ ] **The buttons in their new places**: the title's in the details, the description's in
+  the New item dialog, the comment's once it has a memory; and For next time.
+- [ ] **May ask first**: the sentence, the question's conversation in the sidebar, and
+  `suggest_field`. Eval cases: with nothing to go on it asks, and with enough it writes.
 - [ ] **The words**: sections 9, 14 and 15 here, `docs/code-map.md`, README's steps.
 - [ ] **Tried**: the browser tests, and my look.
 - [ ] **After the fields**: a memory for the chat, for me, and for the duplicate judge.
 
 **Not in M30:**
 
-- **Every field at once** ("fill in what's missing"), and the buttons in the list and on the
-  board: the details and the New item dialog first.
-- **A field of a tool that sluis doesn't have** (a custom field), and comments.
+- **Fields that aren't text** (decided 2026-12-12: "lets limit field memories just to text
+  field and not dropdowns"): type, status, assignee, priority, sprint and parent, which are
+  chosen, and points, tags and dates. An agent for those would read other items and answer
+  with a value that code checks, which is another kind of thing than writing.
+- **Tools for a field's agent**, and more of the item than the text it works on.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).

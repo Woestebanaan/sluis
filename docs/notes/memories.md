@@ -42,13 +42,13 @@ writes a skill for a way of working it found, freely unless `skills.write_approv
 
 ## What sluis takes from it
 
-M30 went through four shapes on 2026-12-12; this is the last, "An agent for every field, and
-its memory" (`PLAN.md`).
+M30 went through several shapes on 2026-12-12; this is the last, "An agent for every text
+field, and its memory" (`PLAN.md`).
 
 | Hermes Agent | sluis (M30) |
 |---|---|
-| Two memories for everything | A memory a field of a work item, defined by me: its task, and what it should keep in mind |
-| Small and of a fixed size, always in the prompt | The same: a task of at most 600 characters and entries of 1,000 together, in that field's prompt each time its button is pressed |
+| Two memories for everything | A memory a text field of a work item (title, description, comment): its task, and what it should keep in mind |
+| Small and of a fixed size, always in the prompt | The same: a task of at most 2,000 characters and entries of 1,000 together, in that field's prompt each time its button is pressed |
 | Frozen for a session | Read at each press; a press is a run of its own |
 | One tool: add, patch, remove | `remember`, the chat agent's: show a field's memory, add, change or remove an entry, change its task |
 | The agent keeps its memory up itself | The chat agent changes a field's memory when I say so or correct a suggestion |
@@ -102,9 +102,17 @@ What was checked in the details, for the buttons:
   labels, points, parent, start date and end date. The details lay them out in
   `FieldsInPlace` and two components of their own, `TitleField` and `DescriptionField`
   (`apps/web/src/components/item-fields.tsx`); each change goes into my draft for the item.
+  Two of the twelve hold text I write, the title and the description; the third text field
+  of an item is the comment box in Discussion (`item-discussion.tsx`), which posts at my
+  click. M30 is for those three (decided 2026-12-12: "just to text field and not dropdowns").
 - **Today's two buttons** call `POST /agent/chat/title` and `POST /agent/chat/description`
   (`apps/web/src/lib/agent-writing.ts`), and the description's version opens in the field's own
-  editor, to keep or drop.
+  editor, to keep or drop. In the agent's process each is one `chat()` call
+  (`write` in `apps/agent/src/writing.ts`): the prompt as the one system prompt (398
+  characters for a title, 1,314 for a description), the description as the one message,
+  `chatModelOptions("low")`, no tools, not streamed; then `cleanTitle` or `cleanDescription`.
+  That request is what M30's proof compares: made from a memory that holds the same prompt
+  as its task, it has to be the same.
 - **A question from elsewhere reaches the sidebar** already (`lib/ask-agent.tsx`, for the
   command menu's "Ask the agent"), and the sidebar can start a conversation (`startNew` in
   `agent-sidebar.tsx`). A conversation that opens with the agent's words is new, and M30 leans
