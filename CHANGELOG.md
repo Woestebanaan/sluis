@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.62.0 — 2026-12-12
+
 - **A field can have an agent of its own.** In an item's details, point at a field such as
   Priority and select the **+** beside it: the agent's sidebar opens with a task proposed for
   that field, and **Save** gives the field its agent. Its button then suggests a value with its
@@ -30,6 +32,12 @@ shown beside it.
   before, in the details and in the New item dialog, where Parent has one too.
 - **Fixed: typing on after a mistake in a query.** The first letter closed "what's wrong", and
   the letters after it were lost. They land in the query field now.
+- **Go to the selected item is last in every view's tools**, with collapse and expand just
+  before it. The graph and the list no longer show how many items they hold.
+- **The open query field takes only the room the view's tools leave**, so they stay on its row.
+- **The list has Go to the selected item.** It opens the item's group, loads as far as its row
+  and puts it in the middle. While the list is grouped, **Collapse all groups** and **Expand all
+  groups** come before it.
 
 ## 0.61.1 — 2026-12-12
 
