@@ -28,6 +28,7 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
+| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind (step 12). Still to come: a memory for the chat itself, for you, and for the duplicate judge |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
 
@@ -480,6 +481,41 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    It stays on Low unless you've measured better. Then turn **Use AI** on: it's off until you do, while it's off
    the app shows no agent at all, and it can't be turned on without a chat model. Each row saves by itself. No
    restart: the agent asks which chat model before each answer, and its sidebar appears on the right of every page.
+3. **Give a field an agent.** A field of a work item can have an agent of its own: a button at the field that
+   writes it or suggests a value for it. Each has a memory, which is its task and what you told it to keep in mind.
+   The title and the description come with one; the other ten (Type, Status, Assignee, Priority, Sprint, Labels,
+   Points, Parent, Start date, End date) have none until you give them one.
+   - Open an item's details and point at a field, such as Priority. A small **+** appears beside it: select it. The
+     agent's sidebar opens with the task proposed for that field. Select **Save**, or first say in the message box
+     what it should do differently.
+   - The field now has two buttons: the agent's, and a speech balloon. Select the agent's button. Under the field
+     you get a value with its reason, and **Use** and **Not this**. **Use** is the same as choosing the value
+     yourself: it becomes a draft, and nothing reaches Jira or Azure DevOps before you select **Apply**.
+   - When it's wrong, select **For next time** and type what should be different ("an outage that stops customers
+     from paying is Critical"). That's added to what the field's agent keeps in mind, and it offers to try again.
+   - When it has nothing to go on, it asks. The question opens as a conversation of its own in the agent's sidebar:
+     answer there in your own words, and the value comes back under the field with **Use**.
+   - The title's agent writes a title from the description, into the title's own field: Enter keeps it, Esc keeps
+     yours. The description's improves the wording of what's there, in the description's editor. Both are in the
+     **New item** dialog too, at the right end of the field, and so is Parent's.
+4. **Change what a field's agent remembers.** Three ways, and all three end in the same memory:
+   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "in Dutch",
+     "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
+   - In any conversation, say how a field should be written from now on ("from now on, titles are in Dutch"). The
+     agent proposes the rule, and it waits for your **Save** the same way.
+   - **Settings**, **Memories** has a row for each field with a memory. Open one to change its task, add, change or
+     remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or the
+     description's to how sluis came with it, or **Remove** another field's. **New memory** gives a field one
+     without the sidebar. **May ask first**, for the title and the description, lets their agent ask one question
+     in place of writing when the description gives it too little.
+
+   A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
+   characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
+   agent may propose a change to a memory and can never change a setting. Three settings under **Settings**, **AI**
+   go with it: **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
+   saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
+   it off in the file wants your yes in the app first, as step 5 says), and **Model calls at a field** (how often
+   a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
@@ -488,8 +524,10 @@ rate. It runs on its own in-memory database and names its own model, so it takes
 `pnpm eval:memories` asks the same model whether what a field's memory keeps in mind changes what its agent writes:
 it writes titles and descriptions for the made-up descriptions in `evals/agent/field-memories.yaml`, without a memory
 and with each one listed there, and says how often a memory was followed and whether the rest of the field's task
-still held (`-- --runs 5 --field title --out results.json`). It takes the model from the shell as `pnpm eval:agent`
-does, opens no database and reaches no tool. `docs/notes/memories.md` has what was measured.
+still held (`-- --runs 5 --field title --out results.json`). With `-- --ask` it runs May ask first: whether the
+agent asks when a description gives it nothing to go on, and writes when it gives enough. It takes the model from
+the shell as `pnpm eval:agent` does, opens no database and reaches no tool. `docs/notes/memories.md` has what was
+measured.
 
 `pnpm eval:fields` presses the agent's button at a field you choose or set, such as Priority, on the sample data. A
 case in `evals/agent/fields.yaml` names the field, the item, what the field's memory keeps in mind and what a right
@@ -908,5 +946,7 @@ pnpm sync:check        # try every read, and print what the mapping can take (re
 pnpm sync:verify       # compare counts with the tools (same)
 pnpm fixtures:record   # record scrubbed real responses for the tests (same)
 pnpm eval:agent        # ask the agent evals/agent/cases.yaml against LLM_BASE_URL and LLM_MODEL from the shell; prints a pass rate
+pnpm eval:memories     # whether a field's memory changes what its agent writes, and (`-- --ask`) whether it asks first; the same model from the shell
+pnpm eval:fields       # press the agent's button at the fields in evals/agent/fields.yaml on the sample data; the same model from the shell
 pnpm eval:duplicates   # duplicate detection on sample or live data (EMBED_*, LLM_*, JUDGE_REASONING_EFFORT from the shell or .env), checked against docs/notes/duplicate-test-data.md
 ```

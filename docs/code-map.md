@@ -90,6 +90,32 @@ api's internal port (`packages/tools/src/internal-api.ts` → `apps/api/src/inte
 until I apply it. The system prompt is `apps/agent/src/prompt.ts`; what the agent sees and sends
 is typed in `packages/core/src/agent.ts`.
 
+**A field's agent is pressed** (M30). At a field I write, the title or the description
+(`TitleField` and `DescriptionField` in `apps/web/src/components/item-fields.tsx`, and the same
+two in `new-item-dialog.tsx`): `suggestTitle` or `improveDescription` in `lib/agent-writing.ts` →
+`POST /agent/chat/title` or `/agent/chat/description` in `apps/agent/src/app.ts`, which reads the
+field's memory from the api (`GET /internal/memories/:field`) and makes one model call
+(`apps/agent/src/writing.ts`). The text comes back and opens where the field is edited. At a
+field I choose or set (`useFieldPressAt` in `components/field-suggestion.tsx`): `suggestField` →
+`POST /agent/field` → `pressField` in `apps/agent/src/field.ts`, which asks the api what the
+press starts from (`POST /internal/field-agents/:field/press` → `readFieldPress` in
+`packages/db/src/field-presses.ts`), lets the model read with `fieldAgentTools`, asks for its
+answer in a form (`modelFieldAnswerSchema` in `packages/core/src/field-suggestions.ts`), and has
+a value checked (`…/check` → `checkFieldValue`). The answer shows under the field; Use goes the
+way an edit of mine goes (`POST /api/items/:id/draft`), and nothing before it drafts.
+
+**A field's agent asks** (M30). A press that answers with a question calls `askFieldQuestion`
+(`lib/ask-agent.tsx`); the sidebar starts a conversation with it (`startQuestion` in
+`agent-sidebar.tsx`, the opening message from `lib/field-question.ts`). What I answer goes to
+`POST /agent/chat` with the question in its metadata; `apps/agent/src/notes.ts` writes the note
+in front of it, and the chat route adds `FIELD_QUESTION_PROMPT` and `suggestFieldTool`
+(`packages/tools/src/tools.ts`), which has the value checked on the same internal route as a
+press. The tool's answer comes back in the conversation; the sidebar hands it on
+(`handedIn`, `useHandToField`), and the field it's for shows it (`useHandedSuggestion`). The
+title's and the description's agents ask only with May ask first on: their route then answers
+`{ question }`, which goes to the sidebar the same way from the details, and is answered under
+the field in the New item dialog (`WrittenQuestion`).
+
 **A duplicate scan** ("Scan for duplicates" in the details → `POST /api/items/:id/duplicates/scan`
 queues a job → `apps/worker/src/duplicates.ts`; the vectors are kept up by `embeddings.ts`, the
 models named in `models.ts`). Word matching and candidates are in
@@ -186,7 +212,8 @@ step 8). What gets one and its words: `packages/core/src/notifications.ts` (`not
   it does differently (the `webkit` project in `apps/web/playwright.config.ts`).
 - The agent's questions and expected outcomes are in `evals/agent/` (`cases.yaml`, and the questions the chat panel itself suggests in `suggested.yaml`).
 - What a field's agent answers at a field I choose or set (`pnpm eval:fields`, M30): `evals/agent/fields.ts` presses the cases in `fields.yaml` on the sample data, through the agent's own code and the api's agent port, and `field-checks.ts` says whether a press met its case.
-- Whether a field's memory changes what its agent writes (`pnpm eval:memories`, M30): `evals/agent/field-memories.ts` on the descriptions and memories in `field-memories.yaml`, with the checks on a text in `writing-checks.ts` (was the memory followed, does the field's task still hold, which language it reads as).
+- Whether a field's memory changes what its agent writes (`pnpm eval:memories`, M30): `evals/agent/field-memories.ts` on the descriptions and memories in `field-memories.yaml`, with the checks on a text in `writing-checks.ts` (was the memory followed, does the field's task still hold, which language it reads as). With `--ask` it runs the cases under `asking` there: May ask first, which should ask with nothing to go on and write with enough.
+- What the chat agent does in a conversation about a field's memory (`talk-…`) or one a field's agent started with a question (`asked-…`) is among the agent's cases in `cases.yaml`: `given.about` and `given.asked` in `score.ts`, run with the note the chat route writes in `run.ts`.
 
 ## Shared UI
 
