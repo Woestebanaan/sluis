@@ -30,6 +30,16 @@ async function pickFilter(page: Page, field: string, choice: string) {
   await filterMenu(page).getByRole("option", { name: new RegExp(`^${field}`) }).click();
   await filterMenu(page).getByRole("option", { name: choice, exact: true }).click();
 }
+/** The query line: "Query" beside Filter opens it in the chips' place. */
+const queryLine = (page: Page) => filters(page).getByRole("textbox", { name: "Query" });
+/** Turns Show drafts on or off: the last row of the Filter menu. */
+async function toggleDrafts(page: Page) {
+  await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+  await filterMenu(page).getByRole("option", { name: /^Show drafts/ }).click();
+  await page.keyboard.press("Escape");
+}
+/** The chip that says drafts are hidden. */
+const draftsHidden = (page: Page) => filters(page).getByRole("button", { name: "Drafts are hidden: show them again" });
 
 /** Fails the test on any error the page logs, apart from what a test expects. */
 test.beforeEach(({ page }) => {
@@ -742,7 +752,7 @@ test.describe("exceptions to the filters", () => {
     await expect(rest).toHaveCount(0);
     await expect(feature.getByRole("button", { name: "Collapse 4 children of #140" })).toBeVisible();
 
-    // The exceptions stay when a filter changes, and go with Clear filters.
+    // The exceptions stay when a filter changes, and go when the filters are cleared.
     await pickFilter(page, "Status", "In progress");
     await page.keyboard.press("Escape");
     await expect(alsoShowing(page)).toHaveText(/Also showing\s*1/);
@@ -750,7 +760,8 @@ test.describe("exceptions to the filters", () => {
     await expect(shown(page)).toHaveText("5 shown");
     await feature.getByRole("button", { name: "Expand 4 children of #140" }).click();
     await expect(shown(page)).toHaveText("9 shown");
-    await filters(page).getByRole("button", { name: "Clear filters" }).click();
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await queryLine(page).press("Escape");
     await expect(page).not.toHaveURL(/also/);
     await expect(alsoShowing(page)).toHaveCount(0);
   });
@@ -774,12 +785,17 @@ test.describe("exceptions to the filters", () => {
 });
 
 test.describe("the query line", () => {
-  const line = (page: Page) => filters(page).getByRole("textbox", { name: "Query" });
+  const line = queryLine;
+  const count = (page: Page) => page.getByRole("status").filter({ hasText: /^\d+ items/ });
 
-  test("shows the filters as text in the chips' place, takes what the fields can't say, and each follows the other", async ({ page }) => {
+  test("opens beside Filter in the chips' place, takes what the fields can't say, and each follows the other", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["story"] })}`);
     await expect(line(page)).toHaveCount(0);
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    const query = filters(page).getByRole("button", { name: "Query", exact: true });
+    // Right after Filter.
+    const filterBox = (await filters(page).getByRole("button", { name: "Filter", exact: true }).boundingBox())!;
+    expect((await query.boundingBox())!.x - (filterBox.x + filterBox.width)).toBeLessThan(12);
+    await query.click();
     await expect(line(page)).toBeFocused();
     await expect(line(page)).toHaveValue("kind = story");
 
@@ -789,38 +805,82 @@ test.describe("the query line", () => {
     await expect(rows(page)).toHaveCount(4);
     await expect(page.locator('[data-row="ado:1232"]')).toBeVisible();
     await expect(page).toHaveURL(/where/);
-    // The line is in the chips' place. Without it, Kind's chip has its one kind, and the rest is a chip beside it.
+    // The line is in the chips' place.
     await expect(filters(page).getByRole("button", { name: /^Kind/ })).toHaveCount(0);
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
-    await expect(filters(page).getByRole("button", { name: "Kind: Story" })).toBeVisible();
-    await expect(filters(page).getByRole("button", { name: "tag = ux or sprint is not empty", exact: true })).toBeVisible();
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
 
-    // A tick in the Filter menu changes the view, and the line follows.
+    // A tick in the Filter menu changes the view, and the line follows. Whether it's open is remembered.
     await pickFilter(page, "Kind", "Bug");
     await page.keyboard.press("Escape");
     await expect(line(page)).toHaveValue("kind in (story, bug) and (tag = ux or sprint is not empty)");
-
-    // A mistake says what's wrong and changes nothing; Escape puts back what was there.
-    const before = page.url();
-    await line(page).fill("kind = saga");
-    await line(page).press("Enter");
-    await expect(filters(page).getByRole("alert")).toHaveText(`"saga" isn't a kind. It's one of: epic, feature, story, task, bug.`);
-    expect(page.url()).toBe(before);
-    await line(page).press("Escape");
-    await expect(filters(page).getByRole("alert")).toHaveCount(0);
+    await page.reload();
     await expect(line(page)).toHaveValue("kind in (story, bug) and (tag = ux or sprint is not empty)");
 
-    // The chip's × takes the condition away, and the line is open the next time.
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    // A mistake changes nothing: the "?" at the line's end turns into a warning that says what's wrong, and the line
+    // keeps the keyboard. Typing on takes the warning away.
+    const before = page.url();
+    const saga = `"saga" isn't a kind. It's one of: epic, feature, story, task, bug.`;
+    await line(page).fill("kind = saga");
+    await line(page).press("Enter");
+    await expect(filters(page).getByRole("alert")).toHaveText(saga);
+    await expect(page.getByRole("dialog").filter({ hasText: saga })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "What's wrong with this query" })).toBeVisible();
+    await expect(line(page)).toBeFocused();
+    expect(page.url()).toBe(before);
+    await line(page).pressSequentially("s");
+    await expect(filters(page).getByRole("alert")).toHaveCount(0);
+    await expect(filters(page).getByRole("button", { name: "How to write a query" })).toBeVisible();
+
+    // Escape clears every filter: the line stays open and empty, for a new query.
+    await line(page).press("Escape");
+    await expect(page).not.toHaveURL(/query=/);
+    await expect(count(page)).toHaveText(/^24 items/);
+    await expect(line(page)).toHaveValue("");
+    await expect(line(page)).toBeFocused();
+
+    // Query, pressed again, closes the line and clears what it had: no chips come back.
+    await line(page).fill("kind = epic");
+    await line(page).press("Enter");
+    await expect(count(page)).toHaveText(/^4 items/);
+    await query.click();
+    await expect(line(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/query=/);
+    await expect(filters(page).getByRole("button", { name: /^Kind/ })).toHaveCount(0);
+    await expect(count(page)).toHaveText(/^24 items/);
+
+    // With the line closed, what the fields can't show is a chip beside theirs, whose × takes the condition away.
+    await page.goto(`/views/list?query=${search({ kinds: ["story", "bug"], where: { not: { field: "kind", in: ["bug"] } } })}`);
+    await expect(line(page)).toHaveCount(0);
+    await expect(filters(page).getByRole("button", { name: "Kind: Story, Bug" })).toBeVisible();
     await filters(page).getByRole("button", { name: /^Remove the condition/ }).click();
     await expect(page).not.toHaveURL(/where/);
+    await expect(filters(page).getByRole("button", { name: "Kind: Story, Bug" })).toBeVisible();
+  });
+
+  test("a mistake's warning opens how to write a query, and the ? opens it by itself", async ({ page }) => {
+    await page.goto(`/views/list?query=${search({ kinds: ["story"] })}`);
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
-    await expect(line(page)).toHaveValue("kind in (story, bug)");
-    await page.reload();
-    await expect(line(page)).toHaveValue("kind in (story, bug)");
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
-    await expect(line(page)).toHaveCount(0);
+    const help = page.getByRole("dialog").filter({ hasText: "Conditions joined by" });
+    await filters(page).getByRole("button", { name: "How to write a query" }).click();
+    await expect(help).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveCount(0);
+
+    await line(page).fill("kind = story and (tag = ux");
+    await line(page).press("Enter");
+    const warning = page.getByRole("dialog").filter({ hasText: "isn't closed" });
+    await expect(warning).toBeVisible();
+    await expect(help).toHaveCount(0);
+    await warning.getByRole("button", { name: "How to write a query" }).click();
+    await expect(help).toBeVisible();
+    await expect(help).toContainText("isn't closed");
+    // Closed, the warning stays on the button, and the line stays as typed, until it changes.
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveCount(0);
+    await expect(filters(page).getByRole("button", { name: "What's wrong with this query" })).toBeVisible();
+    await expect(line(page)).toHaveValue("kind = story and (tag = ux");
+    await expect(line(page)).toHaveAttribute("aria-invalid", "true");
+    await filters(page).getByRole("button", { name: "What's wrong with this query" }).click();
+    await expect(warning).toBeVisible();
   });
 
   test("names people as the Assignee filter does, and takes exceptions after also", async ({ page }) => {
@@ -846,7 +906,7 @@ test.describe("the query line", () => {
     await expect(line(page)).toHaveCount(0);
     await filters(page).getByRole("button", { name: "kind != bug", exact: true }).click();
     await expect(line(page)).toHaveValue("kind != bug");
-    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(line(page)).toBeFocused();
   });
 });
 
@@ -873,8 +933,11 @@ test.describe("the filters are remembered", () => {
     await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
     await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
 
-    // Cleared, they stay off: in this view, and the next time.
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    // Cleared (Escape in the query line), they stay off: in this view, and the next time.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await queryLine(page).press("Escape");
+    await expect(page).not.toHaveURL(/query=/);
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
     await expect(filters(page).getByRole("button", { name: /^Status/ })).toHaveCount(0);
     await expect(page).not.toHaveURL(/query=/);
     await page.goto("/views/graph");
@@ -924,16 +987,17 @@ test.describe("back and forward", () => {
     await page.goto("/views/graph");
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
 
-    await page.getByRole("switch", { name: "Show drafts" }).click();
+    await toggleDrafts(page);
     await expect(page).toHaveURL(/includeDrafts/);
+    await expect(draftsHidden(page)).toBeVisible();
 
     await page.goBack();
     await expect(page).not.toHaveURL(/includeDrafts/);
-    await expect(page.getByRole("switch", { name: "Show drafts" })).toBeChecked();
+    await expect(draftsHidden(page)).toHaveCount(0);
 
     await page.goForward();
     await expect(page).toHaveURL(/includeDrafts/);
-    await expect(page.getByRole("switch", { name: "Show drafts" })).not.toBeChecked();
+    await expect(draftsHidden(page)).toBeVisible();
   });
 
   test("selecting an item is a step too", async ({ page }) => {
@@ -1040,6 +1104,31 @@ test.describe("back and forward", () => {
     await expect(count).toHaveText(/^24 items/);
   });
 
+  test("Show drafts is the last row of the Filter menu, and a chip says when drafts are hidden", async ({ page }) => {
+    await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    const option = filterMenu(page).getByRole("option", { name: /^Show drafts/ });
+    await expect(option).toHaveAttribute("aria-checked", "true");
+    // Typing finds it, as it finds a field.
+    await filterMenu(page).getByPlaceholder("Filter by…").fill("drafts");
+    await option.click();
+    await expect(option).toHaveAttribute("aria-checked", "false");
+    await expect(page).toHaveURL(/includeDrafts%22%3Afalse/);
+    await page.keyboard.press("Escape");
+
+    // Off, a chip says so, also beside the query line, whose Escape leaves it: it isn't in the line's text.
+    await expect(draftsHidden(page)).toBeVisible();
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(draftsHidden(page)).toBeVisible();
+    await queryLine(page).press("Escape");
+    await expect(page).not.toHaveURL(/kinds/);
+    await expect(page).toHaveURL(/includeDrafts/);
+    // The chip shows them again.
+    await draftsHidden(page).click();
+    await expect(page).not.toHaveURL(/includeDrafts/);
+    await expect(draftsHidden(page)).toHaveCount(0);
+  });
+
   test("a view's own tools are at the end of the filter bar's line, and on a line of their own when they don't fit", async ({ page }) => {
     const filter = filters(page).getByRole("button", { name: "Filter", exact: true });
     const middle = async (locator: Locator) => {
@@ -1068,15 +1157,15 @@ test.describe("back and forward", () => {
     await expect(viewTools(page).getByRole("status")).toHaveText("4 items");
     expect((await columns.boundingBox())!.x).toBe(before.x);
 
-    // Too narrow for the filters and the chart's toolbar on one line: the toolbar goes under them, at the same edge.
+    // Too narrow for the filters and the chart's toolbar on one line: the toolbar goes under them, at the bar's end.
     await page.setViewportSize({ width: 820, height: 900 });
-    await page.goto(`/views/plan?query=${search({})}`);
+    await page.goto(`/views/plan?query=${search({ kinds: ["story", "bug"], status: ["todo", "in_progress"] })}`);
     const options = viewTools(page).getByRole("button", { name: "Options" });
     await expect(options).toBeVisible();
     expect((await middle(options)) - (await middle(filter))).toBeGreaterThan(30);
-    const query = (await filters(page).getByRole("button", { name: "Query", exact: true }).boundingBox())!;
+    const bar = (await filters(page).boundingBox())!;
     const optionsBox = (await options.boundingBox())!;
-    expect(Math.abs(optionsBox.x + optionsBox.width - (query.x + query.width))).toBeLessThan(2);
+    expect(Math.abs(optionsBox.x + optionsBox.width - (bar.x + bar.width))).toBeLessThan(2);
   });
 
   test("a filter is a step, and carries to the other views", async ({ page }) => {

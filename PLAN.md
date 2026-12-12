@@ -1108,7 +1108,8 @@ activity page.
   screen is in the page; pressed again, it leaves the browser's find to the browser.
 - **Show drafts** on every view, on unless I turn it off (only "off" goes in the URL,
   `includeDrafts: false`): open drafts appear as ghosts (dashed links, faded card in its target
-  column, draft items with a "Draft" badge).
+  column, draft items with a "Draft" badge). It's the last row of the filter bar's Filter menu
+  ("The filter bar" below).
 
 ### The filter bar
 
@@ -1126,10 +1127,15 @@ them, and took up to four rows). All of it is the query in the view's address.
 - **A chip for each field that's filtering**, in the fields' order, with what's picked by name:
   "Status To do, In progress +1", "Tags all of ux, cart". A click opens that field's choices; its
   × takes the filter away. It stays while its choices are open, also with the last one unticked.
-- The words from the command menu are a chip too ("Words “checkout”"), and **Clear** takes every
-  filter away but the words.
-- **Show drafts** and **Query** sit at the end of the filters.
-- **The view's own tools come after them, on the same line** (2026-12-12,
+- The words from the command menu are a chip too ("Words “checkout”").
+- **Show drafts** is the last row of the Filter menu, with its switch and how many drafts wait
+  (since 2026-12-12, asked for as "make 'show drafts' part of the filter"); typing "drafts" there
+  finds it. While drafts are hidden, a chip says "Drafts hidden", beside the query line too; its ×
+  shows them again.
+- **No Clear button** (removed on 2026-12-12, at my request): Escape in the query line clears
+  every filter, the words and the exceptions with them, and so does closing the line with
+  "Query". Show drafts stays as it is. With the line closed, each chip has its own ×.
+- **The view's own tools come after the filters, on the same line** (2026-12-12,
   `components/view-tools.tsx`): the list's count, Group by and Columns; the board's name, Go to
   the selected item, Lanes and Options; the chart's toolbar (M20); the graph's toolbar, which was
   on the canvas. The bar holds the place and the view under it draws its tools there, first how
@@ -1144,17 +1150,22 @@ them, and took up to four rows). All of it is the query in the view's address.
 - **Also showing** (M21, `components/also-showing.tsx`): a chip with the count of the view's
   exceptions (`Query.also`). It opens a list of them with id and title ("SHOP-14 …", "Children of
   #140 …"), a × on each and "Remove all". The graph and the Planning view add exceptions; the
-  list and the board show the ones in the address. Exceptions stay when a filter changes, go with
-  Clear, and aren't remembered for the next view.
-- **The query line** (M22, `components/query-line.tsx`): "Query" at the bar's end shows the
-  view's filters as one line of text in the chips' place, to read and to type:
-  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. In a bar
-  narrower than 48rem the line has a row of its own under the buttons. Enter (or Show) shows the
-  view for what's typed; Escape puts back what was there; a mistake shows under the line, with the
-  cursor where it is, and changes nothing. The line and the chips are two views of one query, one
-  at a time: a tick in the Filter menu changes the line, and what's typed shows as chips once the
-  line is closed. What a field can show goes to its flat field, the rest to `where`. Whether the
-  line is open is remembered in the browser. A "?" beside it says how to write one.
+  list and the board show the ones in the address. Exceptions stay when a filter changes, go when
+  the filters are cleared, and aren't remembered for the next view.
+- **The query line** (M22, `components/query-line.tsx`): "Query", right after Filter, opens the
+  view's filters as one field of text in the chips' place, to read and to type:
+  `status = todo and (assignee = me or tag = urgent) also SHOP-14, children of #140`. The field
+  starts with "Query", which closes it, and ends with Show and "?" (since 2026-12-12, asked for as
+  "make the query button expand into a text field ... and put the 'show' and '?' button inside").
+  Enter (or Show) shows the view for what's typed. Escape clears every filter and leaves the field
+  open and empty; with nothing to clear it's the page's. Closing the field with "Query" clears
+  too, so no chips come back. A mistake changes nothing and leaves the cursor where it is: the "?"
+  turns into a red triangle with a question mark, which opens at once with what's wrong (the
+  field keeps the keyboard), and "How to write a query" under it; the triangle and the field's red
+  stay until the text changes. The line and the chips are two views of one query, one at a time:
+  a tick in the Filter menu changes the line. What a field can show goes to its flat field, the
+  rest to `where`. Whether the line is open is remembered in the browser. The "?" says how to
+  write one.
 - **The condition chip**: what the fields can't show (`Query.where`) is a chip with its text
   among theirs; a click opens the line, its × takes the condition away.
 
@@ -2043,7 +2054,8 @@ when a filter changes and aren't remembered with the filters. What it does is in
   anyway." with Undo. The address is replaced, not added to, so Back doesn't stop on the view
   without it. An item that's gone from its tool still gets its own notice; at 100 exceptions a
   notice says to remove some in the filter bar (`use-exceptions.ts`).
-- [x] Exceptions are in the URL, stay when a filter changes, go with "Clear filters", and aren't
+- [x] Exceptions are in the URL, stay when a filter changes, go when the filters are cleared
+  (a "Clear filters" button until 2026-12-12, Escape in the query line since), and aren't
   remembered for a view opened without filters (`rememberedFilters`).
 - [x] The list and the board show the exceptions of the URL, with the same chip. Opening an item
   there doesn't add one: its details open beside the view as before.
@@ -2141,7 +2153,8 @@ and 15 ("The filter bar").
 - [x] A "Query" button opens the line; Enter shows the view, Escape puts back what was there, an
   error shows under the line and changes nothing; the line and the filter bar's fields follow
   each other (`components/query-line.tsx`). Since 2026-12-12 the line shows in the chips' place,
-  not under them (section 15).
+  not under them, as one field with Show and "?" inside; Escape clears the filters, and an error
+  is a warning on the "?" (section 15, "The filter bar").
 - [x] What the fields can't show is a chip with its text and a ×; a click opens the line.
 
 **Part 4. The agent** (section 14)

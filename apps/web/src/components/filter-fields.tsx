@@ -4,15 +4,16 @@
  * the bar's "Filter" menu, which also finds a choice of any field by its name, and the chip of a
  * field that's filtering. Tags (PLAN.md M17): most used first with how many items have them,
  * "No tags" for items without any, and with two or more picked, whether an item needs any of them
- * or all.
+ * or all. The Filter menu ends with Show drafts, a switch rather than a field.
  */
 import { KIND_LABELS, kindSchema, SOURCE_LABELS, sourceSchema, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
-import { Check, ChevronLeft, ChevronRight, CircleDot, FolderKanban, IterationCw, ListFilter, Minus, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleDot, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMe } from "@/lib/me";
 import { useMeta, useTags } from "@/lib/queries";
@@ -290,14 +291,29 @@ const FOUND_PER_FIELD = 6;
 /**
  * The bar's "Filter" button: the fields to choose from, then a field's choices. Typing at the
  * fields finds a choice of any of them ("bug", a person's name, a tag), to tick right there.
+ * Under the fields, Show drafts: open drafts in the view, on unless it's turned off.
  */
-export function FilterMenu({ fields, onPick, open, onOpenChange }: { fields: readonly Field[]; onPick: (patch: Patch) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function FilterMenu({
+  fields,
+  drafts,
+  onPick,
+  open,
+  onOpenChange,
+}: {
+  fields: readonly Field[];
+  /** Whether the view shows open drafts, and how many wait. */
+  drafts: { shown: boolean; waiting: number };
+  onPick: (patch: Patch) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [at, setAt] = useState<FieldId | null>(null);
   const [text, setText] = useState("");
   const field = fields.find((one) => one.id === at);
   const wanted = text.trim();
   // With something typed: the fields with that in their name, then the choices with it in theirs.
   const named = fields.filter((one) => !wanted || one.label.toLowerCase().includes(wanted.toLowerCase()));
+  const draftsNamed = !wanted || "show drafts".includes(wanted.toLowerCase());
 
   // It opens at the fields each time, from the button or from F.
   const [wasOpen, setWasOpen] = useState(open);
@@ -343,6 +359,25 @@ export function FilterMenu({ fields, onPick, open, onOpenChange }: { fields: rea
                     </CommandItem>
                   ))}
                 </CommandGroup>
+              )}
+              {draftsNamed && (
+                <>
+                  {named.length > 0 && <CommandSeparator />}
+                  <CommandGroup>
+                    {/* On unless turned off: only "off" goes in the URL. */}
+                    <CommandItem
+                      value="drafts"
+                      aria-checked={drafts.shown}
+                      title="Open drafts in this view: draft items, and the changes drafts would make, as ghosts."
+                      onSelect={() => onPick({ includeDrafts: drafts.shown ? false : undefined })}
+                    >
+                      <PencilLine />
+                      Show drafts
+                      {drafts.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums">{drafts.waiting}</span>}
+                      <Switch size="sm" checked={drafts.shown} tabIndex={-1} aria-hidden className="pointer-events-none ml-auto" />
+                    </CommandItem>
+                  </CommandGroup>
+                </>
               )}
               {wanted &&
                 fields.map((one) => {
