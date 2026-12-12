@@ -281,7 +281,8 @@ and with it a sentence for rule 1 and a rule 9; whether a non-open program I ins
 called; and which modes a harness may run in.
 
 Planned since 2026-12-12 as `PLAN.md` M31, turned around: I start a terminal in a container
-and run the harness in it, and the agent starts nothing (`docs/notes/terminals.md`).
+on a remote and run the harness in it, and the agent can only propose one
+(`docs/notes/terminals.md`).
 
 Sources: the two programs' `--help`; <https://qwenlm.github.io/qwen-code-docs/en/users/features/headless>;
 <https://agentclientprotocol.com/protocol/overview.md>;

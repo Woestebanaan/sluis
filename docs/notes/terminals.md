@@ -89,7 +89,8 @@ C is out: it's the program with my rights that the earlier note stopped at. A an
 exclude each other. Both give the page the same thing, bytes both ways and a size, so "where
 terminals run" can be one seam with two kinds behind it.
 
-**Proposed**: A first, and B as a later step for terminals on another machine. On one machine
+**Proposed at first** (see "Refined the same day" below for what became of it): A first, and B
+as a later step for terminals on another machine. On one machine
 ContainerSSH adds three parts in front of an API sluis can call directly, and takes away what
 "manage multiple running terminals" most needs: a terminal that's still there after the
 window, or sluis, went away. Mine to decide, and the plan says what changes if it's B.
@@ -115,6 +116,68 @@ reaches what listens on this machine's 127.0.0.1 only (sluis's own ports do), an
 calls against Podman, whose service offers "a compatibility layer offering support for the
 Docker v1.40 API" on a socket.
 
+## Refined the same day: remotes, copies, tokens
+
+My answers to the first plan changed its shape (`PLAN.md` M31 has them in my words):
+
+- **Every place containers run is a remote**, also this machine's own Docker or Podman, and
+  there are three kinds: Docker, Podman, Kubernetes. So A above stays, on more than a local
+  socket, and the table's "this machine" no longer limits it. ContainerSSH itself is out: a
+  terminal should go on when sluis quits and keep its files until I fetched them, and it ends
+  a container with its connection.
+- **Files go in as copies and come out as downloads.** Nothing of mine is mounted, and sluis
+  edits no file in a container. That also makes the three kinds alike: a mount is a path of
+  the machine the runtime is on, and a copy isn't.
+- **A container gets the tokens its profile names**, or Claude Code can't run in one. Not the
+  tokens sluis's own connections use.
+- **The agent may propose a terminal**, which waits for my click.
+- **sluis's MCP server can be forwarded into a terminal**, so a harness drafts.
+
+What was read for it (2026-12-12; nothing tried, this Mac has no `kubectl` and no cluster's
+address either):
+
+- **Reaching a remote.** Docker: `ssh://docker-user@host1.example.com` as its host, or TLS,
+  where "Docker over TLS should run on TCP port 2376". Podman: "a RESTful API tunneled through
+  an ssh connection", as in `ssh://root@localhost:22/run/podman/podman.sock`. Kubernetes: its
+  API over HTTPS.
+- **A pod with a terminal.** A container in a pod takes `stdin` and `tty` ("Whether this
+  container should allocate a TTY for itself, also requires 'stdin' to be true"). Streams to
+  it go over WebSockets with the subprotocol `v5.channel.k8s.io`, which `kubectl` uses by
+  default since Kubernetes 1.31. The attach call itself wasn't in the pages read: for the
+  first box.
+- **Files in a pod.** `kubectl cp` "Requires that the 'tar' binary is present in your
+  container image". Docker's API copies without it. Whether a pod whose program ended can
+  still be read wasn't found, which is why the container's first program waits after the
+  command ends: then it's still running when I fetch the files, on all three kinds.
+- **A pod's longest run**: `activeDeadlineSeconds`, "Optional duration in seconds the pod may
+  be active on the node relative to StartTime".
+- **NetworkPolicy** selects by pod labels, namespaces and address ranges (`ipBlock`); no
+  hostnames. "Your cluster must use a network plugin that supports NetworkPolicy
+  enforcement." k3s "includes an embedded network policy controller" (kube-router's), off
+  with `--disable-network-policy`. So on my cluster a policy by address holds, and one by
+  name ("only api.anthropic.com") takes a proxy.
+- **A dev container made on a cluster.** Nothing builds an image there by itself. Coder's
+  envbuilder builds one inside the pod from a `devcontainer.json` or a Dockerfile, on Docker,
+  Kubernetes and OpenShift, Apache-2.0, but its README says it "is in maintenance mode and no
+  new features are planned". The other way is the image built ahead and pushed.
+- **Claude Code in a container.** `ANTHROPIC_API_KEY` for the API, or
+  `CLAUDE_CODE_OAUTH_TOKEN` for a subscription: `claude setup-token` prints a token good for
+  a year, on a machine with a browser, and doesn't save it. It reads MCP servers from a
+  project's `.mcp.json`, a `command` among them. Anthropic's own dev container limits the
+  network with a firewall script inside the container, which needs `NET_ADMIN` and `NET_RAW`:
+  a container that can change its own firewall, where a NetworkPolicy or a network of the
+  remote's is out of its reach.
+
+Sources: <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/>,
+<https://kubernetes.io/blog/2024/08/20/websockets-transition/>,
+<https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/>,
+<https://kubernetes.io/docs/concepts/services-networking/network-policies/>,
+<https://docs.k3s.io/networking/networking-services>, <https://github.com/coder/envbuilder>,
+<https://docs.docker.com/engine/security/protect-access/>,
+<https://docs.podman.io/en/latest/markdown/podman-remote.1.html>,
+<https://code.claude.com/docs/en/authentication.md>, <https://code.claude.com/docs/en/mcp.md>,
+<https://code.claude.com/docs/en/devcontainer.md>.
+
 ## Packages (npm, 2026-12-12)
 
 | Package | Version | License | For |
@@ -123,7 +186,8 @@ Docker v1.40 API" on a socket.
 | `@xterm/addon-fit` | 0.11.0 | MIT | Its size from the room it has |
 | `@hono/node-ws` with `ws` | 1.3.2, 8.23.2 | MIT | A WebSocket on the public port, if the first box picks one |
 | `@xterm/headless`, `@xterm/addon-serialize` | 6.0.0, 0.14.0 | MIT | Only if replaying a container's log doesn't bring a screen back: the backend keeps the screen itself |
-| `ssh2` | 1.17.0 | MIT by its repository; npm's answer named none | Way B only |
+| `ssh2` | 1.17.0 | MIT by its repository; npm's answer named none | A Docker or Podman remote reached over SSH |
+| `@kubernetes/client-node` | not looked up | Apache-2.0 by its repository, to confirm | Only if Kubernetes' API by hand (`fetch`, and `ws` for the streams) turns out worse: the first box tries both |
 | `dockerode` | 5.0.1 | Apache-2.0 | Not proposed: nine calls on `node:http` need no package |
 | `@devcontainers/cli` | 0.92.0 | MIT | A folder's `devcontainer.json`, later; its own log shows it running `docker build` and `docker run`, so it starts programs here |
 
