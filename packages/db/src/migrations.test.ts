@@ -30,6 +30,7 @@ describe("migrations on an empty database", () => {
       "drafts",
       "duplicate_candidates",
       "embeddings",
+      "field_memories",
       "job_runs",
       "local_links",
       "people",

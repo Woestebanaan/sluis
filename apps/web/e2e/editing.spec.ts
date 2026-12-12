@@ -469,6 +469,28 @@ test.describe("creating", () => {
     await expect(titleOf(page)).toHaveText("Let customers pay with a card they saved before");
   });
 
+  test("the two agent buttons go with their field's memory: switched off the button is gone, and back on it's there again (M30)", async ({ page, request }) => {
+    const memory = async (field: string, change: unknown) => expect((await request.patch(`${API}/api/memories/${field}`, { data: change })).ok()).toBe(true);
+    await openItem(page, "jira:SHOP-14");
+    await detailsTab(page, "Description").click();
+    // It shows under the pointer; it's in the page either way.
+    const improve = details(page).getByRole("button", { name: "Improve the description with the agent" });
+    await expect(improve).toHaveCount(1);
+
+    // Without a reload: the page hears that a memory changed.
+    await memory("description", { on: false });
+    await expect(improve).toHaveCount(0);
+    await expect(details(page).getByRole("button", { name: "Edit the description" })).toHaveCount(1);
+    await memory("description", { on: true });
+    await expect(improve).toHaveCount(1);
+
+    // The title's, in the New item dialog: without its agent the dialog asks for a title in its usual words.
+    await memory("title", { on: false });
+    const dialog = await openNewItem(page);
+    await expect(dialog.getByRole("textbox", { name: "Title" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
+  });
+
   test("a long description scrolls in its field, and the dialog stays on screen", async ({ page }) => {
     await page.goto("/views/list");
     const dialog = await openNewItem(page);

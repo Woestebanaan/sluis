@@ -7,7 +7,8 @@
  * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
  * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
  * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
- * api decides from that turn's drafts (milestone 16). The security test in internal.test.ts
+ * api decides from that turn's drafts (milestone 16). It reads a field's memory, for that field's
+ * button, and has no route that changes one (M30). The security test in internal.test.ts
  * lists the route table to keep it that way. Nothing here imports the apply path or a writer.
  */
 import { timingSafeEqual } from "node:crypto";
@@ -20,6 +21,7 @@ import {
   analyzeRequestSchema,
   countRequestSchema,
   draftEditSchema,
+  fieldNameSchema,
   isTempId,
   queryOfAgent,
   QueryTextError,
@@ -44,6 +46,7 @@ import {
   editDraftWith,
   notifyEvent,
   readAgentModel,
+  readFieldAgent,
   readTags,
   withoutAgentNoOps,
   safeErrorText,
@@ -119,6 +122,14 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
   app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
+
+  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+  // Read only: a memory is changed on the public port, by me.
+  app.get("/internal/memories/:field", async (c) => {
+    const field = fieldNameSchema.safeParse(c.req.param("field"));
+    if (!field.success) return c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404);
+    return c.json(await readFieldAgent(db, field.data));
+  });
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and

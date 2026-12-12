@@ -11,8 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { splitScreenNote } from "@planner/core";
-import { DESCRIPTION_PROMPT, TITLE_PROMPT } from "../src/writing";
+import { FIELD_AGENTS, splitScreenNote } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -81,12 +80,12 @@ const itemIdIn = (text: string): string | undefined => {
  */
 export const defaultScript: FakeScript = (messages) => {
   // A title for a description (title.ts): its first sentence, quoted the way a model might.
-  if (messages.some((m) => m.role === "system" && textOf(m.content) === TITLE_PROMPT)) {
+  if (messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS.title.task))) {
     const sentence = lastUserText(messages).trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";
     return { reasoning: "A short title.", text: `Title: "${sentence}"` };
   }
   // A description improved (writing.ts): "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
-  if (messages.some((m) => m.role === "system" && textOf(m.content) === DESCRIPTION_PROMPT)) {
+  if (messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS.description.task))) {
     const fixed = lastUserText(messages).trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
     return { reasoning: "Fix the spelling.", text: `\`\`\`markdown\n${fixed}\n\`\`\`` };
   }

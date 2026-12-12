@@ -22,6 +22,8 @@ import {
   activityPageSchema,
   applyResponseSchema,
   chatListSchema,
+  fieldAgentsResponseSchema,
+  type FieldAgent,
   chatSummarySchema,
   chatThreadSchema,
   type ChatSummary,
@@ -234,6 +236,9 @@ export const api = {
   /** An edit in an item's details: it goes into the drafts that wait for the item. Nothing reaches a tool. */
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
+
+  /** Every field of a work item with its agent, and its memory where it has one (PLAN.md M30). */
+  memories: async (): Promise<FieldAgent[]> => (await request("/api/memories", fieldAgentsResponseSchema)).fields,
 
   /** The agent's conversations, newest first, without their messages. */
   chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,

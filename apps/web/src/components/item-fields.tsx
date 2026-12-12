@@ -36,7 +36,7 @@ import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/
 import type { ItemDraftRow, ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
-import { useAiOn, useMeta } from "@/lib/queries";
+import { useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useFilterByTag } from "@/lib/tags";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
@@ -566,7 +566,8 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
   // Files the text area opened for, put in once it's there.
   const waitingFiles = useRef<readonly File[]>([]);
   const finished = useRef(false);
-  const ai = useAiOn();
+  // The description's agent: AI is on, and so is its memory (PLAN.md M30).
+  const ai = useFieldAgentOn("description");
   const drafted = fields.byField.has("description");
   const system = fields.item.source.system;
   const itemId = fields.item.id;

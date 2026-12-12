@@ -52,7 +52,7 @@ import { useSelectItem } from "@/lib/details";
 import { isMac } from "@/lib/keys";
 import { hierarchyOptions } from "@/lib/editing";
 import { childChoice, newItemSubject, readLastChoice, startingChoice } from "@/lib/new-item";
-import { useAiOn, useMeta } from "@/lib/queries";
+import { useFieldAgentOn, useMeta } from "@/lib/queries";
 import { suggestTitle } from "@/lib/agent-writing";
 import { errorMessage, fileSize } from "@/lib/format";
 import { imagesRefusal, STILL_ADDING, useDescriptionImages } from "@/lib/description-images";
@@ -143,8 +143,8 @@ export function NewItemDialog({
   onSaved?: (id: string) => void;
 }) {
   const { data: meta } = useMeta();
-  // The agent writes the title only while AI is on (Settings, under AI).
-  const ai = useAiOn();
+  // The agent writes the title only while AI is on (Settings, under AI) and the title's agent is (PLAN.md M30).
+  const ai = useFieldAgentOn("title");
   const { saveDraft } = useChanges();
   const select = useSelectItem();
   const [problem, setProblem] = useState<string | null>(null);

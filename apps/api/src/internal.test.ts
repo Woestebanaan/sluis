@@ -12,13 +12,13 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, readDrafts, removeNamedSecret, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { duplicateCandidates, readDrafts, removeFieldMemory, removeNamedSecret, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { FIELD_AGENTS, fieldAgentSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 
@@ -49,6 +49,30 @@ const call = (method: string, path: string, body?: unknown, token: string | null
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
+describe("a field's memory, for that field's button (PLAN.md M30)", () => {
+  const read = async (field: string) => fieldAgentSchema.parse(await (await call("GET", `/internal/memories/${field}`)).json());
+
+  it("is read as it is now, with the agent's token only", async () => {
+    expect(await read("title")).toMatchObject({ field: "title", label: "Title", kind: "write", memory: { task: FIELD_AGENTS.title.task, on: true, entries: [] } });
+    expect((await read("priority")).memory).toBeNull();
+
+    await saveFieldMemory(db, "title", { entries: [{ text: "Titles are in Dutch." }], on: false }, "me", new Date("2026-12-12T09:00:00Z"));
+    try {
+      expect((await read("title")).memory).toMatchObject({ on: false, entries: [{ text: "Titles are in Dutch.", by: "me" }] });
+    } finally {
+      await removeFieldMemory(db, "title");
+    }
+
+    expect((await call("GET", "/internal/memories/mood")).status).toBe(404);
+    expect((await call("GET", "/internal/memories/title", undefined, null)).status).toBe(401);
+  });
+
+  it("can't be changed from here: the agent's port has no route for it", async () => {
+    for (const method of ["PATCH", "PUT", "POST", "DELETE"]) expect([method, (await call(method, "/internal/memories/title", { on: false })).status]).toEqual([method, 404]);
+    expect((await read("title")).memory).toMatchObject({ on: true, changedBy: null });
+  });
+});
+
 describe("the internal port's route table", () => {
   it("has reads and drafts, and nothing that applies, edits, decides or syncs", () => {
     const routes = app.routes.filter((route) => route.method !== "ALL").map((route) => `${route.method} ${route.path}`);
@@ -56,6 +80,7 @@ describe("the internal port's route table", () => {
       [
         "GET /internal/drafts",
         "GET /internal/items/:id",
+        "GET /internal/memories/:field",
         "GET /internal/meta",
         "GET /internal/settings/model",
         "GET /internal/tags",

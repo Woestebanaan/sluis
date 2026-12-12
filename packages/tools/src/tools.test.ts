@@ -1,4 +1,4 @@
-import { querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit } from "@planner/core";
+import { fieldAgentOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
 import { agentTools, countWorkItemsInputSchema, editDraftDef, modelQuerySchema, serverTools, TOOL_NAMES, toDraftOp, toolParameters } from "./tools";
@@ -17,6 +17,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     counts,
     draftsAsked,
     model: async () => ({ chat: null }),
+    fieldAgent: async (field) => fieldAgentOf(field, null),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);

@@ -44,6 +44,7 @@ import type { Applier } from "./apply/applier";
 import { registerApplyRoutes } from "./apply/routes";
 import { registerAttachmentRoutes } from "./attachment-routes";
 import { registerChatRoutes } from "./chat-routes";
+import { registerMemoryRoutes } from "./memories-routes";
 import { registerDraftRoutes } from "./drafts-routes";
 import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
@@ -247,6 +248,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerDraftRoutes(app, { db: deps.db });
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
+  registerMemoryRoutes(app, { db: deps.db });
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {

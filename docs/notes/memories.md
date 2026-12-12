@@ -122,7 +122,8 @@ What was checked in the details, for the buttons:
   (`apps/web/src/lib/agent-writing.ts`), and the description's version opens in the field's own
   editor, to keep or drop. In the agent's process each is one `chat()` call
   (`write` in `apps/agent/src/writing.ts`): the prompt as the one system prompt (398
-  characters for a title, 1,314 for a description), the description as the one message,
+  characters for a title, 1,312 for a description as it's sent; 1,314 in the source, where two
+  backticks are escaped), the description as the one message,
   `chatModelOptions("low")`, no tools, not streamed; then `cleanTitle` or `cleanDescription`.
   That request is what M30's proof compares: made from a memory that holds the same prompt
   as its task, it has to be the same.

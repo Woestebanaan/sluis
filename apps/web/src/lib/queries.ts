@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import type { SettingId, SettingsView } from "@planner/core";
+import { FIELD_AGENTS, FIELD_NAMES, type FieldName, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -13,6 +13,7 @@ export const queryKeys = {
   activity: ["activity"] as const,
   drafts: ["drafts"] as const,
   chats: ["chats"] as const,
+  memories: ["memories"] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
@@ -39,6 +40,32 @@ export function useAiOn(): boolean {
     if (said !== undefined) remember(AI_KEY, said ? "on" : "off");
   }, [said]);
   return said ?? remembered(AI_KEY, (text) => (text === "on" ? true : text === "off" ? false : undefined), false);
+}
+
+/** The fields that have their agent's button, as the api said last in this window. */
+const FIELD_AGENTS_KEY = "planner.fieldAgents";
+const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
+
+/**
+ * Whether a field has its agent's button (PLAN.md M30): AI is on, and the field has a memory
+ * that's switched on. Read once and again when a memory changes (live-updates.ts). Until the
+ * api says, it's what it said last in this window, so a button I switched off doesn't show for
+ * a moment; when it never said, the fields sluis comes with a memory for.
+ */
+export function useFieldAgentOn(field: FieldName): boolean {
+  const ai = useAiOn();
+  const said = useQuery({
+    queryKey: queryKeys.memories,
+    queryFn: api.memories,
+    enabled: ai,
+    staleTime: Infinity,
+    select: (fields) => fields.filter((one) => one.memory?.on).map((one) => one.field).join(","),
+  }).data;
+  useEffect(() => {
+    if (said !== undefined) remember(FIELD_AGENTS_KEY, said);
+  }, [said]);
+  const on = said ?? remembered(FIELD_AGENTS_KEY, (text) => text, FIELDS_WITH_A_MEMORY);
+  return ai && on.split(",").includes(field);
 }
 
 /** The tags in use (PLAN.md M17). Under the views' key, so every sync and every applied draft counts them again. */

@@ -8,7 +8,7 @@
 import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
-export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "jobs", "keys"] as const;
+export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "jobs", "keys"] as const;
 const resetPartSchema = z.enum(RESET_PARTS);
 export type ResetPart = z.infer<typeof resetPartSchema>;
 
@@ -22,6 +22,7 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
   drafts: { label: "Drafts and changes", description: "Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis." },
   duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them." },
   chats: { label: "Chats", description: "Your conversations with the agent." },
+  memories: { label: "Memories", description: "What each field's agent does and keeps in mind. The title's and the description's go back to how sluis came with them." },
   jobs: { label: "Background jobs", description: "When each job runs, back to the usual times, and how its runs went." },
   keys: {
     label: "New keys",

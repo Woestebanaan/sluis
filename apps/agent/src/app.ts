@@ -5,7 +5,8 @@
  *   is Stop.
  * - POST /agent/chat/title and /agent/chat/description: a title for a new item from its
  *   description, and a description improved in its wording, for the agent buttons (writing.ts).
- *   They read and draft nothing.
+ *   They read and draft nothing. What each says to the model is that field's memory, read from
+ *   the api before the call (PLAN.md M30).
  * - /agent/mcp: the same tools over MCP (Streamable HTTP).
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
@@ -15,7 +16,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, serverTools, showViewDef, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -53,7 +54,7 @@ export interface AgentDeps {
   turns?: RunningTurns;
 }
 
-/** Why a route can't call the chat model: AI is off (409), or the api that knows didn't answer (503). */
+/** Why a route can't call the chat model: AI is off or the field's agent is (409), or the api that knows didn't answer (503). */
 class NoChatModelError extends Error {
   constructor(
     message: string,
@@ -166,8 +167,26 @@ export function createAgentApp(deps: AgentDeps): Hono {
     if (!model) throw new NoChatModelError(AI_OFF, 409);
     return model.adapter;
   };
-  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description }) => ({ title: await suggestTitle(await writingModel(), description, tracing) }));
-  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => ({ description: await improveDescription(await writingModel(), description, tracing) }));
+  /**
+   * What a field's button says to the model first: its memory's task, and after it what the
+   * memory keeps in mind (PLAN.md M30). Read from the api each time, so a change counts at the
+   * next press. A field whose agent is off has no button on the page; asked anyway, this says so.
+   */
+  const writingPrompt = async (field: "title" | "description"): Promise<string> => {
+    const agent = await deps.api.fieldAgent(field).catch(() => {
+      throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
+    });
+    if (!agent.memory?.on) throw new NoChatModelError(fieldAgentOff(agent.label), 409);
+    return fieldMemoryPrompt(agent.memory);
+  };
+  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description }) => {
+    const model = await writingModel();
+    return { title: await suggestTitle(model, await writingPrompt("title"), description, tracing) };
+  });
+  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description }) => {
+    const model = await writingModel();
+    return { description: await improveDescription(model, await writingPrompt("description"), description, tracing) };
+  });
 
   const mcp = createMcpHandler({
     ...(deps.tracer ? { tracer: deps.tracer } : {}),

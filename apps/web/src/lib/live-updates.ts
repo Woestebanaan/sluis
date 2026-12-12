@@ -18,6 +18,11 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.chats });
     return;
   }
+  // A field's memory defined, changed or taken away: the fields' agent buttons follow (useFieldAgentOn).
+  if (event.type === "memories.changed") {
+    void client.invalidateQueries({ queryKey: queryKeys.memories });
+    return;
+  }
   if (event.type === "duplicates.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.items });
     return;

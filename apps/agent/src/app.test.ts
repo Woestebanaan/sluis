@@ -1,4 +1,5 @@
-import { AGENT_TOKEN_HEADER, type AgentDraftsRequest, type ReasoningEffort } from "@planner/core";
+import { readFileSync } from "node:fs";
+import { AGENT_TOKEN_HEADER, changeFieldMemory, FIELD_AGENTS, fieldAgentOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type ReasoningEffort } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, type FakeLlm, type FakeScript } from "../test/fake-llm";
@@ -6,7 +7,6 @@ import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./a
 import { LAST_STEP_NOTE } from "./last-step";
 import { loadAgentEnv } from "./env";
 import { AI_OFF, llamaAdapter, settingsModel, type ModelSource } from "./model";
-import { DESCRIPTION_PROMPT, TITLE_PROMPT } from "./writing";
 import { turnOf } from "./turn";
 
 let llm: FakeLlm;
@@ -25,6 +25,10 @@ function fixedModel(baseUrl: string, model: string, options: { apiKey?: string |
 
 const TOKEN = "agent-token-0123456789abcdef";
 
+/** What the two writing buttons say to the model while their memory is as sluis comes with it: the prompts they had in the code before M30. */
+const TITLE_PROMPT = FIELD_AGENTS.title.task;
+const DESCRIPTION_PROMPT = FIELD_AGENTS.description.task;
+
 /**
  * The agent answers only the app that started it, which sends the internal token with every
  * request (auth.ts). These tests are that app; the one about the token uses createApp itself.
@@ -41,6 +45,8 @@ function fakeApi() {
   const unseen: { batchId: string; threadId: string }[] = [];
   const api: InternalApi = {
     model: async () => ({ chat: null }),
+    // Every field's memory as sluis comes with it: the title's and the description's, and no other.
+    fieldAgent: async (field) => fieldAgentOf(field, null),
     meta: async () => ({
       projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
       boards: [{ id: "jira:42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
@@ -430,6 +436,92 @@ describe("POST /agent/chat/description", () => {
     );
   });
 
+});
+
+describe("the two writing buttons, from their field's memory (PLAN.md M30)", () => {
+  /** What the two routes sent to the model before they read a memory, recorded from that code. */
+  const recorded = JSON.parse(readFileSync(new URL("../test/fixtures/writing-requests.json", import.meta.url), "utf8")) as { input: string; requests: Record<"title" | "description", unknown> };
+  const press = (target: ReturnType<typeof app>, field: "title" | "description", description = recorded.input) =>
+    target.request(`/agent/chat/${field}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description }) });
+  /** An api whose memory for a field has this change made to it. */
+  const withMemory = (changes: Partial<Record<FieldName, FieldMemoryChange>>) => {
+    const { api } = fakeApi();
+    api.fieldAgent = async (field) => {
+      const change = changes[field];
+      if (!change) return fieldAgentOf(field, null);
+      const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"), () => `e${Math.random()}`);
+      if ("problem" in changed) throw new Error(changed.problem);
+      return fieldAgentOf(field, changed.stored);
+    };
+    return api;
+  };
+
+  it.each(["title", "description"] as const)("sends the model what the %s button sent before, to the byte, while its memory is as sluis comes with it", async (field) => {
+    const before = llm.requests.length;
+    expect((await press(app(fakeApi().api), field)).status).toBe(200);
+    const sent = llm.requests.slice(before);
+    expect(sent).toHaveLength(1);
+    // The order of the keys too: this is the request as it went over the wire.
+    expect(JSON.stringify(sent[0])).toBe(JSON.stringify(recorded.requests[field]));
+  });
+
+  it("says what the memory keeps in mind after its task, and nothing else changes", async () => {
+    const api = withMemory({ title: { entries: [{ text: "Titles are in Dutch." }, { text: "A bug's title starts with its component." }] } });
+    const before = llm.requests.length;
+    expect((await press(app(api), "title")).status).toBe(200);
+    const [sent] = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
+    const was = recorded.requests.title as { messages: { role: string; content: string }[] };
+    expect(sent?.messages[0]).toEqual({
+      role: "system",
+      content: `${TITLE_PROMPT}\n\nKeep this in mind too. Where it differs from the above, this counts:\n- Titles are in Dutch.\n- A bug's title starts with its component.`,
+    });
+    expect({ ...sent, messages: [was.messages[0], ...(sent?.messages.slice(1) ?? [])] }).toEqual(was);
+    // The description's memory is its own.
+    const then = llm.requests.length;
+    await press(app(api), "description");
+    expect(JSON.stringify(llm.requests[then])).toBe(JSON.stringify(recorded.requests.description));
+  });
+
+  it("says a task of my own in place of the one sluis comes with", async () => {
+    const api = withMemory({ description: { task: "Translate the description to Dutch. Answer with the description only." } });
+    const before = llm.requests.length;
+    await press(app(api), "description");
+    const [sent] = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
+    expect(sent?.messages[0]).toEqual({ role: "system", content: "Translate the description to Dutch. Answer with the description only." });
+  });
+
+  it("reads the memory at each press, so a change counts at the next one", async () => {
+    const { api } = fakeApi();
+    const target = app(api);
+    const systemOf = async () => {
+      const before = llm.requests.length;
+      await press(target, "title");
+      return (llm.requests[before] as { messages: { content: string }[] }).messages[0]?.content;
+    };
+    expect(await systemOf()).toBe(TITLE_PROMPT);
+    api.fieldAgent = withMemory({ title: { entries: [{ text: "Titles are in Dutch." }] } }).fieldAgent;
+    expect(await systemOf()).toContain("- Titles are in Dutch.");
+  });
+
+  it("calls no model for a field whose agent is switched off, and says so", async () => {
+    const api = withMemory({ title: { on: false } });
+    const before = llm.requests.length;
+    const response = await press(app(api), "title");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "Title's agent is switched off, so its button has nothing to do. Switch it on first." });
+    expect(llm.requests).toHaveLength(before);
+    expect((await press(app(api), "description")).status).toBe(200);
+  });
+
+  it("says the api is away when it can't read the memory", async () => {
+    const { api } = fakeApi();
+    api.fieldAgent = async () => Promise.reject(new Error("no answer"));
+    const before = llm.requests.length;
+    const response = await press(app(api), "description");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "The agent can't reach the planner's api right now. Try again in a minute." });
+    expect(llm.requests).toHaveLength(before);
+  });
 });
 
 describe("the chat model the settings page names", () => {

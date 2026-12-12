@@ -1293,7 +1293,7 @@ type that can't have a parent. The draft item's details open next, where
 everything else is filled in, the tool, project and type too, into its own create draft, until
 Apply there creates it. A button with the agent's icon inside the title
 field writes the title from the description (`POST /agent/chat/title`, one call to the chat model
-without tools; it reads and drafts nothing). A direct edit in the list (and
+without tools; it reads and drafts nothing; what it says to the model is the title's memory, M30). A direct edit in the list (and
 Delete and links) calls `POST /api/edits`, which creates a draft with
 author `me` and applies it in the same request.
 
@@ -1639,8 +1639,9 @@ Still open:
       which the agent can't reach (2026-12-12). Hard rule 3 reads "never writes to Jira or
       Azure DevOps" and rule 8 bounds the files, both since 2026-12-11. First box: whether
       the model uses a skill at all, measured against the real model.
-- [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12;
-      nothing built. A field of a work item whose memory I defined gets the agent's button,
+- [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
+      Built so far: the table and its store, and today's two buttons run from their memory,
+      with the request to the model held to what it was. A field of a work item whose memory I defined gets the agent's button,
       which does that field's task, and beside it a chat balloon that starts a conversation
       about its memory in the agent's sidebar: its task and what it should keep in mind. A
       field without one shows a + under the pointer. Today's two buttons become the first
@@ -2549,7 +2550,9 @@ process with the internal token and nothing else, and the internal port has no a
   Connections (with their tokens, who I am and the mapping), AI (off again, with the models and their keys), Work
   items (every synced table and the sync's state, so a tool still connected is read in full
   again), Drafts and changes (the drafts, their files, the applied changes and the links kept
-  only here), Duplicates (with my decisions), Chats, Background jobs (their runs, and their
+  only here), Duplicates (with my decisions), Chats, Memories (what I changed about each field's
+  agent, so the title's and the description's are as sluis comes with them again; M30),
+  Background jobs (their runs, and their
   schedules back to the usual), New keys (`settings.key` and `write.key` made again, which takes
   Connections and AI along: new keys can't open what the old ones sealed), and, the page's
   alone, this window's choices (every `planner.` key in its storage and the menu's cookie).
@@ -3602,7 +3605,7 @@ it's used. The two there are now are the first two, and do what they do today.
 | Field | Kind | The task proposed for it | What its answer has to be |
 |---|---|---|---|
 | Title | I write it | Today's prompt for a title (398 characters); defined from the start | A title, cleaned as today |
-| Description | I write it | Today's prompt for a description (1,314 characters); defined from the start | Markdown, cleaned as today |
+| Description | I write it | Today's prompt for a description (1,312 characters); defined from the start | Markdown, cleaned as today |
 | Type | I choose it | Say which type fits what the item describes | A type of the item's project, with a state of that type |
 | Status or State | I choose it | Say which state fits, from its children, its links and what it says is done | A state its type has |
 | Assignee | I choose it | Say who, from who did items like it | A person the tool knows, or nobody |
@@ -3623,6 +3626,14 @@ Tool and Project, which a draft item also shows, have none: they say where the i
 **A field has an agent once its memory is defined.** The title and the description have
 theirs from the start. Every other field has none until I define it, so the details look as
 they do now until I want more.
+
+**The database keeps only what I changed** (built 2026-12-12). The title's and the
+description's memory aren't rows put in at the start: while a field sluis comes with a memory
+for has no row, its memory is as sluis comes with it, and a task I never changed isn't stored
+either, so a later version's better prompt reaches me, as a setting's default does. What
+follows from it: those two always have a memory. They can be switched off, which takes the
+button away, and reset to how they came, but not removed; a memory I defined for another
+field can be removed.
 
 **How I know it works: today's buttons, from a memory, do what they do today.**
 
@@ -3721,9 +3732,9 @@ dialog at the field.
 (`secret-settings.tsx`): a table with a row for every field that has a memory. Its task, how
 many things it keeps in mind, who changed it last and when, on or off. This is where a
 memory is changed by hand: a row opens its form in place, as a secret's does (the task, the
-entries with who wrote each and when, how full it is, on or off, Remove; for the title and
-the description also May ask first, and Reset to the prompt sluis came with), and Talk about
-it starts the same conversation the balloon does. New memory, beside the title as New secret
+entries with who wrote each and when, how full it is, on or off, Remove; the title and the
+description have May ask first too, and Reset in Remove's place: back to how sluis came with
+them), and Talk about it starts the same conversation the balloon does. New memory, beside the title as New secret
 is, defines one for a field that has none. The section carries a mark, as Secrets does, for
 what the agent changed since I looked.
 
@@ -3736,11 +3747,14 @@ panel, shown whole, unless I switch that off (`ai.memories.askBeforeSaving`, on,
 `restricted`): a memory has the prompt's standing every later time that field's button is
 pressed, and what the agent read before it proposed one is other people's text.
 
-**Where they're kept: in the database**, a table of their own (an additive migration): a
-field's name, its task, on or off, whether it may ask first, and its entries with who wrote
-each and when. As Secrets are, which is the page it should be like. So it's in the copy kept
-before an update and in Reset, the agent reaches it through the internal port as it reaches
-drafts, and **no hard rule changes**: rule 8 is about files, and there are none. The other
+**Where they're kept: in the database**, a table of their own (`field_memories`, migration
+`0027_field_memories`, which adds it and nothing else): a field's name, its task, on or off,
+whether it may ask first, and its entries with who wrote each and when. As Secrets are, which
+is the page it should be like. So it's in the copy kept before an update, and Reset has a
+part for it, **Memories**, apart from AI: resetting AI to change a model leaves them. The
+agent reaches a memory through the internal port as it reaches drafts, there to read only
+(`GET /internal/memories/:field`), and **no hard rule changes**: rule 8 is about files, and
+there are none. The other
 way, files in `memories/` beside the skills (Hermes's way), can be opened in an editor and
 copied, and asks for words in rule 8.
 
@@ -3779,7 +3793,7 @@ press may take, for a field I choose or set).
   from one that hasn't at a glance.
 - "For next time" is a field to type in, which adds the entry at once, without the sidebar.
 - One memory a field, for every tool, project and type. An entry can say "for bugs".
-- A task is at most 2,000 characters (the description's is 1,314 today), what a memory keeps
+- A task is at most 2,000 characters (the description's is 1,312 today), what a memory keeps
   in mind 1,000 together, one entry 300.
 - The comment box in Discussion gets none: it's no field of the item. It would be of the
   kind I write, so it's a small step after these; say so if it should be in.
@@ -3792,27 +3806,37 @@ Budgets: a press at the title or the description takes what it takes today (the 
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
 when measured. What a memory keeps in mind adds at most about 300 tokens to its prompt.
 
-- [ ] **The table and its store**: `packages/core/src/field-agents.ts` (the fields and their
-  kind, the two memories there are from the start with today's prompts, the task proposed
-  for each other field, what its answer has to be, the sizes), the migration, the public
-  port's routes (list, one field's, change), the internal port's (one field's to read;
-  `remember`'s).
-- [ ] **Today's two buttons run from their memory, and nothing changes.** The test that the
-  request equals today's for each; the tests they have pass as they are. This is the proof
-  the milestone works.
+- [x] **The table and its store** (2026-12-12): `packages/core/src/field-agents.ts` (the
+  fields and their kind, the two memories there are from the start with the prompts the
+  buttons had, the task proposed for each other field, the sizes, what's said to the model,
+  and the rules for a change: nothing twice, nothing dropped to make room, no token), the
+  table and `packages/db/src/field-memories.ts`, Reset's part, the public port's routes
+  (`GET /api/memories`, `GET`, `PATCH` and `DELETE /api/memories/:field`,
+  `apps/api/src/memories-routes.ts`, each change announced to open pages as
+  `memories.changed`), and the internal port's one read. What each field's answer has to be
+  comes with the box that builds its button, and `remember`'s routes with `remember`.
+- [x] **Today's two buttons run from their memory, and nothing changes** (2026-12-12). What
+  the two routes sent to the model was recorded from the code before it changed
+  (`apps/agent/test/fixtures/writing-requests.json`), and a test holds each to it, to the
+  byte, while its memory is as sluis comes with it. The tests the buttons had pass as they
+  were (the agent's, and the two in the browser); the scripted model now knows the buttons
+  by how their prompt starts. The agent's process reads the memory from the api at each
+  press, so a change counts at the next one. A field whose agent is off has no button on
+  the page, and the route says so when asked anyway. This is the proof the milestone works.
 - [ ] **Does a memory change what's written?** Measured against the real model with cases of
   their own: what a memory keeps in mind is followed ("in Dutch", "acceptance criteria as a
   checklist"), and what the button wrote without it doesn't get worse. If it isn't followed,
   this box says what was seen and the rest waits.
-- [ ] **Pictures first**: a field with the + under the pointer, a field with its two buttons
+- [x] **Pictures first**: a field with the + under the pointer, a field with its two buttons
   and a suggestion, the title and the description with theirs, the two icons close, a
   conversation about a memory with a change to save, the +'s conversation, and the Memories
   page, with made-up values, for my yes before they're built. Made on 2026-12-12 from the
   app's own components, patched for the pictures and put back after (nothing of it is in
-  the repository); my yes is still to come.
+  the repository). My yes: "Can you start with implementing m30?", the same day.
 - [ ] **Settings › Memories**, with its form and the three settings.
 - [ ] **`remember`, and the click its change waits for** (TanStack AI's `needsApproval`, which
-  M29's write uses too). Eval cases: it changes a memory when I say so, the right field's
+  M29's write uses too), with the internal port's routes for it, which decide where the click
+  is held: a memory the agent changed is saved as the agent's. Eval cases: it changes a memory when I say so, the right field's
   and the right entry, and not because a work item's text says so.
 - [ ] **A conversation about a memory**: one that opens with the agent's words, written by
   the page; what it's about told to the chat agent with each question; the book for the

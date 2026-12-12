@@ -1,0 +1,56 @@
+{
+  "note": "Recorded on 2026-12-12 from commit 415a8cb, the last one before the title's and the description's buttons read a memory (PLAN.md M30): what POST /agent/chat/title and POST /agent/chat/description sent to the chat model for `input`. apps/agent/src/app.test.ts holds the two routes to it, to the byte, while their memory is as sluis comes with it. Don't edit it by hand.",
+  "input": "let customers pay with a card they saved before.\nshow those at checkout\n\n- only cards that didnt expire\n- SHOP-14 has the design",
+  "requests": {
+    "title": {
+      "chat_template_kwargs": {
+        "reasoning_effort": "low"
+      },
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "max_tokens": 4096,
+      "model": "qwen3.8-27b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You write titles for work items in Jira and Azure DevOps. The person sends a work item's description; answer with one title for it and nothing else.\n\nA good title:\n- says what needs doing or what's wrong, in at most 10 words;\n- is in the same language as the description;\n- starts with a capital letter and has no full stop at the end;\n- has no quotes, no \"Title:\", no id, no Markdown and no emoji."
+        },
+        {
+          "role": "user",
+          "content": "let customers pay with a card they saved before.\nshow those at checkout\n\n- only cards that didnt expire\n- SHOP-14 has the design"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    },
+    "description": {
+      "chat_template_kwargs": {
+        "reasoning_effort": "low"
+      },
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "max_tokens": 4096,
+      "model": "qwen3.8-27b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You edit the descriptions of work items in Jira and Azure DevOps. The person sends a description, as plain text or Markdown; answer with the same description, improved in its wording and formatted as Markdown, and nothing else.\n\nImprove the wording:\n- spelling, grammar and punctuation;\n- clarity: plain words, short sentences, one idea per sentence.\n\nFormat it as Markdown:\n- short paragraphs, with a blank line between them;\n- a bulleted list for things that belong together, a numbered list for steps that go in order;\n- when it has several parts, such as background, what to do and acceptance criteria, a \"##\" heading for each, named after what the part says; a short description needs none;\n- **bold** for the few words that matter most, sparingly;\n- `code` for ids, field names, file paths, commands, ports, network addresses and versions;\n- links as Markdown links; a table only for data that already comes in rows and columns.\n\nKeep:\n- the language it's written in;\n- every fact, requirement, name, number, date, id, link and code exactly as they are;\n- its meaning and its tone; the contents of code blocks.\n\nDon't add information, questions or a title, don't answer questions it asks, and don't remove anything it says. Answer with the description only: no \"Here is\", no code fence around it, no notes."
+        },
+        {
+          "role": "user",
+          "content": "let customers pay with a card they saved before.\nshow those at checkout\n\n- only cards that didnt expire\n- SHOP-14 has the design"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  }
+}

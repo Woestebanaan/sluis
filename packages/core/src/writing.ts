@@ -7,7 +7,8 @@
  *   an item's description in the details.
  *
  * Nothing is drafted or changed: the text only lands in the field or the editor, for me to keep,
- * edit or throw away.
+ * edit or throw away. What each says to the model is its field's memory (field-agents.ts,
+ * PLAN.md M30); here are what goes in and how the answer is cleaned.
  */
 import { z } from "zod";
 
