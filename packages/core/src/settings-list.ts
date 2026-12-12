@@ -370,6 +370,13 @@ export const SETTINGS = {
     restricted: true,
     secret: "read",
   }),
+  "ai.memories.enabled": setting({
+    section: "ai",
+    title: "Field agents",
+    description:
+      "Whether a field of a work item can have an agent: the button that writes its title or improves its description, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
+    schema: z.boolean().default(true),
+  }),
   "duplicates.enabled": setting({
     section: "ai",
     title: "Duplicate detection",

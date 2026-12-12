@@ -248,7 +248,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerDraftRoutes(app, { db: deps.db });
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
-  registerMemoryRoutes(app, { db: deps.db });
+  registerMemoryRoutes(app, { db: deps.db, values });
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {

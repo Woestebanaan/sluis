@@ -1,0 +1,320 @@
+/**
+ * Settings › Memories (PLAN.md M30): what each field's agent does and what it keeps in mind
+ * (/api/memories). A memory isn't a setting, and the page keeps it apart as it keeps Secrets:
+ * under the line in the page's menu, as a table with a row for every field that has one. The
+ * settings stay off limits for the agent; a memory is what it may come to improve.
+ *
+ * A row says the field, how its task starts, how much it keeps in mind, who changed it last,
+ * and whether its agent is on; switching it off takes the field's button away and keeps the
+ * memory. The row opens its form in place: the task to change, what it keeps in mind with who
+ * wrote each and when, to remove one and to add one, and how full both are. The title's and the
+ * description's memory come with sluis: they can be reset to how they came, not removed.
+ *
+ * What's kept in mind is said to the chat model after the task every time the field's button is
+ * pressed, so it's short: the rules and their words are core's (field-agents.ts), and the api
+ * says why a change isn't kept. Nothing here reaches Jira or Azure DevOps.
+ */
+import { FIELD_MEMORY_LIMITS, type FieldAgent, type FieldAgentsResponse, type FieldMemory, type FieldMemoryChange, type MemoryAuthor } from "@planner/core";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
+import { Bot, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useId, useState, type KeyboardEvent } from "react";
+import { Problem } from "@/components/item-actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import { dateTime, dayKey, errorMessage, shortDay } from "@/lib/format";
+import { queryKeys, useAiOn, useMemories } from "@/lib/queries";
+import { settingsSearch } from "@/lib/settings-sections";
+
+const COLUMNS = 5;
+
+/** The table's head: the tint Secrets' has. */
+const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
+
+const count = (number: number) => number.toLocaleString("en");
+const who = (by: MemoryAuthor) => (by === "me" ? "me" : "the agent");
+/** "me, 4 Dec", or "today" for today's. */
+const whoAndWhen = (by: MemoryAuthor, at: string, now: number) => `${who(by)}, ${dayKey(at) === dayKey(now) ? "today" : shortDay(dayKey(at), now)}`;
+const things = (memory: FieldMemory) => (memory.entries.length === 0 ? "Nothing yet" : memory.entries.length === 1 ? "1 thing" : `${memory.entries.length} things`);
+/** A task's first line, which is how it starts in the table. */
+const firstLine = (task: string) => task.split("\n", 1)[0] ?? "";
+
+/** Shows a field's agent as the api answered with it, in the list every part of the app reads. */
+function useShowMemory(): (agent: FieldAgent) => void {
+  const client = useQueryClient();
+  return (agent) => client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === agent.field ? agent : one)) });
+}
+
+/** "104 of 1,000 characters", red once it's over. */
+function Fill({ used, room, more }: { used: number; room: number; more?: string }) {
+  return (
+    <span className={cn("font-normal", used > room ? "text-destructive" : "text-muted-foreground")}>
+      {count(used)} of {count(room)} characters{more ? ` · ${more}` : ""}
+    </span>
+  );
+}
+
+/** A memory's form, under its row. */
+function MemoryForm({ agent, memory, id }: { agent: FieldAgent; memory: FieldMemory; id: string }) {
+  const show = useShowMemory();
+  // The task as I'm typing it; null while it's the saved one.
+  const [task, setTask] = useState<string | null>(null);
+  const [adding, setAdding] = useState("");
+  const [asking, setAsking] = useState(false);
+  const taskId = useId();
+  const addId = useId();
+  const change = useMutation({ mutationFn: (next: FieldMemoryChange) => api.changeMemory({ field: agent.field, change: next }), onSuccess: show });
+  const remove = useMutation({
+    mutationFn: () => api.removeMemory(agent.field),
+    onSuccess: (next) => {
+      show(next);
+      setAsking(false);
+      setTask(null);
+    },
+  });
+  const busy = change.isPending || remove.isPending;
+  const now = Date.now();
+
+  const typed = task ?? memory.task;
+  const taskChanged = task !== null && task.trim() !== memory.task;
+  const taskFits = typed.trim().length > 0 && typed.trim().length <= FIELD_MEMORY_LIMITS.task;
+  const saveTask = () => {
+    if (taskChanged && taskFits && !busy) change.mutate({ task: typed.trim() }, { onSuccess: () => setTask(null) });
+  };
+
+  const used = memory.entries.reduce((sum, entry) => sum + entry.text.length, 0);
+  const kept = memory.entries.map(({ id: entryId, text }) => ({ id: entryId, text }));
+  const toAdd = adding.trim();
+  const addFits = toAdd.length > 0 && toAdd.length <= FIELD_MEMORY_LIMITS.entry && used + toAdd.length <= FIELD_MEMORY_LIMITS.entries && memory.entries.length < FIELD_MEMORY_LIMITS.entryCount;
+  const add = () => {
+    if (addFits && !busy) change.mutate({ entries: [...kept, { text: toAdd }] }, { onSuccess: () => setAdding("") });
+  };
+  // Typing after a refusal: its words have been read.
+  const typing = <T,>(set: (next: T) => void) => (next: T) => {
+    change.reset();
+    set(next);
+  };
+  const label = agent.label;
+
+  return (
+    <div id={id} role="group" aria-label={`${label}'s memory`} className="flex max-w-2xl flex-col gap-4 py-1 pl-5.5 whitespace-normal">
+      <div className="flex flex-col gap-1.5">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs font-medium">
+          <label htmlFor={taskId}>Its task</label>
+          <Fill used={typed.trim().length} room={FIELD_MEMORY_LIMITS.task} more={agent.fromStart ? (memory.ownTask ? "changed from the one sluis came with" : "as sluis came with it") : undefined} />
+        </span>
+        <Textarea id={taskId} rows={8} value={typed} disabled={busy} className="text-sm md:text-sm" onChange={(event) => typing(setTask)(event.target.value)} />
+        {(taskChanged || (agent.fromStart && memory.ownTask)) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {taskChanged && (
+              <>
+                <Button type="button" size="sm" disabled={!taskFits || busy} onClick={saveTask}>
+                  {change.isPending ? "Saving…" : "Save task"}
+                </Button>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => typing(setTask)(null)}>
+                  Cancel
+                </Button>
+              </>
+            )}
+            {agent.fromStart && memory.ownTask && !taskChanged && (
+              <Button type="button" size="sm" variant="ghost" disabled={busy} title="The task sluis came with, which follows a later version's" onClick={() => change.mutate({ task: null }, { onSuccess: () => setTask(null) })}>
+                <RotateCcw /> Put sluis's task back
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs font-medium">
+          <span id={`${addId}-list`}>Keeps in mind</span>
+          <Fill used={used} room={FIELD_MEMORY_LIMITS.entries} />
+        </span>
+        {memory.entries.length > 0 ? (
+          <ul aria-labelledby={`${addId}-list`} className="flex flex-col divide-y rounded-md border bg-background text-sm">
+            {memory.entries.map((entry) => (
+              <li key={entry.id} className="flex items-center justify-between gap-3 py-1 pr-1 pl-3">
+                <span>{entry.text}</span>
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={dateTime(entry.at)}>
+                  {whoAndWhen(entry.by, entry.at, now)}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-7"
+                    disabled={busy}
+                    aria-label={`Remove: ${entry.text}`}
+                    title="Remove"
+                    onClick={() => change.mutate({ entries: kept.filter((one) => one.id !== entry.id) })}
+                  >
+                    <Trash2 />
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing yet. What you add is said to the model after the task, every time {label}'s button is pressed.</p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={addId} className="sr-only">
+            {`Something for ${label}'s agent to keep in mind`}
+          </label>
+          <Input
+            id={addId}
+            value={adding}
+            placeholder={agent.field === "title" ? "Such as: Titles are in Dutch." : "A sentence it should keep in mind"}
+            maxLength={FIELD_MEMORY_LIMITS.entry}
+            disabled={busy}
+            autoComplete="off"
+            className="h-8 min-w-48 flex-1 md:text-sm"
+            onChange={(event) => typing(setAdding)(event.target.value)}
+            onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+              if (event.key === "Enter") add();
+            }}
+          />
+          <Button type="button" size="sm" variant="outline" disabled={!addFits || busy} onClick={add}>
+            <Plus /> Add
+          </Button>
+        </div>
+        {toAdd.length > 0 && used + toAdd.length > FIELD_MEMORY_LIMITS.entries && (
+          <p className="text-xs text-destructive">That doesn't fit: {count(FIELD_MEMORY_LIMITS.entries)} characters is all it keeps in mind. Shorten or remove something first.</p>
+        )}
+      </div>
+
+      <Problem text={change.isError ? errorMessage(change.error) : null} />
+
+      {asking ? (
+        <div role="group" aria-label={agent.fromStart ? `Reset ${label}'s memory?` : `Remove ${label}'s memory?`} className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>
+              {agent.fromStart
+                ? `Reset ${label}'s memory? Its task goes back to the one sluis came with, and what it keeps in mind goes.`
+                : `Remove ${label}'s memory? Its agent's button goes with it.`}
+            </span>
+            <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => remove.mutate()}>
+              {remove.isPending ? (agent.fromStart ? "Resetting…" : "Removing…") : agent.fromStart ? "Reset" : "Remove"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                remove.reset();
+                setAsking(false);
+              }}
+            >
+              Keep
+            </Button>
+          </div>
+          <Problem text={remove.isError ? errorMessage(remove.error) : null} />
+        </div>
+      ) : (
+        <div>
+          {agent.fromStart ? (
+            <Button type="button" size="sm" variant="ghost" disabled={busy || memory.changedBy === null} title={memory.changedBy === null ? "It's as sluis came with it" : undefined} onClick={() => setAsking(true)}>
+              <RotateCcw /> Reset
+            </Button>
+          ) : (
+            <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setAsking(true)}>
+              <Trash2 /> Remove
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A field's memory in the table: its row, and under it its form once the row is opened. The two are a group of rows named after the field. */
+function MemoryRows({ agent, memory }: { agent: FieldAgent; memory: FieldMemory }) {
+  const show = useShowMemory();
+  const [open, setOpen] = useState(false);
+  const formId = useId();
+  const switchOn = useMutation({ mutationFn: (on: boolean) => api.changeMemory({ field: agent.field, change: { on } }), onSuccess: show });
+  const now = Date.now();
+
+  return (
+    <TableBody aria-label={agent.label} className="border-b last:border-b-0 [&_tr]:border-0 [&_tr]:hover:bg-transparent">
+      <TableRow>
+        <TableCell className="pl-1.5">
+          <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-1.5 font-medium" aria-expanded={open} aria-controls={open ? formId : undefined} onClick={() => setOpen(!open)}>
+            <ChevronRight className={cn("size-3.5 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+            <Bot className="size-3.5 text-muted-foreground" aria-hidden />
+            {agent.label}
+          </Button>
+        </TableCell>
+        <TableCell className="max-w-72 truncate text-muted-foreground" title={memory.task}>
+          {firstLine(memory.task)}
+        </TableCell>
+        <TableCell>{things(memory)}</TableCell>
+        <TableCell className="text-muted-foreground">
+          {memory.changedBy && memory.changedAt ? <span title={dateTime(memory.changedAt)}>{whoAndWhen(memory.changedBy, memory.changedAt, now)}</span> : "As sluis came with it"}
+        </TableCell>
+        <TableCell className="pr-3">
+          <Switch checked={memory.on} disabled={switchOn.isPending} aria-label={`${agent.label}'s agent`} title={memory.on ? "On: the field has its agent's button" : "Off: the field has no button, and its memory waits"} onCheckedChange={(on) => switchOn.mutate(on)} />
+        </TableCell>
+      </TableRow>
+      {(open || switchOn.isError) && (
+        <TableRow>
+          <TableCell colSpan={COLUMNS} className="px-3 pt-0 whitespace-normal">
+            <div className="flex flex-col gap-2">
+              <Problem text={switchOn.isError ? errorMessage(switchOn.error) : null} />
+              {open && <MemoryForm agent={agent} memory={memory} id={formId} />}
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+    </TableBody>
+  );
+}
+
+export function MemorySettings() {
+  const query = useMemories();
+  const ai = useAiOn();
+  if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
+  const { agentsOn, fields } = query.data;
+  const withMemory = fields.flatMap((agent) => (agent.memory ? [{ agent, memory: agent.memory }] : []));
+  // Why no field shows its button, whatever its memory says.
+  const off = !ai ? { why: "AI is off, so no field shows its agent's button.", to: "ai.enabled" as const } : !agentsOn ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const } : undefined;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {off && (
+        <p role="status" className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+          {off.why} The memories wait as they are.{" "}
+          <Link to="/settings" search={settingsSearch("ai", off.to)} className="rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            Turn it on under AI
+          </Link>
+        </p>
+      )}
+      <div className="overflow-hidden rounded-lg border">
+        <Table aria-label="Memories">
+          <TableHeader>
+            <TableRow className={cn(HEAD, "hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]")}>
+              <TableHead className="pl-3">Field</TableHead>
+              <TableHead>Its task</TableHead>
+              <TableHead>Keeps in mind</TableHead>
+              <TableHead>Changed</TableHead>
+              <TableHead className="pr-3">On</TableHead>
+            </TableRow>
+          </TableHeader>
+          {withMemory.map(({ agent, memory }) => (
+            <MemoryRows key={agent.field} agent={agent} memory={memory} />
+          ))}
+        </Table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        A field's agent does its task when you press its button, and what it keeps in mind is said to the model after the task, every time. What it writes lands in the field for you to keep or drop: a memory changes
+        nothing in Jira or Azure DevOps.
+      </p>
+    </div>
+  );
+}

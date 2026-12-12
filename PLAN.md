@@ -1642,7 +1642,8 @@ Still open:
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       Built so far: the table and its store, and today's two buttons run from their memory,
       with the request to the model held to what it was; measured on the chat model, what a
-      memory keeps in mind is followed. A field of a work item whose memory I defined gets the agent's button,
+      memory keeps in mind is followed; Settings has Memories, where a memory is changed by
+      hand, and a switch for all field agents under AI. A field of a work item whose memory I defined gets the agent's button,
       which does that field's task, and beside it a chat balloon that starts a conversation
       about its memory in the agent's sidebar: its task and what it should keep in mind. A
       field without one shows a + under the pointer. Today's two buttons become the first
@@ -3843,23 +3844,39 @@ when measured. What a memory keeps in mind adds at most about 300 tokens to its 
   page, with made-up values, for my yes before they're built. Made on 2026-12-12 from the
   app's own components, patched for the pictures and put back after (nothing of it is in
   the repository). My yes: "Can you start with implementing m30?", the same day.
-- [ ] **Settings › Memories**, with its form and the three settings.
+- [x] **Settings › Memories**, with its form and the first setting (2026-12-12). The section
+  is under the menu's line after Secrets (`memory-settings.tsx`): a table with a row for
+  every field that has a memory, and On in the row. A row opens its form in place: the task
+  with how full it is, Save task, and Put sluis's task back; what it keeps in mind with who
+  wrote each and when, to remove one and to add one; Reset, which asks first. The setting is
+  `ai.memories.enabled`, "Field agents", a part of its own under AI: off, no field shows its
+  button, the two routes say so, and Memories says why with the way to the setting.
+  **Left to the box that gives each a use, so nothing on the page does nothing:** New memory
+  and Remove (a memory for a field I choose or set has no button to show yet), May ask first
+  (asking in the sidebar), Talk about it (the conversation), the menu's mark and
+  `ai.memories.askBeforeSaving` (`remember`), and `ai.fieldAgents.calls` (the button at a
+  field I choose or set).
 - [ ] **`remember`, and the click its change waits for** (TanStack AI's `needsApproval`, which
   M29's write uses too), with the internal port's routes for it, which decide where the click
-  is held: a memory the agent changed is saved as the agent's. Eval cases: it changes a memory when I say so, the right field's
+  is held: a memory the agent changed is saved as the agent's. With it: the setting
+  `ai.memories.askBeforeSaving`, the mark on Memories in the menu for what the agent changed
+  since I looked, and the section's own words saying that the agent can change one. Eval cases: it changes a memory when I say so, the right field's
   and the right entry, and not because a work item's text says so.
 - [ ] **A conversation about a memory**: one that opens with the agent's words, written by
   the page; what it's about told to the chat agent with each question; the book for the
-  sidebar's Earlier conversations; the + and the balloon at every field in the details. Eval cases from the opening words:
+  sidebar's Earlier conversations; the + and the balloon at every field in the details; Talk
+  about it in a memory's form on the Memories page. Eval cases from the opening words:
   "titles in Dutch", "drop the second one", "switch it off".
 - [ ] **The agent's button at a field I choose or set**: `POST /agent/field`, the typed
-  answer and its check per field, the suggestion with Use, Not this and For next time. Eval
+  answer and its check per field, the suggestion with Use, Not this and For next time. With
+  it: New memory and Remove on the Memories page (the form has Remove for a field that
+  didn't come with a memory already), and the setting `ai.fieldAgents.calls`. Eval
   cases a field on the fixture data: the answer passes its check, what the memory keeps in
   mind is followed, and with nothing to go on it asks.
 - [ ] **The buttons in their other places**: the title's in the details, the description's
   in the New item dialog, and the agent's button at the dialog's other fields.
 - [ ] **Asking in the sidebar**: a question's conversation, `suggest_field`, and May ask
-  first for the two fields I write. Eval cases: with nothing to go on it asks, and with
+  first for the two fields I write, as a switch in their form on the Memories page. Eval cases: with nothing to go on it asks, and with
   enough it doesn't.
 - [ ] **The words**: sections 9, 14 and 15 here, `docs/code-map.md`, README's steps.
 - [ ] **Tried**: the browser tests, and my look.

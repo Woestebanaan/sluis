@@ -72,6 +72,7 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.boards": [],
       "ai.enabled": false,
       "ai.chat.effort": "low",
+      "ai.memories.enabled": true,
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
       "planning.days": "calendar",

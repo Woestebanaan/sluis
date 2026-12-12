@@ -18,7 +18,7 @@ import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { FIELD_AGENTS, fieldAgentSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { FIELD_AGENTS, fieldAgentPressSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 
@@ -50,7 +50,7 @@ const call = (method: string, path: string, body?: unknown, token: string | null
   });
 
 describe("a field's memory, for that field's button (PLAN.md M30)", () => {
-  const read = async (field: string) => fieldAgentSchema.parse(await (await call("GET", `/internal/memories/${field}`)).json());
+  const read = async (field: string) => fieldAgentPressSchema.parse(await (await call("GET", `/internal/memories/${field}`)).json());
 
   it("is read as it is now, with the agent's token only", async () => {
     expect(await read("title")).toMatchObject({ field: "title", label: "Title", kind: "write", memory: { task: FIELD_AGENTS.title.task, on: true, entries: [] } });
@@ -65,6 +65,16 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
 
     expect((await call("GET", "/internal/memories/mood")).status).toBe(404);
     expect((await call("GET", "/internal/memories/title", undefined, null)).status).toBe(401);
+  });
+
+  it("says whether fields have their agents at all, as the setting has it now", async () => {
+    expect((await read("title")).agentsOn).toBe(true);
+    settings.set({ "ai.memories.enabled": false });
+    try {
+      expect(await read("title")).toMatchObject({ agentsOn: false, memory: { on: true } });
+    } finally {
+      settings.set({ "ai.memories.enabled": true });
+    }
   });
 
   it("can't be changed from here: the agent's port has no route for it", async () => {

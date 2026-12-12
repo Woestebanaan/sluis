@@ -15,7 +15,7 @@ import {
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
-  fieldAgentSchema,
+  fieldAgentPressSchema,
   tagsInUseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
@@ -31,7 +31,7 @@ import {
   type CountResponse,
   type DraftEdit,
   type DuplicatesResponse,
-  type FieldAgent,
+  type FieldAgentPress,
   type FieldName,
   type TagsInUse,
   type TraverseRequest,
@@ -57,7 +57,7 @@ export interface InternalApi {
    * Not a tool, and read only: the agent's app asks before the button's model call. Throws when
    * the api doesn't answer.
    */
-  fieldAgent(field: FieldName): Promise<FieldAgent>;
+  fieldAgent(field: FieldName): Promise<FieldAgentPress>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -134,7 +134,7 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       return result;
     },
     async fieldAgent(field) {
-      const result = await call("GET", `/internal/memories/${encodeURIComponent(field)}`, fieldAgentSchema);
+      const result = await call("GET", `/internal/memories/${encodeURIComponent(field)}`, fieldAgentPressSchema);
       if ("error" in result) throw new Error(result.error);
       return result;
     },

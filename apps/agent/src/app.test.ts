@@ -46,7 +46,7 @@ function fakeApi() {
   const api: InternalApi = {
     model: async () => ({ chat: null }),
     // Every field's memory as sluis comes with it: the title's and the description's, and no other.
-    fieldAgent: async (field) => fieldAgentOf(field, null),
+    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     meta: async () => ({
       projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
       boards: [{ id: "jira:42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
@@ -448,10 +448,10 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const { api } = fakeApi();
     api.fieldAgent = async (field) => {
       const change = changes[field];
-      if (!change) return fieldAgentOf(field, null);
+      if (!change) return { ...fieldAgentOf(field, null), agentsOn: true };
       const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"), () => `e${Math.random()}`);
       if ("problem" in changed) throw new Error(changed.problem);
-      return fieldAgentOf(field, changed.stored);
+      return { ...fieldAgentOf(field, changed.stored), agentsOn: true };
     };
     return api;
   };
@@ -508,9 +508,21 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const before = llm.requests.length;
     const response = await press(app(api), "title");
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "Title's agent is switched off, so its button has nothing to do. Switch it on first." });
+    expect(await response.json()).toEqual({ error: "Title's agent is switched off, so its button has nothing to do. Switch it on in Settings, under Memories." });
     expect(llm.requests).toHaveLength(before);
     expect((await press(app(api), "description")).status).toBe(200);
+  });
+
+  it("calls no model for any field while field agents are switched off in Settings, and says where to turn them on", async () => {
+    const { api } = fakeApi();
+    api.fieldAgent = async (field) => ({ ...fieldAgentOf(field, null), agentsOn: false });
+    const before = llm.requests.length;
+    for (const field of ["title", "description"] as const) {
+      const response = await press(app(api), field);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI." });
+    }
+    expect(llm.requests).toHaveLength(before);
   });
 
   it("says the api is away when it can't read the memory", async () => {

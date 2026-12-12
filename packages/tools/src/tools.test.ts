@@ -17,7 +17,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     counts,
     draftsAsked,
     model: async () => ({ chat: null }),
-    fieldAgent: async (field) => fieldAgentOf(field, null),
+    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);

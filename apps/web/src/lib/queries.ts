@@ -46,11 +46,17 @@ export function useAiOn(): boolean {
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
 const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
+/** Every field with its agent and its memory, for Settings › Memories. Read again when one changes, here or in another window (live-updates.ts). */
+export function useMemories() {
+  return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+}
+
 /**
- * Whether a field has its agent's button (PLAN.md M30): AI is on, and the field has a memory
- * that's switched on. Read once and again when a memory changes (live-updates.ts). Until the
- * api says, it's what it said last in this window, so a button I switched off doesn't show for
- * a moment; when it never said, the fields sluis comes with a memory for.
+ * Whether a field has its agent's button (PLAN.md M30): AI is on, fields have their agents
+ * (the setting "Field agents"), and the field has a memory that's switched on. Read once and
+ * again when a memory or a setting changes (live-updates.ts). Until the api says, it's what it
+ * said last in this window, so a button I switched off doesn't show for a moment; when it never
+ * said, the fields sluis comes with a memory for.
  */
 export function useFieldAgentOn(field: FieldName): boolean {
   const ai = useAiOn();
@@ -59,7 +65,7 @@ export function useFieldAgentOn(field: FieldName): boolean {
     queryFn: api.memories,
     enabled: ai,
     staleTime: Infinity,
-    select: (fields) => fields.filter((one) => one.memory?.on).map((one) => one.field).join(","),
+    select: (view) => (view.agentsOn ? view.fields.filter((one) => one.memory?.on).map((one) => one.field).join(",") : ""),
   }).data;
   useEffect(() => {
     if (said !== undefined) remember(FIELD_AGENTS_KEY, said);
@@ -139,6 +145,8 @@ function showSettings(client: QueryClient, view: SettingsView): void {
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  // Whether fields have their agents is a setting.
+  void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
 
 /**

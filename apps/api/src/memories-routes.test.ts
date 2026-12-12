@@ -1,4 +1,4 @@
-import { FIELD_AGENTS, FIELD_NAMES, fieldAgentSchema, fieldAgentsResponseSchema, type PlannerEvent } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, FIELD_NAMES, fieldAgentSchema, fieldAgentsResponseSchema, type PlannerEvent } from "@planner/core";
 import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
@@ -34,7 +34,9 @@ describe("the fields' memories on the public port", () => {
   it("lists every field with its agent: the title's and the description's memory from the start", async () => {
     const response = await send("GET", "/api/memories");
     expect(response.status).toBe(200);
-    const { fields } = fieldAgentsResponseSchema.parse(await response.json());
+    const { fields, agentsOn } = fieldAgentsResponseSchema.parse(await response.json());
+    // Fields have their agents unless the setting says otherwise.
+    expect(agentsOn).toBe(true);
     expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES]);
     expect(fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description"]);
     expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], changedBy: null } });
@@ -104,6 +106,18 @@ describe("the fields' memories on the public port", () => {
     await call("DELETE", "/api/memories/title");
     await call("DELETE", "/api/memories/title");
     expect(events).toEqual([{ type: "memories.changed" }, { type: "memories.changed" }]);
+  });
+
+  it("says whether fields have their agents at all, as the setting has it now", async () => {
+    let on = false;
+    const set = new Hono();
+    registerMemoryRoutes(set, { db, values: () => ({ ...DEFAULT_SETTINGS, "ai.memories.enabled": on }) });
+    const read = async () => fieldAgentsResponseSchema.parse(await (await set.request("/api/memories")).json());
+    expect((await read()).agentsOn).toBe(false);
+    // The memories are there all the same, to look at and to change.
+    expect((await read()).fields.filter((one) => one.memory?.on).map((one) => one.field)).toEqual(["title", "description"]);
+    on = true;
+    expect((await read()).agentsOn).toBe(true);
   });
 
   it("still answers when open pages can't be told", async () => {

@@ -452,6 +452,12 @@
         }
       ]
     },
+    "ai.memories.enabled": {
+      "title": "Field agents",
+      "description": "Whether a field of a work item can have an agent: the button that writes its title or improves its description, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
+      "default": true,
+      "type": "boolean"
+    },
     "duplicates.enabled": {
       "title": "Duplicate detection",
       "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. It runs with AI off too, by words.",

@@ -123,12 +123,13 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
   app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
 
-  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+  // A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+  // and whether fields have their agents at all (the setting "Field agents").
   // Read only: a memory is changed on the public port, by me.
   app.get("/internal/memories/:field", async (c) => {
     const field = fieldNameSchema.safeParse(c.req.param("field"));
     if (!field.success) return c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404);
-    return c.json(await readFieldAgent(db, field.data));
+    return c.json({ ...(await readFieldAgent(db, field.data)), agentsOn: values()["ai.memories.enabled"] });
   });
 
   /**

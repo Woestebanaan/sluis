@@ -9,8 +9,8 @@
  * the address (?section=ai), so a message that says where to set something can link straight
  * there. On a narrow window the menu lies across the top instead.
  *
- * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, About and
- * Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
+ * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, Memories,
+ * About and Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
  * only names one, and its row is a window on it (secret-slot.tsx). Secrets carries a mark in
  * the menu when one wants looking at (lib/secret-rows.ts), so that shows from any section.
  *
@@ -32,13 +32,15 @@
  * - Mapping: which of each tool's fields mean what, and which boards are read
  *   (mapping-settings.tsx). The worker finds most of it; this is where it's changed.
  * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
- *   embeddings models, and whether duplicate detection runs (ai-settings.tsx). Its icon is the agent's own.
+ *   embeddings models, whether fields have their agents, and whether duplicate detection runs
+ *   (ai-settings.tsx). Its icon is the agent's own.
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
  * - Secrets: the tokens and keys by name, which a setting names as ${secret:name}.
+ * - Memories: what each field's agent does and keeps in mind (memory-settings.tsx; M30).
  * - About: which version of sluis this page is: the release, its commit and when it was built
  *   (vite.config.ts); in the app's own window, whose shell does the updating, also Check for
  *   updates (or Restart to update) beside the version with how updates are going below it, and
@@ -50,7 +52,7 @@ import { connectedTools, matchesSearch, searchSettings, SETTINGS, SOURCE_LABELS,
 import { useMutation } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, Braces, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Braces, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -58,6 +60,7 @@ import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
+import { MemorySettings } from "@/components/memory-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
@@ -129,6 +132,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "Whether sluis uses AI, and the models it asks: one for the agent, its writing and the duplicate judge, and one that compares meanings for duplicate detection. Off until you turn it on.",
     parts: () => [
       { key: "chat", label: "Chat model" },
+      { key: "agents", label: "Field agents" },
       { key: "duplicates", label: "Duplicate detection" },
     ],
     content: () => <AiSettings />,
@@ -162,6 +166,14 @@ const SECTIONS: Record<SettingsSection, Section> = {
     words: "token tokens key keys password credentials PAT runs out expires",
     action: () => <NewSecretButton />,
     content: () => <SecretSettings />,
+  },
+  memories: {
+    label: "Memories",
+    icon: NotebookPen,
+    title: "Memories",
+    description: "What each field's agent does and keeps in mind. They aren't settings, and are kept apart from them. A memory changes nothing in Jira or Azure DevOps.",
+    words: "memory memories agent agents field task remember keep in mind title description prompt",
+    content: () => <MemorySettings />,
   },
   about: { label: "About", icon: Info, title: "About sluis", words: "version release commit built update updates new versions check restart", content: () => <About /> },
   reset: {
@@ -390,7 +402,7 @@ export function SettingsPage() {
                 const shown = active && showingList ? (parts?.(values) ?? []) : [];
                 return (
                   <Fragment key={key}>
-                    {/* What isn't a setting is under a line: Secrets, About and Reset. */}
+                    {/* What isn't a setting is under a line: Secrets, Memories, About and Reset. */}
                     {key === FIRST_APART && <li aria-hidden className="mx-1 shrink-0 border-l md:mx-0 md:my-2 md:border-t md:border-l-0" />}
                     <li className="shrink-0">
                       <MenuLink

@@ -22,8 +22,12 @@ import {
   activityPageSchema,
   applyResponseSchema,
   chatListSchema,
+  fieldAgentSchema,
   fieldAgentsResponseSchema,
   type FieldAgent,
+  type FieldAgentsResponse,
+  type FieldMemoryChange,
+  type FieldName,
   chatSummarySchema,
   chatThreadSchema,
   type ChatSummary,
@@ -237,8 +241,12 @@ export const api = {
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
 
-  /** Every field of a work item with its agent, and its memory where it has one (PLAN.md M30). */
-  memories: async (): Promise<FieldAgent[]> => (await request("/api/memories", fieldAgentsResponseSchema)).fields,
+  /** Every field of a work item with its agent, and its memory where it has one, and whether fields have their agents at all (PLAN.md M30). */
+  memories: (): Promise<FieldAgentsResponse> => request("/api/memories", fieldAgentsResponseSchema),
+  /** Defines a field's memory or changes it: its task, on or off, what it keeps in mind as the whole list. Changes nothing in a tool. */
+  changeMemory: ({ field, change }: { field: FieldName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
+  /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
+  removeMemory: (field: FieldName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
 
   /** The agent's conversations, newest first, without their messages. */
   chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,

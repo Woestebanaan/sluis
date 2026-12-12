@@ -11,7 +11,7 @@ import { SETTINGS, type SettingId } from "@planner/core";
  * settings.jsonc and show as one list to scroll; then, under a line in the menu, what isn't a
  * setting, each on its own. The first shows when the address names none.
  */
-export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "secrets", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "secrets", "memories", "about", "reset"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The sections that hold settings. */

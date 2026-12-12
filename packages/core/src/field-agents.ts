@@ -135,7 +135,13 @@ export const fieldAgentSchema = z.object({
 });
 export type FieldAgent = z.infer<typeof fieldAgentSchema>;
 
-export const fieldAgentsResponseSchema = z.object({ fields: z.array(fieldAgentSchema) });
+/** GET /api/memories. `agentsOn`: whether fields have their agents at all (Settings, under AI: "Field agents"). */
+export const fieldAgentsResponseSchema = z.object({ agentsOn: z.boolean(), fields: z.array(fieldAgentSchema) });
+export type FieldAgentsResponse = z.infer<typeof fieldAgentsResponseSchema>;
+
+/** A field's agent as a press of its button reads it (GET /internal/memories/:field): with that same switch. */
+export const fieldAgentPressSchema = fieldAgentSchema.extend({ agentsOn: z.boolean() });
+export type FieldAgentPress = z.infer<typeof fieldAgentPressSchema>;
 
 /**
  * PATCH /api/memories/:field: what should be different. `entries` is the whole list as it
@@ -197,7 +203,9 @@ export function fieldAgentsOf(stored: readonly StoredFieldMemory[]): FieldAgent[
 }
 
 /** What a field's button answers when its agent is switched off: the page shows no button then, so this is for whoever asks anyway. */
-export const fieldAgentOff = (label: string) => `${label}'s agent is switched off, so its button has nothing to do. Switch it on first.`;
+export const fieldAgentOff = (label: string) => `${label}'s agent is switched off, so its button has nothing to do. Switch it on in Settings, under Memories.`;
+/** The same when every field's is, by the setting. */
+export const FIELD_AGENTS_OFF = "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI.";
 
 /**
  * Said between the task and what it keeps in mind. Measured on the chat model (pnpm eval:memories,
