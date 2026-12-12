@@ -199,8 +199,13 @@ export function fieldAgentsOf(stored: readonly StoredFieldMemory[]): FieldAgent[
 /** What a field's button answers when its agent is switched off: the page shows no button then, so this is for whoever asks anyway. */
 export const fieldAgentOff = (label: string) => `${label}'s agent is switched off, so its button has nothing to do. Switch it on first.`;
 
-/** Said between the task and what it keeps in mind. */
-const KEEP_IN_MIND = "Keep this in mind too. Where it differs from the above, this counts:";
+/**
+ * Said between the task and what it keeps in mind. Measured on the chat model (pnpm eval:memories,
+ * docs/notes/memories.md): a softer sentence ("Keep this in mind too. Where it differs from the
+ * above, this counts:") lost to the task where the two differ, and this one didn't. Change it
+ * only with that eval beside it.
+ */
+const KEEP_IN_MIND = "The person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:";
 
 /**
  * What's said to the model first when the field's button is pressed: the task, and after it what

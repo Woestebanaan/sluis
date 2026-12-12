@@ -65,7 +65,7 @@ describe("what's said to the model", () => {
     const stored = change("title", null, { entries: [{ text: "Titles are in Dutch." }, { text: "A bug's title starts with its component." }] }, "me", NOW, ids());
     const prompt = fieldMemoryPrompt(fieldMemoryOf("title", stored)!);
     expect(prompt.startsWith(`${FIELD_AGENTS.title.task}\n\n`)).toBe(true);
-    expect(prompt.slice(FIELD_AGENTS.title.task.length)).toBe("\n\nKeep this in mind too. Where it differs from the above, this counts:\n- Titles are in Dutch.\n- A bug's title starts with its component.");
+    expect(prompt.slice(FIELD_AGENTS.title.task.length)).toBe("\n\nThe person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:\n- Titles are in Dutch.\n- A bug's title starts with its component.");
   });
 });
 

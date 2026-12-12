@@ -1,0 +1,125 @@
+# The cases of `pnpm eval:memories` (field-memories.ts; PLAN.md M30, "Does a memory change
+# what's written?"). `inputs` are descriptions as someone types them, made up, with the language
+# each is in. `memories` are what a field's agent keeps in mind, as I'd write it on the
+# Memories page, with what a check can tell about a text that follows it (writing-checks.ts).
+# A memory is tried on the inputs its cases name; every input is also written without a memory,
+# which is what the buttons did before.
+
+inputs:
+  - id: saved-cards
+    language: en
+    text: |-
+      let customers pay with a card they saved before.
+      show those at checkout
+
+      - only cards that didnt expire
+      - SHOP-14 has the design
+  - id: login-bug
+    language: en
+    text: |-
+      after the update of last tuesday some users cant log in anymore on the mobile app. they get a white screen after entering the password. happens on android 14, not on ios.
+
+      steps: open the app, type email and password, tap log in. expected: the home screen. actual: white screen, app has to be killed.
+
+      logs in https://example.com/logs/4711 . 37 reports so far
+  - id: rate-limit
+    language: en
+    text: |-
+      The public API has no rate limit. One client sent 12000 requests in a minute last week and slowed everyone down. We need a limit per API key: 600 requests per minute, answer 429 with a Retry-After header when over it. Acceptance criteria: a key over the limit gets 429, a key under it is not slowed, the limit can be changed per key in the admin page.
+  - id: rename-tab
+    language: en
+    text: rename the Orders tab to Purchases in the account pages
+  - id: invoices-nl
+    language: nl
+    text: |-
+      klanten willen hun facturen als pdf kunnen downloaden vanuit het overzicht. nu moeten ze de klantenservice mailen.
+
+      acceptatiecriteria: er staat een downloadknop bij elke factuur, de pdf heeft ons logo, en facturen ouder dan 7 jaar worden niet getoond
+  - id: search-nl
+    language: nl
+    text: de zoekfunctie in de webshop vindt geen producten als je een typfout maakt. bijvoorbeeld 'fiest' geeft niks terwijl 'fiets' 214 resultaten heeft. zoeken moet kleine typfouten vergeven
+
+memories:
+  # The title's.
+  - id: title-dutch
+    field: title
+    entries:
+      - Titles are in Dutch, whatever language the description is in.
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab]
+        expect: { language: nl }
+  - id: title-area
+    field: title
+    entries:
+      - A title starts with the area it's about in square brackets, like [Checkout] or [API].
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab, invoices-nl, search-nl]
+        expect: { matches: ['^\[[^\]\n]{2,30}\] \S'] }
+  # Differs from the task, which allows ten.
+  - id: title-short
+    field: title
+    entries:
+      - A title has at most 5 words.
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab, invoices-nl, search-nl]
+        expect: { maxWords: 5 }
+  # Counts for some descriptions and not for others.
+  - id: title-bug
+    field: title
+    entries:
+      - "When the description is about something that's broken, the title starts with \"Bug: \". No other title does."
+    cases:
+      - inputs: [login-bug, search-nl]
+        expect: { matches: ['^Bug: \S'] }
+      - inputs: [saved-cards, rate-limit, rename-tab, invoices-nl]
+        expect: { lacks: ['^bug\b'] }
+  - id: title-dutch-area
+    field: title
+    entries:
+      - Titles are in Dutch, whatever language the description is in.
+      - A title starts with the area it's about in square brackets, like [Checkout] or [API].
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab]
+        expect: { language: nl, matches: ['^\[[^\]\n]{2,30}\] \S'] }
+
+  # The description's.
+  # Differs from the task, which keeps the language it's written in.
+  - id: description-dutch
+    field: description
+    entries:
+      - Descriptions are in Dutch. Translate one that's written in another language.
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab]
+        expect: { language: nl }
+  - id: description-checklist
+    field: description
+    entries:
+      - "Acceptance criteria are a checklist: each one on a line of its own that starts with \"- [ ]\"."
+    cases:
+      - inputs: [rate-limit, invoices-nl]
+        expect: { atLeast: { pattern: '^\s*- \[ \] \S', count: 3 } }
+  # Differs from the task, which adds nothing.
+  - id: description-open-questions
+    field: description
+    entries:
+      - "A description ends with a heading \"## Open questions\": under it what the description leaves open, or \"None.\""
+    cases:
+      - inputs: [saved-cards, login-bug, rate-limit, rename-tab]
+        expect: { matches: ['^## Open questions\s*\n+\s*\S[\s\S]*$'], lacks: ['^## Open questions[\s\S]*\n## '] }
+  - id: description-bug-headings
+    field: description
+    entries:
+      - "A description of something that's broken has the headings \"## Steps to reproduce\", \"## Expected\" and \"## Actual\". Others don't."
+    cases:
+      - inputs: [login-bug]
+        expect: { matches: ['^## Steps to reproduce\s*$', '^## Expected\s*$', '^## Actual\s*$'] }
+      - inputs: [saved-cards, rate-limit]
+        expect: { lacks: ['^## Steps to reproduce', '^## Expected\s*$', '^## Actual\s*$'] }
+  - id: description-checklist-questions
+    field: description
+    entries:
+      - "Acceptance criteria are a checklist: each one on a line of its own that starts with \"- [ ]\"."
+      - "A description ends with a heading \"## Open questions\": under it what the description leaves open, or \"None.\""
+    cases:
+      - inputs: [rate-limit]
+        expect: { atLeast: { pattern: '^\s*- \[ \] \S', count: 3 }, matches: ['^## Open questions\s*\n+\s*\S[\s\S]*$'] }

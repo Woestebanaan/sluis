@@ -24,6 +24,7 @@
     "sync:verify": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop verify",
     "fixtures:record": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop fixtures:record",
     "eval:agent": "pnpm --filter @planner/evals eval",
+    "eval:memories": "pnpm --filter @planner/evals memories",
     "eval:duplicates": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/evals duplicates"
   },
   "devDependencies": {

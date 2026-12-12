@@ -135,3 +135,88 @@ What was checked in the details, for the buttons:
   metadata, which the agent's process writes in front of the question (`screen.ts`,
   `withScreenNotes`). So the chat agent knows which field's memory it's talking about and what
   it holds, without a tool call.
+
+## Does a memory change what's written? (measured 2026-12-12)
+
+`pnpm eval:memories` (`evals/agent/field-memories.ts`) writes titles and descriptions for six
+made-up descriptions (four English, two Dutch; a feature, a bug report, one with acceptance
+criteria in a sentence, a one-liner), each without a memory and with the memories in
+`field-memories.yaml`, through the agent's own call (`apps/agent/src/writing.ts`) and the prompt
+`fieldMemoryPrompt` makes. A check says of each text whether the memory was followed and whether
+the field's task still holds (`writing-checks.ts`). The model was the cluster's chat model as it
+is now, `qwen4-35b-a3b` (the examples elsewhere still name `qwen3.8-27b`), at the least
+thinking, as the buttons ask for it. A title takes about 1 s, a description 3.5 s.
+
+The memories tried, each as I'd type it. For the title: "Titles are in Dutch, whatever language
+the description is in"; "A title starts with the area it's about in square brackets, like
+[Checkout] or [API]"; "A title has at most 5 words" (the task allows ten); "When the description
+is about something that's broken, the title starts with "Bug: ". No other title does"; and the
+first two together. For the description: "Descriptions are in Dutch. Translate one that's
+written in another language" (the task keeps the language); "Acceptance criteria are a
+checklist: each one on a line of its own that starts with "- [ ]""; "A description ends with a
+heading "## Open questions": under it what the description leaves open, or "None."" (the task
+adds nothing, and gives a short description no heading); a bug report's three headings, "Others
+don't"; and the checklist with the open questions.
+
+**With the sentence M30 first had between the task and the entries** ("Keep this in mind too.
+Where it differs from the above, this counts:"), titles five times each, descriptions three:
+
+- Titles followed their memory 124 times of 127. The three: six words where five were asked,
+  twice, and one bug without "Bug: ".
+- Descriptions followed theirs 34 times of 42, and all eight misses were one memory: the
+  closing "## Open questions" was written 4 times of 12 (2 of 12 in a second try), and never
+  for the two short descriptions. Where the entry and the task pull apart hardest ("don't add
+  information, questions or a title"; "a short description needs none"), the task won.
+  The other entries that differ from the task were followed: Dutch 12 of 12, five words 28 of 30.
+
+**Two other sentences were tried** on that memory, three runs each: "The person who uses this
+added the rules below. Follow every one of them, every time, also where it differs from what is
+said above:" and "Rules the person added later. They go before anything above, and each one
+holds for every answer unless it says when it does not:". Both wrote the section 12 times of
+12. On the other nine memories, three runs each, the first was followed 107 times of 107 and
+the second 105 of 108, so the first is the sentence now (`KEEP_IN_MIND` in
+`packages/core/src/field-agents.ts`). It's said only when a memory keeps something in mind, so
+the request without one is unchanged.
+
+**With that sentence**, the same runs again:
+
+| | Followed | The task still holds |
+|---|---|---|
+| Title, no memory | | 27 of 27 |
+| Title, in Dutch | 20 of 20 | 20 of 20 |
+| Title, area in brackets | 30 of 30 | 22 of 25 |
+| Title, at most 5 words | 27 of 30 | 23 of 23 |
+| Title, "Bug: " for what's broken, no other | 30 of 30 | 26 of 27 |
+| Title, in Dutch with the area | 19 of 19 | 16 of 19 |
+| Description, no memory | | 18 of 18 |
+| Description, in Dutch | 12 of 12 | 12 of 12 |
+| Description, criteria as a checklist | 6 of 6 | 6 of 6 |
+| Description, ends with open questions | 12 of 12 | 11 of 12 |
+| Description, a bug report's headings, no other | 9 of 9 | 9 of 9 |
+| Description, checklist and open questions | 3 of 3 | 3 of 3 |
+
+In all, titles 126 of 129 and descriptions 42 of 42.
+
+- **What wasn't followed**: three titles of six or seven words where five were asked. Nothing
+  else.
+- **A memory that counts for some descriptions and not for others is kept apart**: "Bug: " was
+  on every title about something broken and on no other (30 of 30), and the bug report's
+  headings the same (9 of 9).
+- **What the task asks still holds, with one thing to know.** Every miss on a title is the ten
+  words: 7 titles of 114 went over with a memory, none of 27 without (one of 28 in the run
+  before), and six of the seven have the area in brackets in front. The model puts the area before a title of the usual
+  length and doesn't shorten the rest. Nothing else of the title's task was lost (one line, a
+  capital, no full stop, no id, no Markdown, the language).
+- **A description lost no fact** with or without a memory: every id, link and number of the
+  description was in all 60 texts. The one miss is the length check on the one-line
+  description, which the memory's own section made four times as long.
+- **Where the check can't tell** (19 short titles, such as "Add per-API-key rate limit", whose
+  language it can't name) the title is counted as neither and left out of that number's "of",
+  which is why those differ in the table. Read by eye they're in the language asked.
+- **Twice in about 420 titles with a memory the model gave no title** ("The model didn't come
+  up with a title"), and never in 60 without one, over all the runs here. Not looked into; the button says so and can
+  be pressed again.
+
+Small numbers: three to five texts a case at temperature 1 show that a memory is followed, not
+how often to the percent. The cases are few and mine; a memory I write later may still lose to
+the task, and the eval is there to try it (`--only <id>`, with the case added to the file).

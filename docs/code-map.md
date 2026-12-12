@@ -185,6 +185,7 @@ step 8). What gets one and its words: `packages/core/src/notifications.ts` (`not
   Chromium; `e2e/webkit.spec.ts` in WebKit, the desktop app's window on a Mac and Linux, for what
   it does differently (the `webkit` project in `apps/web/playwright.config.ts`).
 - The agent's questions and expected outcomes are in `evals/agent/` (`cases.yaml`, and the questions the chat panel itself suggests in `suggested.yaml`).
+- Whether a field's memory changes what its agent writes (`pnpm eval:memories`, M30): `evals/agent/field-memories.ts` on the descriptions and memories in `field-memories.yaml`, with the checks on a text in `writing-checks.ts` (was the memory followed, does the field's task still hold, which language it reads as).
 
 ## Shared UI
 

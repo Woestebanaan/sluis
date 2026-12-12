@@ -1641,7 +1641,8 @@ Still open:
       the model uses a skill at all, measured against the real model.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       Built so far: the table and its store, and today's two buttons run from their memory,
-      with the request to the model held to what it was. A field of a work item whose memory I defined gets the agent's button,
+      with the request to the model held to what it was; measured on the chat model, what a
+      memory keeps in mind is followed. A field of a work item whose memory I defined gets the agent's button,
       which does that field's task, and beside it a chat balloon that starts a conversation
       about its memory in the agent's sidebar: its task and what it should keep in mind. A
       field without one shows a + under the pointer. Today's two buttons become the first
@@ -3598,7 +3599,10 @@ it's used. The two there are now are the first two, and do what they do today.
   prompt, whole and word for word.
 - **What it keeps in mind** is a short list of sentences ("Titles are in Dutch", "A security
   bug is never below High"). It's said after the task every time the button is pressed, as
-  Hermes Agent's memory is always in its prompt, so nothing has to decide to load it.
+  Hermes Agent's memory is always in its prompt, so nothing has to decide to load it. Between
+  the two goes one sentence, picked by measuring: "The person who uses this added the rules
+  below. Follow every one of them, every time, also where it differs from what is said
+  above:". A softer one lost to the task where the two differ (the box below).
 
 **The fields are of two kinds**, by what their agent does:
 
@@ -3823,10 +3827,16 @@ when measured. What a memory keeps in mind adds at most about 300 tokens to its 
   by how their prompt starts. The agent's process reads the memory from the api at each
   press, so a change counts at the next one. A field whose agent is off has no button on
   the page, and the route says so when asked anyway. This is the proof the milestone works.
-- [ ] **Does a memory change what's written?** Measured against the real model with cases of
-  their own: what a memory keeps in mind is followed ("in Dutch", "acceptance criteria as a
-  checklist"), and what the button wrote without it doesn't get worse. If it isn't followed,
-  this box says what was seen and the rest waits.
+- [x] **Does a memory change what's written?** Yes (2026-12-12, `pnpm eval:memories` on the
+  chat model, `qwen4-35b-a3b`; `docs/notes/memories.md` has all of it). Five memories for the
+  title and five for the description on six made-up descriptions: what the memory keeps in
+  mind was followed in 126 titles of 129 and 42 descriptions of 42, also where it differs
+  from the task ("in Dutch", "at most 5 words", a closing "## Open questions") and where it
+  counts for some descriptions only ("Bug: " for what's broken). **The sentence between the
+  task and the entries had to change for it**: with the first one the closing section was
+  written 4 times of 12, with the one above 12 of 12. What the button wrote without a memory
+  didn't get worse: a description lost no id, link or number in 60 texts, and a title's only
+  loss is its ten words, 7 times of 114, when an entry puts something in front of it.
 - [x] **Pictures first**: a field with the + under the pointer, a field with its two buttons
   and a suggestion, the title and the description with theirs, the two icons close, a
   conversation about a memory with a change to save, the +'s conversation, and the Memories

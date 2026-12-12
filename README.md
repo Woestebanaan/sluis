@@ -484,6 +484,12 @@ Its drafts wait for you in each item's details, where you apply or discard them.
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
 `LLM_API_KEY`) from the shell, not from Settings. `docs/notes/agent-evals.md` has the results so far.
 
+`pnpm eval:memories` asks the same model whether what a field's memory keeps in mind changes what its agent writes:
+it writes titles and descriptions for the made-up descriptions in `evals/agent/field-memories.yaml`, without a memory
+and with each one listed there, and says how often a memory was followed and whether the rest of the field's task
+still held (`-- --runs 5 --field title --out results.json`). It takes the model from the shell as `pnpm eval:agent`
+does, opens no database and reaches no tool. `docs/notes/memories.md` has what was measured.
+
 **The MCP endpoint** has the same tools for another MCP client, through sluis's own port. Point the client at
 `http://127.0.0.1:8780/agent/mcp` with the header `Cookie: sluis_key=<the run's key>`: the key in the address
 `pnpm desktop` printed (step 14), which changes at every start, or one of your own that stays, given with

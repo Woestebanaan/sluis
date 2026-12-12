@@ -473,7 +473,7 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const was = recorded.requests.title as { messages: { role: string; content: string }[] };
     expect(sent?.messages[0]).toEqual({
       role: "system",
-      content: `${TITLE_PROMPT}\n\nKeep this in mind too. Where it differs from the above, this counts:\n- Titles are in Dutch.\n- A bug's title starts with its component.`,
+      content: `${TITLE_PROMPT}\n\nThe person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:\n- Titles are in Dutch.\n- A bug's title starts with its component.`,
     });
     expect({ ...sent, messages: [was.messages[0], ...(sent?.messages.slice(1) ?? [])] }).toEqual(was);
     // The description's memory is its own.
