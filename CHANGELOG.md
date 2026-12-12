@@ -10,10 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+## 0.60.0 — 2026-12-12
+
 - **No more "Use AI" switch.** AI is on as soon as the chat model has its address and its
   name, and off without them; Chat model says which beside its heading. If you had a chat model
   set with AI turned off, AI is on after this update: take the model's name out to keep it off.
-  The embeddings model is used whenever it's set, with or without a chat model.
+  The embeddings model is used whenever it's set, with or without a chat model. An
+  `"ai.enabled"` line left in your settings.jsonc is ignored, and goes with your next change.
 - **A shorter Settings page.** Each setting shows one sentence of what it does, with the rest
   behind More, and no longer its id (the gear copies it, the search finds it). Short controls
   sit beside the title. Duplicate detection keeps its full explanation.
