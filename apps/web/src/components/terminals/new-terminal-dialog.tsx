@@ -22,7 +22,7 @@ const PROFILES = [
     image: "registry.example.com/dev/node:22",
     command: 'claude "Read /sluis/task.md and start on it"',
     secret: "CLAUDE_CODE_OAUTH_TOKEN",
-    network: "DNS and 160.79.104.0/23 on 443",
+    network: "The internet",
   },
   { name: "Qwen Code", image: "registry.example.com/dev/node:22", command: 'qwen "Read /sluis/task.md and start on it"', secret: "OPENAI_API_KEY", network: "DNS and 10.0.4.12 on 9931" },
   { name: "Shell", image: "docker.io/library/debian:13", command: "bash", secret: "none", network: "none" },

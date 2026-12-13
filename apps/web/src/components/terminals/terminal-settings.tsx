@@ -5,13 +5,15 @@
  *
  * A cluster isn't set up here. sluis uses kubectl's own sign-in: the contexts of its file
  * (~/.kube/config) are listed, and one is switched on. Nothing of a sign-in is kept or shown.
+ * A context whose namespace wasn't made ready can't be switched on; its line opens to the two
+ * lines of kubectl that make it ready, with that context's own names in them.
  *
  * A PROTOTYPE, to look at: it draws sample values, saves nothing and reaches no cluster. None
  * of it is a setting yet, so the search and Changed don't know it. It goes when M31's settings
  * are built.
  */
 import { cn } from "cn";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { ChevronDown, Copy, Download, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
@@ -31,12 +33,19 @@ interface SampleContext {
   on: boolean;
   /** Why it can't be switched on. */
   cant?: string;
+  /** Its namespace lacks what sluis's file makes: the cluster and the user as kubectl's file names them, for the lines that make it ready. */
+  notReady?: { cluster: string; user: string };
 }
 const CONTEXTS: SampleContext[] = [
   { name: "homelab", server: "https://k8s.example.com", namespace: "sluis", signIn: "Signs in with a token and a client certificate.", runsOut: "2027-01-06", on: true },
-  { name: "minikube", server: "https://192.168.105.2:8443", namespace: "default", signIn: "Signs in with a client certificate.", on: true },
+  { name: "sluis-minikube", server: "https://192.168.105.2:8443", namespace: "sluis", signIn: "Signs in with a client certificate.", on: true },
+  { name: "minikube", server: "https://192.168.105.2:8443", namespace: "default", signIn: "Signs in with a client certificate.", on: false, notReady: { cluster: "minikube", user: "minikube" } },
   { name: "work-aks", server: "https://work-aks.example.net", namespace: "default", signIn: "Signs in with a program, kubelogin.", on: false, cant: "sluis doesn't run one yet." },
 ];
+
+/** The namespace sluis's file makes, and the file's name as Save offers it. */
+const NAMESPACE = "sluis";
+const NAMESPACE_FILE = "sluis-namespace.yaml";
 
 /** A kind of terminal: what New terminal offers under Start. */
 interface SampleKind {
@@ -51,20 +60,20 @@ interface SampleKind {
 const KINDS: SampleKind[] = [
   {
     name: "Claude Code",
-    image: "registry.example.com/dev/node:22",
+    image: "docker.io/library/node:22",
     setup: "npm install -g @anthropic-ai/claude-code",
     command: 'claude "Read /sluis/task.md and start on it"',
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", from: "claude.subscription" }],
-    network: "DNS and 160.79.104.0/23 on 443",
+    network: "The internet",
     longest: "4 hours",
   },
   {
     name: "Qwen Code",
-    image: "registry.example.com/dev/node:22",
-    setup: "npm install -g @qwen-code/qwen-code",
+    image: "registry.example.com/dev/qwen-code:1",
+    setup: "",
     command: 'qwen "Read /sluis/task.md and start on it"',
     secrets: [{ as: "OPENAI_API_KEY", from: "llama.key" }],
-    network: "DNS and 10.0.4.12 on 9931",
+    network: "10.0.4.12 on 9931",
     longest: "4 hours",
   },
   { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "None", longest: "No limit" },
@@ -117,25 +126,81 @@ function Entry({ name, badge, line, open: openAtFirst = false, children }: { nam
   );
 }
 
-/** A context of kubectl's file: switched on, terminals may run there. */
-function Context({ context }: { context: SampleContext }) {
+/**
+ * How a context's namespace is made ready: two lines of kubectl with its own names in them, and
+ * the file they apply. What the file does is behind More.
+ */
+function MakeReady({ context, names }: { context: SampleContext; names: { cluster: string; user: string } }) {
+  const [more, setMore] = useState(false);
+  const ready = `${NAMESPACE}-${context.name}`;
+  const lines = [
+    `kubectl --context ${context.name} apply -f ${NAMESPACE_FILE}`,
+    `kubectl config set-context ${ready} \\`,
+    `  --cluster=${names.cluster} --user=${names.user} --namespace=${NAMESPACE}`,
+  ].join("\n");
   return (
-    <li className="flex items-start gap-3 rounded-lg border px-3 py-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{context.name}</span>
-          {context.on && <Badge variant="secondary">Answers</Badge>}
-        </div>
-        <p className="truncate text-xs text-muted-foreground">
-          <span className="font-mono">{context.server}</span>, namespace <span className="font-mono">{context.namespace}</span>
-        </p>
+    <div className="flex flex-col gap-2 border-t px-3 py-2.5">
+      <p className="text-xs text-muted-foreground">
+        Save the file, run these beside it, then switch on <span className="font-mono">{ready}</span>.{" "}
+        <button type="button" className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "Less" : "More"}
+        </button>
+      </p>
+      {more && (
         <p className="text-xs text-muted-foreground">
-          {context.signIn}
-          {context.runsOut && ` The token runs out ${dayDate(context.runsOut)}.`}
-          {context.cant && ` ${context.cant}`}
+          The file makes the namespace <span className="font-mono">{NAMESPACE}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network but
+          what a kind of terminal lists. The second line adds a context to kubectl&apos;s file that points at it, with the sign-in you have.
         </p>
+      )}
+      <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5">{lines}</pre>
+      <div className="flex gap-2">
+        <Button type="button" size="xs" variant="outline" onClick={() => void navigator.clipboard.writeText(lines.replace(/ \\\n\s+/g, " "))}>
+          <Copy />
+          Copy
+        </Button>
+        <Button type="button" size="xs" variant="outline">
+          <Download />
+          Save {NAMESPACE_FILE}…
+        </Button>
       </div>
-      <Switch defaultChecked={context.on} disabled={context.cant !== undefined} aria-label={`Terminals on ${context.name}`} className="mt-1" />
+    </div>
+  );
+}
+
+/** A context of kubectl's file: switched on, terminals may run there. One whose namespace isn't ready opens to how it's made so. */
+function Context({ context }: { context: SampleContext }) {
+  const [how, setHow] = useState(false);
+  return (
+    <li className="rounded-lg border">
+      <div className="flex items-start gap-3 px-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">{context.name}</span>
+            {context.on && <Badge variant="secondary">Answers</Badge>}
+            {context.notReady && (
+              <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">
+                Not made ready
+              </Badge>
+            )}
+          </div>
+          <p className="truncate text-xs text-muted-foreground">
+            <span className="font-mono">{context.server}</span>, namespace <span className="font-mono">{context.namespace}</span>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {context.signIn}
+            {context.runsOut && ` The token runs out ${dayDate(context.runsOut)}.`}
+            {context.cant && ` ${context.cant}`}
+          </p>
+        </div>
+        {context.notReady && (
+          <Button type="button" size="xs" variant="ghost" className="mt-0.5 text-muted-foreground" aria-expanded={how} onClick={() => setHow(!how)}>
+            Make it ready
+            <ChevronDown aria-hidden className={cn("transition-transform", how && "rotate-180")} />
+          </Button>
+        )}
+        <Switch defaultChecked={context.on} disabled={context.cant !== undefined || context.notReady !== undefined} aria-label={`Terminals on ${context.name}`} className="mt-1" />
+      </div>
+      {context.notReady && how && <MakeReady context={context} names={context.notReady} />}
     </li>
   );
 }
@@ -168,10 +233,10 @@ function Kind({ kind, open }: { kind: SampleKind; open: boolean }) {
           Add a secret…
         </Button>
       </Field>
-      <Field label="Network" hint="What it may reach. Nothing else gets out.">
+      <Field label="Network" hint="None, the addresses you list, or the internet.">
         <Text value={kind.network} />
       </Field>
-      <Field label="Longest run" hint="After that the cluster ends it.">
+      <Field label="Longest run" hint="Then its program is ended. Its files stay.">
         <Text value={kind.longest} />
       </Field>
     </Entry>

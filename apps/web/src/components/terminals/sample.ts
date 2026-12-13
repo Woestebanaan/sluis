@@ -18,7 +18,7 @@ export interface SampleCluster {
 
 export const SAMPLE_CLUSTERS: SampleCluster[] = [
   { name: "homelab", namespace: "sluis", answers: true },
-  { name: "minikube", namespace: "default", answers: true },
+  { name: "sluis-minikube", namespace: "sluis", answers: true },
 ];
 
 export interface SampleTerminal {
@@ -70,7 +70,7 @@ export const SAMPLE_TERMINALS: SampleTerminal[] = [
     id: "t-shell",
     profile: "Shell",
     image: "docker.io/library/debian:13",
-    cluster: "minikube",
+    cluster: "sluis-minikube",
     secrets: [],
     network: "none",
     state: "running",
