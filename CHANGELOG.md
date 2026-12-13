@@ -10,6 +10,12 @@ shown beside it.
 
 ## Unreleased
 
+## 0.63.1 — 2026-12-13
+
+- **Apply and Discard on the activity page.** Each draft that waits for you there has its own
+  **Apply** and **Discard**, as in an item's details, so you can go through them all in one list.
+  Selecting a draft's line still opens its item.
+
 ## 0.63.0 — 2026-12-12
 
 - **See only the drafts.** The Filter menu's last row is **Drafts**, with **Show**, **Only** and
