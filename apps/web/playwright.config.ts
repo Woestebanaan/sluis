@@ -31,7 +31,8 @@ export default defineConfig({
       command: "pnpm --filter @planner/api e2e:server",
       url: `http://127.0.0.1:${API_PORT}/api/meta`,
       // The chat model is a setting (PLAN.md milestone 24): this api's settings name the scripted one, and the agent asks it.
-      env: { PORT: String(API_PORT), INTERNAL_PORT: String(INTERNAL_PORT), AGENT_INTERNAL_TOKEN: AGENT_TOKEN, E2E_LLM_BASE_URL: `http://127.0.0.1:${FAKE_LLM_PORT}/v1` },
+      // E2E_AGENT_URL: sluis's MCP server in a terminal on the pretend cluster is the real agent below.
+      env: { PORT: String(API_PORT), INTERNAL_PORT: String(INTERNAL_PORT), AGENT_INTERNAL_TOKEN: AGENT_TOKEN, E2E_LLM_BASE_URL: `http://127.0.0.1:${FAKE_LLM_PORT}/v1`, E2E_AGENT_URL: `http://127.0.0.1:${AGENT_PORT}` },
       reuseExistingServer: !process.env.CI,
       stdout: "pipe",
     },

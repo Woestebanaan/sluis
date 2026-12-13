@@ -218,6 +218,13 @@
       "when": 1797194448181,
       "tag": "0030_terminal_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797199371260,
+      "tag": "0031_terminal_mcp",
+      "breakpoints": true
     }
   ]
 }

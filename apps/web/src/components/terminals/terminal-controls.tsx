@@ -12,7 +12,8 @@
  * that context's own names in them.
  *
  * A kind of terminal names a secret as it's saved under Secrets and as its program looks for
- * it. A value is never typed, shown or sent here.
+ * it. A value is never typed, shown or sent here. Each MCP server sluis passes through has a
+ * switch on a kind: on, its program finds it in /sluis/mcp.json.
  */
 import {
   EMPTY_TERMINAL_PROFILE,
@@ -20,8 +21,11 @@ import {
   kubeconfigFiles,
   kubeconfigText,
   makeReadyLines,
+  MCP_CONFIG_PATH,
   sameValue,
   signInSentence,
+  TERMINAL_MCP_SERVERS,
+  TERMINAL_MCP_WORDS,
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
@@ -412,6 +416,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
         <span className="text-sm font-medium">{kind.name}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
           {kind.image}, {secrets}, {TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}
+          {kind.mcp.length > 0 && ", MCP"}
         </span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
@@ -473,6 +478,15 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
                 }}
               />
             )}
+          </Field>
+          <Field label="MCP servers" hint={<>Its program finds them in <span className="font-mono">{MCP_CONFIG_PATH}</span>: <span className="font-mono">claude --mcp-config {MCP_CONFIG_PATH}</span>.</>}>
+            {TERMINAL_MCP_SERVERS.map((server) => (
+              <label key={server} className="flex items-center gap-2 pt-1 text-sm">
+                <Switch checked={kind.mcp.includes(server)} aria-label={`${kind.name}: ${TERMINAL_MCP_WORDS[server].label}`} onCheckedChange={(on) => set({ mcp: on ? [...kind.mcp.filter((one) => one !== server), server] : kind.mcp.filter((one) => one !== server) })} />
+                <span>{TERMINAL_MCP_WORDS[server].label}</span>
+                <span className="text-xs text-muted-foreground">{TERMINAL_MCP_WORDS[server].description}</span>
+              </label>
+            ))}
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />

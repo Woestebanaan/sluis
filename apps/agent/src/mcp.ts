@@ -20,8 +20,8 @@ interface ServerToolLike {
 
 export interface McpDeps {
   tracer?: Tracer;
-  /** The server tools, fresh per request: each MCP call drafts into its own batch. */
-  tools: () => readonly ServerToolLike[];
+  /** The server tools, fresh per request: each MCP call drafts into its own batch, which says where it came from. */
+  tools: (request: Request) => readonly ServerToolLike[];
   /** The view's link, or what's wrong with its filters in words. */
   showView: (input: unknown) => Promise<{ opened: boolean; url: string; items?: number; note?: string } | { error: string }>;
   showViewDefinition: { name: string; description: string };
@@ -32,7 +32,7 @@ const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSO
 export function createMcpHandler(deps: McpDeps): (request: Request) => Promise<Response> {
   return async (request) => {
     const server = new McpServer({ name: "work-planner", version: "1.0.0" });
-    for (const tool of deps.tools()) {
+    for (const tool of deps.tools(request)) {
       const execute = tool.execute;
       if (!execute) continue;
       server.registerTool(

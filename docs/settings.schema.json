@@ -616,6 +616,17 @@
               "internet"
             ]
           },
+          "mcp": {
+            "default": [],
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sluis"
+              ]
+            }
+          },
           "addresses": {
             "default": [],
             "maxItems": 64,

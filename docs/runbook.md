@@ -224,6 +224,13 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   sooner. `kubectl --context sluis-minikube get jobs,pods,secrets` lists what sluis made there,
   each named `sluis-<id>`; `kubectl --context sluis-minikube delete job sluis-<id>` removes one
   by hand, with its secret and network policy.
+- **sluis's MCP server in a terminal doesn't answer.** In the container, `ls /sluis/.mcp` should
+  show `relay` and a pipe `new.<n>` while sluis runs: if they're missing, sluis has let go of it
+  (Stop, an end, or sluis isn't running) and takes hold again at its next look, within a few
+  seconds of starting. `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' |
+  /sluis/mcp sluis` asks it by hand. It needs `sh`, `cat`, `mkfifo` and `mktemp`; an image
+  without one says so above its screen, and its program runs without the server. A changed
+  `SLUIS_MCP_TOKEN` is refused: start the terminal again.
 - **A reset** of Terminals, or a factory reset, says which terminals are still on their
   clusters and removes them first when I say so. kubectl's files are never touched.
 - **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and

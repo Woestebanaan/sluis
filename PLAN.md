@@ -4676,6 +4676,17 @@ What holds them:
   Start and Don't start; Start opens New terminal filled in, where my click is the public
   port's. The MCP endpoint doesn't have the tool, so a harness in a terminal can't ask for
   another.
+- **sluis's MCP server reaches a terminal only when I switched it on, and only while sluis runs**
+  (2026-12-13: "can you create a toggle for every mcp server that sluis passes through to each
+  pod"). It's a switch for each server sluis passes through, sluis's own for now: on a profile
+  on the settings page, and for one start in New terminal, as a secret is. Its messages go over
+  the connection sluis already holds to the container, so the terminal's network doesn't change
+  for it and the server needs none. The token that opens it is one for every terminal ("Just use
+  one token for all the terminals (they don't need to be unique)"), made from the settings key
+  and kept nowhere, which goes into the terminal's Secret as `SLUIS_MCP_TOKEN` ("use a k8s
+  secret to pass on the secret"): it tells sluis's side that a message came from what sluis
+  started, and a program that changes it is refused. Behind it is the agent's `/agent/mcp`, so
+  it reads work items and drafts, as hard rule 3 says, and its drafts say the terminal's name.
 - **A secret goes in because I added it, and no other way** (2026-12-13: "The use of a switch is
   a bit double. If it's not added it should also not have access"). I add one in two places,
   both in the app's own window: to a profile on the settings page, which holds for every
@@ -4893,7 +4904,8 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
-| The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the image |
+| sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones switched on for the profile or this start (sluis's own, for now), as a harness's MCP file names them. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
+| The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the MCP servers, the image |
 
 **The network** is the cluster's to enforce:
 
@@ -4972,7 +4984,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 | `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
 | `terminals.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
-| `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
+| `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, the MCP servers of sluis's it reaches (`mcp`), its memory and processors, and the longest it may run | `restricted`. None to start with |
 | `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
@@ -5118,12 +5130,24 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   and its text, read where it's kept, is the task's file before the item's. The MCP endpoint
   has no such tool. Eval: five cases, all passed on the local Qwen4 35B at effort low (one on
   a second run, after the model server's own 503).
-- [ ] **sluis's MCP server in a terminal**, for a profile that has it on: a command in the
-  container, `/sluis/mcp`, which a harness names as an MCP server, carried over the connection
-  sluis already holds to the container, so it needs no network and works only while sluis runs.
-  Behind it `/agent/mcp` with a token made for that terminal, which opens that endpoint alone
-  and ends with the terminal: the harness reads work items and drafts, and I apply. How the
-  bytes travel is this box's to try.
+- [x] **sluis's MCP server in a terminal** (2026-12-13), for a profile that has it on: a command
+  in the container, `/sluis/mcp`, which a harness names as an MCP server, carried over the
+  connection sluis already holds to the container, so it needs no network and works only while
+  sluis runs. Behind it `/agent/mcp`: the harness reads work items and drafts, and I apply. As
+  built: a switch for each server sluis passes through (`mcp` on a profile, sluis's own for
+  now), on a kind in Settings and for one start in New terminal; off to start with on Shell and
+  An empty one, on for Claude Code (`claude --mcp-config /sluis/mcp.json`) and Qwen Code (its
+  setup copies the file to `~/.qwen/settings.json`). One token for every terminal, an HMAC of
+  the settings key that's kept nowhere, goes into the terminal's Secret as `SLUIS_MCP_TOKEN`
+  only when a server is on. How the bytes travel: sluis holds one exec in the container that
+  waits on a named pipe in `/sluis/.mcp`; `/sluis/mcp` makes a pair of pipes for its program
+  and says their name, the server and the token on it; sluis checks the token and the switch,
+  then opens a second exec that joins those pipes to its own stream, and posts each line to the
+  agent, which answers it. Only `sh`, `cat`, `mkfifo` and `mktemp` are needed: tried on
+  Minikube in Debian's dash, Alpine's BusyBox and Node's image, where the official MCP SDK
+  connected in 121 ms and 20 calls took 44 ms. Without sluis, or after Stop, the command says
+  at once that it isn't connected; when sluis starts again it takes hold again within two
+  seconds. Drafts made that way say "Drafted in the terminal <name>".
 - [x] **At a reset** (2026-12-13): a factory reset says which terminals still run and where, and
   removes them when I say so; the contexts I enabled go with the rest, and kubectl's file isn't
   touched. So does a reset of the part Terminals: its dialog has "Remove the 2 terminals still on

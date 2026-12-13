@@ -15,11 +15,13 @@
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
  * goes in as a file. The folders I added go in as copies (folders.ts), read at my Start and
- * refused when they hold what never reaches a container.
+ * refused when they hold what never reaches a container. The MCP servers I switched on for it
+ * are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
+ * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
  */
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { firstLines, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, TASK_FILE_LIMIT, taskFile, terminalItemOf, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalProposal, type TerminalStart } from "@planner/core";
+import { firstLines, MCP_TOKEN_NAME, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, TASK_FILE_LIMIT, taskFile, terminalItemOf, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalProposal, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -45,6 +47,7 @@ import type { EventHub } from "../events";
 import type { NotificationQueue } from "../jobs";
 import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
+import { relayMcp, type McpAnswer, type McpRelay } from "./mcp";
 import { openSession, type Session } from "./session";
 
 export interface TerminalsDeps {
@@ -64,6 +67,8 @@ export interface TerminalsDeps {
   guarded?: () => Guarded[];
   /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
   notifications?: NotificationQueue;
+  /** The endpoints of the MCP servers sluis passes through to a terminal: in the desktop app, the agent's. Without it none can be switched on. */
+  mcp?: McpAnswer;
 }
 
 
@@ -149,6 +154,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const looking = new Map<string, Promise<void>>();
   const tries = new Map<string, { count: number; timer: NodeJS.Timeout }>();
   const lastBell = new Map<string, number>();
+  /** The holds on the MCP servers of the running terminals that have them, and the terminals whose image can't take them. */
+  const relays = new Map<string, McpRelay>();
+  const mcpCant = new Set<string>();
+  // One token for every terminal's MCP servers: made from the settings' key, so it's the same after a restart and kept nowhere.
+  const mcpToken = deps.keys.settings ? createHmac("sha256", deps.keys.settings).update("sluis: the token of the MCP servers in terminals").digest("hex") : undefined;
   let closing = false;
   let resumed = false;
 
@@ -159,7 +169,12 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return row;
   };
   const fail = (id: string, said: string) => change(id, { state: "failed", stage: null, said });
+  const stopRelay = (id: string) => {
+    relays.get(id)?.stop();
+    relays.delete(id);
+  };
   const letGo = (id: string) => {
+    stopRelay(id);
     watches.get(id)?.stop();
     watches.delete(id);
     sessions.get(id)?.close();
@@ -210,8 +225,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (!progress.running) {
         const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...unseen });
         if (failed && unseen.rangAt) tell(failed, "failed");
+        stopRelay(id);
         return;
       }
+      stopRelay(id);
       const ended = await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
       if (ended && unseen.rangAt) tell(ended, "ended", progress.exit);
     } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
@@ -249,6 +266,31 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       watches.delete(id);
       if (!saidTheEnd) lookSoon(id);
     });
+  };
+
+  /**
+   * Holds the MCP servers of a running terminal that has them, once its files are in. A hold
+   * that ends while the terminal runs has the cluster asked again; one whose image can't take
+   * them says so on its screen and isn't tried again.
+   */
+  const relay = async (id: string, cluster: TerminalCluster, pod: string, servers: StoredTerminal["mcp"]): Promise<void> => {
+    if (servers.length === 0 || !deps.mcp || !mcpToken || mcpCant.has(id) || closing) return;
+    stopRelay(id);
+    const row = await readTerminal(db, id);
+    if (!row) return;
+    const held = relayMcp(cluster, pod, { servers, token: mcpToken, answer: deps.mcp, terminal: terminalName(terminalView(row)) });
+    relays.set(id, held);
+    void held.ended.then(() => {
+      if (relays.get(id) !== held) return;
+      relays.delete(id);
+      lookSoon(id);
+    });
+    const cant = await held.ready;
+    if (cant && /^Its image has no/.test(cant)) {
+      mcpCant.add(id);
+      stopRelay(id);
+      sessions.get(id)?.say([`[sluis] MCP     ${cant} The program runs without them.`]);
+    }
   };
 
   /** Whether the cluster holds this terminal to its network, tried once and written down. */
@@ -311,6 +353,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
     await took(id, progress);
     if (progress.exit === undefined && !watches.has(id)) follow(id, cluster, pod);
+    if (progress.exit === undefined && !relays.has(id)) await relay(id, cluster, pod, row.mcp);
   };
   const lookAgain = (id: string): Promise<void> => {
     const under = looking.get(id);
@@ -409,6 +452,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await change(id, { manifest });
       }
       if (task) await cluster.writeTask(pod, task.text);
+      // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
+      await cluster.writeMcp(pod, terminal.mcp).catch((error: unknown) => {
+        if (terminal.mcp.length > 0) throw error;
+      });
+      await relay(id, cluster, pod, terminal.mcp);
       await cluster.go(pod);
       await change(id, { stage: "settingUp" });
       follow(id, cluster, pod);
@@ -455,6 +503,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
       if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
 
+      // The MCP servers sluis passes through: the kind's, or what I chose for this start.
+      const mcp = request.mcp ?? profile.mcp;
+      if (mcp.length > 0 && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
+      if (mcp.length > 0 && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP server's token with. Switch it off for this start.");
+
       // The agent's proposal I started this from: its text is read here, as it was kept, and never taken from the page.
       const proposal = request.proposal ? await readTerminalProposal(db, request.proposal) : undefined;
       if (proposal === null) throw new TerminalRefusal(404, "That proposed terminal isn't there any more. Ask the agent again, or start one in New terminal.");
@@ -500,6 +553,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         id,
         profile,
         secrets,
+        mcp,
         context: context.name,
         server: context.server,
         namespace,
@@ -517,7 +571,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         setup: profile.setup,
         command: profile.command,
         keepSeconds,
-        secrets: Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])),
+        secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcp.length > 0 && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
         network: networkOf(profile),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
         ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),
@@ -663,7 +717,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       }
       if (!deps.values()["terminals.enabled"]) {
         // Switched off: nothing is held and no cluster is asked. What runs, runs on.
-        for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys()]) letGo(id);
+        for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys(), ...relays.keys()]) letGo(id);
         return;
       }
       const rows = await terminalsIn(db, ["starting", "running", "ended", "failed"]);
@@ -673,7 +727,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     close: () => {
       closing = true;
       stopHearing();
-      for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys()]) letGo(id);
+      for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys(), ...relays.keys()]) letGo(id);
     },
   };
   return terminals;

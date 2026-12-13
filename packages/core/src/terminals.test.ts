@@ -77,7 +77,7 @@ describe("a kind of terminal", () => {
   const shell = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
 
   it("needs a name, an image and a command, and starts with no secret and no network", () => {
-    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [] });
+    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [], mcp: [] });
     expect(terminalProfileSchema.safeParse({ ...shell, image: "debian 13" }).error?.issues[0]?.message).toBe("An image's name has no spaces: docker.io/library/debian:13.");
     expect(terminalProfileSchema.safeParse({ ...shell, command: " " }).success).toBe(false);
   });
@@ -88,6 +88,19 @@ describe("a kind of terminal", () => {
     expect(terminalSecretsSchema.safeParse([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code", value: "sk-ant-oat01" }]).success).toBe(false);
     expect(terminalSecretsSchema.safeParse([...secrets, { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "other" }]).error?.issues[0]?.message).toBe("Two secrets have the same name in the container. Give each its own.");
     for (const as of ["SLUIS_KEEP", "sluis_setup", "TERM", "PATH", "1ST", "WITH-DASH", "WITH SPACE"]) expect(terminalSecretsSchema.safeParse([{ as, secret: "claude-code" }]).success, as).toBe(false);
+  });
+
+  it("has sluis's MCP server when it's listed, and no server sluis doesn't pass through", () => {
+    expect(terminalProfileSchema.parse({ ...shell, mcp: ["sluis"] }).mcp).toEqual(["sluis"]);
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["github"] }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["sluis", "sluis"] }).success).toBe(false);
+    // The harnesses' kinds have it on, and name the file their program reads it from.
+    for (const name of ["Claude Code", "Qwen Code"]) {
+      const kind = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === name);
+      expect(kind?.mcp, name).toEqual(["sluis"]);
+      expect(`${kind?.setup} ${kind?.command}`, name).toContain("/sluis/mcp.json");
+    }
+    expect(TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Shell")?.mcp).toEqual([]);
   });
 
   it("lists addresses only as addresses, and at least one when that's its network", () => {

@@ -797,3 +797,78 @@ a space, a link, a script, a `node_modules/` its `.gitignore` leaves out, and a 
 
 Afterwards the namespace held only its NetworkPolicy `sluis-nothing-by-itself`: every terminal
 was removed through sluis, and the throwaway file and token were deleted.
+
+## sluis's MCP server in a terminal (2026-12-13)
+
+How a harness in the container finds it, from each harness's own documentation:
+
+- Claude Code takes a file of MCP servers on its command line, `claude --mcp-config <file>`,
+  in the shape `{"mcpServers": {"<name>": {"command": "…", "args": […]}}}`, and starts each
+  server's command as a program that talks MCP on its input and output
+  (<https://code.claude.com/docs/en/mcp>). So Claude Code's start is
+  `claude --mcp-config /sluis/mcp.json "…"`.
+- Qwen Code reads `mcpServers` in the same shape from `~/.qwen/settings.json` (or the project's
+  `.qwen/settings.json`)
+  (<https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/>). Its kind's setup copies
+  `/sluis/mcp.json` there; a kind that already has a settings file of its own merges it instead.
+- MCP over stdio is one JSON-RPC message per line, with no newline inside a message
+  (<https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>). That's what
+  lets sluis's side split the stream at newlines.
+
+How the messages travel. Nothing in the container listens and nothing reaches out: sluis already
+holds exec connections to the container, so the messages go over two more.
+
+- **The hold.** When a terminal with a server on runs, sluis opens one exec in the container with
+  its input open: a `sh` script that makes `/sluis/.mcp/new.<pid>` (a named pipe), writes its pid
+  to `/sluis/.mcp/relay`, says `ready`, and then reads one line per opening from the pipe and
+  passes it on. It ends when its input ends, that is when sluis lets go: at Stop, at an end, and
+  when sluis stops. A newer hold takes the place of an older one through `relay`.
+- **An opening.** `/sluis/mcp <server>` makes a folder `s.XXXXXXXX` with two pipes, `up` and
+  `down`, and writes `s.XXXXXXXX <server> <token>` into the hold's pipe. sluis checks the token
+  (`SLUIS_MCP_TOKEN`, from the terminal's Secret) and the switch, and either refuses (a file
+  `refused` with its words, which the command prints and exits 1) or opens a second exec, the
+  session, that writes `taken` and joins the pipes to its own stream. The command waits for one
+  of the two for 15 seconds, then says sluis didn't answer.
+- **A session.** What the program writes goes up the stream, one line at a time, to the agent's
+  `/agent/mcp` (stateless, with the agent's token and the protocol version agreed at
+  `initialize`); the answer goes back down. At most 8 sessions per terminal, 16 messages under
+  way and 8 MB a line. When the program closes its input, the session writes a line of its own
+  after the program's last, and sluis ends its side once every answer is written, so a program
+  that asks and closes at once still gets its answers.
+- **Without sluis**, the command says at once: "sluis: its MCP server isn't connected to this
+  terminal now. It is while sluis runs with this terminal in its list." It knows from the
+  `relay` file and, when the hold was ended for good, as Stop ends every program in the
+  container, from `/proc`.
+
+**Found while building it:**
+
+- In a non-interactive `sh`, a program started in the background reads `/dev/null`, not the
+  script's input. The session gives its input to `cat` through `exec 3<&0` and `<&3`.
+- A program that wrote its questions and closed its input at once lost its answers when the
+  session ended its writer with it; hence the end line and the wait.
+- The end was first said on the session's error stream. On a real cluster that stream and the
+  output arrive apart, so the end could come before the last answers and close the session too
+  early: the program got no answers. It's a line in the output now, which comes in order.
+- After Stop, the hold's pipe stayed (Stop ends every program in the container, with no time to
+  tidy up), and the command waited 15 seconds for an answer that couldn't come. It now looks
+  for the hold's process in `/proc` first.
+
+**Tried on Minikube** (2026-12-13), with a backend of my own on a throwaway folder and ports, on
+`debian:13` (dash), `alpine:3.23` (BusyBox) and `node:22` (dash), each with sluis's server on:
+
+- Four messages piped into `/sluis/mcp sluis` (`initialize`, `notifications/initialized`,
+  `tools/list` and a call of `count_work_items`): three answers each, 11 tools, from the real
+  agent. 30 of 30 such programs in a row, across the three, got every answer.
+- In the Node container, the official MCP SDK (`@modelcontextprotocol/sdk` 1.32.2, its
+  `StdioClientTransport` on the command and the arguments in `/sluis/mcp.json`): connected in
+  121 ms; 20 calls one after another in 44 ms; 20 at once in 25 ms.
+- A wrong `SLUIS_MCP_TOKEN` is refused with words; so is a server that isn't on.
+- A start with the switch off: `/sluis/mcp.json` is `{"mcpServers":{}}`, and there's no command,
+  no `/sluis/.mcp` and no token in the environment.
+- sluis stopped (TERM), or killed (KILL): the hold's processes and pipes went with it, and the
+  command said at once that it isn't connected. Started again, it took hold again: the command
+  answered within two seconds.
+- Stop: the hold went, and the command says at once that it isn't connected.
+
+Afterwards every terminal was removed through sluis, and the namespace held only its
+NetworkPolicy and its ResourceQuota.

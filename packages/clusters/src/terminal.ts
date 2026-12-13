@@ -13,9 +13,10 @@
  * `terminalsOn` is all of it for one cluster, as the api's terminals part uses it. The pretend
  * cluster (pretend.ts) is the same thing without a cluster.
  */
-import { NOTHING_BY_ITSELF, privateRanges, TASK_FILE_PATH, type ClusterState, type TerminalNetwork } from "@planner/core";
+import { MCP_CONFIG_PATH, NOTHING_BY_ITSELF, privateRanges, TASK_FILE_PATH, type ClusterState, type TerminalNetwork } from "@planner/core";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
+import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SESSION, type McpOpening } from "./mcp";
 
 /** The container's name in the pod, and the label every part of a terminal carries. */
 const CONTAINER = "terminal";
@@ -269,6 +270,15 @@ export interface ProgressWatch {
   stop(): void;
 }
 
+/** sluis's hold on a container's side of its MCP servers (mcp.ts). */
+export interface McpHold {
+  /** Settles once the container's side is there: nothing then, or why it can't be, in words. */
+  ready: Promise<string | undefined>;
+  /** Resolves when the hold is over, whatever ended it. */
+  ended: Promise<void>;
+  stop(): void;
+}
+
 /** Everything sluis does with one cluster's terminals. */
 export interface TerminalCluster {
   /** Whether the cluster answers, and whether the context's namespace was made ready: the file's NetworkPolicy is what tells. */
@@ -289,6 +299,14 @@ export interface TerminalCluster {
   writtenBefore(pod: string, bytes: number): Promise<string>;
   /** Writes the task's file into the container, where its programs find it (core's TASK_FILE_PATH). */
   writeTask(pod: string, text: string): Promise<void>;
+  /** Writes /sluis/mcp.json, which names the MCP servers sluis passes through (none, when none is on), and /sluis/mcp, which a program runs to reach one. */
+  writeMcp(pod: string, servers: readonly string[]): Promise<void>;
+  /** Holds the container's side of its MCP servers, saying each session a program opens, until it's stopped or the container is gone. */
+  holdMcp(pod: string, onOpening: (opening: McpOpening) => void): McpHold;
+  /** The stream of one session a program opened: what it writes comes out, and what's written in is its answer. */
+  mcpSession(pod: string, session: string): ContainerStream;
+  /** Tells a program why the session it opened isn't taken: the command says so and ends. */
+  refuseMcp(pod: string, session: string, words: string): Promise<void>;
   /** Unpacks an archive into the container's /workspace with its own tar, as the archive comes. */
   copyIn(pod: string, archive: AsyncIterable<Buffer>): Promise<void>;
   /** The files under /workspace, outside every `.git`, with their sizes and times, as the container's find and stat say them. */
@@ -518,6 +536,65 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       // The path is the script's own first word, so nothing of it is read as a command.
       const read = await run(pod, ["sh", "-c", `cd ${WORKSPACE} && exec cat -- "./$0"`, path], { onOutput: onPiece });
       if (read.code !== 0 && read.code !== undefined) throw new ClusterError("missing", `The container couldn't read ${path}${read.errors ? `: ${read.errors.trim().slice(0, 300)}` : "."}`);
+    },
+
+    writeMcp: async (pod, servers) => {
+      // Each path is the script's own first word, so nothing of it is read as a command.
+      const config = await run(pod, ["sh", "-c", 'cat > "$0.new" && mv -f "$0.new" "$0"', MCP_CONFIG_PATH], { input: mcpConfig(servers) });
+      if (config.code !== 0) throw new ClusterError("failed", `${MCP_CONFIG_PATH} couldn't be written into the container${config.errors ? `: ${config.errors.trim().slice(0, 300)}` : "."}`);
+      if (servers.length === 0) return;
+      const command = await run(pod, ["sh", "-c", 'cat > "$0.new" && chmod 755 "$0.new" && mv -f "$0.new" "$0"', MCP_COMMAND_PATH], { input: COMMAND });
+      if (command.code !== 0) throw new ClusterError("failed", `${MCP_COMMAND_PATH} couldn't be written into the container${command.errors ? `: ${command.errors.trim().slice(0, 300)}` : "."}`);
+    },
+
+    holdMcp: (pod, onOpening) => {
+      let stopped = false;
+      let stream: ContainerStream | undefined;
+      let settle: (said: string | undefined) => void = () => undefined;
+      const ready = new Promise<string | undefined>((resolve) => {
+        settle = resolve;
+      });
+      let rest = "";
+      const ended = (async () => {
+        const namespace = await cluster.namespace();
+        if (stopped) return;
+        // Its input stays open and empty: its end is what tells the hold that sluis let go.
+        stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(HOLD)}&stdin=true&stdout=true&stderr=true`);
+        stream.onOutput((channel, data) => {
+          if (channel !== 1 || rest.length > 4096) return;
+          const lines = (rest + data.toString("utf8")).split("\n");
+          rest = lines.pop() ?? "";
+          for (const line of lines) {
+            const said = holdLine(line);
+            if (said?.kind === "ready") settle(undefined);
+            else if (said?.kind === "lacks") settle(`Its image has no ${said.program}, which sluis's MCP servers need.`);
+            else if (said?.kind === "opening") onOpening({ session: said.session, server: said.server, token: said.token });
+          }
+        });
+        await stream.opened;
+        const end = await stream.closed;
+        settle(end.code === 3 ? `The container's ${SLUIS_FOLDER} couldn't take the MCP servers' pipes.` : "The hold on its MCP servers ended.");
+      })().catch((error: unknown) => settle(error instanceof Error ? error.message : "The hold on its MCP servers couldn't be opened."));
+      return {
+        ready,
+        ended,
+        stop: () => {
+          stopped = true;
+          stream?.endInput();
+          stream?.close();
+        },
+      };
+    },
+
+    mcpSession: (pod, session) => {
+      if (!isSessionName(session)) throw new ClusterError("rejected", "That isn't the name of an MCP session.");
+      // The session's name is the script's own first word, so nothing of it is read as a command.
+      return deferred(cluster.namespace().then((namespace) => cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(SESSION)}&command=${q(session)}&stdin=true&stdout=true&stderr=true`)));
+    },
+
+    refuseMcp: async (pod, session, words) => {
+      if (!isSessionName(session)) throw new ClusterError("rejected", "That isn't the name of an MCP session.");
+      await run(pod, ["sh", "-c", REFUSE, session], { input: `${words.replace(/\s+/g, " ").slice(0, 1000)}\n` });
     },
 
     go: async (pod) => {

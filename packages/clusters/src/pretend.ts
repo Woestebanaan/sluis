@@ -4,14 +4,17 @@
  * and talks to nothing: its contexts are made up, a start makes a terminal in memory, and the
  * program in it is a few lines here that echo what's typed and know a handful of commands.
  *
- * It keeps a secret's name and never shows its value: `env` prints the names.
+ * It keeps a secret's name and never shows its value: `env` prints the names. `mcp-tools` stands
+ * in for a harness that asks sluis's MCP server for its tools through /sluis/mcp, over the
+ * pretend container's side of the hold (mcp.ts), and prints their names.
  */
-import { TASK_FILE_PATH } from "@planner/core";
+import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
+import { mcpConfig, type McpOpening } from "./mcp";
 import { pathInside, readTar, tarEnd, tarHeader, tarPadding } from "./tar";
-import type { PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
+import type { McpHold, PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
 
 /** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
 const PRETEND_CONTEXTS: KubeconfigLook["contexts"] = [
@@ -38,7 +41,20 @@ interface Pretended {
   files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
   closers: Set<() => void>;
+  /** /sluis/mcp.json, once it was written, and the servers in it. */
+  mcp?: { servers: readonly string[]; config: string };
+  /** sluis's hold on its MCP servers, while there is one. */
+  hold?: (opening: McpOpening) => void;
+  /** The session `mcp-tools` opened and waits on: its name, and what it does with sluis's answers. */
+  session?: { name: string; timer: NodeJS.Timeout; answer?: (line: string) => void; out?: (line: string) => void; end?: () => void };
 }
+
+/** The lines `mcp-tools` writes as a harness would: start, then ask for the tools. */
+const MCP_ASKS = [
+  { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcp-tools", version: "1" } } },
+  { jsonrpc: "2.0", method: "notifications/initialized" },
+  { jsonrpc: "2.0", id: 2, method: "tools/list" },
+];
 
 const NO_IMAGE = /no-such-image/;
 const PROMPT = "/workspace # ";
@@ -76,7 +92,11 @@ export function pretendClusters(): Clusters {
       write(terminal, "\u001b[6n");
       return;
     }
-    else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
+    else if (command === "cat" && rest[0] === MCP_CONFIG_PATH) write(terminal, terminal.mcp ? `${terminal.mcp.config.replace(/\n/g, "\r\n")}` : `cat: can't open '${MCP_CONFIG_PATH}': No such file or directory\r\n`);
+    else if (command === "mcp-tools") {
+      askForTools(terminal);
+      return;
+    } else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
     // Its /workspace: what's in it, a file's text, and a file written or removed, as a program in it would.
     else if (command === "ls") write(terminal, [...terminal.files.keys()].sort().map((at) => `${at}\r\n`).join(""));
     else if (command === "cat") {
@@ -94,6 +114,22 @@ export function pretendClusters(): Clusters {
     } else if (command !== "") write(terminal, `sh: ${command}: not found\r\n`);
     write(terminal, PROMPT);
   };
+  /** A harness asks sluis's MCP server for its tools: a session opened through the hold, and its answers printed. */
+  const askForTools = (terminal: Pretended) => {
+    const done = (text: string) => {
+      if (terminal.session) clearTimeout(terminal.session.timer);
+      terminal.session = undefined;
+      write(terminal, `${text}\r\n${PROMPT}`);
+    };
+    if (!terminal.mcp?.servers.includes("sluis") || !terminal.hold) {
+      done("sluis: its MCP server isn't connected to this terminal now. It is while sluis runs with this terminal in its list.");
+      return;
+    }
+    const name = `s.${Math.random().toString(36).slice(2, 10).padEnd(8, "x")}`;
+    terminal.session = { name, timer: setTimeout(() => done("sluis: its MCP server didn't answer."), 10_000) };
+    terminal.hold({ session: name, server: "sluis", token: terminal.spec.secrets[MCP_TOKEN_NAME] ?? "none" });
+  };
+
   const type = (terminal: Pretended, text: string) => {
     if (!terminal.progress.running || terminal.progress.exit !== undefined) return;
     // A terminal's answer to "where's the cursor?": escape, then [row;columnR.
@@ -176,6 +212,74 @@ export function pretendClusters(): Clusters {
     },
     writtenBefore: async (pod, bytes) => byPod(pod).written.replace(/\r/g, "").slice(-bytes),
     writeTask: async (pod, text) => void (byPod(pod).task = text),
+    writeMcp: async (pod, servers) => void (byPod(pod).mcp = { servers: [...servers], config: mcpConfig(servers) }),
+    holdMcp: (pod, onOpening): McpHold => {
+      const terminal = byPod(pod);
+      terminal.hold = onOpening;
+      let over: () => void = () => undefined;
+      const ended = new Promise<void>((resolve) => {
+        over = resolve;
+      });
+      const stop = () => {
+        if (terminal.hold === onOpening) terminal.hold = undefined;
+        terminal.closers.delete(stop);
+        over();
+      };
+      terminal.closers.add(stop);
+      return { ready: Promise.resolve(undefined), ended, stop };
+    },
+    mcpSession: (pod, session): ContainerStream => {
+      const terminal = byPod(pod);
+      const waiting = terminal.session?.name === session ? terminal.session : undefined;
+      let done: (end: { code?: number }) => void = () => undefined;
+      const closed = new Promise<{ code?: number }>((resolve) => {
+        done = resolve;
+      });
+      if (!waiting) done({ code: 3 });
+      const end = () => {
+        if (terminal.session === waiting && waiting) {
+          clearTimeout(waiting.timer);
+          terminal.session = undefined;
+        }
+        done({ code: 0 });
+      };
+      if (waiting) {
+        waiting.end = end;
+        waiting.answer = (line) => {
+          const answer = JSON.parse(line) as { id?: number; result?: { tools?: { name: string }[] }; error?: { message?: string } };
+          if (answer.id === 1) for (const ask of MCP_ASKS.slice(1)) waiting.out?.(JSON.stringify(ask));
+          if (answer.id !== 2) return;
+          const tools = answer.result?.tools?.map((tool) => tool.name) ?? [];
+          write(terminal, `${answer.error ? `sluis's MCP server said: ${answer.error.message ?? "an error"}` : `sluis's MCP server has ${tools.length} tools: ${tools.join(", ")}`}\r\n${PROMPT}`);
+          end();
+        };
+      }
+      return {
+        opened: Promise.resolve(),
+        closed,
+        onOutput: (take) => {
+          if (!waiting) return;
+          waiting.out = (line) => take(1, Buffer.from(`${line}\n`));
+          // As the command does: the harness's first line, once sluis took the session.
+          setTimeout(() => waiting.out?.(JSON.stringify(MCP_ASKS[0])), 0);
+        },
+        write: async (data) => {
+          for (const line of data.toString("utf8").split("\n")) if (line.trim()) waiting?.answer?.(line);
+        },
+        resize: () => undefined,
+        endInput: () => undefined,
+        pause: () => undefined,
+        resume: () => undefined,
+        close: end,
+      };
+    },
+    refuseMcp: async (pod, session, words) => {
+      const terminal = byPod(pod);
+      if (terminal.session?.name !== session) return;
+      clearTimeout(terminal.session.timer);
+      terminal.session = undefined;
+      write(terminal, `sluis: ${words}\r\n${PROMPT}`);
+    },
     listFiles: async (pod) => {
       const terminal = byPod(pod);
       const files = [...terminal.files].flatMap(([path, entry]) => (entry.type === "file" && !path.split("/").includes(".git") ? [{ path, size: entry.bytes.length, mtime: entry.mtime }] : []));

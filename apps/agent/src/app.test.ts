@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { AGENT_TOKEN_HEADER, changeFieldMemory, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
+import { AGENT_TOKEN_HEADER, changeFieldMemory, MCP_TERMINAL_HEADER, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
@@ -840,8 +840,8 @@ describe("the chat model the settings page names", () => {
 });
 
 describe("/agent/mcp", () => {
-  const rpc = (target: ReturnType<typeof app>, body: unknown) =>
-    target.request("/agent/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
+  const rpc = (target: ReturnType<typeof app>, body: unknown, headers: Record<string, string> = {}) =>
+    target.request("/agent/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify(body) });
 
   it("offers no remember: a field's memory is the chat's to propose, where my click is", async () => {
     const { api, remembered } = fakeApi();
@@ -917,6 +917,14 @@ describe("/agent/mcp", () => {
     ).json()) as { result: { content: { text: string }[] } };
     expect(JSON.parse(answer.result.content[0]!.text)).toMatchObject({ drafts: [{ id: "dft_1" }] });
     expect(proposed[0]?.summary).toBe("Drafted through MCP");
+  });
+
+  it("says a terminal's drafts are from that terminal, by the name sluis sends with them (PLAN.md M31)", async () => {
+    const { api, proposed } = fakeApi();
+    const call = { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: encodeURIComponent("SHOP-14 Toon de levertijd") });
+    await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: "%E0%A4%A" });
+    expect(proposed.map((one) => one.summary)).toEqual(["Drafted in the terminal SHOP-14 Toon de levertijd", "Drafted through MCP"]);
   });
 });
 

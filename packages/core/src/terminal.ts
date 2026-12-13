@@ -11,7 +11,7 @@ import { z } from "zod";
 import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
-import { TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalSecretsSchema } from "./terminals";
+import { MCP_CONFIG_PATH, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpServersSchema, terminalSecretsSchema } from "./terminals";
 
 /**
  * Where a terminal is in its life:
@@ -61,6 +61,8 @@ export const terminalStartSchema = z.strictObject({
   secrets: terminalSecretsSchema.default([]),
   /** The agent's proposal I started this from: its task's text goes in, read where sluis keeps it (terminal-proposal.ts). */
   proposal: z.string().min(1).max(40).optional(),
+  /** The MCP servers sluis passes through to this start: the kind's when not said. */
+  mcp: terminalMcpServersSchema.optional(),
 });
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
@@ -139,6 +141,8 @@ export const terminalSchema = z.object({
   namespace: z.string(),
   /** The secrets in its container, each by the name its programs see and the name it has in Settings › Secrets. Never a value. */
   secrets: z.array(z.object({ as: z.string(), secret: secretNameSchema })),
+  /** The MCP servers sluis passes through to it. */
+  mcp: z.array(z.enum(TERMINAL_MCP_SERVERS)).default([]),
   folders: z.array(copiedFolderSchema),
   /** Whether it has a task's file. */
   hasTask: z.boolean(),
@@ -204,7 +208,7 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
  * what it was given. The secrets by the names its programs see, and nothing of their values.
  * `cut` is what the task's file leaves out (task-file.ts).
  */
-export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask">, cut: readonly string[] = []): string[] {
+export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp">, cut: readonly string[] = []): string[] {
   const lines = [`Image    ${terminal.image}`];
   // A task from a proposal of the agent's alone has no item to name: the file says whose it is.
   if (terminal.hasTask) lines.push(`Task     /sluis/task.md${terminal.item ? `, from ${terminal.item.displayId}` : ""}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}`);
@@ -212,6 +216,7 @@ export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network"
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
   lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);
   lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}`);
+  if (terminal.mcp.length > 0) lines.push(`MCP      ${terminal.mcp.map((server) => TERMINAL_MCP_WORDS[server].label).join(", ")}, in ${MCP_CONFIG_PATH}`);
   return lines.map((line) => `[sluis] ${line}`);
 }
 

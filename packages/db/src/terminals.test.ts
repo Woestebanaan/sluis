@@ -18,11 +18,12 @@ afterEach(async () => {
   await close();
 });
 
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "none", addresses: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "none", addresses: [], mcp: [] };
 const fresh = (id: string, more: Partial<NewTerminal> = {}): NewTerminal => ({
   id,
   profile: SHELL,
   secrets: SHELL.secrets,
+  mcp: [],
   context: "sluis-minikube",
   server: "https://192.0.2.2:8443",
   namespace: "sluis",
@@ -89,6 +90,7 @@ describe("the terminals I started", () => {
       context: "sluis-minikube",
       namespace: "sluis",
       secrets: [{ as: "TOKEN", secret: "my.token" }],
+      mcp: [],
       folders: [],
       hasTask: false,
       state: "starting",

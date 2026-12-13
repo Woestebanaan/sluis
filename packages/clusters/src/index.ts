@@ -8,4 +8,5 @@ export { KubeconfigError } from "./kubeconfig";
 export { namespaceFile } from "./namespace-file";
 export { pretendClusters } from "./pretend";
 export { linkStaysInside, pathInside, readTar, TarError, tarEnd, tarHeader, tarPadding, type TarEntry } from "./tar";
-export type { PodLook, Progress, ProgressWatch, TerminalCluster, TerminalSpec, WorkspaceFile } from "./terminal";
+export { SESSION_END, type McpOpening } from "./mcp";
+export type { McpHold, PodLook, Progress, ProgressWatch, TerminalCluster, TerminalSpec, WorkspaceFile } from "./terminal";

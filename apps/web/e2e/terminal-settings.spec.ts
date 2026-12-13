@@ -190,7 +190,7 @@ test.describe("Settings, Terminals", () => {
     await shell.getByLabel("Shell: setup").blur();
     await expect
       .poll(async () => (await fileLines(request))["terminals.profiles"])
-      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], longestRunHours: 4 }]);
+      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], mcp: [], longestRunHours: 4 }]);
 
     // A second one from the same start gets a name of its own.
     await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();

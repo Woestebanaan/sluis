@@ -17,11 +17,12 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventHub } from "../events";
 import { createTerminals, type Terminals } from "./life";
+import type { McpAnswer } from "./mcp";
 import { registerTerminalRoutes } from "./routes";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: [] };
 const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
@@ -79,7 +80,7 @@ function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; s
   };
 }
 
-function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer) {
   const events = createEventHub();
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
@@ -87,7 +88,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -676,5 +677,73 @@ describe("sluis started again", () => {
     await second.life.resume();
     const cut = await second.one(terminal.id);
     expect(cut).toMatchObject({ state: "failed", said: "sluis stopped while this terminal was starting, so it never got its files. Remove it and start it again." });
+  });
+});
+
+describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
+  const WITH_MCP: TerminalProfile = { ...SHELL, name: "With MCP", mcp: ["sluis"] };
+  /** sluis's MCP server as the test plays it: two tools, and what it was asked. */
+  const server = () => {
+    const asked: Parameters<McpAnswer>[0][] = [];
+    const answer: McpAnswer = async (ask) => {
+      asked.push(ask);
+      const message = JSON.parse(ask.message) as { id?: number; method: string };
+      if (message.id === undefined) return { status: 202, body: "" };
+      const result = message.method === "initialize" ? { protocolVersion: "2025-06-18" } : { tools: [{ name: "query_items" }, { name: "propose_changes" }] };
+      return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: message.id, result }) };
+    };
+    return { asked, answer };
+  };
+
+  it("goes in with a kind that has it on: its token in the Secret, /sluis/mcp.json, and a program's session answered, with the terminal's name", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
+    const { asked, answer } = server();
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, answer);
+    const terminal = await w.started({ kind: "With MCP" });
+    expect(terminal.mcp).toEqual(["sluis"]);
+    expect(Object.keys(kept.specs[0]?.secrets ?? {})).toEqual(["SLUIS_MCP_TOKEN"]);
+    expect(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN).toMatch(/^[0-9a-f]{64}$/);
+    await w.until(terminal.id, (now) => now.state === "running");
+    await w.screenUntil(terminal.id, (text) => text.includes("[sluis] MCP      sluis's MCP server, in /sluis/mcp.json"));
+    await w.type(terminal.id, "cat /sluis/mcp.json\r");
+    await w.screenUntil(terminal.id, (text) => text.includes('"command": "/sluis/mcp"'));
+    await w.type(terminal.id, "mcp-tools\r");
+    await w.screenUntil(terminal.id, (text) => text.includes("sluis's MCP server has 2 tools: query_items, propose_changes"));
+    expect(asked.map((ask) => (JSON.parse(ask.message) as { method: string }).method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+    expect(asked.every((ask) => ask.server === "sluis" && ask.terminal === "With MCP")).toBe(true);
+
+    // One token for every terminal.
+    await w.started({ kind: "With MCP" });
+    expect(kept.specs[1]?.secrets.SLUIS_MCP_TOKEN).toBe(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN);
+  });
+
+  it("is off for one start when I say so: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
+    const { asked, answer } = server();
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, answer);
+    const terminal = await w.started({ kind: "With MCP", mcp: [] });
+    expect(terminal.mcp).toEqual([]);
+    expect(kept.specs[0]?.secrets).toEqual({});
+    await w.until(terminal.id, (now) => now.state === "running");
+    await w.type(terminal.id, "cat /sluis/mcp.json\r");
+    await w.screenUntil(terminal.id, (text) => text.includes('"mcpServers": {}'));
+    await w.type(terminal.id, "mcp-tools\r");
+    await w.screenUntil(terminal.id, (text) => text.includes("sluis: its MCP server isn't connected to this terminal now."));
+    expect(asked).toEqual([]);
+    // And on for one start of a kind that has it off.
+    expect((await w.started({ kind: "Shell", mcp: ["sluis"] })).mcp).toEqual(["sluis"]);
+  });
+
+  it("is refused at a start where sluis has no MCP server to pass through, and nothing starts", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
+    const kept = keeping();
+    const w = world(kept.clusters);
+    const response = await w.start({ kind: "With MCP" });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: string }).error).toMatch(/sluis's MCP server isn't running here/);
+    expect(kept.specs).toEqual([]);
+    expect(await w.list()).toEqual([]);
   });
 });

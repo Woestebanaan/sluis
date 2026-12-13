@@ -25,6 +25,7 @@
  */
 import { serve } from "@hono/node-server";
 import {
+  AGENT_TOKEN_HEADER,
   DUPLICATE_PAIR_SEPARATOR,
   JOB_QUEUES,
   jobCrons,
@@ -52,6 +53,7 @@ import { createFakeWriters } from "./apply/writers";
 import type { ApiEnv } from "./env";
 import { createEventHub } from "./events";
 import { createTerminals } from "./terminals/life";
+import { agentMcp } from "./terminals/mcp";
 import { clustersFor } from "./terminals/routes";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
@@ -302,7 +304,10 @@ const applier = createApplier({ db, writers, log: () => {} });
 
 // Terminals on the pretend cluster (PLAN.md M31): nothing is reached, and a start makes one in memory.
 const clusters = clustersFor(true);
-const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150 });
+// sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
+const agentUrl = process.env.E2E_AGENT_URL;
+const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}) });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
 async function removeTerminals(): Promise<void> {
   for (const terminal of await terminals.list()) await terminals.remove(terminal.id, { forget: true });

@@ -6,7 +6,9 @@
  * task in its file, a secret by its name and never its value, a bell that the menu counts until
  * I've looked, an end, Stop, and Remove behind a yes. And the chat agent's proposal: a card in
  * its answer, whose Start… opens New terminal filled in, and whose Don't start starts nothing
- * (the e2e agent's model is scripted: "Start Shell on SHOP-14").
+ * (the e2e agent's model is scripted: "Start Shell on SHOP-14"). And sluis's MCP server in a
+ * terminal: switched on in New terminal, it reaches the real agent's MCP endpoint, whose tools
+ * the pretend program's `mcp-tools` lists.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +75,7 @@ async function ask(page: Page, question: string) {
   return panel;
 }
 
-const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean }[] }).terminals;
+const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean; mcp: string[] }[] }).terminals;
 
 test.describe("Terminals", () => {
   test("off: no button in the menu, and the page says where to switch them on", async ({ page }) => {
@@ -156,7 +158,7 @@ test.describe("Terminals", () => {
     await list(page).getByRole("button", { name: "New terminal" }).click();
     await expect(dialog(page)).toContainText("CLAUDE_CODE_OAUTH_TOKEN");
     await expect(dialog(page)).toContainText("from claude-code");
-    await expect(dialog(page)).toContainText("its secrets are in reach of the internet");
+    await expect(dialog(page)).toContainText("What's in the container can leave it: its secrets are in reach of the internet.");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Secrets  CLAUDE_CODE_OAUTH_TOKEN");
@@ -331,6 +333,30 @@ test.describe("Terminals", () => {
     await card.getByRole("button", { name: "Don't start" }).click();
     await expect(card.getByRole("status")).toHaveText("Not started");
     expect(await terminals(request)).toEqual([]);
+  });
+
+  test("sluis's MCP server: switched on for one start, its program reaches the agent's tools, and the token is by its name only", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    // The kind has it off; this start has it on.
+    const mcp = dialog(page).getByRole("switch", { name: "sluis's MCP server" });
+    await expect(mcp).not.toBeChecked();
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    await mcp.click();
+    await expect(dialog(page)).toContainText("Reads work items and drafts changes, which you apply. Its program finds it in /sluis/mcp.json.");
+    await expect(dialog(page)).not.toContainText("in reach of the internet");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    await expect(screen(page)).toContainText("[sluis] MCP      sluis's MCP server, in /sluis/mcp.json");
+
+    await type(page, "mcp-tools");
+    await expect(screen(page)).toContainText(/sluis's MCP server has \d+ tools: .*search_work_items.*propose_changes/);
+    await expect(screen(page)).not.toContainText("propose_terminal");
+    await type(page, "env");
+    await expect(screen(page)).toContainText("SLUIS_MCP_TOKEN=(a secret)");
+    expect((await terminals(request))[0]).toMatchObject({ mcp: ["sluis"] });
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

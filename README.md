@@ -922,8 +922,12 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
    or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+   **MCP servers** switches sluis's own MCP server on for the kind: its program finds it in `/sluis/mcp.json`
+   (`claude --mcp-config /sluis/mcp.json`), reads work items and drafts changes, which you apply. It needs no
+   network and works while sluis runs. Claude Code and Qwen Code start with it on.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
-   before you start it: the task, the kind, the cluster, the folders to copy in, the secrets and the network.
+   before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
+   the MCP servers.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
    gives it the item as `/sluis/task.md`. Its files: the folder button in its bar, each file marked new or
    changed, with **What changed** and **All** as a `.tar`.

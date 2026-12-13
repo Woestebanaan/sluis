@@ -7,7 +7,7 @@
  * Nothing here talks to a cluster: the api's terminals part does (apps/api/src/terminals), and
  * writes what it saw. No secret's value is in a row, only its name.
  */
-import type { CopiedFolder, TaskSource, Terminal, TerminalItem, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, WorkItem } from "@planner/core";
+import type { CopiedFolder, TaskSource, Terminal, TerminalItem, TerminalMcpServer, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, WorkItem } from "@planner/core";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { readItemDetail } from "./items";
@@ -23,6 +23,7 @@ export interface StoredTerminal {
   item?: TerminalItem;
   profile: TerminalProfile;
   secrets: TerminalSecret[];
+  mcp: TerminalMcpServer[];
   context: string;
   server: string;
   namespace: string;
@@ -50,6 +51,7 @@ export interface NewTerminal {
   item?: TerminalItem;
   profile: TerminalProfile;
   secrets: TerminalSecret[];
+  mcp: TerminalMcpServer[];
   context: string;
   server: string;
   namespace: string;
@@ -85,6 +87,7 @@ const light = {
   item: terminals.item,
   profile: terminals.profile,
   secrets: terminals.secrets,
+  mcp: terminals.mcp,
   context: terminals.context,
   server: terminals.server,
   namespace: terminals.namespace,
@@ -112,6 +115,7 @@ function stored(row: LightRow): StoredTerminal {
     id: row.id,
     profile: row.profile,
     secrets: row.secrets,
+    mcp: row.mcp,
     context: row.context,
     server: row.server,
     namespace: row.namespace,
@@ -147,6 +151,7 @@ export function terminalView(terminal: StoredTerminal): Terminal {
     context: terminal.context,
     namespace: terminal.namespace,
     secrets: terminal.secrets.map(({ as, secret }) => ({ as, secret })),
+    mcp: terminal.mcp,
     folders: terminal.folders,
     hasTask: terminal.hasTask,
     state: terminal.state,
@@ -172,6 +177,7 @@ export async function insertTerminal(db: Db, terminal: NewTerminal): Promise<Sto
       item: terminal.item ?? null,
       profile: terminal.profile,
       secrets: terminal.secrets,
+      mcp: terminal.mcp,
       context: terminal.context,
       server: terminal.server,
       namespace: terminal.namespace,

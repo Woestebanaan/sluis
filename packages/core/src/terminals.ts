@@ -3,7 +3,8 @@
  * may run and what starts in it. Pure. kubectl's files as the setting writes them, a context I
  * enabled, a cluster's row on the settings page, which says how a context signs in and never
  * with what (CLAUDE.md, hard rules 7 and 9), and a kind of terminal: the image it starts from,
- * its setup and command, the secrets I added to it by name, and the network it gets.
+ * its setup and command, the secrets I added to it by name, the network it gets, and the MCP
+ * servers sluis passes through to it.
  */
 import { z } from "zod";
 import { secretNameSchema } from "./secrets";
@@ -97,9 +98,31 @@ const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((s
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
 
 /**
+ * The MCP servers sluis passes through to a terminal, each switched on per kind and per start
+ * (PLAN.md M31, "sluis's MCP server in a terminal"). A program in the container finds them in
+ * /sluis/mcp.json and reaches each through /sluis/mcp, over sluis's own connection to the
+ * container: no network, and only while sluis runs. sluis's own is the only one for now: the
+ * agent's MCP endpoint, which reads work items and drafts, and never applies (CLAUDE.md, rule 3).
+ */
+export const TERMINAL_MCP_SERVERS = ["sluis"] as const;
+export type TerminalMcpServer = (typeof TERMINAL_MCP_SERVERS)[number];
+export const TERMINAL_MCP_WORDS: Record<TerminalMcpServer, { label: string; description: string }> = {
+  sluis: { label: "sluis's MCP server", description: "Reads work items and drafts changes, which you apply." },
+};
+/** Where a program finds them, in the `mcpServers` shape Claude Code and Qwen Code read; written in every container, empty when none is on. */
+export const MCP_CONFIG_PATH = "/sluis/mcp.json";
+/** The variable in the container that holds the token the MCP servers open with: one for every terminal. */
+export const MCP_TOKEN_NAME = "SLUIS_MCP_TOKEN";
+
+export const terminalMcpServersSchema = z
+  .array(z.enum(TERMINAL_MCP_SERVERS, { error: `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` }))
+  .max(TERMINAL_MCP_SERVERS.length)
+  .refine((servers) => new Set(servers).size === servers.length, { error: "An MCP server is listed twice. Leave one out." });
+
+/**
  * A kind of terminal, which the plan calls a profile: what New terminal offers under Start. The
  * image it starts from, the lines that set it up, the command that runs, the secrets I added
- * to it, the network it gets, and its limits.
+ * to it, the network it gets, the MCP servers it has, and its limits.
  */
 export const terminalProfileSchema = z
   .strictObject({
@@ -114,6 +137,8 @@ export const terminalProfileSchema = z
     command: z.string().trim().min(1, { error: "Give the command that runs, such as bash." }).max(4000),
     secrets: terminalSecretsSchema.default([]),
     network: z.enum(TERMINAL_NETWORKS).default("none"),
+    /** The MCP servers sluis passes through to it: listed is on. */
+    mcp: terminalMcpServersSchema.default([]),
     addresses: z
       .array(z.string().trim().refine((text) => networkAddressOf(text) !== undefined, { error: NOT_AN_ADDRESS }))
       .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." })
@@ -143,31 +168,34 @@ export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses"
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there.
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
-  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: [] },
   {
     name: "Claude Code",
     image: "docker.io/library/node:22",
     setup: "npm install -g @anthropic-ai/claude-code",
-    command: 'claude "Read /sluis/task.md and start on it"',
+    command: `claude --mcp-config ${MCP_CONFIG_PATH} "Read /sluis/task.md and start on it"`,
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
     network: "internet",
     addresses: [],
+    mcp: ["sluis"],
     longestRunHours: 4,
   },
   {
     name: "Qwen Code",
     image: "docker.io/library/node:22",
-    setup: "npm install -g @qwen-code/qwen-code",
+    // Qwen Code reads its MCP servers from its settings file, in the same shape.
+    setup: `npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp ${MCP_CONFIG_PATH} ~/.qwen/settings.json`,
     command: 'qwen "Read /sluis/task.md and start on it"',
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
     network: "internet",
     addresses: [],
+    mcp: ["sluis"],
     longestRunHours: 4,
   },
 ];
 
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: [] };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {

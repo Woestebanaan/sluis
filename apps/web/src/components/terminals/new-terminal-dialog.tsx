@@ -10,13 +10,14 @@
  * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
- * can be added to this start alone; neither changes the kind in Settings.
+ * can be added to this start alone; neither changes the kind in Settings. So with the MCP
+ * servers sluis passes through: each has a switch, which starts as the kind has it.
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { sizeText, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalProposal, type TerminalSecret } from "@planner/core";
+import { MCP_CONFIG_PATH, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalMcpServer, type TerminalProposal, type TerminalSecret } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
@@ -27,6 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
@@ -212,6 +214,8 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
   const [folders, setFolders] = useState<Picked[]>([]);
+  /** The MCP servers for this start, once a switch was changed: the kind's until then. */
+  const [mcp, setMcp] = useState<TerminalMcpServer[]>();
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
   const place = places.find((row) => row.name === context) ?? places.find((row) => row.state === "ready") ?? places[0];
@@ -233,11 +237,15 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setSecret("");
     setShowTask(false);
     setFolders([]);
+    setMcp(undefined);
     if (proposedKind) setKindName(proposedKind);
     reset();
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...added] : [];
+  const servers = mcp ?? kind?.mcp ?? [];
+  /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
+  const inReach = [secrets.length > 0 && "its secrets", folders.length > 0 && "the copies", servers.length > 0 && "the work items it reads through sluis's MCP server"].filter((part): part is string => part !== false);
   const leaveOut = (one: TerminalSecret) => {
     if (added.some((other) => other.as === one.as)) setAdded((before) => before.filter((other) => other.as !== one.as));
     else setWithout((before) => [...before, one.as]);
@@ -287,7 +295,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
               <>
-                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]))}>
+                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined))}>
                   <SelectTrigger id="terminal-kind" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -384,7 +392,26 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
             <Row label="Network">
               <p className="pt-2 text-sm">{TERMINAL_NETWORK_WORDS[kind.network].label}</p>
               <p className="text-xs text-muted-foreground">{TERMINAL_NETWORK_WORDS[kind.network].description}</p>
-              {kind.network === "internet" && secrets.length > 0 && <p className={amber}>What&apos;s in the container can leave it: its secrets are in reach of the internet.</p>}
+              {kind.network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}
+            </Row>
+          )}
+          {kind && (
+            <Row label="MCP">
+              {TERMINAL_MCP_SERVERS.map((server) => (
+                <label key={server} className="flex items-center gap-2 pt-2 text-sm">
+                  <Switch checked={servers.includes(server)} aria-label={TERMINAL_MCP_WORDS[server].label} onCheckedChange={(on) => setMcp(on ? [...servers.filter((one) => one !== server), server] : servers.filter((one) => one !== server))} />
+                  {TERMINAL_MCP_WORDS[server].label}
+                </label>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                {servers.length > 0 ? (
+                  <>
+                    {TERMINAL_MCP_WORDS.sluis.description} Its program finds it in <span className="font-mono">{MCP_CONFIG_PATH}</span>.
+                  </>
+                ) : (
+                  "Off: its program reaches no MCP server of sluis's."
+                )}
+              </p>
             </Row>
           )}
         </div>
@@ -400,7 +427,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Button
             type="button"
             disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added })}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added, mcp: servers })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

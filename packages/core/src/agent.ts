@@ -399,6 +399,21 @@ export type CountResponse = z.infer<typeof countResponseSchema>;
 /** The header the agent sends the api's internal port. */
 export const AGENT_TOKEN_HEADER = "x-agent-token";
 
+/** The header sluis sends the agent's MCP endpoint with a terminal's message (PLAN.md M31): the terminal's name, which its drafts say. */
+export const MCP_TERMINAL_HEADER = "x-sluis-terminal";
+
+/** What the drafts made over MCP say they are: from a terminal by its name, as the header carries it percent-encoded, or from another MCP client. */
+export function mcpDraftsSummary(header: string | null | undefined): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(header ?? "");
+  } catch {
+    decoded = "";
+  }
+  const name = Array.from(decoded, (character) => (character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? " " : character)).join("").trim().slice(0, 120);
+  return name ? `Drafted in the terminal ${name}` : "Drafted through MCP";
+}
+
 /**
  * show_view's input: one object with every view's fields. A view is a union of three
  * shapes, and a tool whose input is a union has no top-level parameters, which Qwen's
