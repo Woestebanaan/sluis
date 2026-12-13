@@ -1908,6 +1908,12 @@ Still open:
       with Use, the buttons in the New item dialog and at a draft item, a question asked in
       the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
       tests with my look, and a memory for the chat, for me and for the duplicate judge.
+- [ ] M32: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
+      built. The issues of a GitHub Project are read beside Jira's and Azure DevOps's, shown
+      in every view, matched for duplicates across the three, and changed through the same
+      apply path. A spike first, reading only; then room for a third tool with no change in
+      what the app does; then reading; then writing. Ten choices wait for my yes, and hard
+      rules 1 to 3 get GitHub in their words. First box: those.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4467,6 +4473,191 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
+
+### M32. GitHub Projects as a third tool
+Asked on 2026-12-13: "can you make a plan to implement:
+https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
+Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
+**Planned; nothing is built.** What the spike finds goes in `docs/notes/github-api.md`.
+
+What it's for: sluis reads the issues of one or more GitHub Projects, shows them in the graph,
+the list, the board and Planning beside Jira's and Azure DevOps's, finds duplicates across all
+three, and applies drafts to GitHub through the same apply path. Nothing about the other two
+changes.
+
+How big: one connector about the size of each of the other two (`jira/` is 1,726 lines and
+1,290 of tests, `azure-devops/` 1,628 and 1,353), and a sweep through the rest, which assumes
+two tools. Counted on 2026-12-13: 101 source files outside the tests name a tool; 17 tables
+are `Record<Source, …>`, which the compiler finds; and 46 either/or branches
+(`system === "jira" ? … : …`) would quietly take GitHub for Azure DevOps, which it doesn't.
+
+**The rules.** Hard rules 1 to 3 in `CLAUDE.md` name Jira and Azure DevOps. Their words get
+GitHub ("Jira, Azure DevOps or GitHub"), and nothing in them loosens. The dependency rules
+already match any `packages/connectors/src/*/writer.ts`, so `github/writer.ts` is held by them
+the day it exists. My yes to the words comes before the sweep (CLAUDE.md: the hard rules are
+mine to change).
+
+**What holds rule 2 for GitHub's GraphQL.** A reader's HTTP client can't send PUT, PATCH or
+DELETE, and POSTs only to the read-only paths its reader lists (`http.ts`). GitHub's GraphQL is
+one path, `POST /graphql`, for reads and writes alike, and a path can't tell them apart. So the
+reader's client takes GraphQL only as one of a fixed set of queries written in
+`github/reader.ts`, sent as written with their variables; any other body is refused before
+it's sent, and a test holds that none of the set is a mutation. Mutations (the rank, and what
+REST can't do) are only in `github/writer.ts`, on the writer's own client, as for the other
+two. It matters more here than elsewhere: a classic token that reads a private repository can
+also write to it (choice 7), as a classic Jira token can, so GitHub's read token isn't
+read-only by itself.
+
+**The choices** (the issue's seven, with what I picked there, and three the code asked; for me
+to confirm):
+
+1. **A project is a GitHub Project** (its owner and number, or its address); only the issues in
+   it are read, from whichever repositories they're in. Whole repositories would lose Status,
+   sprints and dates.
+2. **Pull requests and draft issues** in a project are left out. `pnpm sync:check` says how
+   many there were.
+3. **An issue in two connected projects** is one work item, whose state, sprint and project
+   fields come from the first project in the connection's list that holds it.
+4. **Several assignees**: the first shows. A change replaces that one, through GitHub's add and
+   remove, and leaves the others.
+5. **Delete** isn't offered for a GitHub item: its details say to delete it on GitHub (the API
+   has it only in GraphQL, and it's permanent).
+6. **Attachments** are refused for GitHub items, with why: the API has no upload. An image
+   pasted into a description is refused the same way.
+7. **A personal account's project** works with a classic token, and Settings says plainly that
+   this read token can also write to its private repositories. An organization's project takes
+   fine-grained tokens, one to read and one to write, as the other tools have.
+8. *(new)* **Where a new issue goes.** An issue belongs to a repository and a project doesn't,
+   and a create draft names only a project and a type (`draftTargetSchema`). Proposed: the New
+   item dialog asks for the repository when the project is GitHub's, offering the repositories
+   its items are in, the one used last first; the draft's target gets `repository`, optional,
+   so the drafts already stored still read. The issue is created there and added to the
+   project.
+9. *(new)* **A card moved to a done column, and a closed issue.** A board's columns are its
+   project's Status options, and an issue is also open or closed. Proposed: a move sets Status,
+   a move into a column whose category is done also closes the issue (as completed) and one out
+   of it reopens it; a closed issue is done whatever its Status says, and one closed as not
+   planned is removed. That's two writes, so a second one refused is a partial write
+   (`PartialWriteError`), as Jira's workflows already give. The other way: set Status only, and
+   leave closing to the project's own workflows.
+10. *(new)* **A kind without issue types.** Issue types are an organization's, so a personal
+    account's repositories may have none (the spike says). Proposed: the kind comes from the
+    type by its name, mapped under Mapping as for the other two; else from a label named there
+    (`bug`, `epic`); else task, GitHub's own first type.
+
+**What goes where:**
+
+| sluis | GitHub | Note |
+|---|---|---|
+| Work item id | `gh:owner/repo#123` | Typed as `owner/repo#123`, or `repo#123` while one repository is read; `#123` stays Azure DevOps's (`apps/web/src/lib/editing.ts`) |
+| Description, comments | The issue's body and comments | Markdown already: no converter |
+| Kind | Issue type by name | Choice 10 |
+| Parent | Sub-issues | 100 per parent, eight levels deep |
+| Links | Blocked by and blocking, relates to, closed as duplicate | Relates to is new: the spike sees it answer |
+| State, board column | The project's Status field, and open or closed | One board per project, its Status options in order as columns, each option's category under Mapping; choice 9 |
+| Sprint | The project's iteration field | An iteration's start and length give the sprint's days |
+| Priority, points, start, end | The project's fields, picked under Mapping | A single-select priority maps its options to 1 to 4 |
+| Tags, assignee | Labels, assignees | Choice 4 |
+| Rank | The item's position in the project | Read and written through GraphQL only |
+| Revision | The issue's `updated_at` and the project's field values | Below |
+| A person | A login: `github-user:<login>`, or their email when it's public | A new column, `people.github_login` |
+| Me | `GET /user` with the read token | `whoAmI` |
+
+**What a sync reads, and what it costs.** A project has no "changed since" for its own fields:
+the items list filters `updated:` by the day only, and means the issue. Proposed, for the spike
+to settle: a full sync reads the project's items whole, 100 a page, with their field values and
+the issues they hold; a changes poll reads each repository's issues with `since`, and the
+project's items whole again, and hands on every item it read. The revision is the issue's
+`updated_at` with a short hash of the project fields sluis maps, so a version is written only
+when something sluis shows changed (`upsertSyncedItems` in `packages/db/src/sync.ts` writes a
+version for a new revision, and the snapshot for every item handed in). The rank stays out of
+the revision: a card moved would otherwise give every card after it a new version. GitHub
+allows 5,000 REST requests an hour, and GraphQL 5,000 points of its own, and the poll runs every
+2 minutes by default. `http.ts` learns GitHub's way of saying slow down: 403 or 429 with
+`x-ratelimit-remaining: 0` and `x-ratelimit-reset`, `retry-after` for a secondary limit, and a
+GraphQL answer of 200 with `errors`, which becomes an error in words.
+
+**Budgets** (proposed; the spike sets them, then they hold):
+
+- A full read of a project of 2,000 items: at most 60 requests and 60 s.
+- A changes poll every 2 minutes on a project of 5,000 items: at most a third of the hourly
+  limit. A sync that meets the limit waits for its reset and says so in its run on Settings'
+  jobs, rather than failing.
+- The views' budgets (M9, M11, M12, M20) don't move: GitHub's items are rows like the others.
+- No new dependency: `fetch` and zod, no Octokit or GraphQL client, so rule 5's check stays as
+  it is.
+
+- [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
+  naming GitHub.
+- [ ] **The spike**, against a real project of mine of each owner I have (an organization's
+  and a personal account's), reading only, through `gh api` with my own login (after my
+  `gh auth refresh -s read:project`), so no token passes through a file or a log here. It
+  settles the issue's "Not confirmed yet": the update and delete endpoints of a project's
+  items, the relates-to endpoints, whether a personal account has issue types, whether a
+  project item's `updated_at` moves when only a project field changes, and where issue status
+  (in public preview) overlaps Status. And: REST or GraphQL for the project's items
+  (requests, points and time per 100); the order the items come in, and what a rank is built
+  from; whether an image in a private repository's description shows in the app; what the
+  budgets above should be. Written in `docs/notes/github-api.md` with the links. Nothing is
+  written to GitHub in the spike: the writes are tried from the app's window, by me (the
+  writing box).
+- [ ] **Room for a third tool, and nothing else changes.** `sourceSchema` gets `"github"`, and
+  so does a relation's `source.system`; each tool's named slot gets GitHub's: the connections
+  (`connectedTools`), `Meta.writable`, the mapping's parts, `Discovery.found`, "me",
+  `PersonSighting` and `people`, the readers' and writers' wiring (`config.ts`, `live.ts`,
+  `writersFromSettings`). Each of the 46 either/or branches becomes a `Record<Source, …>` or a
+  `switch` that ends in `never`, so the compiler finds all of them for a fourth tool, and
+  eslint's `no-restricted-syntax` refuses a new `system === "jira" ? … : …`. GitHub shows
+  nowhere until it's connected. One migration: `people.github_login`, nothing breaking. The
+  sample data keeps its two tools and GitHub's sample items are a set of their own, for the
+  tests that need them, so no count in the browser tests moves. Done when typecheck, lint, the
+  tests and the browser tests pass unchanged.
+- [ ] **Reading.** The connection in Settings (`github.projects`, a list of project addresses
+  or `owner/number`, and `github.readToken`, `github.writeToken` and `github.me` as the others
+  have, with choice 7's words), github.com only; Mapping's part (`mapping.github.*`: the kinds,
+  each Status option's category, the iteration, priority, points, start and end fields), found
+  by `discover()` as the others' are. `http.ts`: GitHub as a tool, its limits, GraphQL's errors
+  and the fixed queries. `packages/connectors/src/github/reader.ts` and `map.ts`: the items,
+  parents, links and comments; the catalog (types, each project as a board, iterations as
+  sprints); `countByType`, `discover` and `whoAmI`. Recorded fixtures from my project with
+  `pnpm fixtures:record`, scrubbed (`scrub.ts` learns logins, repository names, avatar
+  addresses and node ids); the fake tool's GitHub side; the reader's tests on them.
+  Placements from Status, and Planning's days from the date fields and the iteration's. The
+  ids (the table). The query line's `tool = github`, the filter bar's Tool, GitHub's color
+  (`SOURCE_DOT`, `docs/notes/tool-styles.md`) and words (`SOURCE_LABELS`, "issue", "status",
+  "labels"). The agent's prompt and tools name three tools, and its evals get cases with a
+  GitHub item, with `pnpm eval:agent` no lower than before. Done when my project is read into
+  the app with every count per type matching GitHub's (`pnpm sync:verify`), and the budgets
+  hold.
+- [ ] **Writing**: `packages/connectors/src/github/writer.ts`, reached only through the apply
+  path. A field edit (title, body, labels, assignee, type, parent as a sub-issue, the project's
+  fields), a move (choice 9), a rank (GraphQL's `updateProjectV2ItemPosition`), a create
+  (choice 8: in the repository, added to the project, its fields set), links (blocked by,
+  relates to), a comment; delete and attachments refused (choices 5 and 6). GitHub has no
+  revision check, so the applier's read before the write is the conflict check, as for Jira.
+  The fake writer, and the writer's tests on recorded answers. Done when I've made each kind of
+  change from the app's window, in a test project, with my write token, and seen it in GitHub.
+- [ ] **Duplicates across three tools.** The scan and the judge already take any two items.
+  "Same work" for two GitHub items drafts closing one as a duplicate of the other
+  (`duplicateOf`); across tools it stays this app's own link, as today. The duplicate eval
+  gets a GitHub pair.
+- [ ] **The words**: `CLAUDE.md` (what sluis is, hard rules 1 to 3, the layout's
+  `packages/connectors`), the README (connecting GitHub: which token for which owner, and what
+  it can do), `docs/runbook.md` (a limit met, a token that lost a project), `docs/code-map.md`,
+  and this plan's sections 1, 3, 5, 8 (a part "GitHub" beside Jira's and Azure DevOps's), 13
+  and 15.
+
+**Not in M32:**
+
+- **Pull requests and draft issues** (choice 2), and **a project's own views** (its filters
+  and layouts).
+- **GitHub Enterprise Server**, on an address of its own.
+- **Matching a GitHub person to the same person in Jira or Azure DevOps** when GitHub gives no
+  email: they're two people until a later step matches them.
+- **Attachments and delete** (choices 5 and 6), and **webhooks**: the desktop app takes nothing
+  from outside.
+- **Issue status and the other fields in public preview** that move from the project onto the
+  issue, until they're out of preview.
 
 ## 20. Questions to ask me along the way
 
