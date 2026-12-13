@@ -25,7 +25,7 @@ import {
   sameValue,
   signInSentence,
   TERMINAL_MCP_SERVERS,
-  TERMINAL_MCP_WORDS,
+ 
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
@@ -41,6 +41,7 @@ import { cn } from "cn";
 import { ChevronDown, Copy, Download, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
+import { defaultMcpTools, McpTree } from "@/components/terminals/mcp-tree";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -402,6 +403,8 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   const [sure, setSure] = useState(false);
   // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
   const [listing, setListing] = useState(false);
+  // Prototype: the tools on are kept here for the picture, not saved yet.
+  const [tools, setTools] = useState<string[]>(() => (kind.mcp.includes("sluis") ? defaultMcpTools("sluis") : []));
   const network = listing ? "addresses" : kind.network;
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave({ ...kind, ...change });
@@ -481,11 +484,17 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field label="MCP servers" hint={<>Its program finds them in <span className="font-mono">{MCP_CONFIG_PATH}</span>: <span className="font-mono">claude --mcp-config {MCP_CONFIG_PATH}</span>.</>}>
             {TERMINAL_MCP_SERVERS.map((server) => (
-              <label key={server} className="flex items-center gap-2 pt-1 text-sm">
-                <Switch checked={kind.mcp.includes(server)} aria-label={`${kind.name}: ${TERMINAL_MCP_WORDS[server].label}`} onCheckedChange={(on) => set({ mcp: on ? [...kind.mcp.filter((one) => one !== server), server] : kind.mcp.filter((one) => one !== server) })} />
-                <span>{TERMINAL_MCP_WORDS[server].label}</span>
-                <span className="text-xs text-muted-foreground">{TERMINAL_MCP_WORDS[server].description}</span>
-              </label>
+              <McpTree
+                key={server}
+                server={server}
+                label={kind.name}
+                tools={tools}
+                onChange={(next) => {
+                  setTools(next);
+                  const on = next.length > 0;
+                  if (on !== kind.mcp.includes(server)) set({ mcp: on ? [...kind.mcp, server] : kind.mcp.filter((one) => one !== server) });
+                }}
+              />
             ))}
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">

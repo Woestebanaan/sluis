@@ -109,6 +109,49 @@ export type TerminalMcpServer = (typeof TERMINAL_MCP_SERVERS)[number];
 export const TERMINAL_MCP_WORDS: Record<TerminalMcpServer, { label: string; description: string }> = {
   sluis: { label: "sluis's MCP server", description: "Reads work items and drafts changes, which you apply." },
 };
+/**
+ * What each server offers a terminal, in groups, for the tree that switches each tool (PLAN.md
+ * M31). `size` is a tool's description and input schema in characters, as the server lists it
+ * (measured 2026-12-14 from the agent's MCP endpoint): what it takes of a program's context,
+ * said in tokens by `aboutTokens`. `byDefault`: on when the server is switched on.
+ */
+export interface TerminalMcpTool {
+  name: string;
+  words: string;
+  size: number;
+  byDefault: boolean;
+}
+export const TERMINAL_MCP_TOOLS: Record<TerminalMcpServer, { label: string; tools: TerminalMcpTool[] }[]> = {
+  sluis: [
+    {
+      label: "Read",
+      tools: [
+        { name: "search_work_items", words: "Finds work items by their fields or text.", size: 4782, byDefault: true },
+        { name: "count_work_items", words: "Counts them, per assignee, status or another field.", size: 5663, byDefault: true },
+        { name: "get_work_item", words: "One item whole, with its last comments.", size: 796, byDefault: true },
+        { name: "traverse", words: "The items around one, through parents and links.", size: 734, byDefault: true },
+        { name: "analyze_item", words: "Looks for one item's duplicates.", size: 723, byDefault: true },
+        { name: "list_drafts", words: "The drafts that wait for you.", size: 603, byDefault: true },
+        { name: "list_tags", words: "The tags and labels in use.", size: 766, byDefault: true },
+      ],
+    },
+    {
+      label: "Draft",
+      tools: [
+        { name: "propose_changes", words: "Drafts changes to items, which you apply.", size: 6056, byDefault: true },
+        { name: "propose_work_item", words: "Drafts a new item.", size: 2362, byDefault: true },
+        { name: "edit_draft", words: "Changes a draft that waits.", size: 3260, byDefault: true },
+      ],
+    },
+    {
+      label: "Show",
+      tools: [{ name: "show_view", words: "A link to a graph, board or list in sluis.", size: 5744, byDefault: false }],
+    },
+  ],
+};
+/** About how many tokens of a program's context so many characters of tools take: JSON's own rate, about 3.5 a token, to the nearest 50. */
+export const aboutTokens = (characters: number): number => Math.max(50, Math.round(characters / 3.5 / 50) * 50);
+
 /** Where a program finds them, in the `mcpServers` shape Claude Code and Qwen Code read; written in every container, empty when none is on. */
 export const MCP_CONFIG_PATH = "/sluis/mcp.json";
 /** The variable in the container that holds the token the MCP servers open with: one for every terminal. */

@@ -340,11 +340,13 @@ test.describe("Terminals", () => {
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
     // The kind has it off; this start has it on.
-    const mcp = dialog(page).getByRole("switch", { name: "sluis's MCP server" });
+    const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server" });
     await expect(mcp).not.toBeChecked();
     await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
     await mcp.click();
-    await expect(dialog(page)).toContainText("Reads work items and drafts changes, which you apply. Its program finds it in /sluis/mcp.json.");
+    // On with what it has to start with: every tool but show_view, and what they take of the program's context.
+    await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
+    await expect(dialog(page)).toContainText("Its program finds it in /sluis/mcp.json.");
     await expect(dialog(page)).not.toContainText("in reach of the internet");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();

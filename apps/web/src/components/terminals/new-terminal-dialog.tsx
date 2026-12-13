@@ -17,7 +17,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { MCP_CONFIG_PATH, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalMcpServer, type TerminalProposal, type TerminalSecret } from "@planner/core";
+import { MCP_CONFIG_PATH, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalMcpServer, type TerminalProposal, type TerminalSecret } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { McpTree, defaultMcpTools } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
@@ -216,6 +216,8 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [folders, setFolders] = useState<Picked[]>([]);
   /** The MCP servers for this start, once a switch was changed: the kind's until then. */
   const [mcp, setMcp] = useState<TerminalMcpServer[]>();
+  // Prototype: the tools on for this start, kept here for the picture, not sent yet.
+  const [tools, setTools] = useState<string[]>();
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
   const place = places.find((row) => row.name === context) ?? places.find((row) => row.state === "ready") ?? places[0];
@@ -238,6 +240,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setShowTask(false);
     setFolders([]);
     setMcp(undefined);
+    setTools(undefined);
     if (proposedKind) setKindName(proposedKind);
     reset();
   }, [open, reset, proposedKind]);
@@ -295,7 +298,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
               <>
-                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined))}>
+                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined), setTools(undefined))}>
                   <SelectTrigger id="terminal-kind" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -398,15 +401,21 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           {kind && (
             <Row label="MCP">
               {TERMINAL_MCP_SERVERS.map((server) => (
-                <label key={server} className="flex items-center gap-2 pt-2 text-sm">
-                  <Switch checked={servers.includes(server)} aria-label={TERMINAL_MCP_WORDS[server].label} onCheckedChange={(on) => setMcp(on ? [...servers.filter((one) => one !== server), server] : servers.filter((one) => one !== server))} />
-                  {TERMINAL_MCP_WORDS[server].label}
-                </label>
+                <div key={server} className="pt-1">
+                  <McpTree
+                    server={server}
+                    tools={tools ?? (servers.includes(server) ? defaultMcpTools(server) : [])}
+                    onChange={(next) => {
+                      setTools(next);
+                      setMcp(next.length > 0 ? [...servers.filter((one) => one !== server), server] : servers.filter((one) => one !== server));
+                    }}
+                  />
+                </div>
               ))}
               <p className="text-xs text-muted-foreground">
                 {servers.length > 0 ? (
                   <>
-                    {TERMINAL_MCP_WORDS.sluis.description} Its program finds it in <span className="font-mono">{MCP_CONFIG_PATH}</span>.
+                    Its program finds it in <span className="font-mono">{MCP_CONFIG_PATH}</span>.
                   </>
                 ) : (
                   "Off: its program reaches no MCP server of sluis's."
