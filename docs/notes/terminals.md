@@ -505,3 +505,79 @@ carries.
 - <https://docs.podman.io/en/latest/markdown/podman-system-service.1.html>.
 - <https://github.com/devcontainers/cli>.
 - npm's registry for the versions and licenses.
+
+## Root inside, nobody outside: user namespaces (2026-12-13)
+
+My answer on root: "the pod can be root within its container but not outside its container.
+this should be configured using kubernetes". Kubernetes has that as user namespaces. Read in
+its docs and nothing tried; the pages came back cut off, so what's quoted is from a summary of
+them, to be read again on the page before the namespace's file is written.
+
+- **The field**: "A pod can opt-in to use user namespaces by setting the `pod.spec.hostUsers`
+  field to `false`."
+- **What it gives**: "A process running as root in a container can run as a different
+  (non-root) user in the host; in other words, the process has full privileges for operations
+  inside the user namespace, but is unprivileged for operations outside the namespace."
+- **Since when**: "Feature state: Stable since Kubernetes v1.36". The feature gate
+  `UserNamespacesSupport` was on by default as beta from 1.33.
+- **What a cluster needs**: "containerd: version 2.0 (and later) supports user namespaces for
+  containers", "CRI-O: version 1.25 (and later)", and "you need at least Linux 6.3, as tmpfs
+  started supporting idmap mounts in that version". "All the filesystems used in the pod's
+  volumes must support idmap mounts." Docker's own runtime isn't in the list.
+- **Minikube**: "The default container runtime in minikube is containerd." Which version of it
+  isn't said on that page, so whether a pod with `hostUsers: false` starts there is the first
+  box's to see.
+- **The level of the namespace**: Kubernetes' `restricted` has "Containers must be required to
+  run as non-root users", which is what I don't want; `baseline` is the "minimally restrictive
+  policy which prevents known privilege escalations". The page read doesn't say in so many
+  words that `baseline` lets a container be root. How the levels and user namespaces go
+  together is on a part of the page that wasn't read.
+- **Holding it in the cluster**: `baseline` doesn't ask for a user namespace, so the
+  namespace's file needs a rule of its own that refuses a pod without `hostUsers: false`.
+  Kubernetes has ValidatingAdmissionPolicy for that ("Stable since Kubernetes v1.30"), and one
+  is tied to a namespace with a `namespaceSelector`. Whether applying one takes rights over
+  the whole cluster isn't on the page read; from knowledge it does, which fits, since the file
+  is applied with my own sign-in and not sluis's.
+
+Sources: <https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/>,
+<https://kubernetes.io/docs/tasks/configure-pod-container/user-namespaces/>,
+<https://kubernetes.io/docs/concepts/security/pod-security-standards/>,
+<https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/>,
+<https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/>,
+<https://minikube.sigs.k8s.io/docs/handbook/config/>.
+
+## The network: what a NetworkPolicy can name (2026-12-13)
+
+"Network limitations can now be created using the k8s-cluster network policies": so M31 has no
+proxy, and a profile's network is none, the addresses it lists, or the internet. From
+Kubernetes' page: what a pod may talk to is "identified through a combination of" three
+things, other pods, namespaces and IP blocks, and "Your cluster must use a network plugin that
+supports NetworkPolicy enforcement." It can't name a host: the page lists "Targeting of
+services by name" among what a NetworkPolicy doesn't do. Hence the third choice, since
+`npm install` and `apt-get` reach hosts without addresses to list. Its private ranges, left
+out so a container reaches neither the cluster's machines nor my own network, are from
+knowledge: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 and 100.64.0.0/10.
+
+Source: <https://kubernetes.io/docs/concepts/services-networking/network-policies/>.
+
+## A namespace made ready, and `KUBECONFIG` from the Dock (2026-12-13)
+
+- **The second context** that Settings › Terminals prints the line for:
+  `kubectl config set-context [NAME | --current] [--cluster=cluster_nickname]
+  [--user=user_nickname] [--namespace=namespace]`. It adds a context to kubectl's file with a
+  cluster and a user the file already has, so the sign-in is the one I have and only the
+  namespace differs. Source:
+  <https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/kubectl_config_set-context/>.
+- **"Why can't it read KUBECONFIG?"** It can, where the variable is. Seen on this Mac: the
+  installed app's process is started by `launchd`, and its backend has sixteen variables:
+  `HOME`, `LOGNAME`, `USER`, `SHELL`, `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), `TMPDIR`,
+  `SSH_AUTH_SOCK`, `COMMAND_MODE`, `OSLogRateLimit`, the system's four (`XPC_FLAGS`,
+  `XPC_SERVICE_NAME`, `__CFBundleIdentifier`, `__CF_USER_TEXT_ENCODING`) and sluis's own
+  three. None of what a shell's start-up file sets, so a `KUBECONFIG` exported there doesn't
+  reach an app opened from the Dock. My shell's files set none today, so kubectl reads
+  `~/.kube/config` and sluis would read the same. On Windows a variable set for my account is
+  given to every program; on Linux it depends on which file sets it. Not looked at there.
+- **My cluster's script**, `scripts/sluis-kubeconfig.sh`, which my table of 2026-12-13 names
+  as where the token comes from, isn't in this repository or in another one on this Mac.
+  Whether it writes into `~/.kube/config` or a file of its own decides whether sluis needs a
+  list of further files.

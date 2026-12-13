@@ -4538,8 +4538,10 @@ comes, as in rules 2 and 3. For rule 8, skills that a terminal takes in, which i
 milestone (below). And "it also would be a good idea to make the terminals feature configurable
 in settings if you want to use terminals or not", which rule 9 got a sentence for. And since
 sluis uses kubectl's own sign-in, rule 9 says a cluster I enabled where it said one I named and
-keeps that sign-in out of a container, and rule 7 says where a cluster's sign-in comes from. I
-haven't said yes yet. **Nothing is built until I said yes to this wording:**
+keeps that sign-in out of a container, and rule 7 says where a cluster's sign-in comes from.
+Rule 9's last sentences were rewritten on my "ok rewrite it", so that sluis may watch the
+terminals I started. I haven't said yes yet. **Nothing is built until I said yes to this
+wording:**
 
 - Hard rule 9: "**A terminal is a shell in a short-lived container on a Kubernetes cluster I
   enabled on the settings page, and only I start one, in the app's own window.** Terminals are
@@ -4552,8 +4554,10 @@ haven't said yes yet. **Nothing is built until I said yes to this wording:**
   sluis holds, added by my own act in the app's own window, to its profile on the settings page
   or to that one start. One I didn't add, it doesn't get. Never the data folder or a copy of it,
   its keys, the run's key, or the cluster's own sign-in. The code that talks to a cluster lives
-  in one place, `packages/clusters`, reached only from the public port; the agent, its tools,
-  the worker's jobs and the agent's port never reach it."
+  in one place, `packages/clusters`, and only the terminals' part of the api uses it: it starts,
+  stops, removes and copies on my click on the public port, and by itself only watches the
+  terminals I started. The agent, its tools, the worker's jobs and the agent's port never reach
+  it."
 - Hard rule 1 gets a sentence, in place of the two I refused: "A program in a terminal is not
   sluis. A secret I added for its container is in that program's hands, and it does what the
   secret allows without asking me: with a token that changes Jira or Azure DevOps, it changes
@@ -4579,8 +4583,10 @@ What holds them:
   it to my files or to the data folder, also when the cluster is on this machine.
 - **One place for the clusters**, as for the writers: `packages/clusters` holds every call to
   one, `apps/api/src/terminals/` alone imports it, and its routes are on the public port only.
-  New rules in `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools`, `apps/worker` and
-  `apps/api/src/internal.ts` away from both.
+  By itself that part only watches: it holds the stream of every running terminal, window or
+  not, which is where a bell and an end are seen, and it compares its table with the cluster
+  when sluis starts. No job does either. New rules in `.dependency-cruiser.cjs` keep
+  `apps/agent`, `packages/tools`, `apps/worker` and `apps/api/src/internal.ts` away from both.
 - **A start is my click, with all of it shown**: the task's text, the cluster, the image, the
   command, the files with their count and size, the secrets by name and the network. The command
   and the setup are lines of the settings, never written by a model and never put together from
@@ -4646,9 +4652,9 @@ What holds them:
   proposal names none. New terminal offers the ones I picked before again, which is my own
   history and no setting. Refused, with a line that says why: a folder that is, is in, or holds
   sluis's data folder or kubectl's file, since neither may reach a container (rule 9). Out:
-  sluis lists what's in the container's folder and hands me a file, or all of them as one
-  archive, as a download. No route writes a file of a container into a folder of mine, and
-  there's no editor on a container's files.
+  sluis lists what's in the container's folder and hands me a file, what changed, or all of
+  them, as a download: a document, a 3D model or a video as much as code. No route writes a file
+  of a container into a folder of mine, and there's no editor on a container's files.
 - **What comes out of a container is other people's text.** The names and sizes in what it hands
   back are checked and capped before anything is listed or downloaded. What it writes to the
   screen is drawn by xterm.js and no more: nothing is written to my clipboard, and a link opens
@@ -4662,12 +4668,14 @@ What holds them:
 2026-12-13; Docker and Podman were kinds of their own in the plan before). A cluster isn't set
 up in sluis: it's a context of kubectl's file that I enabled (above). Its namespace is the
 context's, and `default` when it names none, as with kubectl; the row says which, since that's
-where its terminals run. "Is it there" asks for what's in that namespace and no more: a sign-in
-for one namespace can't list them. All of it is HTTPS, the terminal's stream included, as a
-WebSocket, with the context's client certificate on it when it has one. A cluster on this
-machine is reached the same way, so sluis has one client, in `packages/clusters`: read kubectl's
-file, is it there, start, attach (bytes both ways, and a size), what it wrote before, copy in,
-copy out, list, stop, remove.
+where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled.
+On Minikube that's kubectl's own context, in `default`, and the one to enable is a second
+context with the same sign-in and the namespace `sluis`. "Is it there" asks for what's in that
+namespace and no more: a sign-in for one namespace can't list them. All of it is HTTPS, the
+terminal's stream included, as a WebSocket, with the context's client certificate on it when it
+has one. A cluster on this machine is reached the same way, so sluis has one client, in
+`packages/clusters`: read kubectl's file, is it there, start, attach (bytes both ways, and a
+size), what it wrote before, copy in, copy out, list, stop, remove.
 
 **To try it on** (2026-12-13: "Ok minikube support for now is good enough"): Minikube on my Mac,
 which I'll install. It runs there without Docker or Podman on its `vfkit` driver, and it
@@ -4681,11 +4689,15 @@ tunnel in front of it.
 (decided 2026-12-13, "Yes I go for your recommendation"; I'd asked: "I was thinking that there
 should be a specific sluis-runners (similar to arc-runners) operator that will create the
 containers. But I was hoping to use ContainerSSH. But lets discuss this"). The namespace is the
-context's, `sluis` on my own cluster. One file of YAML makes it ready: the namespace, a service
-account with what sluis needs there and no more, the rule that refuses a pod asking for more
-than it should, a quota, and a NetworkPolicy that lets nothing through by itself. sluis makes
-one Job per terminal there, with the terminal's own NetworkPolicy, and the cluster ends and
-removes it by itself. Nothing runs in the cluster for sluis.
+context's, `sluis` on my own cluster. One file of YAML makes it ready: the namespace at
+Kubernetes' `baseline` level, which refuses a privileged container and one that asks for the
+machine's own files, network or processes; a rule that refuses a pod without a user namespace of
+its own (below); a quota; a NetworkPolicy that lets nothing through by itself; and a service
+account with what sluis needs there and no more, for a sign-in made for sluis. sluis hands me
+the file and the two lines of kubectl that use it, in Settings › Terminals, and starts nothing
+in a namespace where the file's NetworkPolicy isn't found. sluis makes one Job per terminal
+there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
+Nothing runs in the cluster for sluis.
 
 The two others, and why not now (`docs/notes/terminals.md`, "On a cluster"):
 
@@ -4718,8 +4730,13 @@ the profile, the cluster, what was copied in, when it started and ended.
 
 **What every pod is made with**, whatever its profile says: no token of the cluster
 (`automountServiceAccountToken: false`; a cluster hands every pod one unless told not to, and
-rule 9 keeps a cluster's sign-in out of a container), and its files in the pod alone, on no
-volume that outlasts it.
+rule 9 keeps a cluster's sign-in out of a container); a user namespace of its own (`hostUsers:
+false`), in which a program can be root, install with `apt-get` and own its files, while on the
+cluster's machine it's a user without rights (2026-12-13: "the pod can be root within its
+container but not outside its container. this should be configured using kubernetes"); and its
+files in the pod alone, on no volume that outlasts it. Kubernetes holds the second and not
+sluis's word: the namespace's rule refuses a pod without it. A cluster that can't give one
+refuses the pod, and the page says why; what it takes is in `docs/notes/terminals.md`.
 
 **What dies with a pod.** A node that restarts, a cluster short of room and `minikube delete`
 take a terminal with all that's in it; what a sleeping Mac and `minikube stop` leave is the
@@ -4732,14 +4749,20 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 |---|---|---|
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
-| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. Whoever runs the cluster can read them there |
+| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the image |
 
 **The network** is the cluster's to enforce:
 
-- sluis makes a NetworkPolicy with the pod and removes it with it, from what the profile lists:
-  nothing in, and out only DNS and the addresses and ports named.
+- A profile's network is one of three: none; the addresses and ports it lists; or the internet,
+  which is every address but the private ranges, where the cluster's own machines and my own
+  network are. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
+  in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
+  created using the k8s-cluster network policies").
+- A setup that fetches, `npm install` or `apt-get`, takes the internet: the hosts it reaches
+  have no addresses to list. A profile with a narrower network starts from an image that has its
+  tools.
 - The cluster has to enforce policies. k3s does, with its own controller; Minikube only with
   `--cni calico`. A cluster that doesn't is told from one that does at the first start, and the
   page says so.
@@ -4771,7 +4794,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   item (a click opens the details beside it, as on every page), Show the task, Files, Stop and
   Remove, and the terminal itself, dark in both themes. The selected one is in the address.
 - **Files**: beside the terminal, what's in its folder, with what's new or changed since the
-  copies went in marked, a download for each, and Download all.
+  copies went in marked, a download for each, Download what changed, and Download all.
 - **New terminal**: the task with Show, what starts (a profile: its command and image under it),
   where (a cluster), the files to copy with their count and size, the secrets that go in, by
   name, each with a way to leave it out of this start, Add a secret under them, and the network
@@ -4782,9 +4805,13 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 - **No cluster enabled, or none answers**: the page says so, and where to enable one.
 - **Settings › Terminals** (the prototype's pictures, 2026-12-13): the switch for terminals as a
   whole; Clusters, which is kubectl's contexts, each with a switch, its address and namespace,
-  how it signs in, the day its token runs out and whether it answers; Kinds of terminal, each
-  opening to its image, setup, command, the secrets I added to it, its network and its longest
-  run; and how long an ended terminal stays. No folders: those are New terminal's.
+  how it signs in, the day its token runs out and whether it answers; one whose namespace isn't
+  made ready says so in a word and opens to the two lines of kubectl that do it, with that
+  context's own names in them, Copy, Save for the file, and what the file does behind More
+  ("provide kubectl example how to configure you k8s cluster", "try to keep the UI compact");
+  Kinds of terminal, each opening to its image, setup, command, the secrets I added to it, its
+  network and its longest run; and how long an ended terminal stays. No folders: those are New
+  terminal's.
 - **Switched off**: the page says so in a line, with the way to Settings › Terminals.
 
 **The settings**, a section Terminals:
@@ -4814,12 +4841,13 @@ most 200 MB, each refused or cut with a line that says so.
   again, and a Job the cluster removes by itself; a NetworkPolicy that holds, and how a cluster
   that doesn't enforce one is told; a WebSocket from the page through the public port with the
   run's key, the Host check, `pnpm dev`'s proxy and Playwright, or events out and posts in if it
-  doesn't pass; a download in the app's own window; what a sleeping Mac and `minikube stop`
-  leave of a running terminal; a model server on this machine reached from a container; a
-  harness's first questions in a home that's new each time; whether sluis opened from the Dock
-  sees `KUBECONFIG`; and Kubernetes' API by hand (`fetch`, and `ws` for the streams) against the
-  package made for it. Written up in `docs/notes/terminals.md`. If it doesn't hold, the rest
-  waits and this box says what was seen.
+  doesn't pass; a download in the app's own window; a user namespace on Minikube's containerd,
+  with `apt-get` as root in it; what a sleeping Mac and `minikube stop` leave of a running
+  terminal; a model server on this machine reached from a container; a harness's first questions
+  in a home that's new each time; whether sluis opened from the Dock sees `KUBECONFIG`; and
+  Kubernetes' API by hand (`fetch`, and `ws` for the streams) against the package made for it.
+  Written up in `docs/notes/terminals.md`. If it doesn't hold, the rest waits and this box says
+  what was seen.
 - [ ] **The rules**: `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its first
   paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing of
   sluis), principle 6 here, and the dependency rules, which fail before anything can import the
@@ -4827,15 +4855,17 @@ most 200 MB, each refused or cut with a line that says so.
 - [ ] **`packages/clusters`**: the reading of kubectl's file and the client, every answer
   checked with zod, tested on recorded answers as the connectors are, and a pretend cluster for
   the browser tests and `pnpm dev`, as `fake-tool.ts` is.
-- [ ] **The namespace, made ready once**: one file of YAML to apply, and README's step for it:
-  the namespace, a service account with what sluis needs there and no more, the rule that
-  refuses a pod asking for more than it should, a quota, and a NetworkPolicy that lets nothing
-  through by itself.
+- [ ] **The namespace, made ready once**: the file of YAML as it's described above, kept in the
+  repository and handed out by Save in Settings; the two lines of kubectl; README's step; and
+  the look that tells a namespace that's ready from one that isn't.
 - [ ] **Adding a secret**: to a profile in Settings and to one start in New terminal, the list
-  New terminal shows with a way to leave one out, and the line for a secret that changes.
+  New terminal shows with a way to leave one out, and the line for a secret that changes. In the
+  cluster, a Secret that belongs to the Job, and an ended terminal's line that says its secrets
+  are still there.
 - [ ] **Clusters from kubectl's file**: its contexts in Settings with what each row says,
   enabling one by name and address, asking again when its address changed, a token's day read
-  from the token, and a context that signs in with a program listed and not to be enabled.
+  from the token, a context that signs in with a program listed and not to be enabled, and one
+  whose namespace isn't made ready, with its lines of kubectl.
 - [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
   capped, with its tests.
 - [ ] **The copies**: a folder picked in the system's own dialog (the shell gets
@@ -4854,7 +4884,8 @@ most 200 MB, each refused or cut with a line that says so.
 - [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with `pnpm
   license:check`), Files, New terminal, the menu's button and its count, the command menu, and
   Open a terminal in the details. The prototype's sample goes.
-- [ ] **A bell and an end**: the count, the dot, and the notification.
+- [ ] **A bell and an end**: the backend holding every running terminal's stream, its look at
+  the cluster when sluis starts, the count, the dot, and the notification.
 - [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
   card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
   when I ask for work to be started, and not otherwise. With terminals switched off it has no
@@ -4891,6 +4922,7 @@ After those, each for my yes when it's its turn:
 - [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on a
   cluster takes a builder and a registry.
 - [ ] **Picking files**, not a whole folder: M29's explorer, if it's built by then.
+- [ ] **A repository's commits**, as a `git bundle` to download beside the files.
 - [ ] **Skills in a terminal** (2026-12-13: "I want that skills can be 'imported' by specific
   terminals similar to secrets. But I don't really know how this would work. Lets first focus on
   m31"). A skill of sluis's skills folder, added to a profile or to one start as a secret is,
@@ -4918,65 +4950,58 @@ from, the lines that set it up, the command that runs, the network it gets and t
 added to it. Claude Code, Qwen Code and Shell in the prototype's Start are three. In New
 terminal it has no name: the row is Start. In Settings its part is Kinds of terminal.
 
-**Still open, found reading all of it through (2026-12-13).** Each with what's proposed; none is
-decided.
+**Answered, 2026-12-13**, of the seven points a read through all of it found:
 
-- **How the work comes home.** A harness commits in the copy's `.git`, and all that comes out is
-  files, as a download. Proposed: beside Download all, Download what changed, the new and
-  changed files as one archive; and for a folder that's a repository, Download the commits, a
-  `git bundle` made in the container of what was committed since the copy, which `git pull`
-  reads at home. A harness that pushes by itself, with a token I added and its host in the
-  network, needs nothing of sluis.
-- **A setup that fetches, behind a network by address.** `npm install` and `apt-get` reach hosts
-  whose addresses change, and a NetworkPolicy names addresses. The prototype's Claude Code,
-  which is installed by its setup and gets Anthropic's addresses alone, wouldn't start.
-  Proposed: in M31 an image carries its tools; a profile's network is nothing, the addresses
-  listed, or everything outside the cluster, said in those words in New terminal; and a network
-  by name becomes the first of the later boxes.
-- **Root or not.** "The rule that refuses a pod asking for more than it should" has no level
-  yet. Kubernetes' `restricted` means not root, and so no `apt-get` in a setup; `baseline` lets
-  a program be root inside its container. Proposed: `restricted`, as user 1000, which fits the
-  point above.
-- **Who sluis is on Minikube, and a namespace nobody made ready.** kubectl's context for
-  Minikube is its administrator, in `default`, where the file's quota, rule and NetworkPolicy
-  aren't. Proposed: README's step applies the file and makes a second context with the same
-  sign-in and the namespace `sluis`; and sluis starts nothing in a namespace where the file's
-  NetworkPolicy isn't found, with "not made ready" in the cluster's row and what to apply.
-- **kubectl's file, when sluis is opened from the Dock.** A Mac's app opened from the Dock
-  doesn't get what a shell's own start-up file sets, `KUBECONFIG` included (from knowledge; the
-  first box sees), so sluis reads `~/.kube/config` alone there. Proposed: Add a kubeconfig file
-  in Settings › Clusters, a `restricted` list of files read beside it, each picked in the
-  system's dialog, which is the sandboxed shape's answer too. Rule 7 would then say "kubectl's
-  own files".
-- **Watching a terminal that no window shows.** A bell's count, its notification and seeing an
-  end take the backend holding the stream of every running terminal, and comparing its table
-  with the cluster when it starts. Rule 9 as worded has the cluster's code "reached only from
-  the public port", and no job may reach it. Proposed: the terminals' part of the api does both
-  and only reads, and rule 9's last sentences become: "The code that talks to a cluster lives in
-  one place, `packages/clusters`, and only the terminals' part of the api uses it: it starts,
-  stops, removes and copies on my click on the public port, and by itself only watches the
-  terminals I started. The agent, its tools, the worker's jobs and the agent's port never reach
-  it."
-- **A secret, once it's in.** It stays as long as the pod does, the day after its end included;
-  one I change or remove in sluis afterwards is as it was there; and whoever may read the
-  namespace reads it. Proposed: as a Kubernetes Secret that belongs to the Job and goes with it,
-  not as text in the pod's own description; an ended terminal's line says its secrets are still
-  in the cluster; and Remove is how they go.
+- **How the work comes home**: as files of any kind ("the changed files doesn't necessary need
+  to be code files. I can be word files or 3d models, videos etc"). Files has Download what
+  changed beside a download for each and Download all: the new and changed files as one archive,
+  told from the list of what went in by size and content, with nothing of git in it. Copies and
+  downloads are streamed and never held whole, and the cap on their size is the first box's to
+  measure with a video among them. A repository's commits as a bundle are a later box.
+- **The network**: Kubernetes' NetworkPolicies, for now ("network limitations can now be created
+  using the k8s-cluster network policies"), as The network above has it. A network by name stays
+  a later box.
+- **Root or not**: "the pod can be root within its container but not outside its container. this
+  should be configured using kubernetes". That is Kubernetes' user namespaces, under What every
+  pod is made with.
+- **Minikube, and a namespace nobody made ready**: yes as proposed, "but explain this in the
+  user interface in the settings page (provide kubectl example how to configure you k8s
+  cluster). but try to keep the UI compact". Under Clusters and Settings › Terminals above.
+- **Watching a terminal that no window shows**: "ok rewrite it". Rule 9's last sentences above.
+- **A secret, once it's in**: "yes that is a good proposal". Under What a container gets.
 
-**Mine to decide before the first box:** the rules' wording above, and the open points: rule 9
-with its sentence about the switch and a cluster I enabled, rule 7 with where a cluster's
-sign-in comes from, the sentences in rules 1 and 8, and, if I take those two proposals, rule 7's
-"files" and rule 9's last sentences. The first box also waits on Minikube and kubectl on my Mac.
-The agent's proposal is left as M30 leaves a change to a memory, which is built; Picking files
-waits on M29, of which nothing is.
+**Still open:**
+
+- **kubectl's file, when sluis is opened from the Dock** ("why can't it read KUBECONFIG?"). It
+  can, where the variable is: `KUBECONFIG` is a variable of the program that reads it. A shell
+  gets it from its start-up file, and an app opened from the Dock isn't started by a shell. Seen
+  on this Mac, 2026-12-13: the running app's backend was started by `launchd` with sixteen
+  variables, `PATH` as `/usr/bin:/bin:/usr/sbin:/sbin` among them and none of a shell's own. So
+  there sluis reads `~/.kube/config` alone, which is all kubectl reads here too: my shell's
+  files set no `KUBECONFIG`. It matters only if my cluster's script writes a file of its own and
+  not into that one. Proposed, for then: Add a kubeconfig file in Settings › Clusters, a
+  `restricted` list of files read beside it, each picked in the system's dialog, which is the
+  sandboxed shape's answer too. Rule 7 would then say "kubectl's own files".
+
+**Mine to decide before the first box:** the rules' wording above, which is rule 9 with its
+sentence about the switch, a cluster I enabled and its rewritten last sentences, rule 7 with
+where a cluster's sign-in comes from, and the sentences in rules 1 and 8; and the one point
+still open. The first box also waits on Minikube and kubectl on my Mac. The agent's proposal is
+left as M30 leaves a change to a memory, which is built; Picking files waits on M29, of which
+nothing is.
 
 Decided: Kubernetes only, on Minikube on my Mac for now; sluis uses kubectl's own sign-in and I
 enable its contexts in Settings; through the cluster's API into the context's namespace, made
-ready once; a secret goes in because I added it, with no switch; folders are picked at each
-start, and Settings lists none; terminals as a whole are off until I switch them on in Settings;
-rule 1 goes on naming Jira and Azure DevOps; the copies with their `.git`; terminals go on when
-sluis quits. Taken as said, since I was told and didn't say otherwise: an ended terminal stays a
-day, and a profile may set a longest run and needn't.
+ready once; a secret goes in because I added it, with no switch, and is a Secret in the cluster
+that goes with its terminal; what comes home is files of any kind; the network is Kubernetes'
+NetworkPolicies for now; a program may be root in its container and is nobody outside it, held
+by Kubernetes; a namespace is made ready with two lines of kubectl that Settings shows, and
+nothing starts in one that isn't; sluis watches the terminals I started and does nothing else to
+a cluster by itself; folders are picked at each start, and Settings lists none; terminals as a
+whole are off until I switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps;
+the copies with their `.git`; terminals go on when sluis quits. Taken as said, since I was told
+and didn't say otherwise: an ended terminal stays a day, and a profile may set a longest run and
+needn't.
 
 ## 20. Questions to ask me along the way
 
