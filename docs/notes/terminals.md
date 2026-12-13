@@ -134,7 +134,9 @@ My answers to the first plan changed its shape (`PLAN.md` M31 has them in my wor
   the machine the runtime is on, and a copy isn't.
 - **A container gets the secrets I share with it**, or Claude Code can't run in one: any
   secret sluis holds, and each by my own act (2026-12-13; a first wording that kept the
-  connections' tokens out was refused).
+  connections' tokens out was refused). The act is adding it, to a profile or to one start,
+  with no switch on top: "The use of a switch is a bit double. If it's not added it should
+  also not have access" (the same day).
 - **The agent may propose a terminal**, which waits for my click.
 - **sluis's MCP server can be forwarded into a terminal**, so a harness drafts.
 
@@ -183,7 +185,7 @@ Sources: <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources
 <https://code.claude.com/docs/en/authentication.md>, <https://code.claude.com/docs/en/mcp.md>,
 <https://code.claude.com/docs/en/devcontainer.md>.
 
-## On a cluster (2026-12-13, under discussion)
+## On a cluster (2026-12-13; decided the same day: a)
 
 My answer to "who makes the NetworkPolicy": "I was thinking that there should be a specific
 sluis-runners (similar to arc-runners) operator that will create the containers. But I was
@@ -246,7 +248,8 @@ Three ways, then:
 | To build and keep up | A file of YAML | A program, its image, its chart, its updates | A webhook service, its image |
 
 Proposed: a, with the namespace named `sluis-runners` and the pod's shape kept where an
-operator could take it over later. Not decided.
+operator could take it over later. **Decided 2026-12-13: a** ("Yes I go for your
+recommendation"). An operator and ContainerSSH are not in M31.
 
 Sources: <https://containerssh.io/v0.5/getting-started/faq/>,
 <https://containerssh.io/v0.5/reference/forwarding/>,
@@ -341,6 +344,9 @@ This Mac has no `kubectl`, `minikube`, `k0s`, `kind` or `vfkit`, and no `~/.kube
   cut off: `kubectl` uses WebSockets for `exec`, `attach` and `cp` by default since 1.31,
   with the server's side on by default by then; on an older cluster the server's side has to
   be switched on. To check against the clusters themselves.
+
+**Minikube it is, for now** (2026-12-13: "Ok minikube support for now is good enough"). The
+cluster my Windows PC reaches, and the tunnel in front of it, are a later box of the plan.
 
 For the first box to try, beside what the plan lists: whether sluis reaches Minikube's API at
 its own address with a service account's token and the cluster's certificate authority, not

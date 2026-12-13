@@ -1913,13 +1913,13 @@ Still open:
       work item I start a short-lived container on a Kubernetes cluster I named, with a
       terminal on it in sluis's window, where Claude Code, Qwen Code or anything else does
       the work; a Terminals page between Planning and Activity lists them. A container gets
-      the task as a file, copies of the files I picked, the secrets I switched on for it at
-      its start, and a limited network; nothing of mine is mounted, and its files come back
-      as downloads. The agent may propose a terminal and starts none, and a harness can draft
-      through sluis's MCP server. Kubernetes only since 2026-12-13, also on my Mac. Waiting
-      for my yes: a hard rule 9 and a sentence each in rules 1, 7 and 8. Open: how sluis and
-      a cluster meet (its API, an operator, or ContainerSSH). First box: whether it holds up
-      on a cluster on my Mac, which I'll install, and then on the one my Windows PC reaches.
+      the task as a file, copies of the files I picked, the secrets I added for it, and a
+      limited network; nothing of mine is mounted, and its files come back as downloads. The
+      agent may propose a terminal and starts none, and a harness can draft through sluis's
+      MCP server. Decided 2026-12-13: Kubernetes only, Minikube on my Mac for now, through
+      the cluster's API into a namespace made ready once. Waiting for my yes: a hard rule 9
+      and a sentence each in rules 1, 7 and 8. First box: whether it holds up on Minikube on
+      my Mac, which I'll install.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4483,12 +4483,12 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
 
 ### M31. Terminals: a short-lived container on a cluster for a task, and a shell in it
-Asked on 2026-12-12, on the branch `terminals`: "I want to add a function (milestone) to start multiple
-terminals in sluis", "the user should be able to start terminals within sluis (I was thinking
-to use containerssh). The idea is that you collect enough context for a specific task and then
-the user can start a dev container and open a terminal so you can start specialised tools and
-harnesses like Claude-code, qwen-code and or other tools to start tasks", and "add a section
-and a button between planning and activity with a terminal icon. This should open a
+Asked on 2026-12-12, on the branch `terminals`: "I want to add a function (milestone) to start
+multiple terminals in sluis", "the user should be able to start terminals within sluis (I was
+thinking to use containerssh). The idea is that you collect enough context for a specific task
+and then the user can start a dev container and open a terminal so you can start specialised
+tools and harnesses like Claude-code, qwen-code and or other tools to start tasks", and "add a
+section and a button between planning and activity with a terminal icon. This should open a
 terminalpage where you can manage multiple (running) terminals". Refined the same day, after a
 first plan: "(dev)containers are short lived and that container has limited (configurable via
 k8s network policies or something similar) network access and access to specific replicated
@@ -4497,7 +4497,10 @@ accessible to sluis (for example to download them). But the files should never b
 mounted directly via the sluis application", and "I was thinking of supporting podman, docker
 and Kubernetes (similar to containerssh). But consider all options as remote devices to have a
 uniform solution / architecture". And on 2026-12-13: "lets pivot to a Kubernetes solution only.
-on the Mac I can install Minikube or k0s. I'll do that later." What was read and checked is in
+on the Mac I can install Minikube or k0s. I'll do that later." And after what was read for that:
+"Ok minikube support for now is good enough", "The use of a switch is a bit double. If it's not
+added it should also not have access", and to the cluster's API with a namespace made ready
+once, "Yes I go for your recommendation". What was read and checked is in
 `docs/notes/terminals.md`. **Planned; nothing is built** but a prototype of the page, which
 draws sample terminals and starts nothing.
 
@@ -4506,20 +4509,22 @@ around. There the agent handed a task to a program with my rights. Here I start 
 runs in a container somewhere else, and the harness is something I run in it.
 
 What it's for: from a work item, or from nothing, I start a container on a cluster I named. It
-gets the task as a file, copies of the files I picked, and the secrets I shared with it, and
+gets the task as a file, copies of the files I picked, and the secrets I added for it, and
 sluis's window has a terminal on it. In it Claude Code, Qwen Code or anything else does the
 work. Several run at once; the Terminals page lists them, shows the one I pick, says which of
 them wants me, and gives me the files when it's done.
 
 **The rules.** My answers of 2026-12-12 to the first wording: yes to rule 9, with "a terminal
-should also be able to use a forwarded sluis mcp server to draft new work items"; no to rule
-1's sentence, since "a terminal (or a container) should have access to specific configured
-tokens (otherwise it would not be able to run for example Claude-code)"; and for rule 8, "the
-agent should be able to propose to start an terminal. But the user needs to approve". And on
-2026-12-13, to a wording that kept the tokens of sluis's own connections out of a container:
-"No not really. sharing secrets (like tokens) should be deliberate action by the user. But it
-could be any secret that's loaded in sluis". Worded again for that. **Nothing is built until I
-said yes to this wording:**
+should also be able to use a forwarded sluis mcp server to draft new work items"; no to rule 1's
+sentence, since "a terminal (or a container) should have access to specific configured tokens
+(otherwise it would not be able to run for example Claude-code)"; and for rule 8, "the agent
+should be able to propose to start an terminal. But the user needs to approve". And on
+2026-12-13, to a wording that kept the tokens of sluis's own connections out of a container: "No
+not really. sharing secrets (like tokens) should be deliberate action by the user. But it could
+be any secret that's loaded in sluis". Worded again for that, and once more the same day for
+Kubernetes only and for "The use of a switch is a bit double. If it's not added it should also
+not have access". I asked to have them repeated, and haven't said yes yet. **Nothing is built
+until I said yes to this wording:**
 
 - Hard rule 9: "**A terminal is a shell in a short-lived container on a Kubernetes cluster I
   named on the settings page, and only I start one, in the app's own window.** An agent may
@@ -4527,25 +4532,26 @@ said yes to this wording:**
   secrets shown. Never a shell on the machine itself: a cluster on this machine is a cluster
   like any other. Nothing of mine is mounted into a container, and sluis edits no file in one:
   files go in as copies when it starts and come out as downloads when I ask. A container gets
-  the task, the copies, and the secrets I shared with it: any secret sluis holds, each by my
-  own act in the app's own window, and none without it. Never the data folder or a copy of
-  it, its keys, or the run's key. The code that talks to a cluster lives in one place,
-  `packages/clusters`, reached only from the public port; the agent, its tools, the worker's
-  jobs and the agent's port never reach it."
+  the task, the copies, and the secrets I added for it: any secret sluis holds, added by my own
+  act in the app's own window, to its profile on the settings page or to that one start. One I
+  didn't add, it doesn't get. Never the data folder or a copy of it, its keys, or the run's key.
+  The code that talks to a cluster lives in one place, `packages/clusters`, reached only from
+  the public port; the agent, its tools, the worker's jobs and the agent's port never reach it."
 - Hard rule 1 gets a sentence, in place of the two I refused: "A program in a terminal is not
-  sluis. A secret I shared with its container is in that program's hands, and it does what the
+  sluis. A secret I added for its container is in that program's hands, and it does what the
   secret allows without asking me: with a token that changes Jira or Azure DevOps, it changes
-  them. Sharing one is my own act in the app's own window, and sluis shares none by itself."
-  That's a real exception to "only through an explicit action", made by me each time, and the
-  rule should say so in as many words.
+  them. Adding one is my own act in the app's own window, and sluis adds none by itself." That's
+  a real exception to "only through an explicit action", made by me where I add the secret, and
+  the rule should say so in as many words.
 - Hard rule 8, where it reads "It runs no command": "It runs no command. It may propose a
   terminal (rule 9); it starts none, types in none and reads none."
-- Hard rule 7 gets a clause: a secret I shared with a container is sent to the cluster that
-  runs it, and nowhere else: not to the browser, not to the log, not into the task's file.
+- Hard rule 7 gets a clause: "A secret I added for a terminal is sent to the cluster that runs
+  its container, and nowhere else: not to the browser, not to the log, not into the task's
+  file."
 - Hard rule 3 doesn't change: what calls the MCP endpoint drafts and no more, a harness in a
   terminal included.
-- Hard rule 5 as it reads: a cluster, an image and a harness are not dependencies. sluis
-  carries none of them and calls what I installed or named, as it calls a model server.
+- Hard rule 5 as it reads: a cluster, an image and a harness are not dependencies. sluis carries
+  none of them and calls what I installed or named, as it calls a model server.
 
 What holds them:
 
@@ -4557,83 +4563,77 @@ What holds them:
   New rules in `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools`, `apps/worker` and
   `apps/api/src/internal.ts` away from both.
 - **A start is my click, with all of it shown**: the task's text, the cluster, the image, the
-  command, the files with their count and size, the secrets by name and the network. The
-  command and the setup are lines of the settings, never written by a model and never put
-  together from an item's text. The task goes in as a file; it's never typed into the shell or
-  put on a command line.
-- **The agent proposes and starts nothing.** Its tool leaves a proposal behind the internal
-  port (the task's text, a profile by name, a folder by name), as `remember` leaves a change to
-  a memory (M30). The panel shows it whole with Start and Don't start; Start opens New terminal
+  command, the files with their count and size, the secrets by name and the network. The command
+  and the setup are lines of the settings, never written by a model and never put together from
+  an item's text. The task goes in as a file; it's never typed into the shell or put on a
+  command line.
+- **The agent proposes and starts nothing.** Its tool leaves a proposal behind the internal port
+  (the task's text, a profile by name, a folder by name), as `remember` leaves a change to a
+  memory (M30). The panel shows it whole with Start and Don't start; Start opens New terminal
   filled in, where my click is the public port's. The MCP endpoint doesn't have the tool, so a
   harness in a terminal can't ask for another.
-- **A secret goes in by my own tick, and no other way.** New terminal lists the names a
-  profile's program looks for (`CLAUDE_CODE_OAUTH_TOKEN`), each with a switch that's off, and
-  Share another for any other secret of Settings › Secrets under a name I give it. sluis
-  remembers which secret I picked for a name, and never switches one on for me. A secret saved
-  for changing says in one line what a program can then do with it. An agent's proposal names
-  no secret, and neither does a line of the settings: there's nothing to write elsewhere that
-  shares one. (Proposed 2026-12-13, for my yes: a tick at each start, and not once per secret
-  on the settings page.)
-- **What opens a cluster is a secret with a use of its own**, beside reading and changing
-  (M28): its token, and what a tunnel in front of it asks for. It's opened by the terminals'
-  routes alone and can't be shared with a container.
-- **Clusters, profiles and folders are `restricted` settings** (M28): a line written outside
-  the app's window waits for my yes on the page.
+- **A secret goes in because I added it, and no other way** (2026-12-13: "The use of a switch is
+  a bit double. If it's not added it should also not have access"). I add one in two places,
+  both in the app's own window: to a profile on the settings page, which holds for every
+  terminal I start from it, or to one start in New terminal. Either way it's any secret of
+  Settings › Secrets, under the name the program looks for it (`CLAUDE_CODE_OAUTH_TOKEN`). New
+  terminal lists what goes in, by name, before my Start, and I can leave one out for that start.
+  There's no switch beside them: listed is added, and what isn't listed isn't in the container.
+  A secret saved for changing says in one line what a program can then do with it, where I add
+  it and in New terminal. A profile is a `restricted` setting, so a secret written into its line
+  outside the app's window waits for my yes on the page. An agent's proposal names a profile and
+  no secret, and can't add one.
+- **What opens a cluster is a secret with a use of its own**, beside reading and changing (M28):
+  its token, and what a tunnel in front of it asks for. It's opened by the terminals' routes
+  alone and can't be added to a terminal.
+- **Clusters, profiles and folders are `restricted` settings** (M28): a line written outside the
+  app's window waits for my yes on the page.
 - **Files only as copies.** In: sluis reads the folder I picked, which must be one of
   `terminals.folders`, and sends its files to the cluster. Out: sluis lists what's in the
-  container's folder and hands me a file, or all of them as one archive, as a download. No
-  route writes a file of a container into a folder of mine, and there's no editor on a
-  container's files. The data folder is closed, by the check M29's working folder needs, shared
-  with it.
+  container's folder and hands me a file, or all of them as one archive, as a download. No route
+  writes a file of a container into a folder of mine, and there's no editor on a container's
+  files. The data folder is closed, by the check M29's working folder needs, shared with it.
 
 **Clusters.** Where containers run is a Kubernetes cluster, and nothing else (my pivot,
 2026-12-13; Docker and Podman were kinds of their own in the plan before). One line of the
-settings each: a name to the address of its API, a namespace, the secret that holds its
-token, and where it's needed its own certificate authority and what a tunnel in front of it
-asks for (Cloudflare Access's two headers). All of it is HTTPS, the terminal's stream
-included, as a WebSocket. A cluster on this machine is set up and reached the same way, so
-sluis has one client, in `packages/clusters`: is it there, start, attach (bytes both ways,
-and a size), what it wrote before, copy in, copy out, list, stop, remove.
+settings each: a name to the address of its API, a namespace, the secret that holds its token,
+and its own certificate authority. What a tunnel in front of one asks for comes with a cluster
+elsewhere, a later box. All of it is HTTPS, the terminal's stream included, as a WebSocket. A
+cluster on this machine is set up and reached the same way, so sluis has one client, in
+`packages/clusters`: is it there, start, attach (bytes both ways, and a size), what it wrote
+before, copy in, copy out, list, stop, remove.
 
-**To try it on** (2026-12-13): a cluster on my Mac first, which I'll install later, then the
-one my Windows PC reaches, where Docker can't be installed for want of admin rights. Read for
-the Mac (`docs/notes/terminals.md`): Minikube runs there without Docker or Podman on its
-`vfkit` driver, and enforces no NetworkPolicy unless it's started with `--cni calico`; k0s
-"runs on Linux and Windows", and on a Mac inside Docker. `kubectl` itself uses WebSockets for
-the streams since Kubernetes 1.31.
+**To try it on** (2026-12-13: "Ok minikube support for now is good enough"): Minikube on my Mac,
+which I'll install. It runs there without Docker or Podman on its `vfkit` driver, and it
+enforces no NetworkPolicy unless it's started with `--cni calico` (`docs/notes/terminals.md`).
+k0s "runs on Linux and Windows" and on a Mac inside Docker, so it isn't this milestone's.
+`kubectl` itself uses WebSockets for the streams since Kubernetes 1.31. The cluster my Windows
+PC reaches, where Docker can't be installed for want of admin rights, is a later box, with the
+tunnel in front of it.
 
-**How sluis and the cluster meet: open, and under discussion** (2026-12-13: "I was thinking
-that there should be a specific sluis-runners (similar to arc-runners) operator that will
-create the containers. But I was hoping to use ContainerSSH. But lets discuss this"). Three
-ways, with what each asks for in `docs/notes/terminals.md`, "On a cluster":
+**How sluis and the cluster meet: through the cluster's API, into a namespace made ready once**
+(decided 2026-12-13, "Yes I go for your recommendation"; I'd asked: "I was thinking that there
+should be a specific sluis-runners (similar to arc-runners) operator that will create the
+containers. But I was hoping to use ContainerSSH. But lets discuss this"). The namespace is
+`sluis-runners`. One file of YAML makes it ready: the namespace, a service account with what
+sluis needs there and no more, the rule that refuses a pod asking for more than it should, a
+quota, and a NetworkPolicy that lets nothing through by itself. sluis makes one Job per terminal
+there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
+Nothing runs in the cluster for sluis.
 
-- **a. The cluster's API, into a namespace made ready once** (`sluis-runners`). sluis makes
-  one Job per terminal there, with its NetworkPolicy; the namespace's own rules bound what a
-  pod may be, and the cluster ends and removes it by itself. Nothing runs in the cluster for
-  it. Proposed.
-- **b. An operator**, as ARC is for GitHub's runners: sluis asks for a terminal and a
-  controller in the cluster makes the pod. It keeps what a pod is in the cluster's hands. It
-  is a program of its own to build, publish and keep up, and its resource kind is
-  cluster-wide, so installing it takes rights over the whole cluster. ARC's own trick, a
-  listener that calls out so nothing calls in, doesn't carry over: sluis still has to reach
-  the pod for its terminal.
-- **c. ContainerSSH in the cluster**: sluis is an SSH client with a key and no rights in the
-  cluster, and gets files (SFTP) and a way back for the MCP server (reverse forwarding) from
-  SSH itself. But its containers "are started for a connection or session and are removed at
-  the end", with anything else "a future feature": a terminal ends when sluis quits or the
-  laptop sleeps, and its files with it, which is the opposite of my yes of 2026-12-12. It
-  also wants a service that answers its two webhooks, a port of its own open to my PC, and
-  its agent in every image.
+The two others, and why not now (`docs/notes/terminals.md`, "On a cluster"):
 
-What decides it: whether a terminal must outlive its connection, whose cluster it is and what I
-may install there, and what my PC can reach of it. With Kubernetes the only kind, b and c no
-longer cost a second way of doing things beside it. Through my Cloudflare tunnel (asked
-2026-12-13) the cluster's API can be a published hostname, which needs nothing on my PC: HTTPS
-on port 443, Access's service token as two more headers, and connections that Cloudflare ends
-now and then, which a costs a reconnect and c a container (`docs/notes/terminals.md`).
+- **An operator**, as ARC is for GitHub's runners: a controller in the cluster that makes the
+  pod when sluis asks. It is a program of its own to build, publish and keep up, its resource
+  kind takes rights over the whole cluster to install, and sluis would still have to reach the
+  pod for its terminal. One can come later and take over making the pods, with the namespace as
+  it is.
+- **ContainerSSH**: its containers "are started for a connection or session and are removed at
+  the end", so a terminal would end when sluis quits or the laptop sleeps, and its files with
+  it, which is the opposite of my yes of 2026-12-12.
 
-**A terminal** is one pod with one container, made for one task and removed after it (under
-a, a Job):
+**A terminal** is one pod with one container, made for one task and removed after it (a Job in
+the namespace):
 
 1. **Start.** The cluster makes the pod from the profile, with a few lines of `sh` of
    sluis's as its first program on a TTY. They wait until the copies are in, run the profile's
@@ -4655,20 +4655,20 @@ the profile, the cluster, what was copied in, when it started and ended.
 |---|---|---|
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
 | Copies of my files | `/workspace` | The folder I picked in New terminal, one of `terminals.folders`, without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
-| Secrets | Its environment | The ones I switched on in New terminal, each under its name. Whoever runs the cluster can read them there |
+| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. Whoever runs the cluster can read them there |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the image |
 
 **The network** is the cluster's to enforce:
 
-- sluis makes a NetworkPolicy with the pod and removes it with it (under a, above), from
-  what the profile lists: nothing in, and out only DNS and the addresses and ports named.
+- sluis makes a NetworkPolicy with the pod and removes it with it, from what the profile lists:
+  nothing in, and out only DNS and the addresses and ports named.
 - The cluster has to enforce policies. k3s does, with its own controller; Minikube only with
-  `--cni calico`. A cluster that doesn't is told from one that does at the first start, and
-  the page says so.
+  `--cni calico`. A cluster that doesn't is told from one that does at the first start, and the
+  page says so.
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
-  addresses, labels and namespaces. A list of names takes a proxy the container must go
-  through, which is a later box.
+  addresses, labels and namespaces. A list of names takes a proxy the container must go through,
+  which is a later box.
 
 **A dev container, and Kubernetes.** A dev container, as the term is used, is a recipe in a
 repository (`devcontainer.json`): an image to start from, tools to add to it, and commands to
@@ -4683,21 +4683,21 @@ box.
 
 **On the page** (the prototype's picture, 2026-12-12):
 
-- **The menu**: a third group between Planning and Activity, one button with a terminal icon.
-  It carries a count, amber as Activity's, of the terminals that rang their bell since I
-  looked at them: a program that asks me something.
+- **The menu**: a third group between Planning and Activity, one button with a terminal icon. It
+  carries a count, amber as Activity's, of the terminals that rang their bell since I looked at
+  them: a program that asks me something.
 - **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
-  each with a dot (running, rang its bell, ended), its item in its tool's style or the
-  profile's name, and one line: profile, cluster, how long. New terminal at the top, and at
-  the bottom the clusters, each with whether it answers. The rest is the selected terminal: a
-  line with its item (a click opens the details beside it, as on every page), Show the task,
-  Files, Stop and Remove, and the terminal itself, dark in both themes. The selected one is
-  in the address.
+  each with a dot (running, rang its bell, ended), its item in its tool's style or the profile's
+  name, and one line: profile, cluster, how long. New terminal at the top, and at the bottom the
+  clusters, each with whether it answers. The rest is the selected terminal: a line with its
+  item (a click opens the details beside it, as on every page), Show the task, Files, Stop and
+  Remove, and the terminal itself, dark in both themes. The selected one is in the address.
 - **Files**: beside the terminal, what's in its folder, with what's new or changed since the
   copies went in marked, a download for each, and Download all.
-- **New terminal**: the task with Show, what starts (a profile: its command and image under
-  it), where (a cluster), the files to copy with their count and size, the secrets to share,
-  each a switch that's off, and the network it gets. Cancel and Start.
+- **New terminal**: the task with Show, what starts (a profile: its command and image under it),
+  where (a cluster), the files to copy with their count and size, the secrets that go in, by
+  name, each with a way to leave it out of this start, Add a secret under them, and the network
+  it gets. Cancel and Start.
 - **From an item**: Open a terminal in the details' actions, which opens that dialog with the
   item as its task. New terminal and Go to Terminals in the command menu. And the agent's
   proposal in its panel.
@@ -4707,10 +4707,10 @@ box.
 
 | Setting | What | |
 |---|---|---|
-| `terminals.clusters` | Where containers run: a name to the address of a cluster's API, a namespace, the secret that holds its token by name, and where needed its certificate authority and the headers a tunnel asks for | `restricted`. None to start with |
-| `terminals.profiles` | What can start: a name to an image, a setup, a command, the names its program looks for a secret under (never a secret itself), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
+| `terminals.clusters` | Where containers run: a name to the address of a cluster's API, a namespace, the secret that holds its token by name, and its certificate authority | `restricted`. None to start with |
+| `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
 | `terminals.folders` | The folders whose files may be copied into a container | `restricted`. None to start with |
-| `terminals.removeAfter` | How long an ended terminal's container stays, for its files | Proposed: a day |
+| `terminals.removeAfter` | How long an ended terminal's container stays, for its files | A day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
 Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
@@ -4718,104 +4718,101 @@ answers a ping in 20; a terminal back on screen within two seconds of opening it
 once without the page slowing; the task's file at most 60,000 characters and the copies at
 most 200 MB, each refused or cut with a line that says so.
 
-- [ ] **Does it hold?** First, before the rules are reworded: on a cluster on my Mac, once I
-  installed one, and then on the one my Windows PC reaches, once it's decided how sluis and a
-  cluster meet (above). To see, on each: a pod with a TTY made through the API and attached
-  from Node over a WebSocket, shown by xterm.js in the app's own window; Claude Code, Qwen
-  Code and `vim` usable in it; resize and paste; the page opened again after sluis restarted
-  shows what was written and goes on (or the backend keeps the screen itself,
-  `@xterm/headless`); files in and out through `tar` in the pod, and how big; the lines that
-  wait, run and wait again, and a Job the cluster removes by itself; a NetworkPolicy that
-  holds, and how a cluster that doesn't enforce one is told; the same through my Cloudflare
-  tunnel, with its two headers and a connection it ends; a WebSocket from the page through
-  the public port with the run's key, the Host check, `pnpm dev`'s proxy and Playwright, or
-  events out and posts in if it doesn't pass; a download in the app's own window; and
-  Kubernetes' API by hand (`fetch`, and `ws` for the streams) against the package made for
-  it. Written up in `docs/notes/terminals.md`. If it doesn't hold, the rest waits and this
-  box says what was seen.
+- [ ] **Does it hold?** First, before the rules are reworded: on Minikube on my Mac, once I
+  installed it. To see: a pod with a TTY made through the API and attached from Node over a
+  WebSocket, shown by xterm.js in the app's own window; Claude Code, Qwen Code and `vim` usable
+  in it; resize and paste; the page opened again after sluis restarted shows what was written
+  and goes on (or the backend keeps the screen itself, `@xterm/headless`); files in and out
+  through `tar` in the pod, and how big; the lines that wait, run and wait again, and a Job the
+  cluster removes by itself; a NetworkPolicy that holds, and how a cluster that doesn't enforce
+  one is told; a WebSocket from the page through the public port with the run's key, the Host
+  check, `pnpm dev`'s proxy and Playwright, or events out and posts in if it doesn't pass; a
+  download in the app's own window; and Kubernetes' API by hand (`fetch`, and `ws` for the
+  streams) against the package made for it. Written up in `docs/notes/terminals.md`. If it
+  doesn't hold, the rest waits and this box says what was seen.
 - [ ] **The rules**: `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its first
   paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing of
-  sluis), principle 6 here, and the dependency rules, which fail before anything can import
-  the cluster's client.
+  sluis), principle 6 here, and the dependency rules, which fail before anything can import the
+  cluster's client.
 - [ ] **`packages/clusters`**: the client, every answer checked with zod, tested on recorded
-  answers as the connectors are, and a pretend cluster for the browser tests and `pnpm dev`,
-  as `fake-tool.ts` is.
-- [ ] **The namespace, made ready once**: one file of YAML to apply, and README's step for
-  it: the namespace, a service account with what sluis needs there and no more, the rule that
-  refuses a pod asking for more than it should, a quota, and a NetworkPolicy that lets
-  nothing through by itself.
-- [ ] **Sharing a secret**: the switches in New terminal, what sluis remembers of them, the
-  line for a secret that changes, and the use for what opens a cluster, in Settings › Secrets.
-- [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to
-  Markdown, capped, with its tests.
+  answers as the connectors are, and a pretend cluster for the browser tests and `pnpm dev`, as
+  `fake-tool.ts` is.
+- [ ] **The namespace, made ready once**: one file of YAML to apply, and README's step for it:
+  the namespace, a service account with what sluis needs there and no more, the rule that
+  refuses a pod asking for more than it should, a quota, and a NetworkPolicy that lets nothing
+  through by itself.
+- [ ] **Adding a secret**: to a profile in Settings and to one start in New terminal, the list
+  New terminal shows with a way to leave one out, the line for a secret that changes, and the
+  use for what opens a cluster, in Settings › Secrets.
+- [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
+  capped, with its tests.
 - [ ] **The copies**: a folder read into an archive without what its `.gitignore` leaves out,
-  with a list of what went in; and a container's folder listed against that list, for what's
-  new and what changed.
-- [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its
-  states and what a start asks for.
+  with a list of what went in; and a container's folder listed against that list, for what's new
+  and what changed.
+- [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its states
+  and what a start asks for.
 - [ ] **The settings** in `settings-list.ts`, the section, the controls for clusters, profiles
   and folders, and the check on a folder.
-- [ ] **The routes**, public port only: list, start, stop, remove, the stream with its
-  resize, the files and their download. A stop of sluis lets a start under way finish
-  (`writes.ts`), and stops no terminal.
-- [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with
-  `pnpm license:check`), Files, New terminal, the menu's button and its count, the command
-  menu, and Open a terminal in the details. The prototype's sample goes.
+- [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
+  the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
+  stops no terminal.
+- [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with `pnpm
+  license:check`), Files, New terminal, the menu's button and its count, the command menu, and
+  Open a terminal in the details. The prototype's sample goes.
 - [ ] **A bell and an end**: the count, the dot, and the notification.
 - [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
-  card in the panel with Start and Don't start, the prompt's part, and eval cases: it
-  proposes when I ask for work to be started, and not otherwise.
+  card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
+  when I ask for work to be started, and not otherwise.
 - [ ] **sluis's MCP server in a terminal**, for a profile that has it on: a command in the
-  container, `/sluis/mcp`, which a harness names as an MCP server, carried over the
-  connection sluis already holds to the container, so it needs no network and works only
-  while sluis runs. Behind it `/agent/mcp` with a token made for that terminal, which opens
-  that endpoint alone and ends with the terminal: the harness reads work items and drafts,
-  and I apply. How the bytes travel is this box's to try.
-- [ ] **At a reset**: a factory reset says which terminals still run and where, and removes
-  them when I say so; the clusters' secrets go with the rest.
+  container, `/sluis/mcp`, which a harness names as an MCP server, carried over the connection
+  sluis already holds to the container, so it needs no network and works only while sluis runs.
+  Behind it `/agent/mcp` with a token made for that terminal, which opens that endpoint alone
+  and ends with the terminal: the harness reads work items and drafts, and I apply. How the
+  bytes travel is this box's to try.
+- [ ] **At a reset**: a factory reset says which terminals still run and where, and removes them
+  when I say so; the clusters' secrets go with the rest.
 - [ ] **The words**: sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's steps for a
-  first cluster (one on this machine, and one behind a tunnel), a first profile and a first
-  folder, and `docs/runbook.md`.
+  first cluster (Minikube on this machine, with the namespace's file), a first profile and a
+  first folder, and `docs/runbook.md`.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 
 After those, each for my yes when it's its turn:
 
-- [ ] **A network by name**: a list of hosts in the profile, held by a proxy that sluis
-  starts beside the container in the same namespace.
-- [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on
-  a cluster takes a builder and a registry.
+- [ ] **A cluster elsewhere**: the one my Windows PC reaches, through my Cloudflare tunnel.
+  Access's service token as two more headers in a cluster's line, a connection that Cloudflare
+  ends now and then, and whether a copy of 100 MB passes (`docs/notes/terminals.md`).
+- [ ] **A network by name**: a list of hosts in the profile, held by a proxy that sluis starts
+  beside the container in the same namespace.
+- [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on a
+  cluster takes a builder and a registry.
 - [ ] **Picking files**, not a whole folder: M29's explorer, if it's built by then.
 
 **Not in M31:**
 
-- **A shell on the machine itself**, a folder of mine mounted into a container, and a file of
-  a container written back into a folder of mine by sluis.
-- **Anything the agent starts, types or reads in a terminal.** What a run produced reaches
-  the agent only as drafts the harness made through the MCP server, or as what I tell it.
-- **Docker and Podman as places of their own** (in the plan until 2026-12-13), and a plain
-  SSH server. ContainerSSH is open, above.
+- **A shell on the machine itself**, a folder of mine mounted into a container, and a file of a
+  container written back into a folder of mine by sluis.
+- **Anything the agent starts, types or reads in a terminal.** What a run produced reaches the
+  agent only as drafts the harness made through the MCP server, or as what I tell it.
+- **Docker and Podman as places of their own** (in the plan until 2026-12-13), and a plain SSH
+  server.
+- **An operator in the cluster, and ContainerSSH** (above).
 - Panes side by side, a recording of a session, a container's web page in the window, and an
   editor on its files.
 
-**The words** (2026-12-13). Where containers run gets no name of its own in the app ("maybe
-just terminals"): New terminal's row is Where, and Settings › Terminals lists where terminals
-run. This plan and the code say "cluster". A **profile** is one line of that
-section: a kind of terminal I saved under a name, with the image it starts from, the lines
-that set it up, the command that runs, the network it gets and the names its program looks
-for a secret under. Claude Code, Qwen Code and Shell in the prototype's Start are three. In
-the app it has no name either: the row is Start.
+**The words** (2026-12-13). Where containers run gets no name of its own in the app ("maybe just
+terminals"): New terminal's row is Where, and Settings › Terminals lists where terminals run.
+This plan and the code say "cluster". A **profile** is one line of that section: a kind of
+terminal I saved under a name, with the image it starts from, the lines that set it up, the
+command that runs, the network it gets and the secrets I added to it. Claude Code, Qwen Code and
+Shell in the prototype's Start are three. In the app it has no name either: the row is Start.
 
-**Mine to decide before the first box:**
+**Mine to decide before the first box:** the rules' wording above, and nothing else.
 
-1. The rules' wording above, and that sharing a secret is a tick at each start.
-2. Kubernetes: which of a, b and c, and for that: must a terminal outlive its connection,
-   whose cluster is it, and what can my PC reach of it.
-3. How long an ended terminal stays (proposed: a day), and whether a kind of terminal has a
-   longest run (proposed: it may, and needn't).
-
-Decided: Kubernetes only, a cluster on my Mac first and then the one my Windows PC reaches;
-the copies with their `.git`; terminals go on when sluis quits.
+Decided: Kubernetes only, on Minikube on my Mac for now; through the cluster's API into the
+namespace `sluis-runners`; a secret goes in because I added it, with no switch; the copies with
+their `.git`; terminals go on when sluis quits. Taken as said, since I was told and didn't say
+otherwise: an ended terminal stays a day, and a profile may set a longest run and needn't.
 
 ## 20. Questions to ask me along the way
 

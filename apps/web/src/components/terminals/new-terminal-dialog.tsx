@@ -1,18 +1,18 @@
 /**
  * New terminal (PLAN.md M31): what a terminal is started with, shown whole before it starts.
- * The task, what starts in it, where it runs, the files that are copied in, the secrets I share
- * with it (each a switch that's off until I turn it on) and the network; Start is my click.
+ * The task, what starts in it, where it runs, the files that are copied in, the secrets that go
+ * in (the ones I added, and no other: listed is added) and the network; Start is my click.
  *
  * A PROTOTYPE, to look at: the choices are written out here, and Start only closes the dialog.
  */
-import { FileText } from "lucide-react";
+import { FileText, X } from "lucide-react";
+import { useState } from "react";
 import { SAMPLE_CLUSTERS } from "@/components/terminals/sample";
 import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 
 /** What starts in a terminal, as Settings would name them: an image, a command, the name its program looks for a secret under, and the network. */
 const PROFILES = [
@@ -26,6 +26,14 @@ const PROFILES = [
   { name: "Qwen Code", image: "registry.example.com/dev/node:22", command: 'qwen "Read /sluis/task.md and start on it"', secret: "OPENAI_API_KEY", network: "DNS and 10.0.4.12 on 9931" },
   { name: "Shell", image: "docker.io/library/debian:13", command: "bash", secret: "none", network: "none" },
 ];
+/** A secret that goes in: the name the program looks for it under, its name in Settings, and the tool it can change, if it can. */
+interface AddedSecret {
+  as: string;
+  from: string;
+  changes?: string;
+}
+/** What Add a secret adds here, to show a secret that changes a tool. */
+const ANOTHER: AddedSecret = { as: "AZURE_DEVOPS_EXT_PAT", from: "ado.write", changes: "Azure DevOps" };
 /** The folders I allowed under Settings, and none. */
 const FOLDERS = ["~/repos/shop", "~/repos/payments", "None"];
 
@@ -43,6 +51,8 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
 export function NewTerminalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const profile = PROFILES[0]!;
   const cluster = SAMPLE_CLUSTERS[0]!;
+  // The profile's own secrets to begin with; one I leave out is out for this start alone.
+  const [secrets, setSecrets] = useState<AddedSecret[]>([{ as: profile.secret, from: "claude.subscription" }]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
@@ -109,20 +119,38 @@ export function NewTerminalDialog({ open, onOpenChange }: { open: boolean; onOpe
             <p className="text-xs text-muted-foreground">214 files, 3.1 MB, copied to /workspace. Yours stay as they are.</p>
           </Row>
           <Row label="Secrets">
-            {/* Off until I switch it on, at every start: sluis remembers which secret, never the yes. */}
-            <label className="flex items-center gap-2 pt-1.5 text-sm">
-              <Switch aria-label={`Share claude.subscription as ${profile.secret}`} />
-              <span className="font-mono text-xs">{profile.secret}</span>
-              <span className="text-xs text-muted-foreground">from claude.subscription</span>
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <Switch aria-label="Share ado.write as AZURE_DEVOPS_EXT_PAT" />
-              <span className="font-mono text-xs">AZURE_DEVOPS_EXT_PAT</span>
-              <span className="text-xs text-muted-foreground">from ado.write</span>
-            </label>
-            <p className="text-xs text-amber-700">ado.write changes Azure DevOps. A program in the terminal could use it without asking you.</p>
-            <Button variant="ghost" size="xs" className="self-start text-muted-foreground">
-              Share another…
+            {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
+            {secrets.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
+            {secrets.map((secret) => (
+              <div key={secret.as} className="flex items-center gap-2 text-sm first:pt-1">
+                <span className="font-mono text-xs">{secret.as}</span>
+                <span className="text-xs text-muted-foreground">from {secret.from}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="ml-auto text-muted-foreground"
+                  aria-label={`Leave ${secret.as} out of this terminal`}
+                  onClick={() => setSecrets((before) => before.filter((one) => one.as !== secret.as))}
+                >
+                  <X />
+                </Button>
+              </div>
+            ))}
+            {secrets
+              .filter((secret) => secret.changes !== undefined)
+              .map((secret) => (
+                <p key={secret.as} className="text-xs text-amber-700">
+                  {secret.from} changes {secret.changes}. A program in the terminal could use it without asking you.
+                </p>
+              ))}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="self-start text-muted-foreground"
+              disabled={secrets.some((secret) => secret.as === ANOTHER.as)}
+              onClick={() => setSecrets((before) => [...before, ANOTHER])}
+            >
+              Add a secret…
             </Button>
           </Row>
           <Row label="Network">
