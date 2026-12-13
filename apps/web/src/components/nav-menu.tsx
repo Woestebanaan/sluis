@@ -1,14 +1,16 @@
 /**
- * The menu on the left of every page, under the top bar: the graph, board and list, and the
+ * The menu on the left of every page, under the top bar: the graph, board, list and planning,
+ * the terminals (with how many rang their bell; PLAN.md M31, a prototype so far), and the
  * activity (with how many drafts wait for me), as icons with their names in a tooltip; at its
  * bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected
  * item to every page, so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
 import { isWaitingDraft } from "@planner/core";
-import { ChartGantt, History, List, Network, Settings, SquareKanban, type LucideIcon } from "lucide-react";
+import { ChartGantt, History, List, Network, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { SAMPLE_WANTS_ME } from "@/components/terminals/sample";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
@@ -81,6 +83,8 @@ export function NavMenu() {
         );
       })}
       <Separator className="my-1 w-6!" />
+      <TerminalsItem focus={focus} current={pathname === "/terminals"} />
+      <Separator className="my-1 w-6!" />
       <ActivityItem focus={focus} current={pathname === "/activity"} />
       {/* At the bottom. Install only while the browser offers it. */}
       <div className="mt-auto flex flex-col items-center gap-1">
@@ -96,6 +100,27 @@ export function NavMenu() {
         />
       </div>
     </nav>
+  );
+}
+
+/**
+ * Terminals, with how many rang their bell since I looked at them: a program in one that asks
+ * me something. The count is the prototype's sample until M31 has an api.
+ */
+function TerminalsItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const wantMe = SAMPLE_WANTS_ME;
+  const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/terminals" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <SquareTerminal />
+          <MenuCount count={wantMe} testId="terminals-count" />
+        </Link>
+      }
+    />
   );
 }
 
