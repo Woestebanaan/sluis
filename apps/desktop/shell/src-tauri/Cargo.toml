@@ -32,6 +32,12 @@ tauri-plugin-updater = { version = "=2.14.1", optional = true, default-features 
 # Linux the desktop's notification service over D-Bus, in Rust (zbus), so the AppImage needs no
 # library of the system's for it.
 tauri-plugin-notification = "=2.8.1"
+# Tauri's dialog plugin (PLAN.md M31, "The copies"): the system's own dialog for a folder to copy
+# into a terminal (folders.rs). Its own commands aren't granted to the page; only pick_folder is.
+# On Linux it shows GTK's dialog, from the GTK the app already has. 2.8.0: the newest that takes
+# this Tauri (2.9 wants 2.13). It brings rfd (MIT) and tauri-plugin-fs, whose commands aren't
+# granted either.
+tauri-plugin-dialog = "=2.8.0"
 
 [features]
 # The updater, in every shape but the Mac App Store's, which allows no updater of an app's own

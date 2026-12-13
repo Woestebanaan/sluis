@@ -225,6 +225,42 @@ test.describe("Terminals", () => {
     }
   });
 
+  test("in the app's window, a folder is chosen in the system's dialog, and one chosen before is offered again", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-chosen-"));
+    try {
+      const notes = path.join(mine, "notes");
+      mkdirSync(notes);
+      writeFileSync(path.join(notes, "a.md"), "# A\n");
+      // The shell as the app's window has it: its dialog answers with the folder I chose.
+      await page.addInitScript((chosen) => {
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            invoke: async (command: string) => {
+              if (command === "pick_folder") return chosen;
+              if (command === "update_state") return { current: "0.63.0", mode: "automatic", installs: "app", lastLook: null, state: "idle" };
+              throw `The page may not ask for ${command}.`;
+            },
+          },
+        });
+      }, notes);
+      await switchOn(request);
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await expect(dialog(page).getByLabel("A folder to copy in")).toHaveCount(0);
+      await dialog(page).getByRole("button", { name: "Choose a folder…" }).click();
+      await expect(dialog(page)).toContainText("1 file");
+      await expect(dialog(page)).toContainText("to /workspace/notes");
+      await dialog(page).getByRole("button", { name: "Start" }).click();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/notes (1 file");
+      // The next start offers it again, by its name.
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await dialog(page).getByRole("button", { name: "notes", exact: true }).click();
+      await expect(dialog(page)).toContainText("to /workspace/notes");
+    } finally {
+      rmSync(mine, { recursive: true, force: true });
+    }
+  });
+
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
     await open(page);

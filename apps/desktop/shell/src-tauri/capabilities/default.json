@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "What the page in the app's window may ask the shell for: to move the window when its top bar is dragged, to zoom it when the bar is double-clicked, four things about updates: their state, their mode, a look, and the restart that puts a downloaded version in place (updates.rs), a screenshot of what the window shows, for a bug report, which goes back only to the page (screenshot.rs), and whether notifications are allowed, which the notification plugin's own script in the page asks when it loads. On Windows and Linux, window-buttons.json adds the window's three buttons, which the page draws there. Nothing else: not the updater plugin's own commands, which would let the page download and install anything, and none that shows a notification, which only the shell does (notifications.rs). Only the page at the app's own address may, since that's the only page the window shows (main.rs, PORT).",
+  "description": "What the page in the app's window may ask the shell for: to move the window when its top bar is dragged, to zoom it when the bar is double-clicked, four things about updates: their state, their mode, a look, and the restart that puts a downloaded version in place (updates.rs), a screenshot of what the window shows, for a bug report, which goes back only to the page (screenshot.rs), the system's dialog for a folder to copy into a terminal, whose path is all the page gets back (folders.rs), and whether notifications are allowed, which the notification plugin's own script in the page asks when it loads. On Windows and Linux, window-buttons.json adds the window's three buttons, which the page draws there. Nothing else: not the dialog plugin's own commands, which would open any dialog, nor the updater plugin's own commands, which would let the page download and install anything, and none that shows a notification, which only the shell does (notifications.rs). Only the page at the app's own address may, since that's the only page the window shows (main.rs, PORT).",
   "windows": [
     "main"
   ],
@@ -17,6 +17,7 @@
     "allow-update-look",
     "allow-update-restart",
     "allow-screenshot",
+    "allow-pick-folder",
     "notification:allow-is-permission-granted"
   ]
 }

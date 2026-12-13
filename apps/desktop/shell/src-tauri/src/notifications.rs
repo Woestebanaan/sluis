@@ -154,6 +154,12 @@ fn show(app: &AppHandle, notification: Shown) {
     }
 }
 
+/// A notification of the shell's own, which a click only brings the window forward for: a
+/// download that's saved (downloads.rs).
+pub(crate) fn tell(app: &AppHandle, title: &str, body: &str) {
+    show(app, Shown { title: title.to_string(), body: body.to_string(), open: Target::App });
+}
+
 /// What the page is handed for a click: a `sluis:open` event with where to go. Nothing for the app
 /// itself, which only comes forward.
 pub(crate) fn open_script(target: &Target) -> Option<String> {

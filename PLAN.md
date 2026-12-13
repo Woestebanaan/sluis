@@ -5007,8 +5007,12 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   Files beside the terminal, with its marks and downloads. Tried on Minikube with alpine's
   busybox and debian's GNU tar: long and UTF-8 names, links, what runs, times, a 60 MB file, a
   name that begins with a dash, a pipe and a link to `/etc/passwd` (left out, and named in the
-  note). Left: the shell's folder dialog, and downloads in the app's own window, which a
-  webview doesn't save by itself.
+  note). The shell's half written the same day: Choose a folder… in the app's window opens the
+  system's dialog (`folders.rs`, `tauri-plugin-dialog` 2.8.0, the newest for Tauri 2.12; the
+  page is granted `pick_folder` and none of the plugin's commands), and the window saves a
+  terminal's files from Files in Downloads, refusing any other download, with a notification
+  that says where (`downloads.rs`; a web view saves nothing by itself, and a Mac's cancels it).
+  Compiled, its tests and `pnpm license:rust` run; left is trying it in a built app.
 - [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0029, additive), and in
   `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
   part Terminals for the table and the section's settings; what's still on a cluster stays

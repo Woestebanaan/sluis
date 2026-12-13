@@ -5,8 +5,9 @@
  * other: listed is added) and the network. Start is my click, and nothing starts before it
  * (CLAUDE.md, hard rule 9).
  *
- * A folder is given by its path, and looked at before it's listed: what goes in, and whether
- * its `.git` holds a sign-in, which goes in only when I say so here.
+ * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
+ * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
+ * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings.
@@ -25,6 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
+import { shellInvoke } from "@/lib/shell";
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
@@ -88,6 +90,13 @@ function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Pick
     },
   });
   const add = () => typed.trim() && look.mutate(typed.trim());
+  // The app's window has the system's dialog; a browser has the typed path.
+  const invoke = shellInvoke(window);
+  const choose = async () => {
+    const picked = await invoke?.("pick_folder");
+    if (typeof picked === "string" && picked) look.mutate(picked);
+  };
+  const again = before.filter((path) => !picked.some((one) => one.path === path)).slice(0, 4);
   const names = namesOf(picked);
   const total = picked.reduce((sum, folder) => sum + folder.bytes, 0);
   return (
@@ -119,31 +128,45 @@ function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Pick
           )}
         </div>
       ))}
-      <div className="flex items-center gap-2 pt-1">
-        <Input
-          aria-label="A folder to copy in"
-          list="folders-before"
-          value={typed}
-          placeholder="~/repos/shop"
-          autoComplete="off"
-          spellCheck={false}
-          className="h-8 min-w-0 flex-1 font-mono md:text-xs"
-          onChange={(event) => {
-            setTyped(event.target.value);
-            look.reset();
-          }}
-          onKeyDown={(event) => event.key === "Enter" && add()}
-        />
-        <datalist id="folders-before">
-          {before.map((path) => (
-            <option key={path} value={path} />
+      {invoke ? (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button type="button" variant="outline" size="xs" disabled={look.isPending} onClick={() => void choose()}>
+            {look.isPending && <Loader2 className="animate-spin" />}
+            Choose a folder…
+          </Button>
+          {again.map((path) => (
+            <button key={path} type="button" title={path} className={settingsLink} onClick={() => look.mutate(path)}>
+              {path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}
+            </button>
           ))}
-        </datalist>
-        <Button type="button" variant="outline" size="xs" disabled={!typed.trim() || look.isPending} onClick={add}>
-          {look.isPending && <Loader2 className="animate-spin" />}
-          Add
-        </Button>
-      </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 pt-1">
+          <Input
+            aria-label="A folder to copy in"
+            list="folders-before"
+            value={typed}
+            placeholder="~/repos/shop"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-8 min-w-0 flex-1 font-mono md:text-xs"
+            onChange={(event) => {
+              setTyped(event.target.value);
+              look.reset();
+            }}
+            onKeyDown={(event) => event.key === "Enter" && add()}
+          />
+          <datalist id="folders-before">
+            {before.map((path) => (
+              <option key={path} value={path} />
+            ))}
+          </datalist>
+          <Button type="button" variant="outline" size="xs" disabled={!typed.trim() || look.isPending} onClick={add}>
+            {look.isPending && <Loader2 className="animate-spin" />}
+            Add
+          </Button>
+        </div>
+      )}
       {look.isError && (
         <p role="alert" className="text-xs text-destructive">
           {errorMessage(look.error)}
