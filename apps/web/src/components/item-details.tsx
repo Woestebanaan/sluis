@@ -280,7 +280,7 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
 
   const activity = (
     <Section title="Activity" count={timeline.length}>
-      <ActivityFeed waiting={waiting} entries={timeline} tool={tool} heading="h4" empty={{ description: "Nothing has happened to this item yet." }} draftActions />
+      <ActivityFeed waiting={waiting} entries={timeline} tool={tool} heading="h4" empty={{ description: "Nothing has happened to this item yet." }} />
     </Section>
   );
 

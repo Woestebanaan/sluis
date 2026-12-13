@@ -997,7 +997,7 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 |---|---|
 | `/` | Redirects to the last view, or `/views/graph` |
 | `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off |
-| `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
+| `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. Drafts that wait for me come first, each with Apply and Discard. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
 
 The routes sit under a layout route without a path (`routes/_site.tsx`); the root holds the
 changes flow and questions for the agent. The phone's routes under `/m` went in M27, step 4.
@@ -1391,7 +1391,7 @@ There's no drafts panel or page: views show drafts by default, and each draft
 that waits is handled where it shows. While drafts wait for an item, its details' header has
 Apply at the left of its buttons (`apply-drafts.tsx`): "Apply 2 drafts" applies all of them,
 oldest first, and its menu discards them all or opens the activity, where each waiting draft has
-its own Apply and Discard (`DraftButtons`). A line under the buttons says so when the tool
+its own Apply and Discard (`DraftButtons`), as it has on the activity page too. A line under the buttons says so when the tool
 didn't take a draft, or when there's no write token to apply with. The fields a draft changes
 show its value with the dashed outline and Keep beside the label, which takes that field out of
 the draft; hovering shows what the tool has and who drafted it and why. A toggle beside the state
