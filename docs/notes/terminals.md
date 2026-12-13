@@ -283,6 +283,8 @@ any website, and nothing runs on it.
   same program again; it's also a reason to send something at intervals.
 - A request's body is at most 100 MB on the Free and Pro plans. The copies go over a
   WebSocket, and whether that limit counts there isn't said: to try.
+- My own cluster does this with a client certificate at Cloudflare's edge, not with Access
+  ("My cluster's sign-in", below). What follows is the other way, as it was read first.
 - In front of it, Cloudflare Access with a service token, so the API isn't open to the
   internet behind its own tokens alone: a client sends `CF-Access-Client-Id` and
   `CF-Access-Client-Secret`, and the policy's action is Service Auth. For sluis that's two
@@ -362,6 +364,108 @@ Sources: <https://minikube.sigs.k8s.io/docs/drivers/>,
 <https://kubernetes.io/blog/2024/08/20/websockets-transition/>; the licenses from
 <https://github.com/kubernetes/minikube> and <https://github.com/k0sproject/k0s>, and
 Homebrew's own answer for the versions.
+
+## kubectl's own sign-in (my change of mind, 2026-12-13)
+
+"I changed my mind. Sluis should just use the standard kubectl login credentials. In the
+settings in sluis the user should just enable them." So a cluster isn't set up in sluis and no
+cluster's token or certificate is kept in its Secrets: sluis reads kubectl's file, lists its
+contexts in Settings, and uses the ones I enabled. Read for it in Kubernetes' docs and the
+JavaScript client's README; nothing tried, and this Mac has no `~/.kube` yet.
+
+- **Where the file is**: `$HOME/.kube/config`, or the files `KUBECONFIG` lists, which kubectl
+  merges: "For Linux and Mac, the list is colon-delimited. For Windows, the list is
+  semicolon-delimited."
+- **A context** is what gets enabled: "Each context has three parameters: cluster, namespace,
+  and user." The page read doesn't say which namespace counts when a context names none; with
+  kubectl it's `default`, from knowledge.
+- **A cluster's fields**: `server`, `certificate-authority` and `certificate-authority-data`,
+  `tls-server-name`, `insecure-skip-tls-verify`, `proxy-url`. **A user's**: `token` and
+  `tokenFile`, `client-certificate` and `client-key` with their `-data` forms, `exec`,
+  `auth-provider`, `username` and `password`.
+- **Files it points at**: "File and path references in a kubeconfig file are relative to the
+  location of the kubeconfig file." Minikube's context is of this kind, as far as I know: its
+  certificate and key are files under `~/.minikube`. Minikube's pages only say that "kubectl
+  gets configured to access the kubernetes cluster control plane inside minikube when the
+  `minikube start` command is executed"; the context's name and its files are for the first
+  box to see.
+- **A sign-in program**: `exec` "specifies a custom exec-based authentication plugin", whose
+  command "is exec'd and outputs structured stdout holding credentials". And the warning:
+  "Only use kubeconfig files from trusted sources. Using a specially-crafted kubeconfig file
+  could result in malicious code execution or file exposure." Hence the plan: a context that
+  signs in through a program is listed and not enabled in M31, and a context is enabled by its
+  name and its address together.
+- **By hand or with the package**: `yaml` is in the repository already (the connectors use
+  it), and the fields above are few. `@kubernetes/client-node` (Apache-2.0) reads the file
+  itself (`KubeConfig.loadFromDefault()`; its README doesn't say from where) and "Kubeconfig
+  exec credential plugins start local processes. By default all plugins are allowed, so only
+  load trusted kubeconfigs", with a policy to set (`setExecCredentialPluginPolicy`). The first
+  box tries both.
+- **What it saves me**: nothing is pasted into sluis, and a token that was renewed in the
+  file, as my cluster's is every 30 days, is used at the next call. sluis needs the file and
+  not kubectl itself.
+- **What it costs**: sluis reads a file outside its data folder that holds sign-ins, which
+  rule 7 has to say; the Mac's sandboxed shape can't see `~/.kube` by itself; and what a
+  context may do in the cluster is whatever its sign-in may, which for Minikube's own context
+  is everything. sluis only ever asks for what a terminal needs, in the context's namespace.
+
+Sources: <https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/>,
+<https://kubernetes.io/docs/reference/config-api/kubeconfig.v1/>,
+<https://minikube.sigs.k8s.io/docs/handbook/kubectl/>,
+<https://github.com/kubernetes-client/javascript>. Kubernetes' two pages came back cut off,
+and what's quoted of them is from a summary of the rest.
+
+## My cluster's sign-in: a certificate for Cloudflare, a token for the cluster (2026-12-13)
+
+What I listed as needed for my own cluster, which I'm setting up again, before I changed my
+mind about where sluis gets it (above). All four are things a kubeconfig holds, so they reach
+sluis through kubectl's file and none is entered in it. Its address, a name under my own
+domain, isn't written in this repository.
+
+| Item | What it proves | Who checks it | Where it comes from | Valid for |
+|---|---|---|---|---|
+| The address | | | fixed | |
+| A Cloudflare client certificate and its private key | that it's my device | Cloudflare's edge | Cloudflare's dashboard, where I make it | as long as I choose, unless revoked |
+| A bearer token | that it's sluis | the kube-apiserver | the cluster, by a script of mine | 30 days, unless revoked |
+| The namespace, `sluis` | | | fixed: sluis can't list namespaces | |
+
+Read for it, in Cloudflare's, Node's and Kubernetes' docs; nothing tried:
+
+- **The certificate is made on Cloudflare's Client Certificates page**, signed by a
+  certificate authority Cloudflare keeps for the zone. Its key is shown once: "Make sure to
+  copy the certificate and private key as they will no longer be displayed after creation."
+  The page asks for a "Certificate Validity" and doesn't list the choices.
+- **It's asked for per host name**, listed under Hosts on that page, and enforced by a rule
+  of the firewall: the field `cf.tls_client_auth.cert_verified` is true when the certificate
+  checked out. A hundred certificates per zone on the Free, Pro and Business plans.
+- **Not said on the pages read**, so to try: whether a revoked certificate is refused by
+  itself or needs the rule to look at `cf.tls_client_auth.cert_revoked`; and that a host
+  behind a tunnel, and a WebSocket on it, take the certificate like any other request. The
+  certificate is part of the TLS handshake, before any request, so the stream should carry it.
+- **Node presents one** with `cert` and `key` in PEM ("Cert chains in PEM format", "Private
+  keys in PEM format"), or both in one `pfx`, on `tls.connect` and what's built on it. So
+  `fetch` takes it through a dispatcher of its own and `ws` through its options: one more
+  thing a cluster's client is made with, from the context's `client-certificate` and
+  `client-key`, and nothing a container sees.
+- **When each runs out can be read from the thing itself**, so sluis needn't be told, and
+  can say it in the context's row though it keeps neither: a
+  certificate's `validTo` (`crypto.X509Certificate`; `validToDate` since Node 22.10), and a
+  token's `exp`, since a service account's token is a JWT ("You can inspect a JWT using
+  standard JWT decoding tool"; the example's payload has `"exp"`).
+- **A token's lifetime is asked for, not set**: `kubectl create token --duration`, and "The
+  server may return a token with a longer or shorter lifetime." So sluis shows the day the
+  token itself says, not thirty days from when I saved it.
+- What Cloudflare checks and what the cluster checks stay apart, as my table has them: the
+  certificate never reaches the kube-apiserver, and the token is the only thing it knows sluis
+  by.
+
+Sources: <https://developers.cloudflare.com/ssl/client-certificates/>,
+<https://developers.cloudflare.com/ssl/client-certificates/create-a-client-certificate/>,
+<https://developers.cloudflare.com/ssl/client-certificates/enable-mtls/>,
+<https://nodejs.org/api/tls.html>, <https://nodejs.org/api/crypto.html#class-x509certificate>,
+<https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/>,
+<https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/>. Node's and
+Kubernetes' pages came back cut off, and what's quoted of them is from a summary of the rest.
 
 ## A folder's `.git` in a copy (asked 2026-12-13)
 
