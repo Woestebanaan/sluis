@@ -502,6 +502,12 @@ export const SETTINGS = {
     description: NOTIFICATION_KIND_LABELS.sync.description,
     schema: z.boolean().default(true),
   }),
+  "notifications.terminal": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.terminal.label,
+    description: NOTIFICATION_KIND_LABELS.terminal.description,
+    schema: z.boolean().default(true),
+  }),
   "notifications.commentPreview": setting({
     section: "notifications",
     title: "A comment's first words",

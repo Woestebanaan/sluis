@@ -352,7 +352,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const clusters = clustersFor(sampleData);
     // Never into a container: this folder, and the copies of it kept beside it (CLAUDE.md, rules 8 and 9).
     const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
-    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded });
+    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
     const app = new Hono();

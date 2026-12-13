@@ -710,6 +710,12 @@
       "default": true,
       "type": "boolean"
     },
+    "notifications.terminal": {
+      "title": "Terminals",
+      "description": "A terminal rang its bell, or its program ended, while you weren't looking at it. A bell at most once an hour.",
+      "default": true,
+      "type": "boolean"
+    },
     "notifications.commentPreview": {
       "title": "A comment's first words",
       "description": "Whether a comment's notification shows its first words. Off to start with: they show on the lock screen too.",

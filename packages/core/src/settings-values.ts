@@ -230,7 +230,7 @@ export function jobSchedulesOf(values: SettingsValues): JobSchedules {
 /** Which kinds of notification show, and whether a comment's first words do. */
 export function notificationSettingsOf(values: SettingsValues): NotificationSettings {
   return {
-    kinds: { assigned: values["notifications.assigned"], comment: values["notifications.comment"], agent: values["notifications.agent"], sync: values["notifications.sync"] },
+    kinds: { assigned: values["notifications.assigned"], comment: values["notifications.comment"], agent: values["notifications.agent"], sync: values["notifications.sync"], terminal: values["notifications.terminal"] },
     commentPreview: values["notifications.commentPreview"],
   };
 }

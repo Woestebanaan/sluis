@@ -144,7 +144,9 @@ test queues `notify` → `showNotification` in `apps/worker/src/notify.ts` leave
 off and puts the words together → the outbox in `apps/desktop/src/notifications.ts` → the shell's
 long poll on `GET /api/notifications`, `apps/desktop/shell/src-tauri/src/notifications.rs`, which
 shows it through Tauri's notification plugin → a click: a `sluis:open` event on the page,
-`apps/web/src/lib/shell-open.ts`, which goes to `/?item=<id>` or `/?open=drafts`; PLAN.md M27,
+`apps/web/src/lib/shell-open.ts`, which goes to `/?item=<id>`, `/?open=drafts` or, for a
+terminal that rang or ended while no window was in front of it (`tell` in
+`apps/api/src/terminals/life.ts`, M31), `/terminals?terminal=<id>`; PLAN.md M27,
 step 8). What gets one and its words: `packages/core/src/notifications.ts` (`notificationOf`,
 `notificationSettingsOf`). What it reads, and the setting: `packages/db/src/notifications.ts`.
 

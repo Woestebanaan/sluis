@@ -313,6 +313,11 @@
   // Syncing failed three times in a row, or a token runs out within a week. At most once a day.
   // "notifications.sync": true,
 
+  // Terminals
+  // A terminal rang its bell, or its program ended, while you weren't looking at it. A bell at
+  // most once an hour.
+  // "notifications.terminal": true,
+
   // A comment's first words
   // Whether a comment's notification shows its first words. Off to start with: they show on the
   // lock screen too.

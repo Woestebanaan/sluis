@@ -21,8 +21,8 @@ import { expiringTokens } from "./sync";
 // Kinds
 // ---------------------------------------------------------------------------
 
-/** The kinds, each on or off. Decided 2026-11-13: all four, all on to start with. */
-export const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync"] as const;
+/** The kinds, each on or off. Decided 2026-11-13: all four, all on to start with. A terminal's, the fifth, came with M31. */
+export const NOTIFICATION_KINDS = ["assigned", "comment", "agent", "sync", "terminal"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Each kind's words for Settings, Notifications (PLAN.md M27, step 8). */
@@ -31,6 +31,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, { label: string;
   comment: { label: "Comments on mine", description: "Someone else comments on an item assigned to you." },
   agent: { label: "The agent finished", description: "The agent drafted changes after you'd left its conversation." },
   sync: { label: "Sync trouble", description: "Syncing failed three times in a row, or a token runs out within a week. At most once a day." },
+  terminal: { label: "Terminals", description: "A terminal rang its bell, or its program ended, while you weren't looking at it. A bell at most once an hour." },
 };
 
 // ---------------------------------------------------------------------------
@@ -100,6 +101,16 @@ export const notifyJobSchema = z.discriminatedUnion("kind", [
       daysLeft: z.number().int(),
     }),
   ]),
+  // A terminal of M31 that rang its bell, ended, or whose setup failed, while no window was in front of it.
+  z.object({
+    kind: z.literal("terminal"),
+    terminalId: z.string().min(1).max(40),
+    /** Its name as the list shows it. */
+    name: z.string(),
+    what: z.enum(["bell", "ended", "failed"]),
+    /** Its program's exit code, for an end. */
+    code: z.number().int().optional(),
+  }),
   // Settings, Notifications' Send a test: shows whichever kinds are on, so I can see that they show at all.
   z.object({ kind: z.literal("test") }),
 ]);
@@ -125,13 +136,15 @@ export const unseenTurnResponseSchema = z.object({ notified: z.boolean() });
 // ---------------------------------------------------------------------------
 
 /**
- * Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx).
+ * Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx),
+ * or a terminal, `/terminals?terminal=<id>` (routes/_site/terminals.tsx).
  * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts).
  */
 export const notificationTargetSchema = z.discriminatedUnion("to", [
   z.strictObject({ to: z.literal("item"), id: z.string().min(1).max(200) }),
   z.strictObject({ to: z.literal("drafts") }),
   z.strictObject({ to: z.literal("app") }),
+  z.strictObject({ to: z.literal("terminal"), id: z.string().regex(/^[a-z0-9]{1,40}$/) }),
 ]);
 type NotificationTarget = z.infer<typeof notificationTargetSchema>;
 
@@ -201,6 +214,12 @@ export function notificationOf(job: NotifyJob, { commentPreview }: { commentPrev
         `token:${job.tool}/${job.token}`,
         { to: "app" },
       );
+    case "terminal": {
+      const open = { to: "terminal" as const, id: job.terminalId };
+      if (job.what === "bell") return make(`${job.name} rang its bell`, "It may be asking you something.", `terminal:${job.terminalId}`, open);
+      if (job.what === "failed") return make(`${job.name} didn't start`, "Its setup ended with an error. What it wrote is on its screen.", `terminal:${job.terminalId}`, open);
+      return make(`${job.name} ended`, job.code === undefined || job.code === 0 ? "Its program ended. Its files are there to download." : `Its program ended with code ${job.code}.`, `terminal:${job.terminalId}`, open);
+    }
     case "test":
       return make("sluis can tell you things", "This is how its notifications look. Click one to bring sluis to the front.", "test", { to: "app" });
   }

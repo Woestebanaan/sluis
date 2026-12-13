@@ -19,7 +19,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { displayId, firstLines, networkOf, taskFile, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
+import { displayId, firstLines, networkOf, taskFile, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -40,6 +40,7 @@ import {
 } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { EventHub } from "../events";
+import type { NotificationQueue } from "../jobs";
 import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
 import { openSession, type Session } from "./session";
@@ -59,6 +60,8 @@ export interface TerminalsDeps {
   lookEveryMs?: number;
   /** What never goes into a container besides kubectl's files: sluis's data folder and the copies kept beside it (apps/desktop). */
   guarded?: () => Guarded[];
+  /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
+  notifications?: NotificationQueue;
 }
 
 
@@ -171,12 +174,20 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
   /** A terminal rang its bell or ended while no window looked at it: it wants me. */
   const wantsMe = (id: string): { rangAt?: Date } => (sessions.get(id)?.watched() ? {} : { rangAt: now() });
+  /** Tells me through a notification, when the kind is on: what the queue says it won't take is only logged. */
+  const tell = (row: StoredTerminal, what: "bell" | "ended" | "failed", code?: number) => {
+    if (!deps.notifications) return;
+    const job = { kind: "terminal" as const, terminalId: row.id, name: terminalName(terminalView(row)), what, ...(code === undefined ? {} : { code }) };
+    void deps.notifications.queueNotification(job, what === "bell" ? `terminal-bell:${row.id}` : undefined).catch((error: unknown) => log.warn(`A terminal's notification couldn't be queued: ${safeErrorText(error)}`));
+  };
   const rang = (id: string) => {
     if (sessions.get(id)?.watched()) return;
     const at = now().getTime();
     if (at - (lastBell.get(id) ?? 0) < BELL_EVERY_MS) return;
     lastBell.set(id, at);
-    void change(id, { rangAt: new Date(at) }).catch((error: unknown) => log.warn(`A terminal's bell couldn't be written down: ${safeErrorText(error)}`));
+    void change(id, { rangAt: new Date(at) })
+      .then((row) => row && tell(row, "bell"))
+      .catch((error: unknown) => log.warn(`A terminal's bell couldn't be written down: ${safeErrorText(error)}`));
   };
 
   /** How far sluis's lines are, written down. */
@@ -185,11 +196,14 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     if (!row) return;
     if (progress.exit !== undefined) {
       if (row.state !== "starting" && row.state !== "running") return;
+      const unseen = wantsMe(id);
       if (!progress.running) {
-        await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...wantsMe(id) });
+        const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...unseen });
+        if (failed && unseen.rangAt) tell(failed, "failed");
         return;
       }
-      await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...wantsMe(id) });
+      const ended = await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
+      if (ended && unseen.rangAt) tell(ended, "ended", progress.exit);
     } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
   };
 

@@ -87,6 +87,14 @@ describe("what a notification shows", () => {
   const off = { commentPreview: false };
   const comment: NotifyJob = { kind: "comment", itemId: "ado:1207", title: "Show the delivery date", by: "Tom", commentId: "c3", words: "Can we ship it today?", count: 1 };
 
+  it("says a terminal rang, ended or didn't start, and opens it", () => {
+    const of = (what: "bell" | "ended" | "failed", code?: number) => notificationOf(notifyJobSchema.parse({ kind: "terminal", terminalId: "ab12cd34ef", name: "SHOP-14 · Claude Code", what, ...(code === undefined ? {} : { code }) }), off);
+    expect(of("bell")).toEqual({ kind: "terminal", title: "SHOP-14 · Claude Code rang its bell", body: "It may be asking you something.", tag: "terminal:ab12cd34ef", open: { to: "terminal", id: "ab12cd34ef" } });
+    expect(of("ended", 0).body).toBe("Its program ended. Its files are there to download.");
+    expect(of("ended", 3)).toMatchObject({ title: "SHOP-14 · Claude Code ended", body: "Its program ended with code 3." });
+    expect(of("failed").title).toBe("SHOP-14 · Claude Code didn't start");
+  });
+
   it("says who assigned which item, with its title, and opens it", () => {
     expect(notificationOf({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date", by: "Priya Shah" }, off)).toEqual({
       kind: "assigned",
@@ -133,10 +141,10 @@ describe("what a notification shows", () => {
 });
 
 describe("Settings, Notifications", () => {
-  const all = { assigned: true, comment: true, agent: true, sync: true };
+  const all = { assigned: true, comment: true, agent: true, sync: true, terminal: true };
 
   it("lets a kind that's off stay quiet, and a test always show", () => {
-    const off: NotificationSettings = { kinds: { assigned: false, comment: false, agent: false, sync: false }, commentPreview: false };
+    const off: NotificationSettings = { kinds: { assigned: false, comment: false, agent: false, sync: false, terminal: false }, commentPreview: false };
     expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, off)).toBe(false);
     expect(notificationWanted({ kind: "sync", reason: "failing", tool: "jira", project: "SHOP", polls: 3 }, off)).toBe(false);
     expect(notificationWanted({ kind: "test" }, off)).toBe(true);

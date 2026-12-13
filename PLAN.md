@@ -5032,9 +5032,13 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   `pnpm license:check`), Files, New terminal, the menu's button and its count, the command menu,
   and Open a terminal in the details. The prototype's sample goes. In the app's own window the
   folder dialog and the downloads wait for the shell, in The copies' box.
-- [ ] **A bell and an end**: the backend holding every running terminal's stream, its look at
-  the cluster when sluis starts, the count, the dot, and the notification. Done 2026-12-13 but
-  for the notification.
+- [x] **A bell and an end** (2026-12-13): the backend holding every running terminal's stream,
+  its look at the cluster when sluis starts, the count, the dot, and the notification. The
+  notification is a fifth kind under Settings › Notifications, Terminals, on to start with and
+  shown there only while terminals are on: a bell, an end or a setup that failed while no
+  window was in front of the terminal, a bell at most once an hour for each, and a click opens
+  the terminal (`/terminals?terminal=<id>`, the shell's `Terminal` target). Its words carry the
+  terminal's name and an end's code, and nothing it wrote.
 - [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
   card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
   when I ask for work to be started, and not otherwise. With terminals switched off it has no

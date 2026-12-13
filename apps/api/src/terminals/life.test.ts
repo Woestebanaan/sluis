@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
 import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { readTerminalManifest, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
@@ -84,7 +84,10 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
   const under: Promise<unknown>[] = [];
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }] });
+  /** The notifications queued, with their keys. */
+  const queued: { job: NotifyJob; key?: string }[] = [];
+  const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -140,7 +143,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
     }
     throw new Error(`The screen never showed it. It shows: ${JSON.stringify(text)}`);
   };
-  return { app, life, heard, under, json, start, started, list, one, until, type, screenUntil };
+  return { app, life, heard, under, queued, json, start, started, list, one, until, type, screenUntil };
 }
 
 describe("a start", () => {
@@ -419,7 +422,7 @@ describe("a running terminal", () => {
   });
 
   it("wants me when it rings behind another window, and not while I'm looking at it", async () => {
-    const { started, until, type, json, one, app } = world();
+    const { started, until, type, json, one, app, queued } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
     // A window that shows it and says I'm looking: its bell is no news.
@@ -429,6 +432,7 @@ describe("a running terminal", () => {
     await type(terminal.id, "bell\r");
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect((await one(terminal.id))?.wantsMe).toBe(false);
+    expect(queued).toEqual([]);
     // The same window, behind another one: now it is. (A second bell within two seconds of the first isn't written down, so this one is the first.)
     expect((await json("POST", `/api/terminals/${terminal.id}/looking`, { window: "window-one", looking: false })).status).toBe(200);
     await type(terminal.id, "ask\r");
@@ -469,23 +473,26 @@ describe("a running terminal", () => {
     expect(after.text).toContain("at 1 1");
   });
 
-  it("wants me when it rings its bell while no window looks, until I've looked", async () => {
-    const { started, until, type, json, one } = world();
+  it("wants me when it rings its bell while no window looks, until I've looked, and says so in a notification", async () => {
+    const { started, until, type, json, one, queued } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
     await type(terminal.id, "ask\r");
     await until(terminal.id, (now) => now.wantsMe);
+    // A bell at most once an hour: the queue's key says so.
+    await expect.poll(() => queued).toEqual([{ job: { kind: "terminal", terminalId: terminal.id, name: "Shell", what: "bell" }, key: `terminal-bell:${terminal.id}` }]);
     expect((await json("POST", `/api/terminals/${terminal.id}/seen`)).status).toBe(200);
     expect((await one(terminal.id))?.wantsMe).toBe(false);
   });
 
   it("ends with its program's code, keeps its screen, and wants me if I wasn't looking", async () => {
-    const { started, until, type, screenUntil } = world();
+    const { started, until, type, screenUntil, queued } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
     await type(terminal.id, "exit 3\r");
     const ended = await until(terminal.id, (now) => now.state === "ended");
     expect(ended).toMatchObject({ exitCode: 3, wantsMe: true });
+    await expect.poll(() => queued.map(({ job }) => job)).toEqual([{ kind: "terminal", terminalId: terminal.id, name: "Shell", what: "ended", code: 3 }]);
     expect(ended.endedAt).toBeDefined();
     expect(new Date(ended.removedAfter ?? 0).getTime() - new Date(ended.endedAt ?? 0).getTime()).toBe(86_400_000);
     expect(ended).not.toHaveProperty("stopped");

@@ -86,6 +86,7 @@ describe("the list of settings", () => {
       "notifications.comment": true,
       "notifications.agent": true,
       "notifications.sync": true,
+      "notifications.terminal": true,
       "notifications.commentPreview": false,
       "sync.changes.enabled": true,
       "sync.changes.everyMinutes": 2,
