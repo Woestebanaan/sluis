@@ -3,8 +3,10 @@
  * clusters they may run on, the kinds of terminal New terminal offers, and how long an ended
  * one stays. No folders: those are picked in New terminal, for each start.
  *
- * A cluster isn't set up here. sluis uses kubectl's own sign-in: the contexts of its file
- * (~/.kube/config) are listed, and one is switched on. Nothing of a sign-in is kept or shown.
+ * A cluster isn't set up here. sluis uses kubectl's own sign-in: the contexts of its file are
+ * listed, and one is switched on. Nothing of a sign-in is kept or shown. Which file is the one
+ * thing set here: ~/.kube/config unless changed, since an app opened from the Dock isn't given
+ * the variable KUBECONFIG.
  * A context whose namespace wasn't made ready can't be switched on; its line opens to the two
  * lines of kubectl that make it ready, with that context's own names in them.
  *
@@ -256,7 +258,12 @@ export function TerminalSettings() {
   return (
     <div className="flex flex-col gap-6">
       <Row title="Terminals" description="Whether sluis has terminals: the menu's button, the page, and the agent proposing one." beside={<Switch defaultChecked aria-label="Terminals" />} />
-      <SettingsPart section="terminals" part="clusters" title="Clusters" detail="Where terminals may run: the clusters kubectl is signed in to, from its own file, ~/.kube/config. sluis keeps no copy of a sign-in.">
+      <SettingsPart section="terminals" part="clusters" title="Clusters" detail="Where terminals may run: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.">
+        <Row
+          title="kubectl's file"
+          description="Where sluis reads the clusters and their sign-ins from."
+          beside={<Input readOnly defaultValue="~/.kube/config" aria-label="kubectl's file" className="h-8 w-64 font-mono md:text-sm" />}
+        />
         <ul className="flex flex-col gap-2">
           {CONTEXTS.map((context) => (
             <Context key={context.name} context={context} />

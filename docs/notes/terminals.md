@@ -524,9 +524,13 @@ them, to be read again on the page before the namespace's file is written.
   containers", "CRI-O: version 1.25 (and later)", and "you need at least Linux 6.3, as tmpfs
   started supporting idmap mounts in that version". "All the filesystems used in the pod's
   volumes must support idmap mounts." Docker's own runtime isn't in the list.
-- **Minikube**: "The default container runtime in minikube is containerd." Which version of it
-  isn't said on that page, so whether a pod with `hostUsers: false` starts there is the first
-  box's to see.
+- **Minikube**: "The default container runtime in minikube is containerd." Its release notes
+  for 1.39.0 ("Version 1.39.0 - 2026-09-01", Homebrew's version): "Add support for Kubernetes
+  v1.36 and v1.37 (default: v1.37.0)", "Kicbase/ISO: Update containerd from 2.2.1 to 2.3.4"
+  and "ISO: Update kernel from 6.6.95 to 6.6.152". That's what a user namespace takes, on
+  paper. The notes don't mention user namespaces, so whether a pod with `hostUsers: false`
+  starts there is still the first box's to see. Source:
+  <https://github.com/kubernetes/minikube/releases>.
 - **The level of the namespace**: Kubernetes' `restricted` has "Containers must be required to
   run as non-root users", which is what I don't want; `baseline` is the "minimally restrictive
   policy which prevents known privilege escalations". The page read doesn't say in so many
@@ -577,7 +581,11 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   reach an app opened from the Dock. My shell's files set none today, so kubectl reads
   `~/.kube/config` and sluis would read the same. On Windows a variable set for my account is
   given to every program; on Linux it depends on which file sets it. Not looked at there.
+- **So it's a setting** (2026-12-13: "Ok make the KUBECONFIG configurable in settings. but set
+  it to ~/.kube/config by default"): `terminals.kubeconfig`, which holds what the variable
+  would, and sluis doesn't read the variable. The page then shows which file is read, the same
+  from the Dock and from a shell.
 - **My cluster's script**, `scripts/sluis-kubeconfig.sh`, which my table of 2026-12-13 names
-  as where the token comes from, isn't in this repository or in another one on this Mac.
-  Whether it writes into `~/.kube/config` or a file of its own decides whether sluis needs a
-  list of further files.
+  as where the token comes from, isn't in this repository or in another one on this Mac, and
+  is out of this ("forget about: sluis-kubeconfig.sh"): whatever writes the file, the setting
+  names it.
