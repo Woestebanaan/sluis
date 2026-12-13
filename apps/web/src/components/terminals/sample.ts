@@ -8,7 +8,7 @@ import type { Kind, Source } from "@planner/core";
 /** Running, running and rang its bell since I looked, or ended with the exit code its program gave. */
 export type TerminalState = "running" | "wants-me" | "ended";
 
-/** Where terminals run: a Kubernetes cluster and a namespace in it, a line of the settings each. */
+/** Where terminals run: a context of kubectl's own file that's switched on in Settings, with its namespace. */
 export interface SampleCluster {
   name: string;
   namespace: string;
@@ -17,8 +17,8 @@ export interface SampleCluster {
 }
 
 export const SAMPLE_CLUSTERS: SampleCluster[] = [
-  { name: "homelab", namespace: "sluis-runners", answers: true },
-  { name: "this Mac", namespace: "sluis-runners", answers: true },
+  { name: "homelab", namespace: "sluis", answers: true },
+  { name: "minikube", namespace: "default", answers: true },
 ];
 
 export interface SampleTerminal {
@@ -70,7 +70,7 @@ export const SAMPLE_TERMINALS: SampleTerminal[] = [
     id: "t-shell",
     profile: "Shell",
     image: "docker.io/library/debian:13",
-    cluster: "this Mac",
+    cluster: "minikube",
     secrets: [],
     network: "none",
     state: "running",

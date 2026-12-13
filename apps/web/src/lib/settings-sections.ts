@@ -11,11 +11,11 @@ import { SETTINGS, type SettingId } from "@planner/core";
  * settings.jsonc and show as one list to scroll; then, under a line in the menu, what isn't a
  * setting, each on its own. The first shows when the address names none.
  */
-export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs", "secrets", "memories", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs", "secrets", "memories", "about", "reset"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** The sections that hold settings. */
-export const LIST_SECTIONS = ["connections", "mapping", "ai", "planning", "notifications", "jobs"] as const satisfies readonly SettingsSection[];
+/** The sections that hold settings. Terminals is a prototype (PLAN.md M31): it draws sample values, and its settings aren't in the list yet. */
+export const LIST_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const satisfies readonly SettingsSection[];
 export const isListSection = (key: SettingsSection): boolean => (LIST_SECTIONS as readonly SettingsSection[]).includes(key);
 
 /** The address of a section, and of a setting's row in it: no `?section=` for the first, which shows by itself. */

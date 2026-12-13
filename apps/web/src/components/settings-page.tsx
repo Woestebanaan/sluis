@@ -41,6 +41,9 @@
  * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
  *   embeddings models, whether fields have their agents, and whether duplicate detection runs
  *   (ai-settings.tsx). Its icon is the agent's own.
+ * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
+ *   terminals as a whole, the clusters, the kinds of terminal, and the folders
+ *   (terminals/terminal-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -58,7 +61,7 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -70,6 +73,7 @@ import { MemorySettings, NewMemoryButton } from "@/components/memory-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
+import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
 import { Badge } from "@/components/ui/badge";
@@ -142,6 +146,19 @@ const SECTIONS: Record<SettingsSection, Section> = {
       { key: "duplicates", label: "Duplicate detection" },
     ],
     content: () => <AiSettings />,
+  },
+  terminals: {
+    label: "Terminals",
+    icon: SquareTerminal,
+    title: "Terminals",
+    description: "A terminal is a shell in a short-lived container on a Kubernetes cluster, started for a task. It gets only what you add.",
+    words: "terminal terminals container cluster kubernetes minikube namespace shell claude code qwen harness",
+    parts: () => [
+      { key: "clusters", label: "Clusters" },
+      { key: "kinds", label: "Kinds of terminal" },
+      { key: "folders", label: "Folders" },
+    ],
+    content: () => <TerminalSettings />,
   },
   planning: {
     label: SETTING_SECTION_LABELS.planning,
