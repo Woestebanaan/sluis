@@ -53,6 +53,8 @@ export interface CompiledQuery {
    * in memory needs what the database knows of them read (ItemFacts).
    */
   usesFacts: boolean;
+  /** `duplicates` or a condition of `where` asks which items have possible duplicates, so the database reads their ids once for the request. */
+  usesDuplicates: boolean;
   /** Conditions joined by and, or and not; an item passes them and the fields above. */
   where?: Where;
   /** Exceptions: these items, and the children of these, show whatever the filters say. Absent without any. */
@@ -110,6 +112,7 @@ export function compileQuery(input: Query): CompiledQuery {
     planned: query.planned ?? false,
     ...(query.duplicates === undefined ? {} : { duplicates: query.duplicates }),
     usesFacts: query.duplicates !== undefined || conditions.some((condition) => condition.field === "blocked" || condition.field === "blocking" || condition.field === "duplicates"),
+    usesDuplicates: query.duplicates !== undefined || conditions.some((condition) => condition.field === "duplicates"),
     ...(query.where ? { where: query.where } : {}),
     ...(also.ids.length > 0 || also.childrenOf.length > 0 ? { also } : {}),
     limit: query.limit ?? DEFAULT_QUERY_LIMIT,

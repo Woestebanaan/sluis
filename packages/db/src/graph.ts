@@ -55,7 +55,7 @@ import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import { rowToItem } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, textQuery, titleMatch } from "./query";
+import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds, textQuery, titleMatch } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 
@@ -119,14 +119,15 @@ export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = 
   // With "Show drafts", links a draft adds or removes count, as on the board and in the list.
   const aroundIds = plan.around ? await neighborhood(db, plan.around, plan.includeDrafts ? draftEdgeChanges(await open()) : undefined) : undefined;
   const draftedIds = plan.usesDrafted ? draftedItemIds(await open()) : undefined;
+  const ids = { around: aroundIds, drafted: draftedIds, duplicates: await possibleDuplicateIds(db, plan) };
   const filtered = isFiltered(plan);
   const match = and(
     sql`${w.status} <> 'removed'`,
     sql`${w.topId} IS NOT NULL`,
-    filtersOf(plan, aroundIds, draftedIds),
+    filtersOf(plan, ids),
     hideDone ? sql`${w.status} <> 'done' AND NOT ${w.doneAbove}` : undefined,
   )!;
-  const passes = filtered && plan.also ? (ownFiltersOf(plan, aroundIds, draftedIds) ?? sql`true`) : undefined;
+  const passes = filtered && plan.also ? (ownFiltersOf(plan, ids) ?? sql`true`) : undefined;
   return { plan, aroundIds, hideDone, filtered, match, ...(passes ? { passes } : {}), open, spans };
 }
 

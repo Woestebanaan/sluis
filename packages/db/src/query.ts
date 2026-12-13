@@ -5,7 +5,8 @@
  *
  * filtersOf is the one place a view's filters become SQL: the flat fields, the `where` tree
  * (PLAN.md M22) and the exceptions (`also`, PLAN.md M21). The graph, the board, the list and
- * the search all go through it.
+ * the search all go through it, with what a request looks up once for all its queries
+ * (`FilterIds`: the neighborhood, the drafted items, the items with possible duplicates).
  */
 import {
   compileQuery,
@@ -41,6 +42,7 @@ import {
 import { and, arrayContains, arrayOverlaps, desc, asc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./client";
 import { personFromRow, rowToDraft, rowToRelation, rowToItem } from "./mapping";
+import { rowsOf } from "./raw";
 import { drafts, localLinks, people, relations, sprints, workItemTypes, workItems } from "./schema";
 
 export interface QueryResult {
@@ -235,6 +237,21 @@ const SUGGESTED_PAIR = sql`status = 'candidate' AND decision IS NULL AND (verdic
 export const duplicatesFilter = (): SQL =>
   sql`${workItems.id} IN (SELECT pair.item_id FROM (SELECT a_id AS item_id, b_id AS other_id FROM duplicate_candidates WHERE ${SUGGESTED_PAIR} UNION ALL SELECT b_id, a_id FROM duplicate_candidates WHERE ${SUGGESTED_PAIR}) AS pair JOIN work_items AS other ON other.id = pair.other_id WHERE other.status <> 'removed' AND other.removed_at IS NULL)`;
 
+/**
+ * The ids of the items with a possible duplicate I haven't decided on, as duplicatesFilter finds
+ * them, read once for a request that filters by them (plan.usesDuplicates), so each of its queries
+ * checks a list instead: the board asks about a hundred (docs/notes/duplicate-scan.md, "The
+ * filter"). Undefined when the plan doesn't ask.
+ */
+export async function possibleDuplicateIds(db: Db, plan: CompiledQuery): Promise<string[] | undefined> {
+  if (!plan.usesDuplicates) return undefined;
+  const rows = await rowsOf<{ id: string }>(db, sql`SELECT ${workItems.id} AS id FROM ${workItems} WHERE ${duplicatesFilter()}`);
+  return rows.map((row) => row.id);
+}
+
+/** The query's `duplicates`, from the ids a request read once when it has them, else looked up in the query. */
+const hasDuplicates = (ids: readonly string[] | undefined): SQL => (ids ? sql`${workItems.id} = ANY(${sql.param(ids)}::text[])` : duplicatesFilter());
+
 const NO_FACTS: ItemFacts = { blocked: new Set(), blocking: new Set(), duplicates: new Set() };
 
 /**
@@ -254,8 +271,23 @@ export async function factsAmong(db: Db, plan: CompiledQuery, ids: readonly stri
   return { blocked: which("blocked"), blocking: which("blocking"), duplicates: which("duplicates") };
 }
 
+/**
+ * Ids a request looked up once for its filters, so each of its queries reads a list instead of
+ * looking again.
+ */
+export interface FilterIds {
+  /** plan.around's neighborhood (neighborhood). */
+  around?: ReadonlySet<string> | undefined;
+  /** The items open drafts change (draftedItemIds), for `drafted`. */
+  drafted?: ReadonlySet<string> | undefined;
+  /** The items with possible duplicates (possibleDuplicateIds), for `duplicates`. Without them, each query looks them up itself. */
+  duplicates?: readonly string[] | undefined;
+}
+
+const NO_IDS = new Set<string>();
+
 /** One condition of `where`, as conditionMatches in packages/core says it in memory. */
-function conditionFilter(condition: Condition, draftedIds: ReadonlySet<string>): SQL {
+function conditionFilter(condition: Condition, ids: FilterIds): SQL {
   if ("empty" in condition) {
     if (condition.field === "assignee") return isNull(workItems.assigneeId);
     if (condition.field === "sprint") return isNull(workItems.sprintId);
@@ -268,9 +300,9 @@ function conditionFilter(condition: Condition, draftedIds: ReadonlySet<string>):
   if ("since" in condition) return gte(workItems.updatedAt, new Date(condition.since));
   if ("before" in condition) return lt(workItems.updatedAt, new Date(condition.before));
   if ("is" in condition) {
-    if (condition.field === "drafted") return draftedFilter(draftedIds);
+    if (condition.field === "drafted") return draftedFilter(ids.drafted ?? NO_IDS);
     if (condition.field === "planned") return plannedFilter();
-    if (condition.field === "duplicates") return duplicatesFilter();
+    if (condition.field === "duplicates") return hasDuplicates(ids.duplicates);
     return condition.field === "blocked" ? blockedFilter() : blockingFilter();
   }
   switch (condition.field) {
@@ -300,19 +332,20 @@ function conditionFilter(condition: Condition, draftedIds: ReadonlySet<string>):
  * own NOT would leave out an item without an assignee from "assignee not in (…)", and the check
  * in memory (whereMatches) wouldn't.
  */
-function whereFilter(where: Where, draftedIds: ReadonlySet<string>): SQL {
-  if ("and" in where) return and(...where.and.map((part) => whereFilter(part, draftedIds)))!;
-  if ("or" in where) return or(...where.or.map((part) => whereFilter(part, draftedIds)))!;
-  if ("not" in where) return sql`(${whereFilter(where.not, draftedIds)}) IS NOT TRUE`;
-  return conditionFilter(where, draftedIds);
+function whereFilter(where: Where, ids: FilterIds): SQL {
+  if ("and" in where) return and(...where.and.map((part) => whereFilter(part, ids)))!;
+  if ("or" in where) return or(...where.or.map((part) => whereFilter(part, ids)))!;
+  if ("not" in where) return sql`(${whereFilter(where.not, ids)}) IS NOT TRUE`;
+  return conditionFilter(where, ids);
 }
 
 /**
  * The plan's own filters as one SQL condition, exceptions and `parentId` aside: the flat fields
- * and `where`. `draftedIds`: the items open drafts change (draftedItemIds), for `drafted`.
- * Undefined when nothing filters, which only a plan that asks for every status can be.
+ * and `where`, with the ids the request looked up once (FilterIds). Undefined when nothing
+ * filters, which only a plan that asks for every status can be.
  */
-export function ownFiltersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string>, draftedIds: ReadonlySet<string> = new Set()): SQL | undefined {
+export function ownFiltersOf(plan: CompiledQuery, ids: FilterIds = {}): SQL | undefined {
+  const draftedIds = ids.drafted ?? NO_IDS;
   const filters: (SQL | undefined)[] = [
     inArray(workItems.status, plan.status),
     plan.sources && inArray(workItems.source, plan.sources),
@@ -323,11 +356,11 @@ export function ownFiltersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string
     plan.labels || plan.unlabeled ? labelsFilter(plan) : undefined,
     plan.updatedSince !== undefined ? gte(workItems.updatedAt, new Date(plan.updatedSince)) : undefined,
     plan.text ? textFilter(plan.text) : undefined,
-    aroundIds && inArray(workItems.id, [...aroundIds]),
+    ids.around && inArray(workItems.id, [...ids.around]),
     plan.drafted ? draftedFilter(draftedIds) : undefined,
     plan.planned ? plannedFilter() : undefined,
-    plan.duplicates === true ? duplicatesFilter() : plan.duplicates === false ? sql`(${duplicatesFilter()}) IS NOT TRUE` : undefined,
-    plan.where ? whereFilter(plan.where, draftedIds) : undefined,
+    plan.duplicates === true ? hasDuplicates(ids.duplicates) : plan.duplicates === false ? sql`(${hasDuplicates(ids.duplicates)}) IS NOT TRUE` : undefined,
+    plan.where ? whereFilter(plan.where, ids) : undefined,
   ];
   return and(...filters);
 }
@@ -345,11 +378,11 @@ function exceptionsOf(plan: CompiledQuery): SQL | undefined {
 
 /**
  * What a plan shows, as one SQL condition: the items that pass its filters, or are exceptions.
- * `parentId` holds for both. `draftedIds`: the items open drafts change (draftedItemIds), for
- * `drafted`; draft items aren't in the table, the overlay adds them.
+ * `parentId` holds for both. `ids`: what the request looked up once (FilterIds); draft items
+ * aren't in the table, the overlay adds them.
  */
-export function filtersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string>, draftedIds: ReadonlySet<string> = new Set()): SQL | undefined {
-  const own = ownFiltersOf(plan, aroundIds, draftedIds);
+export function filtersOf(plan: CompiledQuery, ids: FilterIds = {}): SQL | undefined {
+  const own = ownFiltersOf(plan, ids);
   const exceptions = exceptionsOf(plan);
   return and(plan.parentId !== undefined ? eq(workItems.parentId, plan.parentId) : undefined, exceptions ? or(own, exceptions) : own);
 }
@@ -550,7 +583,7 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
   // A draft can move any touched item out of the results, so fetch enough to still fill the
   // limit, and one more to tell whether anything was left out. The overlay reads descriptions.
   const matched = await selectItems(db, plan.includeDrafts ? {} : options)
-    .where(filtersOf(plan, aroundIds, touched))
+    .where(filtersOf(plan, { around: aroundIds, drafted: touched, duplicates: await possibleDuplicateIds(db, plan) }))
     .orderBy(...order)
     .limit(plan.limit + touched.size + 1);
   const matchedIds = new Set(matched.map((row) => row.id));

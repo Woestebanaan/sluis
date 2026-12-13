@@ -3,7 +3,7 @@ import { sampleItems } from "@planner/core/sample";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { isSuggestion } from "./duplicate-store";
-import { neighborhood, runQuery, type QueryResult } from "./query";
+import { filtersOf, neighborhood, possibleDuplicateIds, runQuery, type FilterIds, type QueryResult } from "./query";
 import { draftBatches, drafts, duplicateCandidates, localLinks, relations, sprints, workItemTypes, workItems } from "./schema";
 import { seedSampleData } from "./seed";
 import { createTestDb } from "./test-support";
@@ -690,6 +690,19 @@ describe("runQuery", () => {
         expect(await suggested()).not.toEqual(before);
       } finally {
         await test.db.update(duplicateCandidates).set({ decision: pair!.decision, verdict: pair!.verdict }).where(eq(duplicateCandidates.pairId, pair!.pairId));
+      }
+    });
+
+    it("reads their ids once for a request, and its queries find the same with them as without", async () => {
+      expect(await possibleDuplicateIds(test.db, compileQuery({ kinds: ["bug"] }))).toBeUndefined();
+      const expected = await suggested();
+      const queries: Query[] = [{ duplicates: true }, { duplicates: false }, { kinds: ["bug", "story"], where: { or: [{ field: "duplicates", is: true }, { field: "status", in: ["done"] }] } }, { where: { not: { field: "duplicates", is: true } } }];
+      for (const query of queries) {
+        const plan = compileQuery(query);
+        const once = await possibleDuplicateIds(test.db, plan);
+        expect(sorted(once ?? [])).toEqual(expected);
+        const read = async (ids: FilterIds) => sorted((await test.db.select({ id: workItems.id }).from(workItems).where(filtersOf(plan, ids))).map((row) => row.id));
+        expect(await read({ duplicates: once }), JSON.stringify(query)).toEqual(await read({}));
       }
     });
 

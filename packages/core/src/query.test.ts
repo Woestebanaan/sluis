@@ -274,6 +274,11 @@ describe("where: conditions with and, or and not", () => {
     expect(matchesQuery(story, compileQuery({ duplicates: true }))).toBe(false);
     expect(compileQuery({ duplicates: false }).usesFacts).toBe(true);
     expect(compileQuery({ where: { field: "duplicates", is: true } }).usesFacts).toBe(true);
+    // Only these read the ids of the items with possible duplicates, once a request.
+    expect(compileQuery({ duplicates: false }).usesDuplicates).toBe(true);
+    expect(compileQuery({ where: { not: { field: "duplicates", is: true } } }).usesDuplicates).toBe(true);
+    expect(compileQuery({ where: { field: "blocked", is: true } }).usesDuplicates).toBe(false);
+    expect(compileQuery({}).usesDuplicates).toBe(false);
     expect(compileQuery({}).duplicates).toBeUndefined();
   });
 

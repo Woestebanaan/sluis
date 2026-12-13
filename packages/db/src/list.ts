@@ -53,7 +53,7 @@ import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, textQuery } from "./query";
+import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds, textQuery } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 
@@ -295,7 +295,7 @@ async function viewOf(db: Db, request: { query: unknown; sort: ListSort; groupBy
   const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
   const filtered = isFiltered(plan);
   // Without filters, "todo, in progress or done" is "not removed", which partial indexes answer.
-  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, aroundIds, draftedItemIds(open)) : undefined)!;
+  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) : undefined)!;
   let counted: Promise<number> | undefined;
   const count = () => (counted ??= rowsOf<{ n: number }>(db, sql`select count(*)::int as n from ${w} where ${match}`).then(([row]) => row?.n ?? 0));
   // Ranking many word matches is slow, so past LIST_RANK_LIMIT they come newest first. A later page keeps its first page's choice.

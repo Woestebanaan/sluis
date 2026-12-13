@@ -2451,8 +2451,11 @@ answer ("Which items are blocked?", "Which items are past their end date and not
   at a million items yet.
 - [x] `duplicates = yes` and `= no` (added 2026-12-13): a possible duplicate I haven't decided on,
   as the details suggest it; the Filter menu's Possible duplicates, and the agent's flat
-  `duplicates`. A list of ids from the pairs in SQL (`duplicatesFilter`), so it costs by how many
-  pairs scans kept.
+  `duplicates`. A list of ids from the pairs in SQL (`duplicatesFilter`), read once a request
+  (`possibleDuplicateIds`) and handed to each of its queries as one array: as a subquery in each,
+  the board took 5 to 7 s at 20,000 items with 96,500 pairs. Measured on PGlite at 20,000 items
+  (`docs/notes/duplicate-scan.md`, "The filter"): every view under a second, the board 263 to
+  861 ms with the filter on, the others under 135 ms.
 - [x] `start` and `end` with `<`, `<=`, `=`, `>=`, `>` and a day, and `is empty`: the first and the
   last day of the item's bar on the plan chart. Also read as `startDate`, `endDate`, `due` and
   `dueDate`, which is what the model wrote before the field existed. Not measured at a million

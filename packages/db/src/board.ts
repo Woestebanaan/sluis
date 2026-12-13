@@ -71,7 +71,7 @@ import { fromKey, isKey, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext } from "./query";
+import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds } from "./query";
 import { rowsOf } from "./raw";
 import { boards, people, placements, sprints, workItems as w } from "./schema";
 import { readAllBoards } from "./apply-reads";
@@ -255,7 +255,7 @@ async function viewOf(db: Db, query: unknown, groupBy: GroupBy, stacks: boolean)
   const drafted = await draftedOf(db, plan, open, aroundIds, stacks);
   const filtered = isFiltered(plan);
   // Without filters, "todo, in progress or done" is "not removed", which the partial indexes answer alone.
-  const filter = filtered ? filtersOf(plan, aroundIds, draftedItemIds(open)) : undefined;
+  const filter = filtered ? filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) : undefined;
   const match = and(sql`${w.status} <> 'removed'`, filter, drafted.ids.length > 0 ? notInArray(w.id, drafted.ids) : undefined)!;
   return { plan, groupBy, filtered, match, filter, drafted, stacks };
 }
