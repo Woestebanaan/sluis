@@ -9,8 +9,8 @@
  * What starts, stops or removes one is a route on the public port, on my click (routes.ts). By
  * itself this only watches the terminals I started: it holds their streams, where a bell and an
  * end are seen, and looks at their clusters when sluis starts. It asks no cluster anything
- * while terminals are switched off, and none whose context isn't switched on at the address a
- * terminal was started on.
+ * while terminals are switched off but to remove one on my click, and none whose context isn't
+ * switched on at the address a terminal was started on.
  *
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
@@ -163,10 +163,14 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     tries.delete(id);
   };
 
-  /** The cluster a terminal is on, while its context is still switched on at the address it was started on. */
-  const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">): TerminalCluster => {
+  /**
+   * The cluster a terminal is on, while its context is still switched on at the address it was
+   * started on. With terminals switched off only for a removal, on my click in Settings (rule 9:
+   * off, none starts; what I started I can still take away).
+   */
+  const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): TerminalCluster => {
     const values = deps.values();
-    if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+    if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
     const enabled = values["terminals.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
     if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
     return deps.clusters.on(values["terminals.kubeconfig"], { name: terminal.context, server: terminal.server });
@@ -534,7 +538,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const row = await mine(id);
       removed.add(id);
       try {
-        if (!options.forget && row.state !== "gone") await clusterOf(row).remove(jobName(id));
+        if (!options.forget && row.state !== "gone") await clusterOf(row, true).remove(jobName(id));
       } catch (error) {
         removed.delete(id);
         const refusal = refusalOf(error);

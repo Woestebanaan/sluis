@@ -4974,13 +4974,14 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   `packages/clusters/src/namespace-file.ts`, with the right to read events added to the
   account's and applied to Minikube again. Save is a download, which a browser takes; the app's
   own window takes none yet, and gets that with the copies' box, where the shell is changed.
-- [ ] **Adding a secret**: to a profile in Settings and to one start in New terminal, the list
-  New terminal shows with a way to leave one out, and the line for a secret that changes. In the
-  cluster, a Secret that belongs to the Job, and an ended terminal's line that says its secrets
-  are still there. Done 2026-12-13 but for that last line: a kind's secrets in Settings, New
-  terminal's list with Leave out and Add for one start, the amber line for one saved for
-  changing and for the internet, a start refused when one isn't saved, and each opened with the
-  key of its own use (`readTerminalSecrets`) only at my Start.
+- [x] **Adding a secret** (2026-12-13): to a profile in Settings and to one start in New
+  terminal, the list New terminal shows with a way to leave one out, and the line for a secret
+  that changes. In the cluster, a Secret that belongs to the Job, and an ended terminal's line
+  that says its secrets are still there: a kind's secrets in Settings, New terminal's list with
+  Leave out and Add for one start, the amber line for one saved for changing and for the
+  internet, a start refused when one isn't saved, each opened with the key of its own use
+  (`readTerminalSecrets`) only at my Start, and an ended one's line "Its secrets stay in it
+  until then; Remove takes them away now."
 - [x] **Clusters from kubectl's file** (2026-12-13): the setting for it, several files merged as
   kubectl merges them, one that isn't there named on the page; its contexts in Settings with
   what each row says, enabling one by name and address, asking again when its address changed, a
@@ -5017,12 +5018,14 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
   part Terminals for the table and the section's settings; what's still on a cluster stays
   there until the cluster removes it, which At a reset's box changes.
-- [ ] **The settings** in `settings-list.ts`, the section, the switch for terminals as a whole
-  with what it hides and what it says when terminals still run, and the controls for clusters
-  and profiles. Done 2026-12-13: the five settings, the section and its controls, with a kind's
-  secrets by name (Adding a secret's half in Settings). With the page's box the switch hides the
-  menu's button, the command menu's two lines and Open a terminal. Left: what the section says
-  while terminals still run.
+- [x] **The settings** (2026-12-13) in `settings-list.ts`, the section, the switch for terminals
+  as a whole with what it hides and what it says when terminals still run, and the controls for
+  clusters and profiles: the five settings, the section and its controls, with a kind's secrets
+  by name (Adding a secret's half in Settings). With the page's box the switch hides the menu's
+  button, the command menu's two lines and Open a terminal. Switched off with terminals still
+  on their clusters, the section says how many, where, and when each goes, and Remove them takes
+  them away behind a yes: while off, a removal is the one thing sluis asks a cluster, on my
+  click (rule 9: off, none starts).
 - [x] **The routes** (2026-12-13), public port only: list, start, stop, remove, the stream with
   its resize, the files and their download. A stop of sluis lets a start under way finish
   (`writes.ts`), and stops no terminal. `apps/api/src/terminals` (`life.ts`, `session.ts`,

@@ -8,7 +8,8 @@
  * and asks the enabled ones whether they answer; POST /api/terminals/clusters/look asks one I'm
  * about to enable, on my click on its switch; GET /api/terminals/namespace-file hands out the
  * file that makes a namespace ready. None of them changes a setting or a cluster, and no answer
- * holds a sign-in. While terminals are switched off, no cluster is asked anything.
+ * holds a sign-in. While terminals are switched off, no cluster is asked anything but to remove
+ * a terminal, on my click in Settings, where the section offers it for those still there.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
  * one, on my click in New terminal; POST /api/terminals/:id/stop ends its program; DELETE

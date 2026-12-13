@@ -150,6 +150,9 @@ test.describe("Terminals", () => {
     await type(page, "env");
     await expect(screen(page)).toContainText("CLAUDE_CODE_OAUTH_TOKEN=(a secret)");
     expect(await (await request.get(`${API}/api/terminals`)).text()).not.toContain("the-secret-itself");
+    // Ended, it says its secret is still in its container until that goes.
+    await type(page, "exit 0");
+    await expect(page.getByRole("status").filter({ hasText: "Ended" })).toContainText("Its secret stays in it until then; Remove takes it away now.");
 
     // Left out of the next start: listed is added, and what isn't listed isn't in the container.
     await list(page).getByRole("button", { name: "New terminal" }).click();
@@ -259,6 +262,21 @@ test.describe("Terminals", () => {
     } finally {
       rmSync(mine, { recursive: true, force: true });
     }
+  });
+
+  test("switched off while one is still there: Settings says so and removes it on my yes", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } });
+    expect(answer.ok()).toBe(true);
+    await page.goto("/settings?section=terminals");
+    const still = page.getByRole("status").filter({ hasText: "still on sluis-pretend" });
+    await expect(still).toContainText("A terminal is still on sluis-pretend. It runs on, and goes 24 hours after its program ends.");
+    await still.getByRole("button", { name: "Remove it" }).click();
+    await page.getByRole("dialog", { name: "Remove the terminal?" }).getByRole("button", { name: "Remove" }).click();
+    await expect(still).toBeHidden();
+    expect(await terminals(request)).toEqual([]);
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

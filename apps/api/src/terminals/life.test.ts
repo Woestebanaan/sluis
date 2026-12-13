@@ -570,6 +570,19 @@ describe("a context I switched off, and terminals switched off", () => {
     await life.resume();
     expect(life.session(terminal.id)).toBeDefined();
   });
+
+  it("are still listed while terminals are off, and Remove reaches their clusters then, and nothing else does", async () => {
+    const { started, until, list, json, app } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    settings = { ...ON, "terminals.enabled": false };
+    expect((await list()).map((one) => one.id)).toEqual([terminal.id]);
+    expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
+    expect((await app.request(`/api/terminals/${terminal.id}/files`)).status).toBe(409);
+    expect((await json("POST", "/api/terminals", { kind: "Shell", context: "sluis-pretend" })).status).toBe(409);
+    expect((await json("DELETE", `/api/terminals/${terminal.id}`)).status).toBe(200);
+    expect(await list()).toEqual([]);
+  });
 });
 
 describe("sluis started again", () => {

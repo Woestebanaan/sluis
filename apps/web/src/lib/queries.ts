@@ -198,9 +198,10 @@ export function useTerminalClusters() {
  * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
  * terminals are switched on; live updates read it again when one changes.
  */
-export function useTerminals() {
+export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } = {}) {
   const on = useSetting("terminals.enabled");
-  return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && on.value });
+  // Settings asks while terminals are off too: it says which are still on their clusters.
+  return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && (on.value || evenWhenOff) });
 }
 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */

@@ -283,7 +283,10 @@ function StateLines({ terminal }: { terminal: Terminal }) {
   const lines: { text: string; tone: "plain" | "amber" | "red" }[] = [];
   if (terminal.state === "starting") lines.push({ text: `${terminal.stage ? TERMINAL_STAGE_WORDS[terminal.stage] : "Starting"}…${terminal.said ? ` ${terminal.said}` : ""}`, tone: "plain" });
   if (terminal.state === "failed") lines.push({ text: terminal.said ?? "It didn't start, and the cluster didn't say why.", tone: "red" });
-  if (terminal.state === "ended") lines.push({ text: `${endWords(terminal)}.${terminal.removedAfter ? ` ${terminal.context} removes its container ${dateTime(terminal.removedAfter)}.` : ""}`, tone: "plain" });
+  if (terminal.state === "ended") {
+    const secrets = terminal.secrets.length > 0 ? ` Its ${terminal.secrets.length === 1 ? "secret stays" : "secrets stay"} in it until then; Remove takes ${terminal.secrets.length === 1 ? "it" : "them"} away now.` : "";
+    lines.push({ text: `${endWords(terminal)}.${terminal.removedAfter ? ` ${terminal.context} removes its container ${dateTime(terminal.removedAfter)}.${secrets}` : ""}`, tone: "plain" });
+  }
   if (terminal.state === "gone") lines.push({ text: `Its container is gone from ${terminal.context}, with what was in it.`, tone: "plain" });
   if (terminal.networkHeld === false && terminalIsThere(terminal.state)) {
     lines.push({ text: `${terminal.context} doesn't hold it to its network: it reached an address it shouldn't. The cluster needs a network plugin that enforces NetworkPolicies.`, tone: "amber" });
