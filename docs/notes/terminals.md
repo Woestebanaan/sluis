@@ -576,12 +576,13 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   installed app's process is started by `launchd`, and its backend has sixteen variables:
   `HOME`, `LOGNAME`, `USER`, `SHELL`, `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), `TMPDIR`,
   `SSH_AUTH_SOCK`, `COMMAND_MODE`, `OSLogRateLimit`, the system's four (`XPC_FLAGS`,
-  `XPC_SERVICE_NAME`, `__CFBundleIdentifier`, `__CF_USER_TEXT_ENCODING`) and sluis's own
-  three. None of what a shell's start-up file sets, so a `KUBECONFIG` exported there doesn't
-  reach an app opened from the Dock. When this was looked at my shell's files set none; since
-  later that day `~/.zshrc` sets it to my two files, which kubectl in a shell reads and the
-  app from the Dock isn't told: the setting is what makes sluis read both. On Windows a variable set for my account is
-  given to every program; on Linux it depends on which file sets it. Not looked at there.
+  `XPC_SERVICE_NAME`, `__CFBundleIdentifier`, `__CF_USER_TEXT_ENCODING`) and sluis's own three.
+  None of what a shell's start-up file sets, so a `KUBECONFIG` exported there doesn't reach an
+  app opened from the Dock. When this was looked at my shell's files set none; since later that
+  day `~/.zshrc` sets it to my two files, which kubectl in a shell reads and the app from the
+  Dock isn't told: the setting is what makes sluis read both. On Windows a variable set for my
+  account is given to every program; on Linux it depends on which file sets it. Not looked at
+  there.
 - **So it's a setting** (2026-12-13: "Ok make the KUBECONFIG configurable in settings. but set
   it to ~/.kube/config by default"): `terminals.kubeconfig`, which holds what the variable
   would, and sluis doesn't read the variable. The page then shows which file is read, the same
