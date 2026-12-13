@@ -8,14 +8,15 @@
  * What a session reaches is the `answer` it's given, and nothing else: in the desktop app the
  * agent's MCP endpoint, which reads work items and drafts and never applies (CLAUDE.md, rule 3).
  * A session is taken only with the token sluis put into the terminal's Secret, for a server
- * that's on for that terminal. Nothing here keeps or logs what a session says.
+ * that's on for that terminal, and each message goes with the tools that are on for it, which
+ * the server offers alone. Nothing here keeps or logs what a session says.
  */
 import { timingSafeEqual } from "node:crypto";
 import { SESSION_END, type ContainerStream, type McpHold, type McpOpening, type TerminalCluster } from "@planner/clusters";
-import { MCP_TERMINAL_HEADER, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, type TerminalMcpServer } from "@planner/core";
+import { MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpServersOn, mcpToolsOn, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, type TerminalMcp, type TerminalMcpServer } from "@planner/core";
 
-/** One message to a server's endpoint, as its HTTP answer: status and body. The protocol's version once a session agreed on one, and the terminal's name, which its drafts say. */
-export type McpAnswer = (ask: { server: TerminalMcpServer; message: string; protocolVersion?: string; terminal: string }) => Promise<{ status: number; body: string }>;
+/** One message to a server's endpoint, as its HTTP answer: status and body. The tools it may reach, the protocol's version once a session agreed on one, and the terminal's name, which its drafts say. */
+export type McpAnswer = (ask: { server: TerminalMcpServer; tools: readonly string[]; message: string; protocolVersion?: string; terminal: string }) => Promise<{ status: number; body: string }>;
 
 export interface McpRelay {
   /** Settles once the container's side is there: nothing then, or why it can't be. */
@@ -43,8 +44,9 @@ const isServer = (name: string): name is TerminalMcpServer => (TERMINAL_MCP_SERV
 const errorLine = (id: unknown, code: number, message: string) => `${JSON.stringify({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })}\n`;
 
 /** Holds a terminal's MCP servers until stopped: takes each session, or says why not. */
-export function relayMcp(cluster: TerminalCluster, pod: string, options: { servers: readonly TerminalMcpServer[]; token: string; answer: McpAnswer; terminal: string }): McpRelay {
+export function relayMcp(cluster: TerminalCluster, pod: string, options: { mcp: TerminalMcp; token: string; answer: McpAnswer; terminal: string }): McpRelay {
   const sessions = new Set<ContainerStream>();
+  const servers = mcpServersOn(options.mcp);
   let stopped = false;
 
   const refuse = (session: string, words: string) => void cluster.refuseMcp(pod, session, words).catch(() => undefined);
@@ -55,8 +57,8 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { serve
       refuse(opening.session, "SLUIS_MCP_TOKEN in this terminal isn't the one sluis gave it, so its MCP server doesn't answer. Leave it as sluis set it.");
       return;
     }
-    if (!isServer(opening.server) || !options.servers.includes(opening.server)) {
-      const on = options.servers.map((server) => TERMINAL_MCP_WORDS[server].label).join(", ");
+    if (!isServer(opening.server) || !servers.includes(opening.server)) {
+      const on = servers.map((server) => TERMINAL_MCP_WORDS[server].label).join(", ");
       refuse(opening.session, `${isServer(opening.server) ? TERMINAL_MCP_WORDS[opening.server].label : `An MCP server named ${opening.server}`} isn't on for this terminal.${on ? ` It has: ${on}.` : ""}`);
       return;
     }
@@ -64,11 +66,11 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { serve
       refuse(opening.session, `This terminal has ${MOST_SESSIONS} MCP sessions open already, which is as many as sluis takes. End one first.`);
       return;
     }
-    serve(opening.server, cluster.mcpSession(pod, opening.session));
+    serve(opening.server, mcpToolsOn(options.mcp, opening.server).map((tool) => tool.name), cluster.mcpSession(pod, opening.session));
   };
 
   /** One session: its lines to the server, one at a time or several at once, and each answer back as it comes. */
-  const serve = (server: TerminalMcpServer, stream: ContainerStream) => {
+  const serve = (server: TerminalMcpServer, tools: readonly string[], stream: ContainerStream) => {
     sessions.add(stream);
     let rest = "";
     let underWay = 0;
@@ -98,7 +100,7 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { serve
       const id = ask && "id" in ask && typeof ask.method === "string" ? ask.id : undefined;
       let answered: { status: number; body: string };
       try {
-        answered = await options.answer({ server, message: line, terminal: options.terminal, ...(version ? { protocolVersion: version } : {}) });
+        answered = await options.answer({ server, tools, message: line, terminal: options.terminal, ...(version ? { protocolVersion: version } : {}) });
       } catch {
         if (id !== undefined) send(errorLine(id, -32603, `${TERMINAL_MCP_WORDS[server].label} doesn't answer right now. Try again in a moment.`));
         return;
@@ -173,13 +175,13 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { serve
  * reads and drafts. The desktop app and the browser tests' api give it the agent they started.
  */
 export function agentMcp(agent: { url: () => string | undefined; headers: Record<string, string> }): McpAnswer {
-  return async ({ message, protocolVersion, terminal }) => {
+  return async ({ tools, message, protocolVersion, terminal }) => {
     const base = agent.url();
     if (!base) throw new Error("The agent is still starting.");
     const response = await fetch(`${base}/agent/mcp`, {
       method: "POST",
       // The name in a header is percent-encoded: a header carries no more than Latin-1.
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...agent.headers, [MCP_TERMINAL_HEADER]: encodeURIComponent(terminal), ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {}) },
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...agent.headers, [MCP_TERMINAL_HEADER]: encodeURIComponent(terminal), [MCP_TOOLS_HEADER]: tools.join(","), ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {}) },
       body: message,
       signal: AbortSignal.timeout(300_000),
     });

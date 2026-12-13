@@ -1,6 +1,8 @@
 /** Terminals' shared shapes (terminals.ts): kubectl's files as text, a context I enabled, an address, and a kind of terminal. */
 import { describe, expect, it } from "vitest";
 import {
+  aboutTokens,
+  defaultMcpTools,
   EMPTY_TERMINAL_PROFILE,
   enabledContextsSchema,
   freeProfileName,
@@ -8,6 +10,10 @@ import {
   kubeconfigFilesSchema,
   kubeconfigText,
   makeReadyLines,
+  mcpInUse,
+  mcpServersOn,
+  mcpToolsOf,
+  mcpToolsOn,
   networkAddressOf,
   networkOf,
   signInSentence,
@@ -16,6 +22,7 @@ import {
   terminalProfilesSchema,
   terminalSecretsSchema,
   withContext,
+  withMcpTools,
 } from "./terminals";
 
 describe("kubectl's files, as the setting writes them", () => {
@@ -77,7 +84,7 @@ describe("a kind of terminal", () => {
   const shell = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
 
   it("needs a name, an image and a command, and starts with no secret and no network", () => {
-    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [], mcp: [] });
+    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [], mcp: {} });
     expect(terminalProfileSchema.safeParse({ ...shell, image: "debian 13" }).error?.issues[0]?.message).toBe("An image's name has no spaces: docker.io/library/debian:13.");
     expect(terminalProfileSchema.safeParse({ ...shell, command: " " }).success).toBe(false);
   });
@@ -90,17 +97,39 @@ describe("a kind of terminal", () => {
     for (const as of ["SLUIS_KEEP", "sluis_setup", "TERM", "PATH", "1ST", "WITH-DASH", "WITH SPACE"]) expect(terminalSecretsSchema.safeParse([{ as, secret: "claude-code" }]).success, as).toBe(false);
   });
 
-  it("has sluis's MCP server when it's listed, and no server sluis doesn't pass through", () => {
-    expect(terminalProfileSchema.parse({ ...shell, mcp: ["sluis"] }).mcp).toEqual(["sluis"]);
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["github"] }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["sluis", "sluis"] }).success).toBe(false);
-    // The harnesses' kinds have it on, and name the file their program reads it from.
+  it("has sluis's MCP server with the tools listed, and no server sluis doesn't pass through", () => {
+    expect(terminalProfileSchema.parse({ ...shell, mcp: { sluis: ["search_work_items"] } }).mcp).toEqual({ sluis: ["search_work_items"] });
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { github: ["search"] } }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: [] } }).error?.issues[0]?.message).toBe("List at least one tool, or leave the server out to switch it off.");
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: ["get_work_item", "get_work_item"] } }).error?.issues[0]?.message).toBe("A tool is listed twice. Leave one out.");
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: ["Get Work Item"] } }).success).toBe(false);
+    // The list alone, as the branch's first build saved it, isn't read.
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["sluis"] }).success).toBe(false);
+    // The harnesses' kinds have it on with every tool but show_view, and name the file their program reads it from.
     for (const name of ["Claude Code", "Qwen Code"]) {
       const kind = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === name);
-      expect(kind?.mcp, name).toEqual(["sluis"]);
+      expect(kind?.mcp.sluis, name).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).filter((tool) => tool !== "show_view"));
       expect(`${kind?.setup} ${kind?.command}`, name).toContain("/sluis/mcp.json");
     }
-    expect(TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Shell")?.mcp).toEqual([]);
+    expect(TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Shell")?.mcp).toEqual({});
+  });
+
+  it("knows which servers and tools are on: a tool the server doesn't have does nothing, and none switches it off", () => {
+    expect(mcpServersOn({})).toEqual([]);
+    expect(mcpServersOn({ sluis: ["get_work_item"] })).toEqual(["sluis"]);
+    // A name the server doesn't have (any more) is kept in the kind and is no tool.
+    expect(mcpServersOn({ sluis: ["gone_tool"] })).toEqual([]);
+    expect(mcpToolsOn({ sluis: ["list_tags", "gone_tool", "get_work_item"] }, "sluis").map((tool) => tool.name)).toEqual(["get_work_item", "list_tags"]);
+    expect(mcpInUse({ sluis: ["list_tags", "gone_tool", "get_work_item"] })).toEqual({ sluis: ["get_work_item", "list_tags"] });
+    expect(mcpInUse({ sluis: ["gone_tool"] })).toEqual({});
+    expect(withMcpTools({ sluis: ["list_tags"] }, "sluis", ["get_work_item"])).toEqual({ sluis: ["get_work_item"] });
+    expect(withMcpTools({ sluis: ["list_tags"] }, "sluis", [])).toEqual({});
+    // Each tool once, in groups, sized; show_view alone is off to start with.
+    const names = mcpToolsOf("sluis").map((tool) => tool.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(defaultMcpTools("sluis")).toEqual(names.filter((name) => name !== "show_view"));
+    expect(aboutTokens(4782)).toBe(1350);
+    expect(aboutTokens(10)).toBe(50);
   });
 
   it("lists addresses only as addresses, and at least one when that's its network", () => {

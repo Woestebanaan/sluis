@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcpServer, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -580,7 +580,7 @@ export const terminals = pgTable(
     /** The secrets that went in: the kind's, less the ones I left out, and the ones I added to this start. */
     secrets: jsonb("secrets").$type<TerminalSecret[]>().notNull(),
     /** The MCP servers sluis passes through to it: the kind's, or what I chose for this start. */
-    mcp: jsonb("mcp").$type<TerminalMcpServer[]>().notNull().default([]),
+    mcp: jsonb("mcp").$type<TerminalMcp>().notNull().default({}),
     context: text("context").notNull(),
     /** The cluster's address when it was started: its context is used for it only while it still has this one. */
     server: text("server").notNull(),

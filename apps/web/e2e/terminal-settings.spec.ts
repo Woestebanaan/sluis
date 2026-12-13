@@ -190,7 +190,7 @@ test.describe("Settings, Terminals", () => {
     await shell.getByLabel("Shell: setup").blur();
     await expect
       .poll(async () => (await fileLines(request))["terminals.profiles"])
-      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], mcp: [], longestRunHours: 4 }]);
+      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], mcp: {}, longestRunHours: 4 }]);
 
     // A second one from the same start gets a name of its own.
     await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
@@ -203,6 +203,36 @@ test.describe("Settings, Terminals", () => {
     await kind(page, "Shell 2").getByRole("button", { name: "Remove Shell 2" }).click();
     await expect(kind(page, "Shell 2")).toHaveCount(0);
     await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as unknown[]).length).toBe(1);
+  });
+
+  test("ticks a kind's MCP tools in a tree, with what they take of the context, and saves those alone (PLAN.md M31)", async ({ page, request }) => {
+    await open(page);
+    await switchOn(page);
+    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+    const claude = kind(page, "Claude Code");
+    const server = claude.getByRole("checkbox", { name: "Claude Code: sluis's MCP server", exact: true });
+    // On with every tool but show_view: partly ticked, and what those take.
+    await expect(server).toHaveAttribute("data-state", "indeterminate");
+    await expect(claude).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
+    const saved = async () => ((await fileLines(request))["terminals.profiles"] as { mcp: Record<string, string[]> }[] | undefined)?.[0]?.mcp;
+    await expect.poll(saved).toEqual({ sluis: ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft"] });
+
+    // The whole Draft group off: the kind keeps the reading tools alone.
+    await claude.getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await claude.getByRole("checkbox", { name: "Claude Code: sluis's MCP server, Draft" }).click();
+    await expect(claude).toContainText(/7 of 11 tools/);
+    await expect.poll(saved).toEqual({ sluis: ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags"] });
+    // And show_view on by itself.
+    await claude.getByRole("checkbox", { name: "Claude Code: show_view" }).click();
+    await expect.poll(saved).toEqual({ sluis: ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "show_view"] });
+
+    // The server off: it's left out of the kind, and the kind's line no longer says MCP.
+    await server.click();
+    await expect(claude).toContainText("off");
+    await expect.poll(saved).toEqual({});
+    await claude.getByRole("button", { name: /^Claude Code/ }).first().click();
+    await expect(claude).not.toContainText(", MCP");
   });
 
   test("adds a secret to a kind by its name, says when it isn't saved or is one for changing, and never has a value", async ({ page, request }) => {

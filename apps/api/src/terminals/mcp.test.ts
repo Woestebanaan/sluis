@@ -4,8 +4,10 @@
  * packages/clusters' mcp.test.ts runs it for real.
  */
 import type { ContainerStream, McpOpening, TerminalCluster } from "@planner/clusters";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { relayMcp, type McpAnswer } from "./mcp";
+import { agentMcp, relayMcp, type McpAnswer } from "./mcp";
 
 const TOKEN = "a".repeat(64);
 
@@ -73,7 +75,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
       if (message.method === "initialize") return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18" } }) };
       return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "query_items" }] } }) };
     };
-    relayMcp(container.cluster, "pod", { servers: ["sluis"], token: TOKEN, answer, terminal: "SHOP-14 Fix the checkout" });
+    relayMcp(container.cluster, "pod", { mcp: { sluis: ["search_work_items"] }, token: TOKEN, answer, terminal: "SHOP-14 Fix the checkout" });
     container.open({ session: "s.Ab12Cd34", server: "sluis", token: TOKEN });
     const stream = container.sessions.get("s.Ab12Cd34");
     if (!stream) throw new Error("The session wasn't taken.");
@@ -91,7 +93,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
       ["notifications/initialized", "2025-06-18"],
       ["tools/list", "2025-06-18"],
     ]);
-    expect(asked.every((ask) => ask.server === "sluis" && ask.terminal === "SHOP-14 Fix the checkout")).toBe(true);
+    expect(asked.every((ask) => ask.server === "sluis" && ask.terminal === "SHOP-14 Fix the checkout" && ask.tools.join() === "search_work_items")).toBe(true);
     // A notification has no answer; each request has one line back.
     expect(sent(stream).map((message) => message.id)).toEqual([1, 2]);
     expect(container.refused).toEqual([]);
@@ -99,7 +101,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
 
   it("refuses a session with another token, for a server that's off, or past the most at once, in words the program shows", async () => {
     const container = fakeContainer();
-    relayMcp(container.cluster, "pod", { servers: ["sluis"], token: TOKEN, answer: async () => ({ status: 202, body: "" }), terminal: "Shell" });
+    relayMcp(container.cluster, "pod", { mcp: { sluis: ["search_work_items"] }, token: TOKEN, answer: async () => ({ status: 202, body: "" }), terminal: "Shell" });
     container.open({ session: "s.Wrong123", server: "sluis", token: "b".repeat(64) });
     container.open({ session: "s.Other123", server: "github", token: TOKEN });
     for (let index = 0; index < 9; index++) container.open({ session: `s.Many${index}xyz`, server: "sluis", token: TOKEN });
@@ -111,7 +113,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
     expect(container.sessions.size).toBe(8);
 
     const off = fakeContainer();
-    relayMcp(off.cluster, "pod", { servers: [], token: TOKEN, answer: async () => ({ status: 202, body: "" }), terminal: "Shell" });
+    relayMcp(off.cluster, "pod", { mcp: {}, token: TOKEN, answer: async () => ({ status: 202, body: "" }), terminal: "Shell" });
     off.open({ session: "s.Ab12Cd34", server: "sluis", token: TOKEN });
     await settle();
     expect(off.refused[0]?.words).toBe("sluis's MCP server isn't on for this terminal.");
@@ -124,7 +126,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
       if (message.id === 1) throw new Error("connection refused");
       return { status: 401, body: JSON.stringify({ error: "This agent only answers the app that started it." }) };
     };
-    relayMcp(container.cluster, "pod", { servers: ["sluis"], token: TOKEN, answer, terminal: "Shell" });
+    relayMcp(container.cluster, "pod", { mcp: { sluis: ["search_work_items"] }, token: TOKEN, answer, terminal: "Shell" });
     container.open({ session: "s.Ab12Cd34", server: "sluis", token: TOKEN });
     const stream = container.sessions.get("s.Ab12Cd34");
     if (!stream) throw new Error("The session wasn't taken.");
@@ -150,7 +152,7 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
       await slow;
       return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: (JSON.parse(ask.message) as { id: number }).id, result: {} }) };
     };
-    const relay = relayMcp(container.cluster, "pod", { servers: ["sluis"], token: TOKEN, answer, terminal: "Shell" });
+    const relay = relayMcp(container.cluster, "pod", { mcp: { sluis: ["search_work_items"] }, token: TOKEN, answer, terminal: "Shell" });
     container.open({ session: "s.Ab12Cd34", server: "sluis", token: TOKEN });
     const stream = container.sessions.get("s.Ab12Cd34");
     if (!stream) throw new Error("The session wasn't taken.");
@@ -167,5 +169,31 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
     relay.stop();
     expect(container.sessions.get("s.Second12")?.wasClosed).toBe(true);
     expect(container.held()).toBe(false);
+  });
+
+  it("sends a message to the agent with its token, the terminal's name and the tools that are on, which only sluis sets", async () => {
+    let got: { headers: IncomingHttpHeaders; body: string } | undefined;
+    const agent = createServer((request, response) => {
+      let body = "";
+      request.on("data", (piece: Buffer) => (body += piece.toString()));
+      request.on("end", () => {
+        got = { headers: request.headers, body };
+        response.writeHead(200, { "content-type": "application/json" }).end('{"jsonrpc":"2.0","id":1,"result":{}}');
+      });
+    });
+    await new Promise<void>((resolve) => agent.listen(0, "127.0.0.1", resolve));
+    try {
+      const base = `http://127.0.0.1:${(agent.address() as AddressInfo).port}`;
+      const answer = agentMcp({ url: () => base, headers: { "x-agent-token": "the-agent's" } });
+      const message = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+      expect(await answer({ server: "sluis", tools: ["search_work_items", "get_work_item"], message, protocolVersion: "2025-06-18", terminal: "SHOP-14 Fix the checkout" })).toEqual({ status: 200, body: '{"jsonrpc":"2.0","id":1,"result":{}}' });
+      expect(got?.body).toBe(message);
+      expect(got?.headers["x-agent-token"]).toBe("the-agent's");
+      expect(got?.headers["x-sluis-terminal"]).toBe("SHOP-14%20Fix%20the%20checkout");
+      expect(got?.headers["x-sluis-mcp-tools"]).toBe("search_work_items,get_work_item");
+      expect(got?.headers["mcp-protocol-version"]).toBe("2025-06-18");
+    } finally {
+      agent.close();
+    }
   });
 });

@@ -872,3 +872,25 @@ holds exec connections to the container, so the messages go over two more.
 
 Afterwards every terminal was removed through sluis, and the namespace held only its
 NetworkPolicy and its ResourceQuota.
+
+## The tools of sluis's MCP server, one by one (2026-12-14)
+
+Asked: "Maybe it's a good idea to have a tree view of some sorts. Where you can enable/disable
+different features of the mcp like different tools." Prototyped, shown, and "It looks good".
+
+- **What they take of a context.** The agent's endpoint lists 11 tools in 31,501 characters of
+  JSON (each tool's name, description and input schema, measured from `tools/list` on the
+  browser tests' agent). At about 3.5 characters a token for JSON that's about 9,000 tokens of
+  a program's context before it does anything. The biggest: `propose_changes` (6,056 characters),
+  `show_view` (5,744), `count_work_items` (5,663), `search_work_items` (4,782). The tree says
+  "about N tokens" from those sizes, which `packages/core` keeps; apps/agent's tests fail when
+  one is 15% off what the endpoint lists, and say the size to put in.
+- **Where it's held.** Not in the container: the program there writes MCP messages, and sluis's
+  relay posts them to the agent with `x-sluis-mcp-tools`, the ticked tools by name, beside the
+  agent's token. The endpoint registers those tools alone, so `tools/list` shows them alone and
+  a call of another is answered as an unknown tool. A request without the header gets every
+  tool, as before: that's an MCP client sluis didn't start, which has the agent's token.
+- **With none registered** the MCP SDK has no `tools/list` at all and answers "Method not found".
+  sluis never sends an empty list: a server without a tool on is off, and gets no session.
+- **A name the server doesn't have** (a tool renamed or gone) stays in a kind's line and does
+  nothing; the tree shows the tools there are, and saving from it keeps those.

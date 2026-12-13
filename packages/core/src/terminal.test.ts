@@ -99,7 +99,7 @@ describe("sluis's first lines on a terminal's screen", () => {
     expect(firstLines(terminal({ hasTask: true }))[1]).toBe("[sluis] Task     /sluis/task.md");
     expect(firstLines(terminal({ folders: [{ name: "one", path: "/one", files: 1, bytes: 12 }] }))[1]).toBe("[sluis] Copy     /workspace/one (1 file, 12 B)");
     // sluis's MCP server, where its program finds it; nothing when it's off.
-    expect(firstLines(terminal({ mcp: ["sluis"] })).at(-1)).toBe("[sluis] MCP      sluis's MCP server, in /sluis/mcp.json");
+    expect(firstLines(terminal({ mcp: { sluis: ["search_work_items", "get_work_item"] } })).at(-1)).toBe("[sluis] MCP      sluis's MCP server (2 of 11 tools), in /sluis/mcp.json");
     expect(firstLines(terminal()).join("\n")).not.toContain("MCP");
   });
 });

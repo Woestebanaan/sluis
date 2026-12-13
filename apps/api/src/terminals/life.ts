@@ -15,13 +15,13 @@
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
  * goes in as a file. The folders I added go in as copies (folders.ts), read at my Start and
- * refused when they hold what never reaches a container. The MCP servers I switched on for it
- * are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
+ * refused when they hold what never reaches a container. The MCP servers I switched on for it,
+ * each with the tools I ticked, are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
  * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { firstLines, MCP_TOKEN_NAME, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, TASK_FILE_LIMIT, taskFile, terminalItemOf, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalProposal, type TerminalStart } from "@planner/core";
+import { firstLines, type FolderLook, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -273,12 +273,12 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
    * that ends while the terminal runs has the cluster asked again; one whose image can't take
    * them says so on its screen and isn't tried again.
    */
-  const relay = async (id: string, cluster: TerminalCluster, pod: string, servers: StoredTerminal["mcp"]): Promise<void> => {
-    if (servers.length === 0 || !deps.mcp || !mcpToken || mcpCant.has(id) || closing) return;
+  const relay = async (id: string, cluster: TerminalCluster, pod: string, mcp: StoredTerminal["mcp"]): Promise<void> => {
+    if (mcpServersOn(mcp).length === 0 || !deps.mcp || !mcpToken || mcpCant.has(id) || closing) return;
     stopRelay(id);
     const row = await readTerminal(db, id);
     if (!row) return;
-    const held = relayMcp(cluster, pod, { servers, token: mcpToken, answer: deps.mcp, terminal: terminalName(terminalView(row)) });
+    const held = relayMcp(cluster, pod, { mcp, token: mcpToken, answer: deps.mcp, terminal: terminalName(terminalView(row)) });
     relays.set(id, held);
     void held.ended.then(() => {
       if (relays.get(id) !== held) return;
@@ -453,8 +453,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       }
       if (task) await cluster.writeTask(pod, task.text);
       // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
-      await cluster.writeMcp(pod, terminal.mcp).catch((error: unknown) => {
-        if (terminal.mcp.length > 0) throw error;
+      await cluster.writeMcp(pod, mcpServersOn(terminal.mcp)).catch((error: unknown) => {
+        if (mcpServersOn(terminal.mcp).length > 0) throw error;
       });
       await relay(id, cluster, pod, terminal.mcp);
       await cluster.go(pod);
@@ -503,10 +503,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
       if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
 
-      // The MCP servers sluis passes through: the kind's, or what I chose for this start.
-      const mcp = request.mcp ?? profile.mcp;
-      if (mcp.length > 0 && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
-      if (mcp.length > 0 && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP server's token with. Switch it off for this start.");
+      // The MCP servers sluis passes through, each with its tools that are on: the kind's, or what I chose for this start.
+      const mcp = mcpInUse(request.mcp ?? profile.mcp);
+      const mcpOn = mcpServersOn(mcp).length > 0;
+      if (mcpOn && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
+      if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP server's token with. Switch it off for this start.");
 
       // The agent's proposal I started this from: its text is read here, as it was kept, and never taken from the page.
       const proposal = request.proposal ? await readTerminalProposal(db, request.proposal) : undefined;
@@ -571,7 +572,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         setup: profile.setup,
         command: profile.command,
         keepSeconds,
-        secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcp.length > 0 && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
+        secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcpOn && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
         network: networkOf(profile),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
         ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),

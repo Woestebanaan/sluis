@@ -230,7 +230,8 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   seconds of starting. `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' |
   /sluis/mcp sluis` asks it by hand. It needs `sh`, `cat`, `mkfifo` and `mktemp`; an image
   without one says so above its screen, and its program runs without the server. A changed
-  `SLUIS_MCP_TOKEN` is refused: start the terminal again.
+  `SLUIS_MCP_TOKEN` is refused: start the terminal again. A tool that "isn't found" isn't ticked
+  for it: the first lines on its screen say how many are, and the kind's tree in Settings which.
 - **A reset** of Terminals, or a factory reset, says which terminals are still on their
   clusters and removes them first when I say so. kubectl's files are never touched.
 - **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and

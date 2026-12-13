@@ -11,13 +11,13 @@
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings. So with the MCP
- * servers sluis passes through: each has a switch, which starts as the kind has it.
+ * servers sluis passes through: each has its tree of tools, which starts as the kind has it.
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { MCP_CONFIG_PATH, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalMcpServer, type TerminalProposal, type TerminalSecret } from "@planner/core";
+import { type FolderLook, MCP_CONFIG_PATH, mcpServersOn, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { McpTree, defaultMcpTools } from "@/components/terminals/mcp-tree";
+import { McpTree } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
@@ -214,10 +214,8 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
   const [folders, setFolders] = useState<Picked[]>([]);
-  /** The MCP servers for this start, once a switch was changed: the kind's until then. */
-  const [mcp, setMcp] = useState<TerminalMcpServer[]>();
-  // Prototype: the tools on for this start, kept here for the picture, not sent yet.
-  const [tools, setTools] = useState<string[]>();
+  /** The MCP servers for this start with their tools, once one was changed: the kind's until then. */
+  const [mcp, setMcp] = useState<TerminalMcp>();
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
   const place = places.find((row) => row.name === context) ?? places.find((row) => row.state === "ready") ?? places[0];
@@ -240,13 +238,13 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setShowTask(false);
     setFolders([]);
     setMcp(undefined);
-    setTools(undefined);
     if (proposedKind) setKindName(proposedKind);
     reset();
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...added] : [];
-  const servers = mcp ?? kind?.mcp ?? [];
+  const chosen = mcp ?? kind?.mcp ?? {};
+  const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
   const inReach = [secrets.length > 0 && "its secrets", folders.length > 0 && "the copies", servers.length > 0 && "the work items it reads through sluis's MCP server"].filter((part): part is string => part !== false);
   const leaveOut = (one: TerminalSecret) => {
@@ -298,7 +296,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
               <>
-                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined), setTools(undefined))}>
+                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined))}>
                   <SelectTrigger id="terminal-kind" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -402,14 +400,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
             <Row label="MCP">
               {TERMINAL_MCP_SERVERS.map((server) => (
                 <div key={server} className="pt-1">
-                  <McpTree
-                    server={server}
-                    tools={tools ?? (servers.includes(server) ? defaultMcpTools(server) : [])}
-                    onChange={(next) => {
-                      setTools(next);
-                      setMcp(next.length > 0 ? [...servers.filter((one) => one !== server), server] : servers.filter((one) => one !== server));
-                    }}
-                  />
+                  <McpTree server={server} tools={chosen[server] ?? []} onChange={(next) => setMcp(withMcpTools(chosen, server, next))} />
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
@@ -436,7 +427,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Button
             type="button"
             disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added, mcp: servers })}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added, mcp: chosen })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

@@ -24,7 +24,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, mcpDraftsSummary, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -243,6 +243,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
     ...(deps.tracer ? { tracer: deps.tracer } : {}),
     // A terminal's program says which terminal it is, through sluis: its drafts say so (PLAN.md M31).
     tools: (request) => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: mcpDraftsSummary(request.headers.get(MCP_TERMINAL_HEADER)) }),
+    // And which tools it may reach: those ticked for it, which sluis's relay names.
+    allowed: (request) => mcpToolsAllowed(request.headers.get(MCP_TOOLS_HEADER)),
     showView: async (input) => {
       // A where is read with the names the catalog has; an id works for anyone it doesn't.
       const catalog = await meta();

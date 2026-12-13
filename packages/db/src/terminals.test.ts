@@ -1,4 +1,6 @@
-import { taskFile, type TerminalProfile } from "@planner/core";
+import { mcpToolsOf, taskFile, type TerminalProfile } from "@planner/core";
+import { readFileSync } from "node:fs";
+import { sql } from "drizzle-orm";
 import { sampleItems } from "@planner/core/sample";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
@@ -18,12 +20,12 @@ afterEach(async () => {
   await close();
 });
 
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "none", addresses: [], mcp: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "none", addresses: [], mcp: {} };
 const fresh = (id: string, more: Partial<NewTerminal> = {}): NewTerminal => ({
   id,
   profile: SHELL,
   secrets: SHELL.secrets,
-  mcp: [],
+  mcp: {},
   context: "sluis-minikube",
   server: "https://192.0.2.2:8443",
   namespace: "sluis",
@@ -90,7 +92,7 @@ describe("the terminals I started", () => {
       context: "sluis-minikube",
       namespace: "sluis",
       secrets: [{ as: "TOKEN", secret: "my.token" }],
-      mcp: [],
+      mcp: {},
       folders: [],
       hasTask: false,
       state: "starting",
@@ -164,5 +166,19 @@ describe("an item for its task's file", () => {
     expect(file.text).toContain(child.title);
 
     expect(await readTaskSource(db, "jira:NONE-1")).toBeNull();
+  });
+});
+
+describe("migration 0032 (PLAN.md M31)", () => {
+  it("turns a terminal's list of MCP servers into each with its tools: sluis's all eleven, as they were then, and none into none", async () => {
+    await insertTerminal(db, fresh("with"));
+    await insertTerminal(db, fresh("none"));
+    // As 0031 left them.
+    await db.execute(sql`UPDATE terminals SET mcp = '["sluis"]'::jsonb WHERE id = 'with'`);
+    await db.execute(sql`UPDATE terminals SET mcp = '[]'::jsonb WHERE id = 'none'`);
+    const file = readFileSync(new URL("../migrations/0032_terminal_mcp_tools.sql", import.meta.url), "utf8");
+    for (const statement of file.split("--> statement-breakpoint")) await db.execute(sql.raw(statement));
+    expect((await readTerminal(db, "with"))?.mcp).toEqual({ sluis: mcpToolsOf("sluis").map((tool) => tool.name) });
+    expect((await readTerminal(db, "none"))?.mcp).toEqual({});
   });
 });

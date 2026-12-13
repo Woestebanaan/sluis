@@ -75,7 +75,7 @@ async function ask(page: Page, question: string) {
   return panel;
 }
 
-const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean; mcp: string[] }[] }).terminals;
+const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean; mcp: Record<string, string[]> }[] }).terminals;
 
 test.describe("Terminals", () => {
   test("off: no button in the menu, and the page says where to switch them on", async ({ page }) => {
@@ -335,12 +335,12 @@ test.describe("Terminals", () => {
     expect(await terminals(request)).toEqual([]);
   });
 
-  test("sluis's MCP server: switched on for one start, its program reaches the agent's tools, and the token is by its name only", async ({ page, request }) => {
+  test("sluis's MCP server: switched on for one start with a tool left out, its program reaches the others alone, and the token is by its name only", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
     // The kind has it off; this start has it on.
-    const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server" });
+    const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
     await expect(mcp).not.toBeChecked();
     await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
     await mcp.click();
@@ -348,17 +348,26 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
     await expect(dialog(page)).toContainText("Its program finds it in /sluis/mcp.json.");
     await expect(dialog(page)).not.toContainText("in reach of the internet");
+    // Its tree: count_work_items left out of this start.
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).not.toBeChecked();
+    await dialog(page).getByRole("checkbox", { name: "count_work_items" }).click();
+    await expect(dialog(page)).toContainText(/9 of 11 tools, about [\d,]+ tokens/);
+    await expect(dialog(page).getByRole("group", { name: "Read" })).toContainText("6 of 7");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("/workspace #");
-    await expect(screen(page)).toContainText("[sluis] MCP      sluis's MCP server, in /sluis/mcp.json");
+    await expect(screen(page)).toContainText("[sluis] MCP      sluis's MCP server (9 of 11 tools), in /sluis/mcp.json");
 
+    // The agent's endpoint offers it those nine alone.
     await type(page, "mcp-tools");
-    await expect(screen(page)).toContainText(/sluis's MCP server has \d+ tools: .*search_work_items.*propose_changes/);
+    await expect(screen(page)).toContainText(/sluis's MCP server has 9 tools: .*search_work_items.*propose_changes/);
+    await expect(screen(page)).not.toContainText("count_work_items");
+    await expect(screen(page)).not.toContainText("show_view");
     await expect(screen(page)).not.toContainText("propose_terminal");
     await type(page, "env");
     await expect(screen(page)).toContainText("SLUIS_MCP_TOKEN=(a secret)");
-    expect((await terminals(request))[0]).toMatchObject({ mcp: ["sluis"] });
+    expect((await terminals(request))[0]?.mcp.sluis).toEqual(["search_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft"]);
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

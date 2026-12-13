@@ -617,14 +617,22 @@
             ]
           },
           "mcp": {
-            "default": [],
-            "maxItems": 1,
-            "type": "array",
-            "items": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
               "type": "string",
               "enum": [
                 "sluis"
               ]
+            },
+            "additionalProperties": {
+              "minItems": 1,
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              }
             }
           },
           "addresses": {

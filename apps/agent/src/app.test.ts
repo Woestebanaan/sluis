@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { AGENT_TOKEN_HEADER, changeFieldMemory, MCP_TERMINAL_HEADER, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
+import { AGENT_TOKEN_HEADER, changeFieldMemory, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpToolsOf, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
@@ -925,6 +925,33 @@ describe("/agent/mcp", () => {
     await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: encodeURIComponent("SHOP-14 Toon de levertijd") });
     await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: "%E0%A4%A" });
     expect(proposed.map((one) => one.summary)).toEqual(["Drafted in the terminal SHOP-14 Toon de levertijd", "Drafted through MCP"]);
+  });
+
+  it("offers a terminal's message the tools that are on for it alone, by the names sluis sends with it (PLAN.md M31)", async () => {
+    const { api, proposed } = fakeApi();
+    const target = app(api);
+    const names = async (headers: Record<string, string>) =>
+      ((await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, headers)).json()) as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name).sort();
+    expect(await names({ [MCP_TOOLS_HEADER]: "search_work_items,get_work_item" })).toEqual(["get_work_item", "search_work_items"]);
+    expect(await names({ [MCP_TOOLS_HEADER]: "show_view" })).toEqual(["show_view"]);
+    // None: no tools to list (sluis sends none such: a server without a tool on is off).
+    const none = (await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { [MCP_TOOLS_HEADER]: "" })).json()) as { result?: { tools: unknown[] }; error?: unknown };
+    expect(none.error !== undefined || none.result?.tools.length === 0).toBe(true);
+    // A tool that isn't on is as unknown as one it never had, called by its name or not.
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const refused = (await (await rpc(target, call, { [MCP_TOOLS_HEADER]: "search_work_items" })).json()) as { result?: { isError?: boolean }; error?: unknown };
+    expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
+    expect(proposed).toEqual([]);
+  });
+
+  it("lists the tools as packages/core's tree has them, each about the size it says (PLAN.md M31)", async () => {
+    const listed = ((await (await rpc(app(fakeApi().api), { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })).json()) as { result: { tools: { name: string }[] } }).result.tools;
+    expect(listed.map((tool) => tool.name).sort()).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).sort());
+    // What the tree says a tool takes of a program's context: put its size right in TERMINAL_MCP_TOOLS when this fails.
+    for (const tool of mcpToolsOf("sluis")) {
+      const size = JSON.stringify(listed.find((one) => one.name === tool.name)).length;
+      expect(Math.abs(size - tool.size) / size, `${tool.name} is ${size} characters now`).toBeLessThan(0.15);
+    }
   });
 });
 

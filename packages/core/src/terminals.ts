@@ -98,8 +98,8 @@ const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((s
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
 
 /**
- * The MCP servers sluis passes through to a terminal, each switched on per kind and per start
- * (PLAN.md M31, "sluis's MCP server in a terminal"). A program in the container finds them in
+ * The MCP servers sluis passes through to a terminal, each a tree of its tools ticked per kind
+ * and per start (PLAN.md M31, "sluis's MCP server in a terminal"). A program in the container finds them in
  * /sluis/mcp.json and reaches each through /sluis/mcp, over sluis's own connection to the
  * container: no network, and only while sluis runs. sluis's own is the only one for now: the
  * agent's MCP endpoint, which reads work items and drafts, and never applies (CLAUDE.md, rule 3).
@@ -112,8 +112,10 @@ export const TERMINAL_MCP_WORDS: Record<TerminalMcpServer, { label: string; desc
 /**
  * What each server offers a terminal, in groups, for the tree that switches each tool (PLAN.md
  * M31). `size` is a tool's description and input schema in characters, as the server lists it
- * (measured 2026-12-14 from the agent's MCP endpoint): what it takes of a program's context,
- * said in tokens by `aboutTokens`. `byDefault`: on when the server is switched on.
+ * (measured 2026-12-14 from the agent's MCP endpoint; apps/agent's tests hold it to the tools
+ * it lists): what it takes of a program's context, said in tokens by `aboutTokens`.
+ * `byDefault`: on when the server is switched on. A tool the server gains later is off in the
+ * kinds there are until it's ticked.
  */
 export interface TerminalMcpTool {
   name: string;
@@ -152,15 +154,45 @@ export const TERMINAL_MCP_TOOLS: Record<TerminalMcpServer, { label: string; tool
 /** About how many tokens of a program's context so many characters of tools take: JSON's own rate, about 3.5 a token, to the nearest 50. */
 export const aboutTokens = (characters: number): number => Math.max(50, Math.round(characters / 3.5 / 50) * 50);
 
+/** Every tool a server has, in the tree's order. */
+export const mcpToolsOf = (server: TerminalMcpServer): TerminalMcpTool[] => TERMINAL_MCP_TOOLS[server].flatMap((group) => group.tools);
+/** The tools a server has on when it's switched on. */
+export const defaultMcpTools = (server: TerminalMcpServer): string[] => mcpToolsOf(server).filter((tool) => tool.byDefault).map((tool) => tool.name);
+
 /** Where a program finds them, in the `mcpServers` shape Claude Code and Qwen Code read; written in every container, empty when none is on. */
 export const MCP_CONFIG_PATH = "/sluis/mcp.json";
 /** The variable in the container that holds the token the MCP servers open with: one for every terminal. */
 export const MCP_TOKEN_NAME = "SLUIS_MCP_TOKEN";
 
-export const terminalMcpServersSchema = z
-  .array(z.enum(TERMINAL_MCP_SERVERS, { error: `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` }))
-  .max(TERMINAL_MCP_SERVERS.length)
-  .refine((servers) => new Set(servers).size === servers.length, { error: "An MCP server is listed twice. Leave one out." });
+/**
+ * The MCP servers sluis passes through to a terminal, each with its tools that are on:
+ * `{ "sluis": ["search_work_items", …] }`. A server that isn't there is off, and so is a tool
+ * that isn't listed. A name the server doesn't have (any more) is kept and does nothing.
+ */
+export const terminalMcpSchema = z
+  .partialRecord(
+    z.enum(TERMINAL_MCP_SERVERS, { error: `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` }),
+    z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, { error: "A tool's name is small letters, digits and _, such as search_work_items." }))
+      .min(1, { error: "List at least one tool, or leave the server out to switch it off." })
+      .max(64)
+      .refine((tools) => new Set(tools).size === tools.length, { error: "A tool is listed twice. Leave one out." }),
+    // A server it doesn't know is a key the record doesn't have: said in words. Zod's types leave that issue out of a record's.
+    { error: (issue) => ((issue.code as string) === "unrecognized_keys" ? `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` : undefined) },
+  );
+export type TerminalMcp = z.infer<typeof terminalMcpSchema>;
+
+/** The servers that are on, in sluis's order: those with a tool on that they have. */
+export const mcpServersOn = (mcp: TerminalMcp): TerminalMcpServer[] => TERMINAL_MCP_SERVERS.filter((server) => mcpToolsOn(mcp, server).length > 0);
+/** A server's tools that are on and that it has, in the tree's order. */
+export const mcpToolsOn = (mcp: TerminalMcp, server: TerminalMcpServer): TerminalMcpTool[] => mcpToolsOf(server).filter((tool) => mcp[server]?.includes(tool.name));
+/** The servers that are on with their tools, and nothing else: what a terminal keeps of a start. */
+export const mcpInUse = (mcp: TerminalMcp): TerminalMcp => Object.fromEntries(mcpServersOn(mcp).map((server) => [server, mcpToolsOn(mcp, server).map((tool) => tool.name)]));
+/** With a server's tools that are on changed: none takes the server out, which switches it off. */
+export function withMcpTools(mcp: TerminalMcp, server: TerminalMcpServer, tools: readonly string[]): TerminalMcp {
+  const { [server]: _before, ...rest } = mcp;
+  return tools.length > 0 ? { ...rest, [server]: [...tools] } : rest;
+}
 
 /**
  * A kind of terminal, which the plan calls a profile: what New terminal offers under Start. The
@@ -180,8 +212,8 @@ export const terminalProfileSchema = z
     command: z.string().trim().min(1, { error: "Give the command that runs, such as bash." }).max(4000),
     secrets: terminalSecretsSchema.default([]),
     network: z.enum(TERMINAL_NETWORKS).default("none"),
-    /** The MCP servers sluis passes through to it: listed is on. */
-    mcp: terminalMcpServersSchema.default([]),
+    /** The MCP servers sluis passes through to it, each with its tools that are on. */
+    mcp: terminalMcpSchema.default({}),
     addresses: z
       .array(z.string().trim().refine((text) => networkAddressOf(text) !== undefined, { error: NOT_AN_ADDRESS }))
       .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." })
@@ -211,7 +243,7 @@ export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses"
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there.
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
-  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: [] },
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: {} },
   {
     name: "Claude Code",
     image: "docker.io/library/node:22",
@@ -220,7 +252,7 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
     network: "internet",
     addresses: [],
-    mcp: ["sluis"],
+    mcp: { sluis: defaultMcpTools("sluis") },
     longestRunHours: 4,
   },
   {
@@ -232,13 +264,13 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
     network: "internet",
     addresses: [],
-    mcp: ["sluis"],
+    mcp: { sluis: defaultMcpTools("sluis") },
     longestRunHours: 4,
   },
 ];
 
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: [] };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: {} };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {

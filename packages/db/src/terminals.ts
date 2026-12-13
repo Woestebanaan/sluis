@@ -7,7 +7,7 @@
  * Nothing here talks to a cluster: the api's terminals part does (apps/api/src/terminals), and
  * writes what it saw. No secret's value is in a row, only its name.
  */
-import type { CopiedFolder, TaskSource, Terminal, TerminalItem, TerminalMcpServer, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, WorkItem } from "@planner/core";
+import type { CopiedFolder, TaskSource, Terminal, TerminalItem, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, WorkItem } from "@planner/core";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { readItemDetail } from "./items";
@@ -23,7 +23,7 @@ export interface StoredTerminal {
   item?: TerminalItem;
   profile: TerminalProfile;
   secrets: TerminalSecret[];
-  mcp: TerminalMcpServer[];
+  mcp: TerminalMcp;
   context: string;
   server: string;
   namespace: string;
@@ -51,7 +51,7 @@ export interface NewTerminal {
   item?: TerminalItem;
   profile: TerminalProfile;
   secrets: TerminalSecret[];
-  mcp: TerminalMcpServer[];
+  mcp: TerminalMcp;
   context: string;
   server: string;
   namespace: string;

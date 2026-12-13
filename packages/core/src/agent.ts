@@ -402,6 +402,25 @@ export const AGENT_TOKEN_HEADER = "x-agent-token";
 /** The header sluis sends the agent's MCP endpoint with a terminal's message (PLAN.md M31): the terminal's name, which its drafts say. */
 export const MCP_TERMINAL_HEADER = "x-sluis-terminal";
 
+/**
+ * The header sluis sends the agent's MCP endpoint with a terminal's message: the tools that are
+ * on for that terminal, by name with a comma between them (PLAN.md M31). The endpoint offers
+ * those alone; without the header, every tool, as for an MCP client sluis didn't start. Only
+ * sluis's own relay sets it: a program in the container writes the message, never its headers.
+ */
+export const MCP_TOOLS_HEADER = "x-sluis-mcp-tools";
+
+/** The tools a message may reach, from that header: every tool when there's none. */
+export function mcpToolsAllowed(header: string | null | undefined): ReadonlySet<string> | undefined {
+  if (header === null || header === undefined) return undefined;
+  return new Set(
+    header
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean),
+  );
+}
+
 /** What the drafts made over MCP say they are: from a terminal by its name, as the header carries it percent-encoded, or from another MCP client. */
 export function mcpDraftsSummary(header: string | null | undefined): string {
   let decoded: string;

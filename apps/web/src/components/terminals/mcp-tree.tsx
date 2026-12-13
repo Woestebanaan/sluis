@@ -2,21 +2,14 @@
  * The tree of an MCP server sluis passes through to a terminal (PLAN.md M31, "sluis's MCP server
  * in a terminal"): the server, its groups and each tool, a checkbox on each, with what the tools
  * that are on take of the program's context. A server is on while one of its tools is. Used on
- * a kind in Settings › Terminals and for one start in New terminal.
- *
- * A prototype (2026-12-14), shown before it's built through: the tools ticked here are kept in
- * the page alone, not yet saved with the kind or sent with a start, and the server offers all of
- * its tools whatever is ticked. The server's checkbox is what's saved, as the switch was.
+ * a kind in Settings › Terminals and for one start in New terminal. The server offers a
+ * terminal the tools ticked for it and no other (apps/api's terminals/mcp.ts).
  */
-import { aboutTokens, TERMINAL_MCP_TOOLS, TERMINAL_MCP_WORDS, type TerminalMcpServer, type TerminalMcpTool } from "@planner/core";
+import { aboutTokens, defaultMcpTools, mcpToolsOf, TERMINAL_MCP_TOOLS, TERMINAL_MCP_WORDS, type TerminalMcpServer, type TerminalMcpTool } from "@planner/core";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-
-/** The tools a server has on when it's switched on, and none when it isn't. */
-export const defaultMcpTools = (server: TerminalMcpServer): string[] =>
-  TERMINAL_MCP_TOOLS[server].flatMap((group) => group.tools.filter((tool) => tool.byDefault).map((tool) => tool.name));
 
 const tokensText = (tools: TerminalMcpTool[]) => aboutTokens(tools.reduce((sum, tool) => sum + tool.size, 0)).toLocaleString("en-US");
 
@@ -27,7 +20,7 @@ const PARTLY = "data-[state=indeterminate]:border-primary data-[state=indetermin
 export function McpTree({ server, tools, onChange, label = "" }: { server: TerminalMcpServer; tools: string[]; onChange: (tools: string[]) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   const groups = TERMINAL_MCP_TOOLS[server];
-  const every = groups.flatMap((group) => group.tools);
+  const every = mcpToolsOf(server);
   const on = every.filter((tool) => tools.includes(tool.name));
   const words = TERMINAL_MCP_WORDS[server].label;
   const named = (what: string) => (label ? `${label}: ${what}` : what);

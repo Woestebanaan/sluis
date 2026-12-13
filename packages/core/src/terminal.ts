@@ -11,7 +11,7 @@ import { z } from "zod";
 import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
-import { MCP_CONFIG_PATH, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpServersSchema, terminalSecretsSchema } from "./terminals";
+import { MCP_CONFIG_PATH, mcpServersOn, mcpToolsOf, mcpToolsOn, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
 
 /**
  * Where a terminal is in its life:
@@ -61,8 +61,8 @@ export const terminalStartSchema = z.strictObject({
   secrets: terminalSecretsSchema.default([]),
   /** The agent's proposal I started this from: its task's text goes in, read where sluis keeps it (terminal-proposal.ts). */
   proposal: z.string().min(1).max(40).optional(),
-  /** The MCP servers sluis passes through to this start: the kind's when not said. */
-  mcp: terminalMcpServersSchema.optional(),
+  /** The MCP servers sluis passes through to this start, each with its tools that are on: the kind's when not said. */
+  mcp: terminalMcpSchema.optional(),
 });
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
@@ -141,8 +141,8 @@ export const terminalSchema = z.object({
   namespace: z.string(),
   /** The secrets in its container, each by the name its programs see and the name it has in Settings › Secrets. Never a value. */
   secrets: z.array(z.object({ as: z.string(), secret: secretNameSchema })),
-  /** The MCP servers sluis passes through to it. */
-  mcp: z.array(z.enum(TERMINAL_MCP_SERVERS)).default([]),
+  /** The MCP servers sluis passes through to it, each with its tools that are on. */
+  mcp: terminalMcpSchema.default({}),
   folders: z.array(copiedFolderSchema),
   /** Whether it has a task's file. */
   hasTask: z.boolean(),
@@ -216,7 +216,8 @@ export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network"
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
   lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);
   lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}`);
-  if (terminal.mcp.length > 0) lines.push(`MCP      ${terminal.mcp.map((server) => TERMINAL_MCP_WORDS[server].label).join(", ")}, in ${MCP_CONFIG_PATH}`);
+  const servers = mcpServersOn(terminal.mcp);
+  if (servers.length > 0) lines.push(`MCP      ${servers.map((server) => `${TERMINAL_MCP_WORDS[server].label} (${mcpToolsOn(terminal.mcp, server).length} of ${mcpToolsOf(server).length} tools)`).join(", ")}, in ${MCP_CONFIG_PATH}`);
   return lines.map((line) => `[sluis] ${line}`);
 }
 

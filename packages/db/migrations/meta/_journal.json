@@ -225,6 +225,13 @@
       "when": 1797199371260,
       "tag": "0031_terminal_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797204115758,
+      "tag": "0032_terminal_mcp_tools",
+      "breakpoints": true
     }
   ]
 }
