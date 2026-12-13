@@ -8,7 +8,9 @@ button with a terminal icon between Planning and Activity that opens "a terminal
 can manage multiple (running) terminals".
 
 Nothing is built but a prototype of the page (sample terminals, a drawn screen). This is what
-was read and checked for the plan, `PLAN.md` M31. It follows on "Handing a task to another
+was read and checked for the plan, `PLAN.md` M31. **Kubernetes only since 2026-12-13**
+("Kubernetes only", below): what's said here about Docker's API, Podman and remotes of three
+kinds is how the plan read before, kept for the record. It follows on "Handing a task to another
 harness" in `docs/notes/skills.md`, which was left for a milestone of its own.
 
 ## What changed since that note
@@ -96,6 +98,8 @@ ContainerSSH adds three parts in front of an API sluis can call directly, and ta
 window, or sluis, went away. Mine to decide, and the plan says what changes if it's B.
 
 ## The Docker Engine API (read 2026-12-12, version 1.57; nothing tried)
+
+No longer planned: Kubernetes only, since 2026-12-13.
 
 Confirmed in its reference:
 
@@ -305,6 +309,54 @@ Sources: <https://developers.cloudflare.com/cloudflare-one/tutorials/kubectl/>,
 <https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/cloudflared-authentication/arbitrary-tcp/>,
 <https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/>.
 
+## Kubernetes only (my pivot, 2026-12-13)
+
+"lets pivot to a Kubernetes solution only. on the Mac I can install Minikube or k0s. I'll do
+that later." So Docker and Podman are no longer places of their own. One client is left, for
+the cluster's API, and a cluster on my Mac is set up and reached like any other. The plan's
+word for where a container runs went from "remote" to "cluster", and its package from
+`packages/remotes` to `packages/clusters`.
+
+This Mac has no `kubectl`, `minikube`, `k0s`, `kind` or `vfkit`, and no `~/.kube` (looked
+2026-12-13). Read for a cluster on it; nothing installed, nothing tried:
+
+- **Minikube** (Apache-2.0; Homebrew has 1.39.0). Its drivers on macOS: Docker and VFkit are
+  "preferred", Podman and Krunkit experimental, then QEMU, VirtualBox, Parallels and VMware
+  Fusion. VFkit (Apache-2.0; Homebrew has 0.6.4) needs neither Docker nor Podman: "Requires
+  macOS 14 or later" and "minikube version 1.36.0 or later". Its default network, `nat`,
+  "does not provide access between minikube clusters"; the other one needs `vmnet-helper`.
+  The page doesn't name Apple silicon in so many words.
+- **Minikube enforces no NetworkPolicy as it comes**: "A vanilla minikube installation
+  (`minikube start`) does not support any NetworkPolicies, since the default CNI, Kindnet,
+  does not support Network Policies." Started with `--cni calico` it does. So a terminal's
+  network limit on the Mac takes that flag. A cluster that doesn't enforce policies still
+  accepts one and does nothing with it, so sluis has to tell the two apart and say so.
+- **k0s** (Apache-2.0): "k0s runs on Linux and Windows operating systems"; macOS isn't among
+  its hosts. On a Mac it runs in Docker ("You will require a Docker environment running on a
+  Mac, Windows, or Linux system"), which this Mac doesn't have. Its network is kube-router by
+  default; that page doesn't say whether policies are enforced with it.
+- So on this Mac Minikube needs the least: its VFkit driver, and Calico for the network
+  limits. k0s needs a container runtime or a Linux machine first.
+- **The streams.** From a summary of Kubernetes' own post about it, since the page came back
+  cut off: `kubectl` uses WebSockets for `exec`, `attach` and `cp` by default since 1.31,
+  with the server's side on by default by then; on an older cluster the server's side has to
+  be switched on. To check against the clusters themselves.
+
+For the first box to try, beside what the plan lists: whether sluis reaches Minikube's API at
+its own address with a service account's token and the cluster's certificate authority, not
+through `kubectl`'s file; and whether Calico runs on the VFkit driver.
+
+Sources: <https://minikube.sigs.k8s.io/docs/drivers/>,
+<https://minikube.sigs.k8s.io/docs/drivers/vfkit/>,
+<https://minikube.sigs.k8s.io/docs/drivers/podman/>,
+<https://minikube.sigs.k8s.io/docs/handbook/network_policy/>,
+<https://docs.k0sproject.io/stable/system-requirements/>,
+<https://docs.k0sproject.io/stable/k0s-in-docker/>,
+<https://docs.k0sproject.io/stable/networking/>,
+<https://kubernetes.io/blog/2024/08/20/websockets-transition/>; the licenses from
+<https://github.com/kubernetes/minikube> and <https://github.com/k0sproject/k0s>, and
+Homebrew's own answer for the versions.
+
 ## A folder's `.git` in a copy (asked 2026-12-13)
 
 "are there credentials in the .git folder? if not why bother?" As a rule, no: git keeps a
@@ -324,9 +376,9 @@ along, and sluis reads those `config` files first.
 | `@xterm/addon-fit` | 0.11.0 | MIT | Its size from the room it has |
 | `@hono/node-ws` with `ws` | 1.3.2, 8.23.2 | MIT | A WebSocket on the public port, if the first box picks one |
 | `@xterm/headless`, `@xterm/addon-serialize` | 6.0.0, 0.14.0 | MIT | Only if replaying a container's log doesn't bring a screen back: the backend keeps the screen itself |
-| `ssh2` | 1.17.0 | MIT by its repository; npm's answer named none | A Docker or Podman remote reached over SSH |
+| `ssh2` | 1.17.0 | MIT by its repository; npm's answer named none | Not needed since the pivot to Kubernetes: it was for a Docker or Podman remote reached over SSH |
 | `@kubernetes/client-node` | not looked up | Apache-2.0 by its repository, to confirm | Only if Kubernetes' API by hand (`fetch`, and `ws` for the streams) turns out worse: the first box tries both |
-| `dockerode` | 5.0.1 | Apache-2.0 | Not proposed: nine calls on `node:http` need no package |
+| `dockerode` | 5.0.1 | Apache-2.0 | Not needed: no Docker since the pivot to Kubernetes |
 | `@devcontainers/cli` | 0.92.0 | MIT | A folder's `devcontainer.json`, later; its own log shows it running `docker build` and `docker run`, so it starts programs here |
 
 A container runtime, an image and a harness are not dependencies of sluis: it ships none of
