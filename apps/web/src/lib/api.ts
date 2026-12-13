@@ -90,6 +90,10 @@ import {
   type RunnableJob,
   clusterLookSchema,
   clustersViewSchema,
+  folderLookSchema,
+  type FolderLook,
+  terminalFilesSchema,
+  type TerminalFiles,
   terminalSchema,
   type Terminal,
   type terminalStartSchema,
@@ -247,6 +251,14 @@ export const api = {
   terminalInput: (id: string, typed: Uint8Array<ArrayBuffer>) => request(`/api/terminals/${encodeURIComponent(id)}/input`, okSchema, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: typed }),
   /** Whether I'm looking at a terminal in this window: in front, with the keyboard. */
   terminalLooking: (id: string, window: string, looking: boolean) => request(`/api/terminals/${encodeURIComponent(id)}/looking`, okSchema, postJson({ window, looking })),
+  /** A terminal's files under /workspace, each marked against what went in. */
+  terminalFiles: (id: string): Promise<TerminalFiles> => request(`/api/terminals/${encodeURIComponent(id)}/files`, terminalFilesSchema),
+  /** Where one of a terminal's files downloads from: a link's address, which the browser follows itself. */
+  terminalFileAddress: (id: string, path: string): string => `/api/terminals/${encodeURIComponent(id)}/files/one?path=${encodeURIComponent(path)}`,
+  /** Where a .tar of what changed, or of all of /workspace, downloads from. */
+  terminalArchiveAddress: (id: string, which: "changed" | "all"): string => `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}`,
+  /** A folder of mine as a terminal's copy would take it: refused, with why, as a start would refuse it. Only reads. */
+  lookAtFolder: (path: string): Promise<FolderLook> => request("/api/terminals/folder", folderLookSchema, postJson({ path })),
   /** The task's file an item would give a terminal, to read before a start. */
   taskOf: (itemId: string): Promise<TaskPreview> => request(`/api/terminals/task?item=${encodeURIComponent(itemId)}`, taskPreviewSchema),
   terminalSize: (id: string, size: { columns: number; rows: number }) => request(`/api/terminals/${encodeURIComponent(id)}/size`, okSchema, postJson(size)),

@@ -6,6 +6,9 @@
  * task in its file, a secret by its name and never its value, a bell that the menu counts until
  * I've looked, an end, Stop, and Remove behind a yes.
  */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
@@ -155,6 +158,71 @@ test.describe("Terminals", () => {
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
+  });
+
+  test("copies a folder in, without what its .gitignore leaves out, and its .git's sign-in only when I say so", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-folder-"));
+    try {
+      const shop = path.join(mine, "shop");
+      for (const [inside, text] of [
+        ["readme.md", "# Shop\n"],
+        ["src/app.ts", "export {};\n"],
+        [".gitignore", "*.log\n"],
+        ["debug.log", "left out\n"],
+        [".git/config", '[remote "origin"]\n\turl = https://a-token@example.com/shop.git\n'],
+      ] as const) {
+        mkdirSync(path.dirname(path.join(shop, inside)), { recursive: true });
+        writeFileSync(path.join(shop, inside), text);
+      }
+      await switchOn(request);
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await expect(dialog(page)).toContainText("None: /workspace starts empty.");
+      await dialog(page).getByLabel("A folder to copy in").fill(path.join(mine, "not-here"));
+      await dialog(page).getByRole("button", { name: "Add", exact: true }).first().click();
+      await expect(dialog(page).getByRole("alert")).toContainText("There's no folder at");
+      await dialog(page).getByLabel("A folder to copy in").fill(shop);
+      await dialog(page).getByLabel("A folder to copy in").press("Enter");
+      await expect(dialog(page)).toContainText("4 files");
+      await expect(dialog(page)).toContainText("to /workspace/shop");
+      await expect(dialog(page)).toContainText("Its .git/config goes in without 1 address with a sign-in.");
+      await dialog(page).getByRole("button", { name: "Copy them too" }).click();
+      await expect(dialog(page)).toContainText("Its .git/config goes in with 1 address with a sign-in.");
+      await dialog(page).getByRole("button", { name: "Leave them out" }).click();
+      await dialog(page).getByRole("button", { name: "Start" }).click();
+      await expect(dialog(page)).toBeHidden();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/shop (4 files");
+      await expect(screen(page)).toContainText("/workspace #");
+      await type(page, "ls");
+      await expect(screen(page)).toContainText("shop/readme.md");
+      await expect(screen(page)).not.toContainText("debug.log");
+      await type(page, "cat shop/.git/config");
+      await expect(screen(page)).toContainText("url = https://example.com/shop.git");
+      await expect(screen(page)).not.toContainText("a-token");
+
+      // The work comes home: marked, and downloaded, one file or what changed.
+      await type(page, "write shop/new.txt made here");
+      await type(page, "write shop/readme.md # Shop, changed");
+      await page.getByRole("button", { name: "Its files, to download" }).click();
+      const files = page.getByRole("complementary", { name: "Files" });
+      await expect(files).toContainText("1 new, 1 changed since the start.");
+      await expect(files.getByRole("link", { name: /shop\/new\.txt/ })).toContainText("new");
+      await expect(files.getByRole("link", { name: /shop\/readme\.md/ })).toContainText("changed");
+      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeHidden();
+      await files.getByRole("button", { name: "Show 2 as they went in" }).click();
+      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeVisible();
+      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: /shop\/new\.txt/ }).click()]);
+      expect(one.suggestedFilename()).toBe("new.txt");
+      expect(readFileSync(await one.path(), "utf8")).toBe("made here\n");
+      const [changed] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "What changed" }).click()]);
+      expect(changed.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-changed\.tar$/);
+      const archive = readFileSync(await changed.path(), "latin1");
+      expect(archive).toContain("shop/new.txt");
+      expect(archive).toContain("# Shop, changed");
+      expect(archive).not.toContain("shop/src/app.ts");
+    } finally {
+      rmSync(mine, { recursive: true, force: true });
+    }
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

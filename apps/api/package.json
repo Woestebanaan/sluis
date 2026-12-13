@@ -18,6 +18,7 @@
     "@xterm/addon-serialize": "catalog:",
     "@xterm/headless": "catalog:",
     "hono": "catalog:",
+    "ignore": "catalog:",
     "pg-boss": "catalog:",
     "zod": "catalog:"
   },

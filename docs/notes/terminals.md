@@ -763,3 +763,37 @@ no WebSocket between the window and the backend.
   terminal, for a kind with no network as for one with the internet.
 - **Not tried**: Claude Code and Qwen Code, which want their own secrets; the app's own window;
   a download.
+
+## The copies and the files, against Minikube (2026-12-13)
+
+A try backend of my own on shifted ports, with a throwaway kubectl file holding a 90-minute
+token of the namespace's account `sluis`; nothing of it is in the repository. The folder copied
+in was made for it: a 60 MB file of random bytes, a path of 230 characters, names in UTF-8 with
+a space, a link, a script, a `node_modules/` its `.gitignore` leaves out, and a `.git` whose
+`config` had a made-up token in a remote's address. In `alpine:3.22` (busybox's `tar`) and
+`debian:13` (GNU `tar`):
+
+- The copy unpacked whole with the container's own `tar -x -f - -C /workspace`, over the exec
+  stream's input: every name, the link as a link, the script's run bit, each file's time, and
+  the 60 MB file with the same SHA-256. `node_modules` wasn't there, and `.git/config` had the
+  address without the token. A start with the 60 MB copy had its prompt in 2.6 s.
+- Both images have `find`, `stat -c '%s %Y %n'`, `sha256sum`, `xargs -0` and `tar -T -`, which
+  is all the Files list and its downloads use. An image without one gets a line that says which.
+- A file only touched (`touch`) was told from a changed one by its checksum; a file moved out of
+  `/workspace` was counted removed. (Terminals started before the list kept checksums showed it
+  as changed and listed the `.git`'s files as removed: older lists, not a fault.)
+- Downloads: one file of 60 MB in 0.1 s; What changed with the new, the changed, and a file
+  named `-dash-name.txt`, which goes to `tar` as `./-dash-name.txt` and so is never read as one
+  of its options; All with each `.git`, and `sluis-left-out.txt` naming a pipe and a link to
+  `/etc/passwd`. A missing file answers 409 with `cat`'s words.
+- **Found**: a cluster sends an empty piece on the exec stream as it opens. The download took it
+  for its first byte and answered 200 with nothing, where a missing file should be a 409. An
+  empty piece no longer begins a download, and the pretend cluster sends one too.
+- A download cut off after 3 MB (`curl | head -c`) ended the container's `tar` with it.
+- **Seen, not changed**: each time sluis takes hold of a running terminal again, it starts a
+  new watch for its end in the container, and the one before keeps waiting there until the
+  terminal ends, since an exec's program isn't ended when its stream closes. They're a `sleep 1`
+  loop each and end with the terminal; a restart of sluis per hour adds one an hour.
+
+Afterwards the namespace held only its NetworkPolicy `sluis-nothing-by-itself`: every terminal
+was removed through sluis, and the throwaway file and token were deleted.

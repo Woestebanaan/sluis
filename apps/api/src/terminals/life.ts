@@ -14,11 +14,12 @@
  *
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
- * goes in as a file.
+ * goes in as a file. The folders I added go in as copies (folders.ts), read at my Start and
+ * refused when they hold what never reaches a container.
  */
 import { randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { displayId, firstLines, networkOf, taskFile, type SettingsValues, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
+import { displayId, firstLines, networkOf, taskFile, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -27,6 +28,7 @@ import {
   readTaskSource,
   readTerminal,
   readTerminalSecrets,
+  readTerminalManifest,
   readTerminalTask,
   safeErrorText,
   terminalsIn,
@@ -38,6 +40,8 @@ import {
 } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { EventHub } from "../events";
+import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
+import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
 import { openSession, type Session } from "./session";
 
 export interface TerminalsDeps {
@@ -53,7 +57,11 @@ export interface TerminalsDeps {
   underWay?: (work: Promise<unknown>) => void;
   /** How long between two looks at a terminal that's coming up. A test's. */
   lookEveryMs?: number;
+  /** What never goes into a container besides kubectl's files: sluis's data folder and the copies kept beside it (apps/desktop). */
+  guarded?: () => Guarded[];
 }
+
+
 
 /** Why something asked of a terminal isn't done, in words for the page, with the status its answer gets. */
 export class TerminalRefusal extends Error {
@@ -79,6 +87,14 @@ export interface Terminals {
   task(id: string): Promise<{ text: string; cut: string[] } | null>;
   /** The task's file an item would give a terminal started now: to read in New terminal before my Start. */
   taskOf(itemId: string): Promise<{ text: string; cut: string[] } | null>;
+  /** A folder as it would be copied, for New terminal: refused, with why, as a start would refuse it. */
+  folder(path: string): Promise<FolderLook>;
+  /** The files under its /workspace, each marked against what went in. */
+  files(id: string): Promise<TerminalFiles>;
+  /** One file's bytes, passed on piece by piece. */
+  fileOut(id: string, path: string, onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
+  /** An archive sluis wrote of what changed, or of all of /workspace with its `.git`, passed on piece by piece. */
+  archiveOut(id: string, which: "changed" | "all", onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
   /** The hold on its stream, while there is one. */
   session(id: string): Session | undefined;
   /** Looks at the cluster for every terminal that may still be there, and takes hold of the ones that are: when sluis starts, and when the settings change. */
@@ -321,7 +337,39 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
 
   /** The rest of a start, after the cluster took it: up, sluis's lines on the screen, the task's file in, and the word to go on. */
-  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined): Promise<void> => {
+  /** What never goes into a container: sluis's own, and kubectl's files with what they point at. */
+  const guardedNow = async (files: readonly string[], sensitive?: readonly string[]): Promise<Guarded[]> => {
+    let kubectl = sensitive;
+    if (!kubectl) {
+      try {
+        kubectl = (await deps.clusters.read(files)).sensitive;
+      } catch {
+        // kubectl's files can't be read: they're guarded by their own paths, at least.
+        kubectl = files.map((file) => withHome(file));
+      }
+    }
+    return [...(deps.guarded?.() ?? []), ...kubectl.map((file) => ({ path: file, what: "kubectl's file or a file it points at" }))];
+  };
+
+  /** The folders of a start, read: refused as a whole when one is, or when together they're more than a terminal takes. */
+  const readCopies = async (wanted: TerminalStart["folders"], guarded: readonly Guarded[]): Promise<CopyOf[]> => {
+    const read: ReadFolder[] = [];
+    for (const one of wanted) {
+      try {
+        read.push(await readFolder(one.path, guarded));
+      } catch (error) {
+        if (error instanceof FolderRefusal) throw new TerminalRefusal(400, `${error.message} Nothing was started.`);
+        throw error;
+      }
+    }
+    if (new Set(read.map((folder) => folder.path)).size !== read.length) throw new TerminalRefusal(400, "A folder is listed twice. Leave one of them out.");
+    const total = read.reduce((sum, folder) => sum + folder.bytes, 0);
+    if (total > COPIES_LIMIT_BYTES) throw new TerminalRefusal(400, `The folders are ${Math.round(total / 1_000_000)} MB together, which is more than the ${COPIES_LIMIT_BYTES / 1_000_000} MB a terminal takes. Leave one out. Nothing was started.`);
+    const names = namesFor(read);
+    return read.map((folder, index) => ({ folder, name: names[index] ?? folder.name, withSignIns: wanted[index]?.withSignIns === true }));
+  };
+
+  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
     try {
@@ -331,6 +379,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       await session.opened;
       session.say(firstLines(terminalView(terminal), task?.cut));
       await change(id, { stage: "copying" });
+      if (copies.length > 0) {
+        const manifest: Manifest = [];
+        await cluster.copyIn(pod, copiesArchive(copies, manifest));
+        await change(id, { manifest });
+      }
       if (task) await cluster.writeTask(pod, task.text);
       await cluster.go(pod);
       await change(id, { stage: "settingUp" });
@@ -349,6 +402,14 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     const row = await readTerminal(db, id);
     if (!row) throw new TerminalRefusal(404, "There's no such terminal. It was removed, or the address is wrong.");
     return row;
+  };
+
+  /** A terminal whose container is there to be asked: up, and not gone. */
+  const reachable = async (id: string): Promise<{ cluster: TerminalCluster; pod: string }> => {
+    const row = await mine(id);
+    if (row.state === "gone") throw new TerminalRefusal(409, "Its container is gone, and its files with it.");
+    if (!row.pod || comingUp.has(id)) throw new TerminalRefusal(409, "It's still starting: its files are there once it runs.");
+    return { cluster: clusterOf(row), pod: row.pod };
   };
 
   let stopHearing: () => void = () => undefined;
@@ -382,8 +443,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const files = values["terminals.kubeconfig"];
       let cluster: TerminalCluster;
       let namespace: string;
+      let copies: CopyOf[];
       try {
-        const described = (await deps.clusters.read(files)).contexts.find((one) => one.name === context.name);
+        const kubectl = await deps.clusters.read(files);
+        copies = await readCopies(request.folders, await guardedNow(files, kubectl.sensitive));
+        const described = kubectl.contexts.find((one) => one.name === context.name);
         if (!described) throw new TerminalRefusal(409, `kubectl's file no longer has the context ${context.name}. Look at Settings, under Terminals.`);
         if (described.cant) throw new TerminalRefusal(409, `sluis can't use the context ${context.name}: ${described.cant}`);
         if (!sameAddress(described.server, context.server)) throw new TerminalRefusal(409, `kubectl's file now has another address for ${context.name} than the one you switched on. Switch it on again in Settings, under Terminals, if that's right.`);
@@ -408,7 +472,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         context: context.name,
         server: context.server,
         namespace,
-        folders: [],
+        folders: copies.map(({ folder, name }) => ({ name, path: folder.path, files: folder.files, bytes: folder.bytes })),
         keepSeconds,
         startedAt: now(),
         ...(item ? { item } : {}),
@@ -434,7 +498,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         throw refusalOf(error);
       }
       announce();
-      const rest = bringUp(row, cluster, task);
+      const rest = bringUp(row, cluster, task, copies);
       deps.underWay?.(rest);
       return terminalView(row);
     },
@@ -481,6 +545,63 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     taskOf: async (itemId) => {
       const source = await readTaskSource(db, itemId);
       return source ? taskFile(source, { at: now().toISOString() }) : null;
+    },
+
+    files: async (id) => {
+      const { cluster, pod } = await reachable(id);
+      try {
+        const listed = await cluster.listFiles(pod);
+        if (listed.cant) return { files: [], removed: [], more: false, cant: listed.cant };
+        const manifest = await readTerminalManifest(db, id);
+        const { files, removed, check } = marksOf(manifest, listed.files, listed.more);
+        const sums = check.length > 0 ? await cluster.checksums(pod, check) : undefined;
+        return { files: sums ? settle(files, manifest, sums) : files, removed, more: listed.more };
+      } catch (error) {
+        throw refusalOf(error);
+      }
+    },
+
+    fileOut: async (id, path, onPiece) => {
+      const { cluster, pod } = await reachable(id);
+      let total = 0;
+      try {
+        await cluster.fileOut(pod, path, async (piece) => {
+          total += piece.length;
+          if (total > DOWNLOAD_LIMIT_BYTES) throw new TerminalRefusal(400, "The file is more than 2 GB, which is more than a download takes.");
+          await onPiece(piece);
+        });
+      } catch (error) {
+        throw refusalOf(error);
+      }
+    },
+
+    archiveOut: async (id, which, onPiece) => {
+      const { cluster, pod } = await reachable(id);
+      try {
+        let paths: string[] | undefined;
+        if (which === "changed") {
+          const listed = await terminals.files(id);
+          paths = listed.files.filter((file) => file.mark !== "same").map((file) => file.path);
+          if (paths.length === 0) throw new TerminalRefusal(409, "Nothing under /workspace is new or changed since the start.");
+        }
+        const out = rewriter(onPiece);
+        const { said } = await cluster.archiveOut(pod, paths, out.take);
+        await out.finish(said);
+      } catch (error) {
+        throw refusalOf(error);
+      }
+    },
+
+    folder: async (wanted) => {
+      const values = deps.values();
+      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      try {
+        const { path, name, files, bytes, signIns } = await readFolder(wanted, await guardedNow(values["terminals.kubeconfig"]));
+        return { path, name, files, bytes, ...(signIns ? { signIns } : {}) };
+      } catch (error) {
+        if (error instanceof FolderRefusal) throw new TerminalRefusal(400, error.message);
+        throw error;
+      }
     },
 
     session: (id) => sessions.get(id),

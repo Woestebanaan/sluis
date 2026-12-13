@@ -14,7 +14,13 @@
  * one, on my click in New terminal; POST /api/terminals/:id/stop ends its program; DELETE
  * /api/terminals/:id removes it (`?forget=true`: from the list alone); POST
  * /api/terminals/:id/seen says I looked; GET /api/terminals/:id/task is its task's file, and
- * GET /api/terminals/task?item= the one an item would give, to read before a start.
+ * GET /api/terminals/task?item= the one an item would give, to read before a start, and POST
+ * /api/terminals/folder a folder of mine as it would be copied: both only read.
+ *
+ * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
+ * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
+ * bytes; GET /api/terminals/:id/files/archive?which=changed|all is a .tar sluis wrote of what
+ * changed, or of all of /workspace with its .git. Each is streamed as it comes, and held to 2 GB.
  *
  * A terminal on the page is two things, both through this port and its checks, and no socket
  * of its own: GET /api/terminals/:id/stream sends the screen as it is and then what the
@@ -25,8 +31,10 @@
  * the log, and not in an answer's error.
  */
 import path from "node:path";
-import { enabledContextSchema, NAMESPACE_FILE_NAME, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
-import { clustersOfKubectl, namespaceFile, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
+import { enabledContextSchema, NAMESPACE_FILE_NAME, startFolderSchema, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { clustersOfKubectl, namespaceFile, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
+import { safeErrorText } from "@planner/db";
+import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -108,6 +116,48 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     if (error instanceof TerminalRefusal) return c.json({ error: error.message }, error.status);
     throw error;
   };
+
+  /**
+   * A download, streamed as `produce` writes it, a piece taken before the next is asked for. A
+   * refusal before the first byte is answered with its words; one after it ends the download
+   * short, which the browser says failed.
+   */
+  const download = async (c: Context, name: string, type: string, produce: (write: (piece: Buffer) => Promise<void>) => Promise<void>): Promise<Response> => {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>(undefined, { highWaterMark: 4 }, { highWaterMark: 4 });
+    const writer = writable.getWriter();
+    let begun: () => void = () => undefined;
+    const first = new Promise<void>((resolve) => (begun = resolve));
+    const done = produce(async (piece) => {
+      // A cluster sends an empty piece as a stream opens: the download hasn't begun with it.
+      if (piece.length === 0) return;
+      begun();
+      await writer.ready;
+      await writer.write(piece);
+    }).then(
+      async () => {
+        begun();
+        await writer.close();
+      },
+      async (error: unknown) => {
+        await writer.abort(new Error("The download broke off.")).catch(() => undefined);
+        throw error;
+      },
+    );
+    const before = await Promise.race([first.then(() => undefined), done.then(() => undefined, (error: unknown) => ({ error }))]);
+    if (before && "error" in before) return refused(c, before.error);
+    done.catch((error: unknown) => {
+      if (!(error instanceof TerminalRefusal)) log.error(`A terminal's download broke off: ${safeErrorText(error)}`);
+    });
+    const ascii = name.replace(/[^A-Za-z0-9._-]/g, "_");
+    return new Response(readable, {
+      headers: {
+        "content-type": type,
+        "content-disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  };
   const idOf = (c: Context): string | undefined => {
     const id = c.req.param("id") ?? "";
     return ID.test(id) ? id : undefined;
@@ -122,6 +172,17 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     if ("response" in body) return body.response;
     try {
       return c.json(await life.start(body.value), 201);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  // A folder of mine as it would be copied, shown in New terminal before my Start: refused as a start would refuse it. Read only.
+  app.post("/api/terminals/folder", async (c) => {
+    const body = await jsonBody(c, startFolderSchema.pick({ path: true }), "folder");
+    if ("response" in body) return body.response;
+    try {
+      return c.json(await life.folder(body.value.path));
     } catch (error) {
       return refused(c, error);
     }
@@ -164,6 +225,33 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     } catch (error) {
       return refused(c, error);
     }
+  });
+
+  app.get("/api/terminals/:id/files", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    try {
+      return c.json(await life.files(id));
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  app.get("/api/terminals/:id/files/one", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const path = pathInside(c.req.query("path") ?? "");
+    if (!path) return c.json({ error: "Say which file, by its path under /workspace." }, 400);
+    return download(c, path.split("/").at(-1) ?? "file", "application/octet-stream", (write) => life.fileOut(id, path, write));
+  });
+
+  app.get("/api/terminals/:id/files/archive", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const which = c.req.query("which") === "all" ? "all" : "changed";
+    const terminal = (await life.list()).find((one) => one.id === id);
+    const named = (terminal?.item?.displayId ?? `terminal-${id}`).replace(/[^A-Za-z0-9._-]+/g, "-");
+    return download(c, `${named}-${which === "all" ? "all" : "changed"}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write));
   });
 
   app.get("/api/terminals/:id/task", async (c) => {

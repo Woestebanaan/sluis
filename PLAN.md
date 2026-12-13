@@ -4825,7 +4825,7 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | What | Where in it | From |
 |---|---|---|
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
-| Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
+| Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the image |
@@ -4914,7 +4914,10 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
 answers a ping in 20; a terminal back on screen within two seconds of opening it; eight at
 once without the page slowing; the task's file at most 60,000 characters and the copies at
-most 200 MB, each refused or cut with a line that says so.
+most 200 MB, each refused or cut with a line that says so. Set 2026-12-13: the copies at 200 MB
+and 100,000 files and folders, checked when a folder is looked at, at Start, and again as they
+go in; a download at 2 GB, a Files list at 50,000 files. Measured on Minikube: a start with a
+copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s.
 
 - [ ] **Does it hold?** First, before the rules are reworded: on Minikube on my Mac, once I
   installed it. To see: kubectl's file read by hand with `yaml`, which sluis already has,
@@ -4996,7 +4999,16 @@ most 200 MB, each refused or cut with a line that says so.
   browser), refused when it holds the data folder, kubectl's file or a file that one points at,
   and read into an archive without what its `.gitignore` leaves out and with its links as links,
   with a list of what went in; and a container's folder listed against that list, for what's new
-  and what changed.
+  and what changed. Done 2026-12-13 but for the shell: a folder typed (or one of earlier
+  terminals' offered again) and looked at in New terminal, refused when it is, is in or holds
+  the data folder, a copy kept beside it, kubectl's files or what they point at, by their real
+  paths; read with `ignore` (7.0.17, MIT) as git reads `.gitignore`s and `.git/info/exclude`,
+  into a tar sluis writes (`packages/clusters/src/tar.ts`) and unpacks with the container's own;
+  Files beside the terminal, with its marks and downloads. Tried on Minikube with alpine's
+  busybox and debian's GNU tar: long and UTF-8 names, links, what runs, times, a 60 MB file, a
+  name that begins with a dash, a pipe and a link to `/etc/passwd` (left out, and named in the
+  note). Left: the shell's folder dialog, and downloads in the app's own window, which a
+  webview doesn't save by itself.
 - [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0029, additive), and in
   `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
   part Terminals for the table and the section's settings; what's still on a cluster stays
@@ -5007,15 +5019,15 @@ most 200 MB, each refused or cut with a line that says so.
   secrets by name (Adding a secret's half in Settings). With the page's box the switch hides the
   menu's button, the command menu's two lines and Open a terminal. Left: what the section says
   while terminals still run.
-- [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
-  the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
-  stops no terminal. Done 2026-12-13 but for the files and their download, which come with the
-  copies: `apps/api/src/terminals` (`life.ts`, `session.ts`, `screen.ts`, `routes.ts`), as
-  Between the window and the backend describes it.
-- [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with `pnpm
-  license:check`), Files, New terminal, the menu's button and its count, the command menu, and
-  Open a terminal in the details. The prototype's sample goes. Done 2026-12-13 but for Files and
-  the folders in New terminal, which come with the copies.
+- [x] **The routes** (2026-12-13), public port only: list, start, stop, remove, the stream with
+  its resize, the files and their download. A stop of sluis lets a start under way finish
+  (`writes.ts`), and stops no terminal. `apps/api/src/terminals` (`life.ts`, `session.ts`,
+  `screen.ts`, `routes.ts`, `folders.ts`, `files.ts`), as Between the window and the backend
+  describes it.
+- [x] **The page** (2026-12-13): the route, the list, the terminal (`@xterm/xterm`, MIT, with
+  `pnpm license:check`), Files, New terminal, the menu's button and its count, the command menu,
+  and Open a terminal in the details. The prototype's sample goes. In the app's own window the
+  folder dialog and the downloads wait for the shell, in The copies' box.
 - [ ] **A bell and an end**: the backend holding every running terminal's stream, its look at
   the cluster when sluis starts, the count, the dot, and the notification. Done 2026-12-13 but
   for the notification.
@@ -5091,6 +5103,14 @@ terminal it has no name: the row is Start. In Settings its part is Kinds of term
   has the means, with nothing of git in it. A file that's gone is in the list and in no archive.
   Copies and downloads are streamed and never held whole, and the cap on their size is the first
   box's to measure with a video among them. A repository's commits as a bundle are a later box.
+  As built (2026-12-13): a list of what went in, by size, time of change and the start of each
+  file's SHA-256, without what's in a `.git`; a file whose size and time are as they went in is
+  the same, one whose size differs changed, and one with only a new time is told by the
+  container's `sha256sum`, or counted changed where the image has none. Downloads are `.tar`, a
+  format every system opens, written again by sluis from what the container's `tar` wrote: only
+  files, folders and links, only names that stay where they are, and links only to what's in
+  the download; what's left out is named in `sluis-left-out.txt` in it. Download all is all of
+  `/workspace`, each `.git` with it. One file is the bytes its container's `cat` reads.
 - **The network**: Kubernetes' NetworkPolicies, for now ("network limitations can now be created
   using the k8s-cluster network policies"), as The network above has it. A network by name stays
   a later box.

@@ -38,7 +38,7 @@ export const TERMINAL_STAGE_WORDS: Record<TerminalStage, string> = {
 const MOST_FOLDERS = 8;
 
 /** A folder of mine to copy in, by its path on this machine. */
-const startFolderSchema = z.strictObject({
+export const startFolderSchema = z.strictObject({
   path: z.string().trim().min(1, { error: "Give the folder's path." }).max(1000, { error: "That path is too long for a folder." }),
   /** Its `.git/config` goes in with the sign-ins sluis found in it. Left out, they're taken out of the copy. */
   withSignIns: z.boolean().optional(),
@@ -85,6 +85,37 @@ const copiedFolderSchema = z.object({
   bytes: z.number().nonnegative(),
 });
 export type CopiedFolder = z.infer<typeof copiedFolderSchema>;
+
+/** A folder as New terminal shows it before my Start (POST /api/terminals/folder): where it is, its name under /workspace, and how much goes in. */
+export const folderLookSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  files: z.number().int().nonnegative(),
+  bytes: z.number().nonnegative(),
+  /** What its `.git` holds of sign-ins, which go in only when I say so. Not there when it holds none. */
+  signIns: z.object({ addresses: z.number().int().nonnegative(), headers: z.number().int().nonnegative() }).optional(),
+});
+export type FolderLook = z.infer<typeof folderLookSchema>;
+
+/** A terminal's files, for the Files panel (GET /api/terminals/:id/files): each marked against what went in. */
+export const terminalFilesSchema = z.object({
+  files: z.array(
+    z.object({
+      path: z.string(),
+      size: z.number().nonnegative(),
+      mtime: z.number(),
+      /** New since the start, changed, or as it went in. */
+      mark: z.enum(["new", "changed", "same"]),
+    }),
+  ),
+  /** What went in and isn't there now. */
+  removed: z.array(z.string()),
+  /** Whether there were more files than a list holds. */
+  more: z.boolean(),
+  /** Said when the list can't be made: its image lacks a program it needs. */
+  cant: z.string().optional(),
+});
+export type TerminalFiles = z.infer<typeof terminalFilesSchema>;
 
 /** A terminal as the page lists it. */
 export const terminalSchema = z.object({
@@ -146,7 +177,7 @@ export function inListOrder<T extends Pick<Terminal, "state" | "startedAt">>(ter
 }
 
 /** A size in words: "12 MB". */
-function sizeText(bytes: number): string {
+export function sizeText(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
   const units = ["kB", "MB", "GB", "TB"];
   let value = bytes / 1000;

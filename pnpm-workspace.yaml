@@ -70,6 +70,8 @@ catalog:
   esbuild: 0.28.2
   eslint: 10.14.0
   hono: 4.13.16
+  # MIT, no dependencies of its own. A folder copied into a terminal without what its .gitignore leaves out (PLAN.md M31; apps/api/src/terminals/folders.ts).
+  ignore: 7.0.17
   # MIT, Microsoft's, no dependencies of its own. Reads settings.json with its comments, and changes one line of it and no other (packages/settings/src/file.ts).
   jsonc-parser: 3.3.1
   knip: 6.53.0

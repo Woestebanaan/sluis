@@ -11,8 +11,9 @@ import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, FileText, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
+import { Bell, FileText, FolderOpen, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { FilesPanel } from "@/components/terminals/files-panel";
 import { NewTerminalDialog } from "@/components/terminals/new-terminal-dialog";
 import { TerminalScreen } from "@/components/terminals/terminal-screen";
 import { TypeIcon } from "@/components/tool-style";
@@ -232,7 +233,7 @@ function RemoveDialog({ terminal, open, onOpenChange, onRemoved }: { terminal: T
 }
 
 /** The line over a terminal: what it's for, where it runs, and what I can do with it. */
-function TerminalBar({ terminal, onRemoved }: { terminal: Terminal; onRemoved: () => void }) {
+function TerminalBar({ terminal, onRemoved, onFiles }: { terminal: Terminal; onRemoved: () => void; onFiles: () => void }) {
   const client = useQueryClient();
   const [task, setTask] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -261,6 +262,7 @@ function TerminalBar({ terminal, onRemoved }: { terminal: Terminal; onRemoved: (
         </span>
         <div className="flex shrink-0 items-center">
           {terminal.hasTask && <BarButton label="Show the task it was given" icon={FileText} onClick={() => setTask(true)} />}
+          {terminalIsThere(terminal.state) && terminal.state !== "starting" && <BarButton label="Its files, to download" icon={FolderOpen} onClick={onFiles} />}
           {terminal.state === "running" && <BarButton label="Stop its program" icon={Square} disabled={stop.isPending || terminal.stopped} onClick={() => stop.mutate()} />}
           <BarButton label={terminalIsThere(terminal.state) ? "Remove, with its container and its files" : "Take off the list"} icon={Trash2} destructive onClick={() => setRemoving(true)} />
         </div>
@@ -359,6 +361,8 @@ export function TerminalsPage() {
   const terminal = terminals.find((one) => one.id === search.terminal) ?? terminals[0];
   const taskItem = useTaskItem(search.for);
   useSeen(terminal);
+  /** Whether the files are open beside the terminal. Before any return, as every hook is. */
+  const [filesOpen, setFilesOpen] = useState(false);
 
   const starting = search.new === true || search.for !== undefined;
   const setStarting = (open: boolean) => void navigate({ to: "/terminals", search: (before) => ({ ...before, new: open ? true : undefined, for: undefined }), replace: true });
@@ -407,13 +411,16 @@ export function TerminalsPage() {
       </aside>
       {terminal ? (
         <section aria-label={terminalName(terminal)} className="flex min-w-0 flex-1 flex-col">
-          <TerminalBar terminal={terminal} onRemoved={() => select(undefined)} />
+          <TerminalBar terminal={terminal} onRemoved={() => select(undefined)} onFiles={() => setFilesOpen(!filesOpen)} />
           <StateLines terminal={terminal} />
-          {drawn ? (
-            <TerminalScreen key={terminal.id} id={terminal.id} takesInput={terminalTakesInput(terminal.state)} waitingWords={terminal.state === "failed" ? "" : "Reaching its container…"} />
-          ) : (
-            <div className="min-h-0 flex-1 bg-[#0d1117]" />
-          )}
+          <div className="flex min-h-0 flex-1">
+            {drawn ? (
+              <TerminalScreen key={terminal.id} id={terminal.id} takesInput={terminalTakesInput(terminal.state)} waitingWords={terminal.state === "failed" ? "" : "Reaching its container…"} />
+            ) : (
+              <div className="min-h-0 min-w-0 flex-1 bg-[#0d1117]" />
+            )}
+            {filesOpen && terminalIsThere(terminal.state) && terminal.state !== "starting" && <FilesPanel key={terminal.id} terminal={terminal} onClose={() => setFilesOpen(false)} />}
+          </div>
         </section>
       ) : (
         <Message>

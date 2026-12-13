@@ -242,6 +242,27 @@ interface RunResult {
   errors: string;
 }
 
+/** A file under a terminal's /workspace, as its container's `stat` says it: the container's word, checked for shape only. */
+export interface WorkspaceFile {
+  /** Its path under /workspace, with `/` between its parts. */
+  path: string;
+  size: number;
+  /** When it last changed, in seconds since 1970. */
+  mtime: number;
+}
+
+/** The files under /workspace, outside every `.git`. */
+interface WorkspaceList {
+  files: WorkspaceFile[];
+  /** Whether there were more than a list holds. */
+  more: boolean;
+  /** Said when the image lacks a program the list needs. */
+  cant?: string;
+}
+
+/** The most files a list holds. */
+const MOST_LISTED = 50_000;
+
 /** A watch on a terminal's progress: `ended` resolves when the watch is over, whatever ended it. */
 export interface ProgressWatch {
   ended: Promise<void>;
@@ -268,6 +289,20 @@ export interface TerminalCluster {
   writtenBefore(pod: string, bytes: number): Promise<string>;
   /** Writes the task's file into the container, where its programs find it (core's TASK_FILE_PATH). */
   writeTask(pod: string, text: string): Promise<void>;
+  /** Unpacks an archive into the container's /workspace with its own tar, as the archive comes. */
+  copyIn(pod: string, archive: AsyncIterable<Buffer>): Promise<void>;
+  /** The files under /workspace, outside every `.git`, with their sizes and times, as the container's find and stat say them. */
+  listFiles(pod: string): Promise<WorkspaceList>;
+  /** Each file's SHA-256, by its path under /workspace. Nothing when the image has no sha256sum. */
+  checksums(pod: string, paths: readonly string[]): Promise<Map<string, string> | undefined>;
+  /**
+   * Passes on, piece by piece, what the container's tar writes of /workspace whole, or of the
+   * paths given. A piece is taken before the next is read. What tar said, when it ended with a
+   * complaint: a file gone since the list, say, which the archive is then without.
+   */
+  archiveOut(pod: string, paths: readonly string[] | undefined, onPiece: (piece: Buffer) => Promise<void>): Promise<{ said?: string }>;
+  /** Passes on one file's bytes, piece by piece, as the container's cat reads them. */
+  fileOut(pod: string, path: string, onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
   /** Tells sluis's lines that the copies are in, so the setup and the command start. */
   go(pod: string): Promise<void>;
   /** How far the lines are, asked once. */
@@ -317,6 +352,14 @@ elif command -v wget >/dev/null 2>&1; then
 else
   echo unknown
 fi`;
+
+/** The files under /workspace, outside every `.git`, a line each: size, time, path. Says which program the image lacks, if one. */
+const LIST_FILES = `for p in find stat head; do command -v $p >/dev/null 2>&1 || { echo "no-$p"; exit 0; }; done
+cd ${WORKSPACE} 2>/dev/null || exit 3
+find . -name .git -prune -o -type f -exec stat -c '%s %Y %n' {} + | head -n ${MOST_LISTED + 1}`;
+/** The SHA-256 of each file named on its input, the names apart by a zero byte. */
+const SUMS = `command -v sha256sum >/dev/null 2>&1 && command -v xargs >/dev/null 2>&1 || { echo no-sum; exit 0; }
+cd ${WORKSPACE} && xargs -0 sha256sum`;
 
 const exitOf = (text: string): number | undefined => (/^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : undefined);
 
@@ -427,6 +470,54 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       // The path is the script's own first word, so nothing of it is read as a command.
       const wrote = await run(pod, ["sh", "-c", 'cat > "$0"', TASK_FILE_PATH], { input: text });
       if (wrote.code !== 0) throw new ClusterError("failed", `The task's file couldn't be written into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
+    },
+
+    copyIn: async (pod, archive) => {
+      const went = await run(pod, ["tar", "-x", "-f", "-", "-C", WORKSPACE], { input: archive });
+      if (went.code !== 0) throw new ClusterError("failed", `The copies couldn't be unpacked in the container${went.errors ? `: ${went.errors.trim().slice(0, 300)}` : "."} Its image needs tar.`);
+    },
+
+    listFiles: async (pod) => {
+      const listed = await run(pod, ["sh", "-c", LIST_FILES], { maxOutput: 16 * 1024 * 1024 });
+      const text = listed.out.toString("utf8");
+      const missing = /^no-(\w+)$/m.exec(text);
+      if (missing) return { files: [], more: false, cant: `Its image has no ${missing[1]}, which the list of its files needs.` };
+      if (listed.code === 3) return { files: [], more: false, cant: "Its container has no /workspace." };
+      const files: WorkspaceFile[] = [];
+      for (const line of text.split("\n")) {
+        const found = /^(\d{1,15}) (\d{1,12}) \.\/(.+)$/.exec(line);
+        if (found?.[3] && files.length < MOST_LISTED) files.push({ path: found[3], size: Number(found[1]), mtime: Number(found[2]) });
+      }
+      files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      return { files, more: text.split("\n").filter(Boolean).length > MOST_LISTED };
+    },
+
+    checksums: async (pod, paths) => {
+      if (paths.length === 0) return new Map();
+      const summed = await run(pod, ["sh", "-c", SUMS], { input: paths.map((path) => `./${path}\0`).join(""), maxOutput: 32 * 1024 * 1024 });
+      const text = summed.out.toString("utf8");
+      if (/^no-sum$/m.test(text)) return undefined;
+      const sums = new Map<string, string>();
+      for (const line of text.split("\n")) {
+        const found = /^([0-9a-f]{64}) [ *]\.\/(.+)$/.exec(line);
+        if (found?.[1] && found[2]) sums.set(found[2], found[1]);
+      }
+      return sums;
+    },
+
+    archiveOut: async (pod, paths, onPiece) => {
+      // Each name begins with ./, so none is read as one of tar's options.
+      const written = await run(pod, ["sh", "-c", `cd ${WORKSPACE} && ${paths ? "tar -c -f - -T -" : "tar -c -f - ."}`], {
+        ...(paths ? { input: paths.map((path) => `./${path}\n`).join("") } : {}),
+        onOutput: onPiece,
+      });
+      return written.code !== 0 && written.code !== undefined ? { said: written.errors.trim().slice(0, 2000) || `tar ended with ${written.code}.` } : {};
+    },
+
+    fileOut: async (pod, path, onPiece) => {
+      // The path is the script's own first word, so nothing of it is read as a command.
+      const read = await run(pod, ["sh", "-c", `cd ${WORKSPACE} && exec cat -- "./$0"`, path], { onOutput: onPiece });
+      if (read.code !== 0 && read.code !== undefined) throw new ClusterError("missing", `The container couldn't read ${path}${read.errors ? `: ${read.errors.trim().slice(0, 300)}` : "."}`);
     },
 
     go: async (pod) => {

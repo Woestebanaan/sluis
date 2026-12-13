@@ -58,7 +58,7 @@ import { startWorker } from "../../worker/src/worker";
 import { startAgent, type AgentProcess } from "./agent-process";
 import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
-import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
+import { copiesBeside, emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { openInSystem } from "./open-file";
@@ -350,7 +350,9 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // has the key that opens a secret saved for changing, since adding one to a terminal is my
     // own act there (CLAUDE.md, hard rules 1 and 9); the jobs and the agent's port get neither.
     const clusters = clustersFor(sampleData);
-    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track });
+    // Never into a container: this folder, and the copies of it kept beside it (CLAUDE.md, rules 8 and 9).
+    const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
+    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
     const app = new Hono();

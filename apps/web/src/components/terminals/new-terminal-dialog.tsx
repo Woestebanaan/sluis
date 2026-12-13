@@ -1,16 +1,20 @@
 /**
  * New terminal (PLAN.md M31): what a terminal is started with, shown whole before it starts.
- * The task, what starts in it, where it runs, the secrets that go in (the ones I added, and no
+ * The task, what starts in it, where it runs, the folders whose copies go in (picked here for
+ * this start, and listed nowhere in Settings), the secrets that go in (the ones I added, and no
  * other: listed is added) and the network. Start is my click, and nothing starts before it
  * (CLAUDE.md, hard rule 9).
+ *
+ * A folder is given by its path, and looked at before it's listed: what goes in, and whether
+ * its `.git` holds a sign-in, which goes in only when I say so here.
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings.
  */
-import { TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalSecret } from "@planner/core";
+import { sizeText, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalSecret } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileText, Loader2, X } from "lucide-react";
+import { FileText, Folder, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
@@ -20,7 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
+import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
@@ -55,6 +59,104 @@ function TaskText({ itemId }: { itemId: string }) {
   );
 }
 
+/** A folder picked for this start: as sluis looked at it, and whether its `.git`'s sign-ins go in. */
+interface Picked extends FolderLook {
+  withSignIns: boolean;
+}
+
+/** Names under /workspace, as the backend gives them: a second `shop` is `shop-2`. */
+function namesOf(folders: readonly Pick<FolderLook, "name">[]): string[] {
+  const taken = new Set<string>();
+  return folders.map(({ name }) => {
+    let candidate = name;
+    for (let number = 2; taken.has(candidate.toLowerCase()); number++) candidate = `${name}-${number}`;
+    taken.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+/** The folders whose copies go in: each looked at by sluis before it's listed, with a way to take it out again. */
+function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Picked[]) => void }) {
+  const [typed, setTyped] = useState("");
+  // The folders of earlier terminals, offered again: my own history, and no setting.
+  const before = [...new Set((useTerminals().data?.terminals ?? []).flatMap((terminal) => terminal.folders.map((folder) => folder.path)))];
+  const look = useMutation({
+    mutationFn: api.lookAtFolder,
+    onSuccess: (folder) => {
+      if (!picked.some((one) => one.path === folder.path)) onChange([...picked, { ...folder, withSignIns: false }]);
+      setTyped("");
+    },
+  });
+  const add = () => typed.trim() && look.mutate(typed.trim());
+  const names = namesOf(picked);
+  const total = picked.reduce((sum, folder) => sum + folder.bytes, 0);
+  return (
+    <>
+      {picked.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None: /workspace starts empty.</p>}
+      {picked.map((folder, index) => (
+        <div key={folder.path} className="flex flex-col first:pt-1">
+          <div className="flex items-center gap-2 text-sm">
+            <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            {/* Cut at its start when it's long, so the folder's own name stays. */}
+            <span className="min-w-0 truncate text-left font-mono text-xs" dir="rtl" title={folder.path}>
+              <bdi>{folder.path}</bdi>
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {folder.files.toLocaleString()} {folder.files === 1 ? "file" : "files"}, {sizeText(folder.bytes)}, to /workspace/{names[index]}
+            </span>
+            <Button type="button" variant="ghost" size="icon-xs" className="ml-auto text-muted-foreground" aria-label={`Leave ${folder.path} out of this terminal`} onClick={() => onChange(picked.filter((one) => one.path !== folder.path))}>
+              <X />
+            </Button>
+          </div>
+          {folder.signIns && (
+            <p className={amber}>
+              {folder.withSignIns ? "Its .git/config goes in with " : "Its .git/config goes in without "}
+              {signInWords(folder.signIns)}.{" "}
+              <button type="button" className={settingsLink} onClick={() => onChange(picked.map((one) => (one.path === folder.path ? { ...one, withSignIns: !one.withSignIns } : one)))}>
+                {folder.withSignIns ? "Leave them out" : "Copy them too"}
+              </button>
+            </p>
+          )}
+        </div>
+      ))}
+      <div className="flex items-center gap-2 pt-1">
+        <Input
+          aria-label="A folder to copy in"
+          list="folders-before"
+          value={typed}
+          placeholder="~/repos/shop"
+          autoComplete="off"
+          spellCheck={false}
+          className="h-8 min-w-0 flex-1 font-mono md:text-xs"
+          onChange={(event) => {
+            setTyped(event.target.value);
+            look.reset();
+          }}
+          onKeyDown={(event) => event.key === "Enter" && add()}
+        />
+        <datalist id="folders-before">
+          {before.map((path) => (
+            <option key={path} value={path} />
+          ))}
+        </datalist>
+        <Button type="button" variant="outline" size="xs" disabled={!typed.trim() || look.isPending} onClick={add}>
+          {look.isPending && <Loader2 className="animate-spin" />}
+          Add
+        </Button>
+      </div>
+      {look.isError && (
+        <p role="alert" className="text-xs text-destructive">
+          {errorMessage(look.error)}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">Copies, without what .gitignore leaves out. Yours stay as they are.{total > 0 ? ` ${sizeText(total)} of 200 MB.` : ""}</p>
+    </>
+  );
+}
+
+const signInWords = ({ addresses, headers }: NonNullable<FolderLook["signIns"]>) =>
+  [addresses > 0 ? `${addresses} ${addresses === 1 ? "address" : "addresses"} with a sign-in` : "", headers > 0 ? `${headers} sign-in ${headers === 1 ? "header" : "headers"}` : ""].filter(Boolean).join(" and ");
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,6 +182,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [as, setAs] = useState("");
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
+  const [folders, setFolders] = useState<Picked[]>([]);
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
   const place = places.find((row) => row.name === context) ?? places.find((row) => row.state === "ready") ?? places[0];
@@ -99,6 +202,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setAs("");
     setSecret("");
     setShowTask(false);
+    setFolders([]);
     reset();
   }, [open, reset]);
 
@@ -199,6 +303,9 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
               </p>
             )}
           </Row>
+          <Row label="Files">
+            <Folders picked={folders} onChange={setFolders} />
+          </Row>
           <Row label="Secrets">
             {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
             {secrets.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
@@ -255,7 +362,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Button
             type="button"
             disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added })}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

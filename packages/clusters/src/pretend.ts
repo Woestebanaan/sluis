@@ -9,6 +9,8 @@
 import { TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
+import { createHash } from "node:crypto";
+import { pathInside, readTar, tarEnd, tarHeader, tarPadding } from "./tar";
 import type { PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
 
 /** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
@@ -32,6 +34,8 @@ interface Pretended {
   size: { columns: number; rows: number };
   /** The task's file, once it was written. */
   task?: string;
+  /** What's in its /workspace: each file's bytes, each folder, and each link with where it points, by its path there. */
+  files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
   closers: Set<() => void>;
 }
@@ -57,7 +61,9 @@ export function pretendClusters(): Clusters {
     write(terminal, `${why}\r\n[sluis] Ended with code ${code}. The files stay until this terminal is removed.\r\n`);
   };
 
-  /** The program: echo, env, size, bell, ask, where (which asks its terminal for the cursor's place), exit, and "not found" for the rest. */
+  /** A path as the program is given it, as one under /workspace. */
+  const inWorkspace = (given: string) => given.replace(/^\/workspace\/?/, "").replace(/^\.\//, "");
+  /** The program: echo, env, size, bell, ask, where (which asks its terminal for the cursor's place), ls, cat, write, rm, exit, and "not found" for the rest. */
   const enter = (terminal: Pretended, line: string) => {
     const [command = "", ...rest] = line.trim().split(/\s+/);
     if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
@@ -71,6 +77,17 @@ export function pretendClusters(): Clusters {
       return;
     }
     else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
+    // Its /workspace: what's in it, a file's text, and a file written or removed, as a program in it would.
+    else if (command === "ls") write(terminal, [...terminal.files.keys()].sort().map((at) => `${at}\r\n`).join(""));
+    else if (command === "cat") {
+      const found = terminal.files.get(inWorkspace(rest[0] ?? ""));
+      write(terminal, found?.type === "file" ? `${found.bytes.toString("utf8").replace(/\n/g, "\r\n")}\r\n` : `cat: can't open '${rest[0] ?? ""}': No such file or directory\r\n`);
+    } else if (command === "write" && rest[0]) {
+      const at = inWorkspace(rest[0]);
+      const parts = at.split("/");
+      for (let depth = 1; depth < parts.length; depth++) if (!terminal.files.has(parts.slice(0, depth).join("/"))) terminal.files.set(parts.slice(0, depth).join("/"), { type: "folder" });
+      terminal.files.set(at, { type: "file", bytes: Buffer.from(`${rest.slice(1).join(" ")}\n`), runs: false, mtime: Math.floor(Date.now() / 1000) });
+    } else if (command === "rm" && rest[0]) terminal.files.delete(inWorkspace(rest[0]));
     else if (command === "exit") {
       end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
       return;
@@ -112,7 +129,7 @@ export function pretendClusters(): Clusters {
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
-      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set() });
+      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set(), files: new Map() });
     },
     lookAt: async (name): Promise<PodLook> => {
       const terminal = terminals.get(name);
@@ -159,6 +176,65 @@ export function pretendClusters(): Clusters {
     },
     writtenBefore: async (pod, bytes) => byPod(pod).written.replace(/\r/g, "").slice(-bytes),
     writeTask: async (pod, text) => void (byPod(pod).task = text),
+    listFiles: async (pod) => {
+      const terminal = byPod(pod);
+      const files = [...terminal.files].flatMap(([path, entry]) => (entry.type === "file" && !path.split("/").includes(".git") ? [{ path, size: entry.bytes.length, mtime: entry.mtime }] : []));
+      return { files: files.sort((a, b) => (a.path < b.path ? -1 : 1)), more: false };
+    },
+    checksums: async (pod, paths) => {
+      const terminal = byPod(pod);
+      const sums = new Map<string, string>();
+      for (const path of paths) {
+        const entry = terminal.files.get(path);
+        if (entry?.type === "file") sums.set(path, createHash("sha256").update(entry.bytes).digest("hex"));
+      }
+      return sums;
+    },
+    archiveOut: async (pod, paths, onPiece) => {
+      const terminal = byPod(pod);
+      const wanted = paths ? new Set(paths) : undefined;
+      const missing: string[] = [];
+      for (const path of paths ?? []) if (!terminal.files.has(path)) missing.push(path);
+      for (const [path, entry] of [...terminal.files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        if (wanted && !wanted.has(path)) continue;
+        if (entry.type === "file") await onPiece(Buffer.concat([tarHeader({ path: `./${path}`, type: "file", size: entry.bytes.length, runs: entry.runs, mtime: entry.mtime }), entry.bytes, tarPadding(entry.bytes.length)]));
+        else if (entry.type === "link") await onPiece(tarHeader({ path: `./${path}`, type: "link", size: 0, runs: false, mtime: 0, linkTo: entry.linkTo }));
+        else await onPiece(tarHeader({ path: `./${path}`, type: "folder", size: 0, runs: true, mtime: 0 }));
+      }
+      await onPiece(tarEnd());
+      return missing.length > 0 ? { said: missing.map((path) => `tar: ./${path}: Cannot stat: No such file or directory`).join("\n") } : {};
+    },
+    fileOut: async (pod, path, onPiece) => {
+      // As a real cluster does, an empty piece as the stream opens.
+      await onPiece(Buffer.alloc(0));
+      const entry = byPod(pod).files.get(path);
+      if (entry?.type !== "file") throw new ClusterError("missing", `The container couldn't read ${path}: cat: can't open './${path}': No such file or directory`);
+      for (let at = 0; at < entry.bytes.length || at === 0; at += 64 * 1024) {
+        await onPiece(entry.bytes.subarray(at, at + 64 * 1024));
+        if (entry.bytes.length === 0) break;
+      }
+    },
+    copyIn: async (pod, archive) => {
+      const terminal = byPod(pod);
+      let now: { path: string; runs: boolean; mtime: number; pieces: Buffer[] } | undefined;
+      const reader = readTar({
+        entry: (entry) => {
+          const at = pathInside(entry.path);
+          if (!at) return false;
+          if (entry.type === "folder") terminal.files.set(at, { type: "folder" });
+          else if (entry.type === "link") terminal.files.set(at, { type: "link", linkTo: entry.linkTo ?? "" });
+          else now = { path: at, runs: entry.runs, mtime: entry.mtime, pieces: [] };
+          return entry.type === "file";
+        },
+        data: (chunk) => void now?.pieces.push(Buffer.from(chunk)),
+        done: () => {
+          if (now) terminal.files.set(now.path, { type: "file", bytes: Buffer.concat(now.pieces), runs: now.runs, mtime: now.mtime });
+          now = undefined;
+        },
+      });
+      for await (const piece of archive) reader.write(piece);
+      reader.finish();
+    },
     go: async (pod) => {
       const terminal = byPod(pod);
       if (terminal.progress.running) return;

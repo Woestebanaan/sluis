@@ -223,6 +223,21 @@ describe("in a terminal's container", () => {
     await expect(failed.terminals.writeTask("the-pod", "x")).rejects.toThrow("The task's file couldn't be written into the container: sh: can't create /sluis/task.md: No space left on device");
   });
 
+  it("unpacks the copies with the container's own tar, as the archive comes, and says why when it can't", async () => {
+    const went = withStreams((stream) => later(() => stream.ends({ code: 0 })));
+    async function* archive() {
+      yield Buffer.from("first");
+      yield Buffer.from("second");
+    }
+    await went.terminals.copyIn("the-pod", archive());
+    const stream = went.streams[0] as ScriptedStream;
+    expect(commandOf(stream)).toEqual(["tar", "-x", "-f", "-", "-C", "/workspace"]);
+    expect(Buffer.concat(stream.sent).toString()).toBe("firstsecond");
+    expect(stream.inputEnded).toBe(true);
+    const failed = withStreams((one) => later(() => (one.says(2, "sh: tar: not found\n"), one.ends({ code: 127 }))));
+    await expect(failed.terminals.copyIn("the-pod", archive())).rejects.toThrow("The copies couldn't be unpacked in the container: sh: tar: not found Its image needs tar.");
+  });
+
   it("reads how far the lines are", async () => {
     const at = async (said: string) => withStreams((stream) => later(() => (stream.says(1, said), stream.ends()))).terminals.progress("the-pod");
     expect(await at("\n")).toEqual({ running: false, tooLong: false });

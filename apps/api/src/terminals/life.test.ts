@@ -6,9 +6,12 @@
  * words that open nothing, and none may be anywhere but in what's handed to the cluster.
  */
 import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
-import { ClusterError, pretendClusters, type Clusters, type TerminalSpec } from "@planner/clusters";
-import { saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
+import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
+import { readTerminalManifest, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,15 +34,31 @@ let db: Db;
 let close: () => Promise<void>;
 let settings: Partial<SettingsValues>;
 let made: Terminals[];
+/** A folder of the test's own, with a data folder of sluis's beside the folders to copy. */
+let mine: string;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   settings = { ...ON };
   made = [];
+  mine = mkdtempSync(path.join(tmpdir(), "sluis-life-"));
+  for (const [inside, text] of [
+    ["shop/readme.md", "# Shop\n"],
+    ["shop/src/app.ts", "export {};\n"],
+    ["shop/.gitignore", "*.log\n"],
+    ["shop/debug.log", "left out\n"],
+    ["shop/.git/config", '[remote "origin"]\n\turl = https://a-token@example.com/shop.git\n'],
+    ["other/shop/notes.txt", "a second folder named shop\n"],
+    ["data/sluis.db", "sluis's own\n"],
+  ] as const) {
+    mkdirSync(path.dirname(path.join(mine, inside)), { recursive: true });
+    writeFileSync(path.join(mine, inside), text);
+  }
 });
 afterEach(async () => {
   for (const life of made) life.close();
   await close();
+  rmSync(mine, { recursive: true, force: true });
 });
 
 /** Clusters that keep what a start handed them, on top of the pretend ones. */
@@ -65,7 +84,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
   const under: Promise<unknown>[] = [];
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }] });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -269,6 +288,101 @@ describe("a start", () => {
     const response = await start();
     expect([response.status, await response.json()]).toEqual([409, { error: "The cluster said: exceeded quota: sluis-terminals" }]);
     expect(await list()).toEqual([]);
+  });
+});
+
+describe("copies of my folders", () => {
+  it("go into /workspace under their names, without what .gitignore leaves out, and what went in is kept", async () => {
+    const { started, until, type, screenUntil, one } = world();
+    const terminal = await started({ folders: [{ path: path.join(mine, "shop") }, { path: path.join(mine, "other", "shop") }] });
+    expect(terminal.folders.map(({ name, files }) => [name, files])).toEqual([
+      ["shop", 4],
+      ["shop-2", 1],
+    ]);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "ls\r");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes("shop-2/notes.txt"));
+    expect(text).toMatch(/\[sluis\] Copy {5}\/workspace\/shop \(4 files, \d+ B\)/);
+    expect(text).toContain("[sluis] Copy     /workspace/shop-2 (1 file, 27 B)");
+    expect(text).toContain("shop/readme.md\r\n");
+    expect(text).toContain("shop/.git/config\r\n");
+    expect(text).not.toContain("debug.log");
+    const manifest = await readTerminalManifest(db, terminal.id);
+    // Without what's in a .git, which the Files list leaves out too.
+    expect(manifest.map(([at]) => at).sort()).toEqual(["shop-2/notes.txt", "shop/.gitignore", "shop/readme.md", "shop/src/app.ts"]);
+    expect((await one(terminal.id))?.folders).toHaveLength(2);
+  });
+
+  it("take a .git/config's sign-ins out, unless I said they go in", async () => {
+    const { started, until, type, screenUntil } = world();
+    const without = await started({ folders: [{ path: path.join(mine, "shop") }] });
+    await until(without.id, (now) => now.state === "running");
+    await type(without.id, "cat shop/.git/config\r");
+    expect((await screenUntil(without.id, (screen) => screen.includes("example.com/shop.git"))).text).not.toContain("a-token");
+    const withThem = await started({ folders: [{ path: path.join(mine, "shop"), withSignIns: true }] });
+    await until(withThem.id, (now) => now.state === "running");
+    await type(withThem.id, "cat shop/.git/config\r");
+    await screenUntil(withThem.id, (screen) => screen.includes("https://a-token@example.com/shop.git"));
+  });
+
+  it("come home: each file marked, one file's bytes, and an archive of what changed or of all of it", async () => {
+    const { app, started, until, type, screenUntil } = world();
+    const terminal = await started({ folders: [{ path: path.join(mine, "shop") }] });
+    await until(terminal.id, (now) => now.state === "running");
+    // Not for one that isn't there.
+    expect((await app.request("/api/terminals/nothing-0/files")).status).toBe(404);
+    await type(terminal.id, "write shop/new.txt made here\rwrite shop/readme.md # Shop, changed\rrm shop/src/app.ts\recho done\r");
+    await screenUntil(terminal.id, (screen) => screen.includes("done\r\n"));
+    const files = (await (await app.request(`/api/terminals/${terminal.id}/files`)).json()) as { files: { path: string; mark: string }[]; removed: string[] };
+    expect(files.files.map((file) => [file.path, file.mark])).toEqual([
+      ["shop/.gitignore", "same"],
+      ["shop/new.txt", "new"],
+      ["shop/readme.md", "changed"],
+    ]);
+    expect(files.removed).toEqual(["shop/src/app.ts"]);
+
+    const one = await app.request(`/api/terminals/${terminal.id}/files/one?path=${encodeURIComponent("shop/new.txt")}`);
+    expect(one.headers.get("content-disposition")).toBe(`attachment; filename="new.txt"; filename*=UTF-8''new.txt`);
+    expect(await one.text()).toBe("made here\n");
+    const missing = await app.request(`/api/terminals/${terminal.id}/files/one?path=${encodeURIComponent("shop/not-there.txt")}`);
+    expect(missing.status).toBe(409);
+    expect(((await missing.json()) as { error: string }).error).toContain("couldn't read shop/not-there.txt");
+    expect((await app.request(`/api/terminals/${terminal.id}/files/one?path=${encodeURIComponent("../etc/passwd")}`)).status).toBe(400);
+
+    const names = async (which: string) => {
+      const response = await app.request(`/api/terminals/${terminal.id}/files/archive?which=${which}`);
+      expect(response.headers.get("content-type")).toBe("application/x-tar");
+      const found: string[] = [];
+      const reader = readTar({ entry: (entry) => (found.push(entry.path), false), data: () => undefined, done: () => undefined });
+      reader.write(Buffer.from(await response.arrayBuffer()));
+      reader.finish();
+      return { found, disposition: response.headers.get("content-disposition") };
+    };
+    const changed = await names("changed");
+    expect(changed.found).toEqual(["shop/new.txt", "shop/readme.md"]);
+    expect(changed.disposition).toContain(`terminal-${terminal.id}-changed.tar`);
+    const all = await names("all");
+    expect(all.found).toContain("shop/.git/config");
+    expect(all.found).toContain("shop/.gitignore");
+    expect(all.found).not.toContain("shop/src/app.ts");
+  });
+
+  it("are refused, and nothing starts, for a folder that holds sluis's data folder or isn't there", async () => {
+    const { start, list, json } = world();
+    const holds = await start({ folders: [{ path: mine }] });
+    expect(holds.status).toBe(400);
+    expect(((await holds.json()) as { error: string }).error).toContain("holds sluis's data folder, which never goes into a container");
+    const missing = await start({ folders: [{ path: path.join(mine, "not-here") }] });
+    expect(((await missing.json()) as { error: string }).error).toContain("There's no folder at");
+    const twice = await start({ folders: [{ path: path.join(mine, "shop") }, { path: path.join(mine, "shop") }] });
+    expect(((await twice.json()) as { error: string }).error).toContain("A folder is listed twice");
+    expect(await list()).toEqual([]);
+    // As New terminal sees one before my Start.
+    const look = await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") });
+    expect(await look.json()).toMatchObject({ name: "shop", files: 4, signIns: { addresses: 1, headers: 0 } });
+    expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "data") })).status).toBe(400);
+    settings = { ...settings, "terminals.enabled": false };
+    expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") })).status).toBe(409);
   });
 });
 

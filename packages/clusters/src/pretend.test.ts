@@ -1,6 +1,7 @@
 /** The pretend cluster (pretend.ts): that it's a cluster as far as the browser tests go. */
 import { describe, expect, it } from "vitest";
 import { pretendClusters } from "./pretend";
+import { tarEnd, tarHeader, tarPadding } from "./tar";
 import type { TerminalSpec } from "./terminal";
 
 const SPEC: TerminalSpec = { name: "sluis-one", image: "docker.io/library/node:22", setup: "", command: "sh", keepSeconds: 60, secrets: { HARNESS_TOKEN: "the-value" }, network: { kind: "none" } };
@@ -51,6 +52,28 @@ describe("the pretend cluster", () => {
     expect(screen.endsWith("where\r\n\u001b[6n")).toBe(true);
     await stream.write("\u001b[3;14R");
     expect(screen.endsWith("at 3 14\r\n/workspace # ")).toBe(true);
+  });
+
+  it("takes an archive into its /workspace, and its program lists, reads, writes and removes what's there", async () => {
+    const cluster = pretendClusters().on([], READY);
+    await cluster.start(SPEC);
+    await cluster.lookAt(SPEC.name);
+    const stream = cluster.attach("sluis-one-pod");
+    let screen = "";
+    stream.onOutput((_channel, data) => (screen += data.toString()));
+    const text = Buffer.from("# Shop\n");
+    async function* archive() {
+      yield tarHeader({ path: "shop", type: "folder", size: 0, runs: true, mtime: 0 });
+      yield Buffer.concat([tarHeader({ path: "shop/readme.md", type: "file", size: text.length, runs: false, mtime: 1_800_000_000 }), text, tarPadding(text.length)]);
+      yield tarHeader({ path: "shop/latest", type: "link", size: 0, runs: false, mtime: 0, linkTo: "readme.md" });
+      yield tarEnd();
+    }
+    await cluster.copyIn("sluis-one-pod", archive());
+    await cluster.go("sluis-one-pod");
+    await stream.write("ls\rcat shop/readme.md\rwrite shop/new.txt made here\rrm shop/latest\rls\r");
+    expect(screen).toContain("ls\r\nshop\r\nshop/latest\r\nshop/readme.md\r\n");
+    expect(screen).toContain("# Shop\r\n");
+    expect(screen.endsWith("ls\r\nshop\r\nshop/new.txt\r\nshop/readme.md\r\n/workspace # ")).toBe(true);
   });
 
   it("rings its bell, stops, and is gone once removed", async () => {

@@ -54,7 +54,7 @@ export interface NewTerminal {
   server: string;
   namespace: string;
   folders: CopiedFolder[];
-  manifest?: [string, number, number][];
+  manifest?: [string, number, number, string?][];
   task?: string;
   taskCut?: string[];
   keepSeconds: number;
@@ -76,7 +76,7 @@ export interface TerminalChange {
   seenAt?: Date;
   networkHeld?: boolean;
   folders?: CopiedFolder[];
-  manifest?: [string, number, number][];
+  manifest?: [string, number, number, string?][];
 }
 
 /** Everything but the two big columns, and whether there's a task. */
@@ -206,7 +206,7 @@ export async function readTerminalTask(db: Db, id: string): Promise<{ text: stri
 }
 
 /** What went into a terminal, file by file. Empty for one that got no copies. */
-export async function readTerminalManifest(db: Db, id: string): Promise<[string, number, number][]> {
+export async function readTerminalManifest(db: Db, id: string): Promise<[string, number, number, string?][]> {
   const [row] = await db.select({ manifest: terminals.manifest }).from(terminals).where(eq(terminals.id, id));
   return row?.manifest ?? [];
 }

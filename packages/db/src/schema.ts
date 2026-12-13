@@ -586,8 +586,8 @@ export const terminals = pgTable(
     /** The pod's name on the cluster, once it has one. */
     pod: text("pod"),
     folders: jsonb("folders").$type<CopiedFolder[]>().notNull(),
-    /** What went in, file by file: [path under /workspace, size, seconds of its last change]. For telling what's new and what changed. */
-    manifest: jsonb("manifest").$type<[string, number, number][]>(),
+    /** What went in, file by file: [path under /workspace, size, seconds of its last change, the start of its SHA-256]. For telling what's new and what changed. */
+    manifest: jsonb("manifest").$type<[string, number, number, string?][]>(),
     /** The task's file as it was written, and what was cut from it. */
     task: text("task"),
     taskCut: jsonb("task_cut").$type<string[]>(),

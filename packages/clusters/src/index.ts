@@ -7,4 +7,5 @@ export { clustersOfKubectl, sameAddress, type Clusters } from "./clusters";
 export { KubeconfigError } from "./kubeconfig";
 export { namespaceFile } from "./namespace-file";
 export { pretendClusters } from "./pretend";
-export type { PodLook, Progress, ProgressWatch, TerminalCluster, TerminalSpec } from "./terminal";
+export { linkStaysInside, pathInside, readTar, TarError, tarEnd, tarHeader, tarPadding, type TarEntry } from "./tar";
+export type { PodLook, Progress, ProgressWatch, TerminalCluster, TerminalSpec, WorkspaceFile } from "./terminal";
