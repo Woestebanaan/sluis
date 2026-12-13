@@ -5032,13 +5032,13 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   missing image and a quota's refusal said in the cluster's words, Stop at a shell's prompt,
   the longest run, and a terminal the cluster took by itself 66 seconds after its lines ended.
   Copies and a container's files come with their own box.
-- [ ] **The namespace, made ready once**: the file of YAML as it's described above, kept in the
-  repository and handed out by Save in Settings; the two lines of kubectl; README's step; and
-  the look that tells a namespace that's ready from one that isn't. Done 2026-12-13 but for
-  README's step, which waits until a terminal can be started: the file is
+- [x] **The namespace, made ready once** (2026-12-13): the file of YAML as it's described above,
+  kept in the repository and handed out by Save in Settings; the two lines of kubectl; README's
+  step; and the look that tells a namespace that's ready from one that isn't. The file is
   `packages/clusters/src/namespace-file.ts`, with the right to read events added to the
-  account's and applied to Minikube again. Save is a download, which a browser takes; the app's
-  own window takes none yet, and gets that with the copies' box, where the shell is changed.
+  account's and applied to Minikube again; README's is step 19. Save is a download: a browser
+  takes it, and the app's window since the shell saves downloads (`downloads.rs`, which lets
+  this file through beside a terminal's), to try in a built app with the copies' box.
 - [x] **Adding a secret** (2026-12-13): to a profile in Settings and to one start in New
   terminal, the list New terminal shows with a way to leave one out, and the line for a secret
   that changes. In the cluster, a Secret that belongs to the Job, and an ended terminal's line

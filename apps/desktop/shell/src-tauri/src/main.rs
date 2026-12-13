@@ -348,7 +348,7 @@ fn open_when_ready(app: AppHandle, key: String) {
             }
             NewWindowResponse::Deny
         })
-        // A terminal's files from Files, saved in Downloads; no other download (downloads.rs).
+        // A terminal's files from Files, and the namespace's file from Settings, saved in Downloads; no other download (downloads.rs).
         .on_download(|webview, event| match event {
             DownloadEvent::Requested { url, destination } => {
                 if !downloads::allowed(&url, PORT) {
