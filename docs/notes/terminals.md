@@ -255,6 +255,56 @@ Sources: <https://containerssh.io/v0.5/getting-started/faq/>,
 <https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/>,
 <https://kubernetes.io/docs/concepts/security/pod-security-admission/>.
 
+## The cluster's API through a Cloudflare tunnel (asked 2026-12-13)
+
+"can I use the cloud flare tunnel for this?", after hearing that the cluster's API is HTTPS.
+Yes, in two ways. Read in Cloudflare's docs, nothing tried.
+
+**As a published hostname**, the tunnel pointing at the API server as an HTTPS origin. A
+tunnel takes an origin with a certificate of the cluster's own: `originServerName`
+("Hostname that `cloudflared` should expect from your origin server certificate") and
+`caPool` (the "certificate authority (CA) for your origin server certificate"), or
+`noTLSVerify`, which accepts any. My PC then calls `https://<a name of mine>` on port 443 like
+any website, and nothing runs on it.
+
+- WebSockets, which the terminal and the copies use, pass: "Cloudflare supports proxied
+  WebSocket connections without additional configuration", on every plan.
+- They don't last: "Cloudflare will close a WebSocket connection when no data is transmitted
+  in either direction for a period of time" (how long isn't said), and "we may restart
+  servers, which terminates WebSockets connections". So a terminal's connection drops now and
+  then. With the cluster's API that costs nothing but a reconnect, since sluis attaches to the
+  same program again; it's also a reason to send something at intervals.
+- A request's body is at most 100 MB on the Free and Pro plans. The copies go over a
+  WebSocket, and whether that limit counts there isn't said: to try.
+- In front of it, Cloudflare Access with a service token, so the API isn't open to the
+  internet behind its own tokens alone: a client sends `CF-Access-Client-Id` and
+  `CF-Access-Client-Secret`, and the policy's action is Service Auth. For sluis that's two
+  more headers on every call, from two secrets: a small addition to what a remote is.
+- Not from the docs, but from how it works: the connection is encrypted to Cloudflare and
+  again from the tunnel to the cluster, not end to end. So sluis checks Cloudflare's
+  certificate and not the cluster's, Cloudflare can read what passes (the task, the copies,
+  the shared secrets), and signing in with a client certificate can't work. A service
+  account's token, which is a header, does.
+
+**As Cloudflare's own tutorial for `kubectl` has it**: the tunnel's rule is
+`service: tcp://…:6443` with `proxyType: socks`, and on the client
+`cloudflared access tcp --hostname … --url 127.0.0.1:1234`, with `kubectl` sent through
+`HTTPS_PROXY=socks5://127.0.0.1:1234`. That is end to end, and it needs `cloudflared` running
+on my PC ("`cloudflared` will need to be installed on each user device that will connect")
+and sluis calling through a SOCKS proxy. Whether `cloudflared` runs on Windows without admin
+rights isn't said.
+
+**ContainerSSH through the tunnel** is the second kind: SSH isn't HTTP, so it needs
+`cloudflared` on my PC too. The cluster's API as a published hostname is the only one of
+these that needs nothing there.
+
+Sources: <https://developers.cloudflare.com/cloudflare-one/tutorials/kubectl/>,
+<https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/>,
+<https://developers.cloudflare.com/network/websockets/>,
+<https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/>,
+<https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/cloudflared-authentication/arbitrary-tcp/>,
+<https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/>.
+
 ## A folder's `.git` in a copy (asked 2026-12-13)
 
 "are there credentials in the .git folder? if not why bother?" As a rule, no: git keeps a
