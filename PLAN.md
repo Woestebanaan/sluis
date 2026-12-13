@@ -1911,15 +1911,15 @@ Still open:
 - [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
       `terminals`; nothing built but a prototype of the page, which is on that branch. From a
       work item I start a short-lived container on a Kubernetes cluster I named, with a
-      terminal on it in sluis's window, where Claude Code, Qwen Code or anything else does
-      the work; a Terminals page between Planning and Activity lists them. A container gets
-      the task as a file, copies of the files I picked, the secrets I added for it, and a
-      limited network; nothing of mine is mounted, and its files come back as downloads. The
-      agent may propose a terminal and starts none, and a harness can draft through sluis's
-      MCP server. Terminals are off until I switch them on in Settings. Decided 2026-12-13: Kubernetes only, Minikube on my Mac for now, through
-      the cluster's API into a namespace made ready once. Waiting for my yes: a hard rule 9
-      and a sentence each in rules 1, 7 and 8. First box: whether it holds up on Minikube on
-      my Mac, which I'll install.
+      terminal on it in sluis's window, where Claude Code, Qwen Code or anything else does the
+      work; a Terminals page between Planning and Activity lists them. A container gets the
+      task as a file, copies of the files I picked, the secrets I added for it, and a limited
+      network; nothing of mine is mounted, and its files come back as downloads. The agent may
+      propose a terminal and starts none, and a harness can draft through sluis's MCP server.
+      Terminals are off until I switch them on in Settings. Decided 2026-12-13: Kubernetes
+      only, Minikube on my Mac for now, through the cluster's API into a namespace made ready
+      once. Waiting for my yes: a hard rule 9 and a sentence each in rules 1, 7 and 8. First
+      box: whether it holds up on Minikube on my Mac, which I'll install.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
