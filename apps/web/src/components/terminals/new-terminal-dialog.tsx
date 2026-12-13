@@ -1,11 +1,12 @@
 /**
  * New terminal (PLAN.md M31): what a terminal is started with, shown whole before it starts.
- * The task, what starts in it, where it runs, the files that are copied in, the secrets that go
- * in (the ones I added, and no other: listed is added) and the network; Start is my click.
+ * The task, what starts in it, where it runs, the folders whose files are copied in (picked
+ * here for this start, and listed nowhere in Settings), the secrets that go in (the ones I
+ * added, and no other: listed is added) and the network; Start is my click.
  *
  * A PROTOTYPE, to look at: the choices are written out here, and Start only closes the dialog.
  */
-import { FileText, X } from "lucide-react";
+import { FileText, Folder, X } from "lucide-react";
 import { useState } from "react";
 import { SAMPLE_CLUSTERS } from "@/components/terminals/sample";
 import { TypeIcon } from "@/components/tool-style";
@@ -34,8 +35,15 @@ interface AddedSecret {
 }
 /** What Add a secret adds here, to show a secret that changes a tool. */
 const ANOTHER: AddedSecret = { as: "AZURE_DEVOPS_EXT_PAT", from: "ado.write", changes: "Azure DevOps" };
-/** The folders I allowed under Settings, and none. */
-const FOLDERS = ["~/repos/shop", "~/repos/payments", "None"];
+/** A folder whose files are copied in: where it is on this machine, and what's in it without what its .gitignore leaves out. */
+interface PickedFolder {
+  path: string;
+  name: string;
+  files: number;
+  size: string;
+}
+/** What Add a folder adds here. In the app it opens the system's own folder dialog. */
+const ANOTHER_FOLDER: PickedFolder = { path: "~/repos/payments", name: "payments", files: 388, size: "5.4 MB" };
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
@@ -52,6 +60,8 @@ export function NewTerminalDialog({ open, onOpenChange }: { open: boolean; onOpe
   const profile = PROFILES[0]!;
   const cluster = SAMPLE_CLUSTERS[0]!;
   // The profile's own secrets to begin with; one I leave out is out for this start alone.
+  // Picked for this start alone: a terminal without a folder starts in an empty /workspace.
+  const [folders, setFolders] = useState<PickedFolder[]>([{ path: "~/repos/shop", name: "shop", files: 214, size: "3.1 MB" }]);
   const [secrets, setSecrets] = useState<AddedSecret[]>([{ as: profile.secret, from: "claude.subscription" }]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -103,20 +113,36 @@ export function NewTerminalDialog({ open, onOpenChange }: { open: boolean; onOpe
               </SelectContent>
             </Select>
           </Row>
-          <Row label="Files" htmlFor="terminal-folder">
-            <Select defaultValue={FOLDERS[0]!}>
-              <SelectTrigger id="terminal-folder" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FOLDERS.map((folder) => (
-                  <SelectItem key={folder} value={folder}>
-                    {folder}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">214 files, 3.1 MB, copied to /workspace. Yours stay as they are.</p>
+          <Row label="Files">
+            {/* Picked here, in the system's own folder dialog, and for this start alone: Settings lists no folders. */}
+            {folders.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
+            {folders.map((folder) => (
+              <div key={folder.path} className="flex items-center gap-2 text-sm first:pt-1">
+                <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="font-mono text-xs">{folder.path}</span>
+                <span className="min-w-0 truncate text-xs text-muted-foreground">
+                  {folder.files} files, {folder.size}, to /workspace/{folder.name}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="ml-auto text-muted-foreground"
+                  aria-label={`Leave ${folder.path} out of this terminal`}
+                  onClick={() => setFolders((before) => before.filter((one) => one.path !== folder.path))}
+                >
+                  <X />
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="self-start text-muted-foreground"
+              onClick={() => setFolders((before) => (before.some((one) => one.path === ANOTHER_FOLDER.path) ? before : [...before, ANOTHER_FOLDER]))}
+            >
+              Add a folder…
+            </Button>
+            <p className="text-xs text-muted-foreground">Copies. Yours stay as they are.</p>
           </Row>
           <Row label="Secrets">
             {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
@@ -147,8 +173,7 @@ export function NewTerminalDialog({ open, onOpenChange }: { open: boolean; onOpe
               variant="ghost"
               size="xs"
               className="self-start text-muted-foreground"
-              disabled={secrets.some((secret) => secret.as === ANOTHER.as)}
-              onClick={() => setSecrets((before) => [...before, ANOTHER])}
+              onClick={() => setSecrets((before) => (before.some((one) => one.as === ANOTHER.as) ? before : [...before, ANOTHER]))}
             >
               Add a secret…
             </Button>

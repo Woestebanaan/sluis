@@ -4587,10 +4587,11 @@ What holds them:
   an item's text. The task goes in as a file; it's never typed into the shell or put on a
   command line.
 - **The agent proposes and starts nothing.** Its tool leaves a proposal behind the internal port
-  (the task's text, a profile by name, a folder by name), as `remember` leaves a change to a
-  memory (M30). The panel shows it whole with Start and Don't start; Start opens New terminal
-  filled in, where my click is the public port's. The MCP endpoint doesn't have the tool, so a
-  harness in a terminal can't ask for another.
+  (the task's text and a profile by name; no folder and no secret, which are mine to add in New
+  terminal), as `remember` leaves a change to a memory (M30). The panel shows it whole with
+  Start and Don't start; Start opens New terminal filled in, where my click is the public
+  port's. The MCP endpoint doesn't have the tool, so a harness in a terminal can't ask for
+  another.
 - **A secret goes in because I added it, and no other way** (2026-12-13: "The use of a switch is
   a bit double. If it's not added it should also not have access"). I add one in two places,
   both in the app's own window: to a profile on the settings page, which holds for every
@@ -4633,13 +4634,20 @@ What holds them:
   agent isn't given the tool that proposes one. Switched off while terminals still run, the
   settings page says how many and offers to stop and remove them. Left alone they run on, and
   the cluster removes each one a day after it ended.
-- **The contexts I enabled, profiles and folders are `restricted` settings** (M28): a line
-  written outside the app's window waits for my yes on the page.
-- **Files only as copies.** In: sluis reads the folder I picked, which must be one of
-  `terminals.folders`, and sends its files to the cluster. Out: sluis lists what's in the
+- **The contexts I enabled and the profiles are `restricted` settings** (M28): a line written
+  outside the app's window waits for my yes on the page.
+- **Files only as copies, from folders I pick at each start** (2026-12-13: "I want to choose the
+  folders per new terminal. Why are they in the general settings?"; a list of allowed folders in
+  Settings was the plan before, so that an agent's proposal could name one of them and no
+  other). In: I add a folder in New terminal, one or more, in the system's own folder dialog,
+  which is also what lets the Mac's sandboxed shape read it; sluis reads them and sends their
+  files to the cluster. Nothing in Settings lists folders, and an agent's proposal names none.
+  New terminal offers the ones I picked before again, which is my own history and no setting.
+  Refused, with a line that says why: a folder that is, is in, or holds sluis's data folder or
+  kubectl's file, since neither may reach a container (rule 9). Out: sluis lists what's in the
   container's folder and hands me a file, or all of them as one archive, as a download. No route
   writes a file of a container into a folder of mine, and there's no editor on a container's
-  files. The data folder is closed, by the check M29's working folder needs, shared with it.
+  files.
 
 **Clusters.** Where containers run is a Kubernetes cluster, and nothing else (my pivot,
 2026-12-13; Docker and Podman were kinds of their own in the plan before). A cluster isn't set
@@ -4703,7 +4711,7 @@ the profile, the cluster, what was copied in, when it started and ended.
 | What | Where in it | From |
 |---|---|---|
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. A terminal without an item has none |
-| Copies of my files | `/workspace` | The folder I picked in New terminal, one of `terminals.folders`, without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
+| Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and leaves those lines out of the copy unless I say otherwise. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. Whoever runs the cluster can read them there |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the image |
@@ -4755,7 +4763,7 @@ box.
   whole; Clusters, which is kubectl's contexts, each with a switch, its address and namespace,
   how it signs in, the day its token runs out and whether it answers; Kinds of terminal, each
   opening to its image, setup, command, the secrets I added to it, its network and its longest
-  run; Folders; and how long an ended terminal stays.
+  run; and how long an ended terminal stays. No folders: those are New terminal's.
 - **Switched off**: the page says so in a line, with the way to Settings › Terminals.
 
 **The settings**, a section Terminals:
@@ -4765,7 +4773,6 @@ box.
 | `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
 | `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
 | `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
-| `terminals.folders` | The folders whose files may be copied into a container | `restricted`. None to start with |
 | `terminals.removeAfter` | How long an ended terminal's container stays, for its files | A day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
@@ -4807,14 +4814,15 @@ most 200 MB, each refused or cut with a line that says so.
   from the token, and a context that signs in with a program listed and not to be enabled.
 - [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
   capped, with its tests.
-- [ ] **The copies**: a folder read into an archive without what its `.gitignore` leaves out,
-  with a list of what went in; and a container's folder listed against that list, for what's new
-  and what changed.
+- [ ] **The copies**: a folder picked in the system's own dialog (and typed where there's none,
+  in a browser), refused when it holds the data folder or kubectl's file, and read into an
+  archive without what its `.gitignore` leaves out, with a list of what went in; and a
+  container's folder listed against that list, for what's new and what changed.
 - [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its states
   and what a start asks for.
 - [ ] **The settings** in `settings-list.ts`, the section, the switch for terminals as a whole
-  with what it hides and what it says when terminals still run, the controls for clusters,
-  profiles and folders, and the check on a folder.
+  with what it hides and what it says when terminals still run, and the controls for clusters
+  and profiles.
 - [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
   the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
   stops no terminal.
@@ -4836,7 +4844,7 @@ most 200 MB, each refused or cut with a line that says so.
   when I say so; the contexts I enabled go with the rest, and kubectl's file isn't touched.
 - [ ] **The words**: sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's steps for a
   first cluster (Minikube on this machine, with the namespace's file), a first profile and a
-  first folder, and `docs/runbook.md`.
+  first terminal, and `docs/runbook.md`.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 
@@ -4891,10 +4899,11 @@ comes from, and the sentences in rules 1 and 8.
 
 Decided: Kubernetes only, on Minikube on my Mac for now; sluis uses kubectl's own sign-in and I
 enable its contexts in Settings; through the cluster's API into the namespace a cluster's line
-names; a secret goes in because I added it, with no switch; terminals as a whole are off until I
-switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps; the copies with their
-`.git`; terminals go on when sluis quits. Taken as said, since I was told and didn't say
-otherwise: an ended terminal stays a day, and a profile may set a longest run and needn't.
+names; a secret goes in because I added it, with no switch; folders are picked at each start,
+and Settings lists none; terminals as a whole are off until I switch them on in Settings; rule 1
+goes on naming Jira and Azure DevOps; the copies with their `.git`; terminals go on when sluis
+quits. Taken as said, since I was told and didn't say otherwise: an ended terminal stays a day,
+and a profile may set a longest run and needn't.
 
 ## 20. Questions to ask me along the way
 

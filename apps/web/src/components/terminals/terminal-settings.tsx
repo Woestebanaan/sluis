@@ -1,7 +1,7 @@
 /**
  * Terminals on the Settings page (PLAN.md M31): the switch for terminals as a whole, the
- * clusters they may run on, the kinds of terminal New terminal offers, the folders whose files
- * may be copied in, and how long an ended one stays.
+ * clusters they may run on, the kinds of terminal New terminal offers, and how long an ended
+ * one stays. No folders: those are picked in New terminal, for each start.
  *
  * A cluster isn't set up here. sluis uses kubectl's own sign-in: the contexts of its file
  * (~/.kube/config) are listed, and one is switched on. Nothing of a sign-in is kept or shown.
@@ -69,7 +69,6 @@ const KINDS: SampleKind[] = [
   },
   { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "None", longest: "No limit" },
 ];
-const FOLDERS = ["~/repos/shop", "~/repos/payments"];
 
 /** A row as the page's own rows are laid out (setting-row.tsx), without a setting behind it. */
 function Row({ title, description, beside, children }: { title: string; description: string; beside?: ReactNode; children?: ReactNode }) {
@@ -207,19 +206,6 @@ export function TerminalSettings() {
           ))}
         </div>
         <Add>Add a kind</Add>
-      </SettingsPart>
-      <SettingsPart section="terminals" part="folders" title="Folders" detail="Whose files may be copied into a terminal. Yours stay as they are.">
-        <ul className="flex flex-col gap-1 pl-4">
-          {FOLDERS.map((folder) => (
-            <li key={folder} className="flex items-center gap-2 text-sm">
-              <span className="font-mono text-xs">{folder}</span>
-              <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`Take ${folder} away`}>
-                <X />
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <Add>Add a folder</Add>
       </SettingsPart>
       <Row title="Remove an ended terminal after" description="Its container goes, and its files with it.">
         <Input readOnly defaultValue="1 day" aria-label="Remove an ended terminal after" className="h-8 w-32 md:text-sm" />

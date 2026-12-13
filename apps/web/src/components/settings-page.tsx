@@ -42,7 +42,7 @@
  *   embeddings models, whether fields have their agents, and whether duplicate detection runs
  *   (ai-settings.tsx). Its icon is the agent's own.
  * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
- *   terminals as a whole, the clusters, the kinds of terminal, and the folders
+ *   terminals as a whole, the clusters and the kinds of terminal
  *   (terminals/terminal-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
@@ -156,7 +156,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     parts: () => [
       { key: "clusters", label: "Clusters" },
       { key: "kinds", label: "Kinds of terminal" },
-      { key: "folders", label: "Folders" },
     ],
     content: () => <TerminalSettings />,
   },
