@@ -85,9 +85,11 @@ import {
   type Query,
   type ViewCount,
   jobRunResponseSchema,
+  jobStopResponseSchema,
   jobsOverviewSchema,
   type JobsOverview,
   type RunnableJob,
+  type StoppableJob,
   secretsViewSchema,
   settingsViewSchema,
   resetStatusSchema,
@@ -191,6 +193,7 @@ export const api = {
   },
   jobs: (): Promise<JobsOverview> => request("/api/jobs", jobsOverviewSchema),
   runJob: (key: RunnableJob) => request(`/api/jobs/${key}/run`, jobRunResponseSchema, { method: "POST" }),
+  stopJob: (key: StoppableJob) => request(`/api/jobs/${key}/stop`, jobStopResponseSchema, { method: "POST" }),
   /**
    * The settings (M28): each one's value in use, where it's from, what's wrong in settings.jsonc and which lines wait for
    * my yes. No token is in it: a setting that needs one holds a secret's name.

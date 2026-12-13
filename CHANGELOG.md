@@ -10,6 +10,16 @@ shown beside it.
 
 ## Unreleased
 
+- **Scan every open item for duplicates.** Settings, Background jobs has **Scan every open item**:
+  **Run now** scans each open item in turn, as Scan for duplicates does, the AI judge included. With
+  the judge that takes a few seconds an item, so hours for a big project; it says how far it got,
+  **Stop** ends it after the item it's on, a scan you start on an item goes first, and after sluis
+  quits it goes on from where it was. Items whose closest haven't changed keep their verdicts, so
+  a second run is quick.
+- **Find the items with possible duplicates.** The Filter menu has **Possible duplicates** under
+  Drafts: **Only** keeps the items a scan found possible duplicates for that you haven't decided
+  on, and **Hide** the items without. In the query line it's `duplicates = yes` or `= no`.
+
 ## 0.63.1 — 2026-12-13
 
 - **Apply and Discard on the activity page.** Each draft that waits for you there has its own

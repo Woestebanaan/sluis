@@ -1,7 +1,8 @@
 import { compileQuery, matchesQuery, UNASSIGNED, type Draft, type DraftOp, type EdgeType, type Query, type Relation, type Where } from "@planner/core";
 import { sampleItems } from "@planner/core/sample";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { isSuggestion } from "./duplicate-store";
 import { neighborhood, runQuery, type QueryResult } from "./query";
 import { draftBatches, drafts, duplicateCandidates, localLinks, relations, sprints, workItemTypes, workItems } from "./schema";
 import { seedSampleData } from "./seed";
@@ -656,6 +657,47 @@ describe("runQuery", () => {
       await addDraft({ kind: "update", itemId: "jira:SHOP-23", fields: { title: "Renamed too" } });
       const shown = ids(await query({ includeDrafts: true, sources: ["jira"], where: blocked }));
       expect(sorted(shown)).toEqual(["jira:SHOP-14", "jira:SHOP-21"]);
+    });
+  });
+
+  describe("possible duplicates", () => {
+    /** The items the details suggest a duplicate for: a pair isSuggestion takes, whose other item is in its tool. */
+    async function suggested(): Promise<string[]> {
+      const live = new Set((await test.db.select({ id: workItems.id }).from(workItems).where(sql`${workItems.status} <> 'removed' AND ${workItems.removedAt} IS NULL`)).map((row) => row.id));
+      const pairs = (await test.db.select().from(duplicateCandidates)).filter(isSuggestion);
+      return sorted(new Set(pairs.flatMap((pair) => [[pair.aId, pair.bId], [pair.bId, pair.aId]]).filter(([item, other]) => live.has(item!) && live.has(other!)).map(([item]) => item!)));
+    }
+
+    it("keeps only the items with possible duplicates, or only those without, as their details say", async () => {
+      const expected = await suggested();
+      expect(expected.length).toBeGreaterThan(2);
+      expect(sorted(ids(await query({ duplicates: true })))).toEqual(expected);
+      expect(sorted(ids(await query({ where: { field: "duplicates", is: true } })))).toEqual(expected);
+      const without = ids(await query({ duplicates: false }));
+      expect(without.some((id) => expected.includes(id))).toBe(false);
+      expect(without).toHaveLength(sampleItems.filter((item) => item.status !== "removed").length - expected.length);
+      expect(sorted(ids(await query({ where: { not: { field: "duplicates", is: true } } })))).toEqual(sorted(without));
+    });
+
+    it("stops counting a pair once I decide it, or the judge calls it different", async () => {
+      const [pair] = (await test.db.select().from(duplicateCandidates)).filter(isSuggestion);
+      const before = await suggested();
+      try {
+        await test.db.update(duplicateCandidates).set({ decision: "different" }).where(eq(duplicateCandidates.pairId, pair!.pairId));
+        expect(sorted(ids(await query({ duplicates: true })))).toEqual(await suggested());
+        await test.db.update(duplicateCandidates).set({ decision: null, verdict: "different" }).where(eq(duplicateCandidates.pairId, pair!.pairId));
+        expect(sorted(ids(await query({ duplicates: true })))).toEqual(await suggested());
+        expect(await suggested()).not.toEqual(before);
+      } finally {
+        await test.db.update(duplicateCandidates).set({ decision: pair!.decision, verdict: pair!.verdict }).where(eq(duplicateCandidates.pairId, pair!.pairId));
+      }
+    });
+
+    it("says the same of an item a draft changed, which is checked in memory", async () => {
+      const [withOne] = await suggested();
+      await addDraft({ kind: "update", itemId: withOne!, fields: { title: "Renamed" } });
+      expect(ids(await query({ includeDrafts: true, duplicates: true }))).toContain(withOne);
+      expect(ids(await query({ includeDrafts: true, duplicates: false }))).not.toContain(withOne);
     });
   });
 

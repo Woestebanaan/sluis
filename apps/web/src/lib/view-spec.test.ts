@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanQuery, draftsModeOf, draftsPatch, lastView, nextDraftsMode, parseViewSearch, rememberView, showsDrafts, toSearch } from "./view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, lastView, nextShowMode, parseViewSearch, rememberView, showsDrafts, toSearch } from "./view-spec";
 
 describe("parseViewSearch", () => {
   it("opens an old link that grouped the board by the tools' swimlanes without lanes", () => {
@@ -88,7 +88,22 @@ describe("what a view does with drafts", () => {
   });
 
   it("goes round on Enter: Show, Only, Hide", () => {
-    expect([nextDraftsMode("show"), nextDraftsMode("only"), nextDraftsMode("hide")]).toEqual(["only", "hide", "show"]);
+    expect([nextShowMode("show"), nextShowMode("only"), nextShowMode("hide")]).toEqual(["only", "hide", "show"]);
+  });
+});
+
+describe("what a view does with possible duplicates", () => {
+  it("is the query's duplicates, and each mode comes back as itself through the URL, Hide too", () => {
+    expect(duplicatesModeOf({})).toBe("show");
+    for (const mode of ["show", "only", "hide"] as const) {
+      const query = cleanQuery({ kinds: ["bug"], duplicates: true, ...duplicatesPatch(mode) });
+      expect(duplicatesModeOf(query)).toBe(mode);
+      expect(query.kinds).toEqual(["bug"]);
+      const back = parseViewSearch("board", toSearch({ view: "board", query }));
+      expect(back.ok && duplicatesModeOf(back.spec.query)).toBe(mode);
+    }
+    expect(cleanQuery(duplicatesPatch("show"))).toEqual({});
+    expect(cleanQuery(duplicatesPatch("hide"))).toEqual({ duplicates: false });
   });
 });
 

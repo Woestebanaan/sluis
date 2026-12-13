@@ -5,10 +5,11 @@
  * field that's filtering. Tags (PLAN.md M17): most used first with how many items have them,
  * "No tags" for items without any, and with two or more picked, whether an item needs any of them
  * or all. The Filter menu ends with Drafts, three buttons rather than a field: Show, Only, Hide
- * (`DraftsMode` in lib/view-spec.ts).
+ * (`DraftsMode` in lib/view-spec.ts), and, while duplicate detection is on, Possible duplicates,
+ * three buttons the same (`DuplicatesMode`).
  */
 import { KIND_LABELS, kindSchema, SOURCE_LABELS, sourceSchema, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
-import { Check, ChevronLeft, ChevronRight, CircleDot, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -17,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMe } from "@/lib/me";
 import { useMeta, useTags } from "@/lib/queries";
-import { draftsPatch, nextDraftsMode, type DraftsMode } from "@/lib/view-spec";
+import { draftsPatch, duplicatesPatch, nextShowMode, type DraftsMode, type DuplicatesMode, type ShowMode } from "@/lib/view-spec";
 import { sprintOptions } from "@/lib/sprints";
 import { tagOptions, useLabelsHeading } from "@/lib/tags";
 import { cn } from "@/lib/utils";
@@ -286,20 +287,84 @@ function FieldChoices({ field, onPick, onBack }: { field: Field; onPick: (patch:
   );
 }
 
+type ModeButtons = readonly { value: ShowMode; label: string; title: string }[];
+
 /** The Drafts row's three buttons. */
-const DRAFTS_MODES: readonly { value: DraftsMode; label: string; title: string }[] = [
+const DRAFTS_MODES: ModeButtons = [
   { value: "show", label: "Show", title: "Open drafts in this view with everything else: draft items, and the changes drafts would make, as ghosts." },
   { value: "only", label: "Only", title: "Only what open drafts touch: draft items, and the items a draft changes." },
   { value: "hide", label: "Hide", title: "The view as the tools have it, without open drafts." },
 ];
 
-/** Typed at the fields: whether it names the Drafts row ("drafts", "only", "hide drafts"), and the mode it names, if one. */
-function draftsTyped(wanted: string): { named: boolean; mode?: DraftsMode } {
+/** The Possible duplicates row's three buttons. */
+const DUPLICATES_MODES: ModeButtons = [
+  { value: "show", label: "Show", title: "Every item, whether a duplicate scan found possible duplicates for it or not." },
+  { value: "only", label: "Only", title: "Only the items a duplicate scan found possible duplicates for, that you haven't decided on: their details suggest them." },
+  { value: "hide", label: "Hide", title: "Only the items without possible duplicates." },
+];
+
+/**
+ * Typed at the fields: whether it names a row of three buttons (for Drafts "drafts", "only",
+ * "hide drafts"), and the mode it names, if one.
+ */
+function modeTyped(wanted: string, name: string, modes: ModeButtons): { named: boolean; mode?: ShowMode } {
   const words = wanted.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return { named: true };
-  const mode = DRAFTS_MODES.find((one) => words.includes(one.label.toLowerCase()))?.value;
-  const named = words.every((word) => "drafts".startsWith(word) || DRAFTS_MODES.some((one) => one.label.toLowerCase().startsWith(word)));
+  const nameWords = name.toLowerCase().split(" ");
+  const mode = modes.find((one) => words.includes(one.label.toLowerCase()))?.value;
+  const named = words.every((word) => nameWords.some((part) => part.startsWith(word)) || modes.some((one) => one.label.toLowerCase().startsWith(word)));
   return mode ? { named, mode } : { named };
+}
+
+/**
+ * A row of three buttons under the fields: Show unless changed, Only or Hide. Enter on the row
+ * picks the mode typed ("only drafts"), or the next of the three.
+ */
+function ModeRow({
+  name,
+  icon: Icon,
+  count,
+  modes,
+  mode,
+  typed,
+  onMode,
+}: {
+  name: string;
+  icon: LucideIcon;
+  /** How many there are, beside the name: the drafts that wait. */
+  count?: number | undefined;
+  modes: ModeButtons;
+  mode: ShowMode;
+  typed: ShowMode | undefined;
+  onMode: (mode: ShowMode) => void;
+}) {
+  return (
+    <CommandItem value={name.toLowerCase()} title={modes.find((one) => one.value === mode)?.title} onSelect={() => onMode(typed ?? nextShowMode(mode))}>
+      <Icon />
+      {name}
+      {count !== undefined && count > 0 && <span className="text-xs text-muted-foreground tabular-nums">{count}</span>}
+      <ToggleGroup
+        type="single"
+        size="sm"
+        variant="outline"
+        value={mode}
+        onValueChange={(value) => {
+          const picked = modes.find((one) => one.value === value);
+          if (picked) onMode(picked.value);
+        }}
+        // A click on a button is the button's, not the row's, which would go to the next mode.
+        onClick={(event) => event.stopPropagation()}
+        aria-label={`${name} in this view`}
+        className="ml-auto"
+      >
+        {modes.map((one) => (
+          <ToggleGroupItem key={one.value} value={one.value} title={one.title} className="h-6 px-2 text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground hover:data-[state=on]:bg-primary/90">
+            {one.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </CommandItem>
+  );
 }
 
 /** The most choices of one field among what typing in the Filter menu finds. */
@@ -309,11 +374,12 @@ const FOUND_PER_FIELD = 6;
  * The bar's "Filter" button: the fields to choose from, then a field's choices. Typing at the
  * fields finds a choice of any of them ("bug", a person's name, a tag), to tick right there.
  * Under the fields, Drafts: Show (open drafts with everything else, unless changed), Only (what
- * drafts touch) or Hide.
+ * drafts touch) or Hide; and Possible duplicates: Show, Only the items with them, or Hide them.
  */
 export function FilterMenu({
   fields,
   drafts,
+  duplicates,
   onPick,
   open,
   onOpenChange,
@@ -321,6 +387,8 @@ export function FilterMenu({
   fields: readonly Field[];
   /** Whether the view shows open drafts with the rest, only what drafts touch, or none; and how many wait. */
   drafts: { mode: DraftsMode; waiting: number };
+  /** Whether the view shows items with possible duplicates with the rest, only them, or none. Absent: no row, as duplicate detection is off. */
+  duplicates?: { mode: DuplicatesMode } | undefined;
   onPick: (patch: Patch) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -331,7 +399,9 @@ export function FilterMenu({
   const wanted = text.trim();
   // With something typed: the fields with that in their name, then the choices with it in theirs.
   const named = fields.filter((one) => !wanted || one.label.toLowerCase().includes(wanted.toLowerCase()));
-  const typed = draftsTyped(wanted);
+  const typed = modeTyped(wanted, "Drafts", DRAFTS_MODES);
+  const typedDuplicates = modeTyped(wanted, "Possible duplicates", DUPLICATES_MODES);
+  const rows = typed.named || (duplicates !== undefined && typedDuplicates.named);
 
   // It opens at the fields each time, from the button or from F.
   const [wasOpen, setWasOpen] = useState(open);
@@ -378,40 +448,15 @@ export function FilterMenu({
                   ))}
                 </CommandGroup>
               )}
-              {typed.named && (
+              {rows && (
                 <>
                   {named.length > 0 && <CommandSeparator />}
+                  {/* Show unless changed: only Only and Hide go in the URL. */}
                   <CommandGroup>
-                    {/* Show unless changed: only Only and Hide go in the URL. Enter picks the mode typed ("only drafts"), or the next of the three. */}
-                    <CommandItem
-                      value="drafts"
-                      title={DRAFTS_MODES.find((mode) => mode.value === drafts.mode)?.title}
-                      onSelect={() => onPick(draftsPatch(typed.mode ?? nextDraftsMode(drafts.mode)))}
-                    >
-                      <PencilLine />
-                      Drafts
-                      {drafts.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums">{drafts.waiting}</span>}
-                      <ToggleGroup
-                        type="single"
-                        size="sm"
-                        variant="outline"
-                        value={drafts.mode}
-                        onValueChange={(value) => {
-                          const mode = DRAFTS_MODES.find((one) => one.value === value);
-                          if (mode) onPick(draftsPatch(mode.value));
-                        }}
-                        // A click on a button is the button's, not the row's, which would go to the next mode.
-                        onClick={(event) => event.stopPropagation()}
-                        aria-label="Drafts in this view"
-                        className="ml-auto"
-                      >
-                        {DRAFTS_MODES.map((mode) => (
-                          <ToggleGroupItem key={mode.value} value={mode.value} title={mode.title} className="h-6 px-2 text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground hover:data-[state=on]:bg-primary/90">
-                            {mode.label}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    </CommandItem>
+                    {typed.named && <ModeRow name="Drafts" icon={PencilLine} count={drafts.waiting} modes={DRAFTS_MODES} mode={drafts.mode} typed={typed.mode} onMode={(mode) => onPick(draftsPatch(mode))} />}
+                    {duplicates && typedDuplicates.named && (
+                      <ModeRow name="Possible duplicates" icon={Copy} modes={DUPLICATES_MODES} mode={duplicates.mode} typed={typedDuplicates.mode} onMode={(mode) => onPick(duplicatesPatch(mode))} />
+                    )}
                   </CommandGroup>
                 </>
               )}

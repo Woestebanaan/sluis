@@ -17,13 +17,15 @@ import {
   isTempId,
   matchesQuery,
   overlayDrafts,
-  type Blocks,
+  SUGGESTED_VERDICTS,
+  UNJUDGED_SUGGESTION_SCORE,
   type CompiledQuery,
   type Condition,
   type DayComparison,
   type Draft,
   type DraftEdgeChanges,
   type DraftTarget,
+  type ItemFacts,
   type OverlaidRelation,
   type OverlaidItem,
   type OverlayResult,
@@ -193,6 +195,7 @@ export function isFiltered(plan: CompiledQuery): boolean {
     plan.drafted ||
     plan.unlabeled ||
     plan.planned ||
+    plan.duplicates !== undefined ||
     [plan.sources, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
   );
 }
@@ -218,22 +221,37 @@ const blockedFilter = (): SQL =>
 const blockingFilter = (): SQL =>
   sql`(${workItems.status} NOT IN ('done', 'removed') AND ${workItems.id} IN (SELECT link.from_id FROM ${BLOCKS_LINKS} AS link JOIN work_items AS held ON held.id = link.to_id WHERE held.status NOT IN ('done', 'removed')))`;
 
-const NO_BLOCKS: Blocks = { blocked: new Set(), blocking: new Set() };
+/** A pair a scan kept that shows as a suggestion, as isSuggestion in duplicate-store.ts says for the details. */
+const SUGGESTED_PAIR = sql`status = 'candidate' AND decision IS NULL AND (verdict IN (${sql.join(
+  SUGGESTED_VERDICTS.map((verdict) => sql`${verdict}`),
+  sql`, `,
+)}) OR (verdict IS NULL AND score >= ${UNJUDGED_SUGGESTION_SCORE}))`;
 
 /**
- * Which of these items are blocked and which block others, for a check in memory (matchesQuery):
- * an item a draft changed is checked there, and its links aren't on it. Undefined when the plan
- * doesn't ask (plan.usesBlocks), so nothing is read for it.
+ * Items with a possible duplicate I haven't decided on (the query's `duplicates`), as their
+ * details suggest it: a suggested pair whose other item is still in its tool. A list of ids from
+ * the pairs, so it costs by how many pairs scans kept, not by how many items.
  */
-export async function blocksAmong(db: Db, plan: CompiledQuery, ids: readonly string[]): Promise<Blocks | undefined> {
-  if (!plan.usesBlocks) return undefined;
+export const duplicatesFilter = (): SQL =>
+  sql`${workItems.id} IN (SELECT pair.item_id FROM (SELECT a_id AS item_id, b_id AS other_id FROM duplicate_candidates WHERE ${SUGGESTED_PAIR} UNION ALL SELECT b_id, a_id FROM duplicate_candidates WHERE ${SUGGESTED_PAIR}) AS pair JOIN work_items AS other ON other.id = pair.other_id WHERE other.status <> 'removed' AND other.removed_at IS NULL)`;
+
+const NO_FACTS: ItemFacts = { blocked: new Set(), blocking: new Set(), duplicates: new Set() };
+
+/**
+ * Which of these items are blocked, which block others and which have possible duplicates, for a
+ * check in memory (matchesQuery): an item a draft changed is checked there, and its links and
+ * pairs aren't on it. Undefined when the plan doesn't ask (plan.usesFacts), so nothing is read for it.
+ */
+export async function factsAmong(db: Db, plan: CompiledQuery, ids: readonly string[]): Promise<ItemFacts | undefined> {
+  if (!plan.usesFacts) return undefined;
   const stored = ids.filter((id) => !isTempId(id));
-  if (stored.length === 0) return NO_BLOCKS;
+  if (stored.length === 0) return NO_FACTS;
   const rows = await db
-    .select({ id: workItems.id, blocked: sql<boolean>`${blockedFilter()}`, blocking: sql<boolean>`${blockingFilter()}` })
+    .select({ id: workItems.id, blocked: sql<boolean>`${blockedFilter()}`, blocking: sql<boolean>`${blockingFilter()}`, duplicates: sql<boolean>`${duplicatesFilter()}` })
     .from(workItems)
     .where(inArray(workItems.id, stored));
-  return { blocked: new Set(rows.filter((row) => row.blocked).map((row) => row.id)), blocking: new Set(rows.filter((row) => row.blocking).map((row) => row.id)) };
+  const which = (fact: "blocked" | "blocking" | "duplicates") => new Set(rows.filter((row) => row[fact]).map((row) => row.id));
+  return { blocked: which("blocked"), blocking: which("blocking"), duplicates: which("duplicates") };
 }
 
 /** One condition of `where`, as conditionMatches in packages/core says it in memory. */
@@ -252,6 +270,7 @@ function conditionFilter(condition: Condition, draftedIds: ReadonlySet<string>):
   if ("is" in condition) {
     if (condition.field === "drafted") return draftedFilter(draftedIds);
     if (condition.field === "planned") return plannedFilter();
+    if (condition.field === "duplicates") return duplicatesFilter();
     return condition.field === "blocked" ? blockedFilter() : blockingFilter();
   }
   switch (condition.field) {
@@ -307,6 +326,7 @@ export function ownFiltersOf(plan: CompiledQuery, aroundIds?: ReadonlySet<string
     aroundIds && inArray(workItems.id, [...aroundIds]),
     plan.drafted ? draftedFilter(draftedIds) : undefined,
     plan.planned ? plannedFilter() : undefined,
+    plan.duplicates === true ? duplicatesFilter() : plan.duplicates === false ? sql`(${duplicatesFilter()}) IS NOT TRUE` : undefined,
     plan.where ? whereFilter(plan.where, draftedIds) : undefined,
   ];
   return and(...filters);
@@ -557,10 +577,10 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
   );
 
   // The database already vouched for matched items no draft changed. The rest get checked here.
-  const blocks = await blocksAmong(db, plan, overlay.items.map((item) => item.id));
+  const facts = await factsAmong(db, plan, overlay.items.map((item) => item.id));
   const keep = overlay.items.filter((item) => {
     const vouched = matchedIds.has(item.id) && !item.draft?.changed.length && !item.draft?.isNew;
-    return vouched || matchesQuery(item, plan, aroundIds, blocks);
+    return vouched || matchesQuery(item, plan, aroundIds, facts);
   });
 
   // Items that only match because of a draft come first: they're what's being worked on.

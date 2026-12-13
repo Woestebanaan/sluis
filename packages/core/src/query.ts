@@ -9,8 +9,9 @@
  * An item shows when it passes the filters (the flat fields and `where`, PLAN.md M22) or is
  * an exception (`also`, PLAN.md M21).
  *
- * `blocked` and `blocking` are about an item's links, which the item doesn't hold: the database
- * says which items they hold for (Blocks), also for the check in memory.
+ * `blocked` and `blocking` are about an item's links, and `duplicates` about the pairs duplicate
+ * scans found: the item holds neither, so the database says which items they hold for
+ * (ItemFacts), also for the check in memory.
  */
 import { dayCompares, isPlanned, planSpan } from "./dates";
 import { conditionsOf, edgeTypeSchema, querySchema, type Condition, type EdgeType, type Kind, type Query, type Source, type ItemStatus, type Where, type WorkItem } from "./schemas";
@@ -45,8 +46,13 @@ export interface CompiledQuery {
   usesDrafted: boolean;
   /** Only planned items (isPlanned). */
   planned: boolean;
-  /** A condition of `where` asks which items are blocked or block others, so a check in memory needs the links read (Blocks). */
-  usesBlocks: boolean;
+  /** True: only items with possible duplicates; false: only items without. Undefined doesn't filter. */
+  duplicates?: boolean;
+  /**
+   * The query asks which items are blocked, block others or have possible duplicates, so a check
+   * in memory needs what the database knows of them read (ItemFacts).
+   */
+  usesFacts: boolean;
   /** Conditions joined by and, or and not; an item passes them and the fields above. */
   where?: Where;
   /** Exceptions: these items, and the children of these, show whatever the filters say. Absent without any. */
@@ -102,7 +108,8 @@ export function compileQuery(input: Query): CompiledQuery {
     drafted: query.drafted ?? false,
     usesDrafted,
     planned: query.planned ?? false,
-    usesBlocks: conditions.some((condition) => condition.field === "blocked" || condition.field === "blocking"),
+    ...(query.duplicates === undefined ? {} : { duplicates: query.duplicates }),
+    usesFacts: query.duplicates !== undefined || conditions.some((condition) => condition.field === "blocked" || condition.field === "blocking" || condition.field === "duplicates"),
     ...(query.where ? { where: query.where } : {}),
     ...(also.ids.length > 0 || also.childrenOf.length > 0 ? { also } : {}),
     limit: query.limit ?? DEFAULT_QUERY_LIMIT,
@@ -163,16 +170,19 @@ export function externalIdInText(text: string): string | undefined {
 type Checked = WorkItem & { draft?: { draftIds: readonly string[] } };
 
 /**
- * Which items are blocked and which block others, by the links the tools and this app hold: what
- * `blocked` and `blocking` ask, and an item alone can't answer. The database reads it for the
- * items a check in memory is about (blocksAmong in packages/db). A link that's only drafted
- * doesn't count, and neither does a drafted state: it's what holds in the tools now.
+ * What `blocked`, `blocking` and `duplicates` ask, and an item alone can't answer: which items are
+ * blocked and which block others, by the links the tools and this app hold, and which have
+ * possible duplicates, by the pairs scans found. The database reads it for the items a check in
+ * memory is about (factsAmong in packages/db). A link that's only drafted doesn't count, and
+ * neither does a drafted state: it's what holds in the tools now.
  */
-export interface Blocks {
+export interface ItemFacts {
   /** Items that an item that isn't done blocks: what the details call "Blocked by 1 open item". */
   blocked: ReadonlySet<string>;
   /** Items that aren't done and block an item that isn't done. */
   blocking: ReadonlySet<string>;
+  /** Items with a possible duplicate I haven't decided on: what the details suggest. */
+  duplicates: ReadonlySet<string>;
 }
 
 /** Every word of the search in the title or description, or the item's own id: a close stand-in for the database's full-text search. */
@@ -182,8 +192,8 @@ function textMatches(item: WorkItem, text: string): boolean {
   return words(text).every((word) => haystack.includes(word));
 }
 
-/** One condition of `where`, as conditionFilter in packages/db says it in SQL. Without `blocks`, nothing is blocked or blocking. */
-function conditionMatches(item: Checked, condition: Condition, blocks?: Blocks): boolean {
+/** One condition of `where`, as conditionFilter in packages/db says it in SQL. Without `facts`, nothing is blocked, blocking or a possible duplicate. */
+function conditionMatches(item: Checked, condition: Condition, facts?: ItemFacts): boolean {
   if ("empty" in condition) {
     if (condition.field === "assignee") return !item.assignee;
     if (condition.field === "sprint") return !item.sprint;
@@ -201,7 +211,7 @@ function conditionMatches(item: Checked, condition: Condition, blocks?: Blocks):
   if ("is" in condition) {
     if (condition.field === "drafted") return Boolean(item.draft?.draftIds.length);
     if (condition.field === "planned") return isPlanned(item);
-    return (condition.field === "blocked" ? blocks?.blocked : blocks?.blocking)?.has(item.id) ?? false;
+    return facts?.[condition.field].has(item.id) ?? false;
   }
   const values: readonly string[] = condition.in;
   switch (condition.field) {
@@ -227,26 +237,27 @@ function conditionMatches(item: Checked, condition: Condition, blocks?: Blocks):
 }
 
 /** Whether an item passes a `where`. `not` is plain: without an assignee, "assignee not in (…)" holds. */
-function whereMatches(item: Checked, where: Where, blocks?: Blocks): boolean {
-  if ("and" in where) return where.and.every((part) => whereMatches(item, part, blocks));
-  if ("or" in where) return where.or.some((part) => whereMatches(item, part, blocks));
-  if ("not" in where) return !whereMatches(item, where.not, blocks);
-  return conditionMatches(item, where, blocks);
+function whereMatches(item: Checked, where: Where, facts?: ItemFacts): boolean {
+  if ("and" in where) return where.and.every((part) => whereMatches(item, part, facts));
+  if ("or" in where) return where.or.some((part) => whereMatches(item, part, facts));
+  if ("not" in where) return !whereMatches(item, where.not, facts);
+  return conditionMatches(item, where, facts);
 }
 
 /**
  * Whether an item passes the plan's own filters, exceptions aside: the flat fields and
- * `where`. `aroundIds` is the neighborhood found for plan.around, and `blocks` what the links
- * say when plan.usesBlocks.
+ * `where`. `aroundIds` is the neighborhood found for plan.around, and `facts` what the links and
+ * the scans' pairs say when plan.usesFacts.
  *
  * For text, the item's id can match exactly, or every word has to appear somewhere
  * in the title or description. It's a close stand-in for the database's full-text
  * search, for values it hasn't seen.
  */
-export function passesFilters(item: Checked, plan: CompiledQuery, aroundIds?: ReadonlySet<string>, blocks?: Blocks): boolean {
+export function passesFilters(item: Checked, plan: CompiledQuery, aroundIds?: ReadonlySet<string>, facts?: ItemFacts): boolean {
   // Drafted: the overlay marked it (overlayDrafts), so this only holds for overlaid items.
   if (plan.drafted && !item.draft?.draftIds.length) return false;
   if (plan.planned && !isPlanned(item)) return false;
+  if (plan.duplicates !== undefined && (facts?.duplicates.has(item.id) ?? false) !== plan.duplicates) return false;
   if (plan.sources && !plan.sources.includes(item.source.system)) return false;
   if (plan.projects && !plan.projects.includes(item.source.project)) return false;
   if (plan.kinds && !plan.kinds.includes(item.kind)) return false;
@@ -257,7 +268,7 @@ export function passesFilters(item: Checked, plan: CompiledQuery, aroundIds?: Re
   if (plan.updatedSince !== undefined && Date.parse(item.updatedAt) < Date.parse(plan.updatedSince)) return false;
   if (aroundIds && !aroundIds.has(item.id)) return false;
   if (plan.text && !textMatches(item, plan.text)) return false;
-  if (plan.where && !whereMatches(item, plan.where, blocks)) return false;
+  if (plan.where && !whereMatches(item, plan.where, facts)) return false;
   return true;
 }
 
@@ -276,7 +287,7 @@ export function isException(item: WorkItem, plan: Pick<CompiledQuery, "also">): 
  * Whether an item shows for the plan: it passes the filters, or it's an exception. `parentId`
  * (an item's direct children, the details' own question) holds for exceptions too.
  */
-export function matchesQuery(item: Checked, plan: CompiledQuery, aroundIds?: ReadonlySet<string>, blocks?: Blocks): boolean {
+export function matchesQuery(item: Checked, plan: CompiledQuery, aroundIds?: ReadonlySet<string>, facts?: ItemFacts): boolean {
   if (plan.parentId !== undefined && item.parentId !== plan.parentId) return false;
-  return isException(item, plan) || passesFilters(item, plan, aroundIds, blocks);
+  return isException(item, plan) || passesFilters(item, plan, aroundIds, facts);
 }

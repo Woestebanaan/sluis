@@ -310,8 +310,10 @@ export const JOB_QUEUES = {
   placements: "placements.rebuild",
   reconcile: "drafts.reconcile",
   embeddings: "embeddings.update",
-  /** One item's duplicates, because I asked or the agent did: the only search and the only judging (PLAN.md section 13). */
+  /** One item's duplicates, because I asked or the agent did (PLAN.md section 13). */
   scanItem: "duplicates.scan-item",
+  /** Every open item's duplicates in turn, because I clicked Run now: one item's scan each, a step at a time (PLAN.md section 13). */
+  scanAll: "duplicates.scan-all",
   /** One notification found (PLAN.md milestone 16), shown by the desktop app's shell (M27, step 8). */
   notify: "notify",
   /** Once a day: tokens close to running out. */

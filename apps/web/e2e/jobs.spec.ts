@@ -1,7 +1,7 @@
 /**
  * The worker's jobs on the Settings page (PLAN.md section 12): each with its icon, when it runs,
- * how its last run went, Run now, and the three schedules, each a setting changed in place and
- * saved by itself (milestone 28). And the activity: which job
+ * how its last run went, Run now, the scan of every open item with how far it got and Stop, and
+ * the three schedules, each a setting changed in place and saved by itself (milestone 28). And the activity: which job
  * found a change in the tool and who made it, and the activity page's search. The e2e api fakes the
  * job queue the way the worker records runs (apps/api/src/e2e-server.ts).
  */
@@ -30,7 +30,7 @@ test.describe("the background jobs on the Settings page", () => {
     const card = jobsCard(page);
     await expect(card.getByRole("region", { name: "On a schedule" }).locator("[data-job]")).toHaveCount(3);
     await expect(card.getByRole("region", { name: "After a sync" }).locator("[data-job]")).toHaveCount(3);
-    await expect(card.getByRole("region", { name: "When asked" }).locator("[data-job]")).toHaveCount(2);
+    await expect(card.getByRole("region", { name: "When asked" }).locator("[data-job]")).toHaveCount(3);
 
     await expect(job(page, "poll")).toContainText("Sync changes");
     await expect(job(page, "poll")).toContainText(/Last run [23] min ago, took 2 s: Read 3, changed 1\./);
@@ -50,9 +50,24 @@ test.describe("the background jobs on the Settings page", () => {
     await expect(job(page, "notifyDaily").locator("[data-slot=item-media] svg")).toHaveCount(2);
     await expect(job(page, "poll").locator("[data-slot=item-media] svg")).toHaveCount(1);
 
-    // A scan is of one item and a notification is about something: neither starts from here.
+    // A scan is of one item and a notification is about something: neither starts from here. Every open item's scan does.
     await expect(job(page, "scanItem").getByRole("button", { name: /Run/ })).toHaveCount(0);
     await expect(job(page, "notify").getByRole("button", { name: /Run/ })).toHaveCount(0);
+    await expect(job(page, "scanAll").getByRole("button", { name: "Run Scan every open item now" })).toBeEnabled();
+    await expect(job(page, "scanAll")).toContainText("A scan you start on an item goes first");
+  });
+
+  test("the scan of every open item says how far it got while it runs, and Stop ends it after the item it's on", async ({ page }) => {
+    await page.goto("/settings?section=jobs");
+    const scan = job(page, "scanAll");
+    await scan.getByRole("button", { name: "Run Scan every open item now" }).click();
+    await expect(scan.getByText("Running", { exact: true })).toBeVisible();
+    await expect(scan).toContainText(/Running since .+, for .+: [1-9]\d* of 21 open items scanned\./);
+    // While it runs, Stop takes Run now's place.
+    await expect(scan.getByRole("button", { name: "Run Scan every open item now" })).toHaveCount(0);
+    await scan.getByRole("button", { name: "Stop Scan every open item" }).click();
+    await expect(scan).toContainText(/Last run just now, took \d+ s: Stopped after \d+ of 21 open items\. 13 open items have possible duplicates\./);
+    await expect(scan.getByRole("button", { name: "Run Scan every open item now" })).toBeEnabled();
   });
 
   test("Run now queues a job, shows it waiting and running, then how it went", async ({ page }) => {

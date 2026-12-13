@@ -44,12 +44,12 @@ export class QueryTextError extends Error {
 }
 
 /** The fields a query can ask about, as the filter bar names them. */
-export const QUERY_TEXT_FIELDS = ["tool", "project", "kind", "status", "assignee", "sprint", "tag", "text", "updated", "start", "end", "id", "parent", "drafted", "planned", "blocked", "blocking"] as const;
+export const QUERY_TEXT_FIELDS = ["tool", "project", "kind", "status", "assignee", "sprint", "tag", "text", "updated", "start", "end", "id", "parent", "drafted", "planned", "blocked", "blocking", "duplicates"] as const;
 type Field = (typeof QUERY_TEXT_FIELDS)[number];
 
 /** The fields that are yes or no. */
-const YES_NO_FIELDS: readonly Field[] = ["drafted", "planned", "blocked", "blocking"];
-const isYesNo = (field: Field): field is "drafted" | "planned" | "blocked" | "blocking" => YES_NO_FIELDS.includes(field);
+const YES_NO_FIELDS: readonly Field[] = ["drafted", "planned", "blocked", "blocking", "duplicates"];
+const isYesNo = (field: Field): field is "drafted" | "planned" | "blocked" | "blocking" | "duplicates" => YES_NO_FIELDS.includes(field);
 
 /** Other names people write for the same fields, from JQL and from habit. */
 const FIELD_ALIASES: Record<string, Field> = {
@@ -415,11 +415,12 @@ function usage(field: Field): string {
 // From conditions to the flat fields, and back
 // ---------------------------------------------------------------------------
 
-type Flat = Pick<Query, "sources" | "projects" | "kinds" | "status" | "assigneeIds" | "sprintIds" | "labels" | "labelsMatch" | "unlabeled" | "text" | "updatedSince" | "drafted" | "planned">;
+type Flat = Pick<Query, "sources" | "projects" | "kinds" | "status" | "assigneeIds" | "sprintIds" | "labels" | "labelsMatch" | "unlabeled" | "text" | "updatedSince" | "drafted" | "planned" | "duplicates">;
 
 const isCondition = (where: Where): where is Condition => "field" in where;
 const listOf = (where: Where, field: Field): string[] | undefined => (isCondition(where) && where.field === field && "in" in where ? [...where.in] : undefined);
 const isEmptyOf = (where: Where, field: Field): boolean => isCondition(where) && where.field === field && "empty" in where;
+const isYes = (where: Where, field: Field): boolean => isCondition(where) && where.field === field && "is" in where;
 
 /** "a or b" where one side is `field is empty` and the other fits `rest`: the other side. */
 function orEmpty<T>(where: Where, field: Field, rest: (other: Where) => T | undefined): T | undefined {
@@ -478,8 +479,11 @@ function lift(where: Where | undefined): { flat: Flat; rest: Where | undefined }
       if (tagsOrNone.all) flat.labelsMatch = "all";
     } else if (isCondition(part) && "has" in part && flat.text === undefined) flat.text = part.has;
     else if (isCondition(part) && "since" in part && flat.updatedSince === undefined) flat.updatedSince = part.since;
-    else if (isCondition(part) && "is" in part && part.field === "drafted" && !flat.drafted) flat.drafted = true;
-    else if (isCondition(part) && "is" in part && part.field === "planned" && !flat.planned) flat.planned = true;
+    else if (isYes(part, "drafted") && !flat.drafted) flat.drafted = true;
+    else if (isYes(part, "planned") && !flat.planned) flat.planned = true;
+    // The Filter menu's Possible duplicates: Only is yes, Hide is no.
+    else if (isYes(part, "duplicates") && flat.duplicates === undefined) flat.duplicates = true;
+    else if ("not" in part && isYes(part.not, "duplicates") && flat.duplicates === undefined) flat.duplicates = false;
     else rest.push(part);
   }
   return { flat, rest: rest.length === 0 ? undefined : rest.length === 1 ? rest[0] : { and: rest } };
@@ -518,6 +522,7 @@ function conditionsOfFlat(query: Query): Where[] {
   if (query.updatedSince) parts.push({ field: "updated", since: query.updatedSince });
   if (query.drafted) parts.push({ field: "drafted", is: true });
   if (query.planned) parts.push({ field: "planned", is: true });
+  if (query.duplicates !== undefined) parts.push(query.duplicates ? { field: "duplicates", is: true } : { not: { field: "duplicates", is: true } });
   if (query.parentId) parts.push({ field: "parent", in: [query.parentId] });
   return parts;
 }

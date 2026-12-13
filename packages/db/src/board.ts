@@ -71,7 +71,7 @@ import { fromKey, isKey, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { blocksAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext } from "./query";
+import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext } from "./query";
 import { rowsOf } from "./raw";
 import { boards, people, placements, sprints, workItems as w } from "./schema";
 import { readAllBoards } from "./apply-reads";
@@ -179,9 +179,9 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ar
   const live = rows.filter((row) => row.status !== "removed");
   const liveItems = live.map(rowToItem);
   const overlay = overlayDrafts({ items: liveItems, relations: [] }, open, await overlayContext(db, { items: liveItems, drafts: open }));
-  // What a drafted item's links say, when the filters ask: the item checked in memory doesn't hold them.
-  const blocks = await blocksAmong(db, plan, ids);
-  const shown = overlay.items.filter((item) => matchesQuery(item, plan, aroundIds, blocks)).map(withoutDescription);
+  // What a drafted item's links and pairs say, when the filters ask: the item checked in memory doesn't hold them.
+  const facts = await factsAmong(db, plan, ids);
+  const shown = overlay.items.filter((item) => matchesQuery(item, plan, aroundIds, facts)).map(withoutDescription);
   const shownById = new Map(shown.map((item) => [item.id, item]));
   const stored = new Map(live.map((row) => [row.id, placementOf(row, loose)]));
 

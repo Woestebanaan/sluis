@@ -15,12 +15,19 @@ const jobKeySchema = z.enum(JOB_KEYS as [JobKey, ...JobKey[]]);
 
 /**
  * The jobs I can start from the settings page. A duplicate scan is of one item, and a
- * notification is about something, so those two start where they belong instead.
+ * notification is about something, so those two start where they belong instead; the scan of
+ * every open item starts here.
  */
-export const RUNNABLE_JOBS = ["poll", "full", "placements", "reconcile", "embeddings", "notifyDaily"] as const satisfies readonly JobKey[];
+export const RUNNABLE_JOBS = ["poll", "full", "placements", "reconcile", "embeddings", "scanAll", "notifyDaily"] as const satisfies readonly JobKey[];
 export type RunnableJob = (typeof RUNNABLE_JOBS)[number];
 export const runnableJobSchema = z.enum(RUNNABLE_JOBS);
 export const isRunnableJob = (key: string): key is RunnableJob => (RUNNABLE_JOBS as readonly string[]).includes(key);
+
+/** The jobs the settings page can stop while they run: the scan of every open item, which takes hours. */
+const STOPPABLE_JOBS = ["scanAll"] as const satisfies readonly RunnableJob[];
+export type StoppableJob = (typeof STOPPABLE_JOBS)[number];
+export const stoppableJobSchema = z.enum(STOPPABLE_JOBS);
+export const isStoppableJob = (key: string): key is StoppableJob => (STOPPABLE_JOBS as readonly string[]).includes(key);
 
 /** How often the sync reads what changed, in minutes. Each divides an hour, so the reads stay evenly spaced. */
 export const SYNC_EVERY_MINUTES = [1, 2, 5, 10, 15, 30, 60] as const;
@@ -80,8 +87,8 @@ export type JobRun = z.infer<typeof jobRunSchema>;
 
 const jobStatusSchema = z.object({
   key: jobKeySchema,
-  /** Since when it runs, if it does now. */
-  running: z.object({ since: z.string() }).optional(),
+  /** Since when it runs, if it does now, and how far it got, for a job that says so as it goes. */
+  running: z.object({ since: z.string(), progress: z.string().optional() }).optional(),
   /** Runs waiting for the worker: at most one for most jobs. */
   queued: z.number().int().nonnegative(),
   /** The last run that finished. */
@@ -106,6 +113,10 @@ export type JobsOverview = z.infer<typeof jobsOverviewSchema>;
 
 /** POST /api/jobs/:key/run. */
 export const jobRunResponseSchema = z.object({ status: z.enum(["queued", "already-queued"]) });
+
+/** POST /api/jobs/:key/stop: it stops after the item it's on, or there was nothing to stop. */
+export const jobStopResponseSchema = z.object({ status: z.enum(["stopping", "not-running"]) });
+export type JobStopStatus = z.infer<typeof jobStopResponseSchema>["status"];
 
 /** Which job stored a version of an item: the sync of changes, the nightly full sync, or the read after a change from here. */
 export const versionJobSchema = z.enum(["poll", "full", "apply"]);

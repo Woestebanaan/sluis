@@ -1,6 +1,6 @@
-/** The worker's jobs on the settings page (PLAN.md section 12): what they do and when, as the settings say, and Run now. */
-import { DEFAULT_JOB_SCHEDULES, JOB_KEYS, JOB_QUEUES, jobsOverviewSchema, type JobSchedules, type RunnableJob } from "@planner/core";
-import { finishJobRun, startJobRun, type Db } from "@planner/db";
+/** The worker's jobs on the settings page (PLAN.md section 12): what they do and when, as the settings say, Run now and Stop. */
+import { DEFAULT_JOB_SCHEDULES, JOB_KEYS, JOB_QUEUES, jobsOverviewSchema, type JobSchedules, type RunnableJob, type StoppableJob } from "@planner/core";
+import { finishJobRun, noteJobRun, startJobRun, type Db } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
@@ -14,6 +14,7 @@ const env: ApiEnv = { timeZone: "Europe/Amsterdam" };
 let db: Db;
 let close: () => Promise<void>;
 let started: RunnableJob[];
+let stopped: StoppableJob[];
 let scheduled: { schedules: JobSchedules; timeZone: string }[];
 let queueDown: boolean;
 let settings: ReturnType<typeof testSettings>;
@@ -22,6 +23,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   settings = testSettings({ "duplicates.enabled": true });
   started = [];
+  stopped = [];
   scheduled = [];
   queueDown = false;
 });
@@ -37,6 +39,12 @@ const jobs: JobControl = {
     if (started.includes(key)) return "already-queued";
     started.push(key);
     return "queued";
+  },
+  stopJob: async (key) => {
+    if (queueDown) throw down();
+    if (!started.includes(key)) return "not-running";
+    stopped.push(key);
+    return "stopping";
   },
   schedule: async (schedules, timeZone) => {
     if (queueDown) throw down();
@@ -79,6 +87,13 @@ describe("GET /api/jobs", () => {
     expect(job("placements")).toEqual({ key: "placements", queued: 0, running: { since: "2030-01-01T00:00:03.000Z" } });
   });
 
+  it("says how far a run that's still going got, when it says", async () => {
+    const id = await startJobRun(db, JOB_QUEUES.scanAll, new Date("2030-01-01T00:00:00.000Z"));
+    await noteJobRun(db, id, "312 of 1840 open items scanned.");
+    const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
+    expect(overview.jobs.find((entry) => entry.key === "scanAll")?.running).toEqual({ since: "2030-01-01T00:00:00.000Z", progress: "312 of 1840 open items scanned." });
+  });
+
   it("still shows the schedules and the runs when the queue can't be reached, and says so", async () => {
     queueDown = true;
     const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
@@ -106,6 +121,19 @@ describe("POST /api/jobs/:key/run", () => {
     const off = await send(app(), "POST", "/api/jobs/embeddings/run");
     expect(off.status).toBe(409);
     expect(((await off.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");
+    const scanOff = await send(app(), "POST", "/api/jobs/scanAll/run");
+    expect(scanOff.status).toBe(409);
+    expect(((await scanOff.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");
+    expect(started).toEqual([]);
+  });
+
+  it("starts the scan of every open item once: a run that's going on is already there, between its steps too", async () => {
+    const target = app();
+    expect(await (await send(target, "POST", "/api/jobs/scanAll/run")).json()).toEqual({ status: "queued" });
+    started = [];
+    // A step finished and the next isn't queued yet: the run in job_runs is still open.
+    await startJobRun(db, JOB_QUEUES.scanAll, new Date());
+    expect(await (await send(target, "POST", "/api/jobs/scanAll/run")).json()).toEqual({ status: "already-queued" });
     expect(started).toEqual([]);
   });
 
@@ -115,6 +143,26 @@ describe("POST /api/jobs/:key/run", () => {
     expect(response.status).toBe(503);
     expect(((await response.json()) as { error: string }).error).toContain("Start the worker");
     expect((await send(app({ withJobs: false }), "POST", "/api/jobs/poll/run")).status).toBe(503);
+  });
+});
+
+describe("POST /api/jobs/:key/stop", () => {
+  it("stops the scan of every open item, and says when nothing ran", async () => {
+    const target = app();
+    expect(await (await send(target, "POST", "/api/jobs/scanAll/stop")).json()).toEqual({ status: "not-running" });
+    await send(target, "POST", "/api/jobs/scanAll/run");
+    const response = await send(target, "POST", "/api/jobs/scanAll/stop");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ status: "stopping" });
+    expect(stopped).toEqual(["scanAll"]);
+  });
+
+  it("stops nothing else, and says plainly when the queue can't be reached", async () => {
+    expect((await send(app(), "POST", "/api/jobs/full/stop")).status).toBe(404);
+    expect((await send(app(), "POST", "/api/jobs/nonsense/stop")).status).toBe(404);
+    queueDown = true;
+    expect((await send(app(), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
+    expect((await send(app({ withJobs: false }), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
   });
 });
 
