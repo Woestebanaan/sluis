@@ -1271,7 +1271,11 @@ them, and took up to four rows). All of it is the query in the view's address.
 - **Drafts** is the last row of the Filter menu, with how many drafts wait and three buttons:
   Show, Only and Hide (a switch, Show drafts, from 2026-12-12, asked for as "make 'show drafts'
   part of the filter"; three ways since the same day, asked for as "I want be able to filter all
-  drafts so I just see the drafts"). Typing "drafts" there finds it, and with a mode's name ("only
+  drafts so I just see the drafts"). The three are icons, an eye, a frame round a dot and an eye
+  struck through, named and explained by their words when pointed at (since 2026-12-13, asked for
+  as "a more compact design … so the possible duplicates can fit in one line", the same for
+  Drafts; words as buttons left Possible duplicates on two lines in the menu's 288 px, and so did
+  smaller ones). Typing "drafts" there finds it, and with a mode's name ("only
   drafts"), Enter picks that mode; otherwise Enter on the row goes to the next. At Only, a chip
   says "Drafts only" while the query line is closed (open, it's the line's `drafted = yes`); at
   Hide, a chip says "Drafts hidden", beside the query line too. Either chip's × is Show.
@@ -1280,7 +1284,7 @@ them, and took up to four rows). All of it is the query in the view's address.
   of every open item, section 13): Show is every item; Only the items a scan found a possible
   duplicate for that I haven't decided on, as their details suggest it (`isSuggestion`: the judge
   said duplicate or overlap, or before it looked the titles are 0.6 alike, and the other item is
-  still in its tool); Hide the items without. It's the query's `duplicates` (`true` or `false`), the
+  still in its tool); Hide leaves the items without. It's the query's `duplicates` (`true` or `false`), the
   line's `duplicates = yes` or `= no`, in SQL `duplicatesFilter` over the pairs, in memory through
   `factsAmong` for an item a draft changed. At Only or Hide a chip says "Possible duplicates only"
   or "hidden" while the query line is closed; its × is Show.

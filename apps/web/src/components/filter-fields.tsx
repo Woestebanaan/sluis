@@ -9,7 +9,7 @@
  * three buttons the same (`DuplicatesMode`).
  */
 import { KIND_LABELS, kindSchema, SOURCE_LABELS, sourceSchema, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
-import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -287,20 +287,24 @@ function FieldChoices({ field, onPick, onBack }: { field: Field; onPick: (patch:
   );
 }
 
+/** Each button's icon: an eye for Show, a frame round a dot for Only, an eye struck through for Hide. Their words are their names and tooltips. */
+const MODE_ICONS: Record<ShowMode, LucideIcon> = { show: Eye, only: Focus, hide: EyeOff };
+
+/** `title` starts with the word, as it's what the icon's tooltip says. */
 type ModeButtons = readonly { value: ShowMode; label: string; title: string }[];
 
 /** The Drafts row's three buttons. */
 const DRAFTS_MODES: ModeButtons = [
-  { value: "show", label: "Show", title: "Open drafts in this view with everything else: draft items, and the changes drafts would make, as ghosts." },
+  { value: "show", label: "Show", title: "Show open drafts with everything else: draft items, and the changes drafts would make, as ghosts." },
   { value: "only", label: "Only", title: "Only what open drafts touch: draft items, and the items a draft changes." },
-  { value: "hide", label: "Hide", title: "The view as the tools have it, without open drafts." },
+  { value: "hide", label: "Hide", title: "Hide open drafts: the view as the tools have it." },
 ];
 
 /** The Possible duplicates row's three buttons. */
 const DUPLICATES_MODES: ModeButtons = [
-  { value: "show", label: "Show", title: "Every item, whether a duplicate scan found possible duplicates for it or not." },
+  { value: "show", label: "Show", title: "Show every item, whether a duplicate scan found possible duplicates for it or not." },
   { value: "only", label: "Only", title: "Only the items a duplicate scan found possible duplicates for, that you haven't decided on: their details suggest them." },
-  { value: "hide", label: "Hide", title: "Only the items without possible duplicates." },
+  { value: "hide", label: "Hide", title: "Hide the items with possible duplicates." },
 ];
 
 /**
@@ -317,8 +321,9 @@ function modeTyped(wanted: string, name: string, modes: ModeButtons): { named: b
 }
 
 /**
- * A row of three buttons under the fields: Show unless changed, Only or Hide. Enter on the row
- * picks the mode typed ("only drafts"), or the next of the three.
+ * A row of three buttons under the fields: Show unless changed, Only or Hide, as icons, so a long
+ * name such as Possible duplicates fits beside them on one line; each is named by its word. Enter
+ * on the row picks the mode typed ("only drafts"), or the next of the three.
  */
 function ModeRow({
   name,
@@ -357,11 +362,21 @@ function ModeRow({
         aria-label={`${name} in this view`}
         className="ml-auto"
       >
-        {modes.map((one) => (
-          <ToggleGroupItem key={one.value} value={one.value} title={one.title} className="h-6 px-2 text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground hover:data-[state=on]:bg-primary/90">
-            {one.label}
-          </ToggleGroupItem>
-        ))}
+        {modes.map((one) => {
+          const ModeIcon = MODE_ICONS[one.value];
+          return (
+            <ToggleGroupItem
+              key={one.value}
+              value={one.value}
+              aria-label={one.label}
+              title={one.title}
+              className="size-6 px-0 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground hover:data-[state=on]:bg-primary/90"
+            >
+              {/* text-current: the menu's items make an icon without a color muted, which the picked one isn't. */}
+              <ModeIcon className="size-3.5 text-current" />
+            </ToggleGroupItem>
+          );
+        })}
       </ToggleGroup>
     </CommandItem>
   );
