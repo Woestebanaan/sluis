@@ -29,6 +29,7 @@ notifications through Web Push; those are gone from this repository.
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
 | M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind (step 12). Still to come: a memory for the chat itself, for you, and for the duplicate judge |
+| M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
 
@@ -898,6 +899,40 @@ finds the new version within six hours, or at once with **Check for updates** (P
 A published release's files don't change: a fix is a new version. `pnpm release` needs GitHub's command line
 signed in (`gh auth login`) with the right to write the repository's releases.
 
+### 19. Terminals: a first cluster, a kind and a terminal
+
+A terminal is a shell in a short-lived container on a Kubernetes cluster you switched on, for a task: an item's
+text, or what the agent proposed (PLAN.md M31, `CLAUDE.md` hard rule 9). Copies of the folders you pick go in;
+nothing of yours is mounted, and files come out only as downloads when you ask. sluis signs in to a cluster as
+`kubectl` does, from kubectl's own files, and keeps none of it. Terminals are off until you switch them on.
+
+1. **A cluster on this machine.** On a Mac, Minikube with its VFkit driver needs nothing else:
+   `brew install minikube kubectl vfkit`, then `minikube start --driver=vfkit --cni=calico`. Calico is what makes
+   a kind's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
+   started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
+2. **Switch terminals on**: **Settings**, **Terminals**, the switch at the top. **kubectl's files** is
+   `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them. The
+   clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
+3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two lines of kubectl and **Save
+   sluis-namespace.yaml**: save the file, run the two lines beside it. The first makes the namespace `sluis` with
+   a limit on what its terminals use together, root that stays inside a container, and no network but what a
+   kind lists; the second adds a context, `sluis-minikube`, that points at it. sluis runs neither. Then switch
+   `sluis-minikube` on: sluis looks first and says whether the namespace is ready.
+4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen Code: an
+   image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
+   or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
+   for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
+   before you start it: the task, the kind, the cluster, the folders to copy in, the secrets and the network.
+   **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
+   gives it the item as `/sluis/task.md`. Its files: the folder button in its bar, each file marked new or
+   changed, with **What changed** and **All** as a `.tar`.
+6. **When it's done**: **Stop** ends its program; **Remove** takes its container and every file in it from the
+   cluster. Left alone, the cluster removes an ended one after the hours set under Terminals (24 to start with).
+
+Ask the agent "start Claude Code on SHOP-14" and it proposes one: a card under its answer with **Start…**, which
+opens New terminal filled in, and **Don't start**. It starts nothing itself.
+
 ### Troubleshooting
 
 | What you see | What to do |
@@ -931,6 +966,10 @@ signed in (`gh auth login`) with the right to write the repository's releases.
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |
 | `the account behind ... has no permission for this` | The token is fine, but the account lacks a project permission. Step 11a shows how to see which |
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
+| Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
+| Settings, Terminals: "isn't made ready for terminals" | The namespace's file wasn't applied to that cluster, or to another one: step 19, part 3 |
+| A terminal says its cluster "doesn't hold it to its network" | The cluster accepts a NetworkPolicy and does nothing with it. On Minikube, make it again with `--cni=calico` (that removes what's on it) |
+| A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 
 **If scoped Jira tokens don't work out:** a classic token works everywhere. Select plain **Create API

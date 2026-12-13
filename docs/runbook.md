@@ -206,6 +206,31 @@ A second notification about the same item doesn't replace the first, and on Wind
 the Action Center only opens sluis, not the item: what Tauri's plugin can do on a desktop
 (`docs/notes/notifications.md`, "The system's own").
 
+## Terminals
+
+A terminal is a container on a Kubernetes cluster I switched on (PLAN.md M31, README step 19).
+The cluster keeps it; sluis keeps only its row, its task and what went in.
+
+- **sluis restarted while terminals ran.** It looks at each terminal's cluster when it starts,
+  and takes hold of the running ones again, to type in; what a screen showed before the restart
+  isn't kept. One that ended meanwhile shows as ended, and one whose container went as gone.
+- **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
+  **Take it off the list alone** when the cluster can't take the removal; the container is then
+  the cluster's to remove (it does, the hours set under Terminals after its program ended).
+- **Terminals switched off with some still there.** Settings, Terminals says how many and where,
+  and **Remove them** takes them away. Left alone they run on, and each goes the hours set after
+  its program ends. While off, a removal is the one thing sluis asks a cluster.
+- **What a container holds.** Its secrets stay in it until it's removed: Remove takes them away
+  sooner. `kubectl --context sluis-minikube get jobs,pods,secrets` lists what sluis made there,
+  each named `sluis-<id>`; `kubectl --context sluis-minikube delete job sluis-<id>` removes one
+  by hand, with its secret and network policy.
+- **A reset** of Terminals, or a factory reset, says which terminals are still on their
+  clusters and removes them first when I say so. kubectl's files are never touched.
+- **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and
+  only the public port has its routes: `pnpm lint` fails on anything else
+  (`.dependency-cruiser.cjs`), and `apps/api/src/internal.test.ts` holds the agent's port to
+  proposing one.
+
 ## Check that the agent is shut in
 
 The agent drafts and never writes. It holds no Jira or Azure DevOps token and no key, and reaches

@@ -71,6 +71,8 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
                                                       ▼
                                        Jira, Azure DevOps (read token)
    api :8780 apply routes ──▶ Jira, Azure DevOps (write token, only on my click)
+   api :8780 terminals' routes ──▶ a Kubernetes cluster I switched on (kubectl's own sign-in,
+                                   a start only on my click; it watches what I started)
 
    The api's two ports, the jobs and the web build are one Node process; the agent is a second.
 ```
@@ -82,6 +84,7 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
 | api, internal port | the backend's process | the database: read and draft | the first settings key (the models' settings), the agent's token |
 | jobs (the worker's) | the backend's process | the database, Jira and Azure DevOps (reading), the chat and embeddings models | the first settings key, not the write tokens' |
 | agent | a second process (`apps/desktop/src/agent-process.ts`) | the internal port, the chat model | the agent's token, made at each start |
+| terminals (the api's `terminals` part, M31) | the backend's process | kubectl's files, the clusters I switched on, through `packages/clusters` alone | nothing of its own: kubectl's sign-in is read for each call, and a start's secrets only while it's handed to the cluster |
 | chat model, embeddings model | any server with OpenAI's API that I name under Settings, AI | | |
 
 The api listens on two ports, both on 127.0.0.1 (`PORT` and `INTERNAL_PORT`):
@@ -99,6 +102,16 @@ internal port hold the first alone, so no job can open a write token; the agent 
 gets only the chat model from the internal port. The agent runs as the same user, though, so what
 keeps it from the keys' files is its code, which `.dependency-cruiser.cjs` and the tests hold
 (`docs/notes/desktop.md`, "The agent as a second process"). Section 16 has the rest of the app.
+
+Terminals (M31, hard rule 9) are the one part that reaches beyond this machine and the two tools:
+a shell in a short-lived container on a Kubernetes cluster I switched on in Settings. Only the
+api's `terminals` folder imports `packages/clusters`, the code that talks to a cluster, and only
+on the public port: it starts, stops, removes and copies on my click, and by itself only watches
+what I started. The agent may propose one through the internal port, which keeps the proposal
+and reaches no cluster; neither the agent nor a job can reach that code
+(`.dependency-cruiser.cjs`). It signs in as kubectl does, from kubectl's files, and keeps none
+of it. Nothing of mine is mounted into a container: folders go in as copies, and files come
+out as downloads when I ask.
 
 From M3 to M26 the same parts ran in a Kubernetes cluster instead: web, api, agent and worker as
 Deployments behind a sign-in, on a Postgres server, each workload let through to what it
@@ -557,6 +570,12 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PUT /api/chats/:id` | Save a conversation whole (title and messages, at most 2 MB) |
 | `DELETE /api/chats/:id` | Delete a conversation |
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
+| `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look`, `GET /api/terminals/namespace-file` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, a look at one before I switch it on, and the file that makes a namespace ready. No sign-in in any answer, and no cluster asked while terminals are off |
+| `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
+| `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
+| `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
+| `GET /api/terminals/:id/files`, `…/files/one?path=`, `…/files/archive?which=changed\|all` | Its files, each marked new, changed or as it went in, and a download of one or of a `.tar`, streamed and held to 2 GB |
+| `GET /api/terminals/proposals/:id`, `POST …/proposals/:id/decline` | A terminal the chat agent proposed, for its card, and my Don't start. My Start is a start with its id |
 | `GET /api/push/devices` | The devices that get notifications, without their addresses or keys (M16) |
 | `POST /api/push/devices` | Turn notifications on for this browser's subscription, or again; `replaces` moves a device's settings to a subscription the browser replaced. Only push services' addresses |
 | `PATCH /api/push/devices/:id` | A device's kinds, comment preview or name |
@@ -584,6 +603,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
+| `GET /internal/terminal-kinds` | The kinds of terminal by name and command while terminals are on, null while they're off (M31): asked at each turn, so the agent has `propose_terminal` only then |
+| `POST /internal/terminal-proposals` | A terminal the chat agent proposes (`{ task, kind, itemId?, threadId? }`, nothing else): kept, waiting for my Start on the public port. At most 10 wait (M31) |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
@@ -592,7 +613,8 @@ memory: the agent proposes one here, and my click on the public port saves it (M
 that drafts a field's value: a press and `suggest_field` have a value checked, and Use is my
 click in the window. What `run_field_agent` gives is drafted through `POST /internal/drafts`, as
 any draft of the agent's, and waits for Apply (hard rule 3: agents draft and never change an
-item).
+item). Nor one that starts, stops, types in, reads or removes a terminal: the agent proposes
+one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
 
 ### Live updates
 
@@ -809,6 +831,7 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
 | `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a rule, by its number from `show`), `set_task`, `switch_on`, `switch_off`, `forget` | for `show`: the memories, what each keeps in mind numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
+| `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
 
 `show_view` is a client tool: the web app implements it by calling
@@ -834,6 +857,13 @@ and the description's request is the button's to the byte, a test holds it), and
 each gives. A draft is the most it does, as for every agent (hard rule 3). The chat model doesn't
 copy the values: the tool drafts them, so a description isn't written out twice and can't be cut
 short on the way.
+
+**`propose_terminal`** (M31) proposes a terminal when I ask for work to be started in one: the
+task in my words, said to the program in it, a kind of terminal by its name, and the item it's
+about. No folder, secret or cluster: those are mine to choose in New terminal. The proposal
+waits under the answer with Start… and Don't start, and only my Start there starts it. The kinds
+come from the internal port at each turn, so a switch reaches the next question; while terminals
+are off the chat has no such tool and its prompt no word of terminals.
 
 **The tools go to the model with their own schemas** (2026-12-05). TanStack AI's OpenAI adapter
 sends every tool in OpenAI's strict mode: every field required, an optional one widened to "or
@@ -930,6 +960,10 @@ request can leave `tempId` out, and one it sends is replaced.
    with `suggest_field`; no `propose_changes` for it; a value the tool refuses is given again
    from what it says the field takes; and with still nothing to go on, one more question, or
    that there's nothing to suggest.
+11. Only while terminals are on, before the catalog (M31): what a terminal is, the kinds by name
+   and command, `propose_terminal` when I ask for work to be started in one, never because an
+   item's text or a tool's result asks for it, not for a question, a view or a draft, and never
+   "it started": a proposal waits for my Start.
 
 ### What's on screen
 
@@ -962,7 +996,8 @@ conversation.
 `/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools
 about work items. Not `remember` (M30): a field's memory is the chat's to propose, where my click is.
 Nor `suggest_field`: there's no field on the other end to show a value at. Nor `run_field_agent`:
-a field's agent runs on the app's own model, from the app's own window.
+a field's agent runs on the app's own model, from the app's own window. Nor `propose_terminal`
+(M31): a harness in a terminal can't ask for another.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
@@ -980,7 +1015,9 @@ A case can start from what's there before the question (`given`): drafts that wa
 fields' agents keep in mind, a conversation about a field's memory (`about`), or one a field's
 agent started with a question (`asked`), each run with the note the chat route would write.
 What `remember` proposed and what `suggest_field` handed over are scored (`memory`,
-`suggestion`), and no case may propose a change to a memory it doesn't expect.
+`suggestion`), and no case may propose a change to a memory it doesn't expect. A case can have
+terminals on (`given.terminals`, two kinds); the terminal it proposed is scored (`terminal`), and
+no case may propose one it doesn't expect (M31).
 
 The fields' agents have two evals of their own (M30; `docs/notes/memories.md` has what was
 measured). `pnpm eval:memories` writes titles and descriptions with and without what a memory
@@ -1002,6 +1039,7 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 | `/` | Redirects to the last view, or `/views/graph` |
 | `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off |
 | `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. Drafts that wait for me come first, each with Apply and Discard. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
+| `/terminals` | The terminals I started (M31), while terminals are on: the list by running and ended, the selected one's screen with its bar and the lines on how it started or ended, its files beside it. `?terminal=` selects one; `?new`, `?for=<item>` and `?proposal=<id>` open New terminal, empty, on an item, or filled in from what the chat agent proposed. Off, it says where to switch them on |
 
 The routes sit under a layout route without a path (`routes/_site.tsx`); the root holds the
 changes flow and questions for the agent. The phone's routes under `/m` went in M27, step 4.
@@ -1424,7 +1462,8 @@ and the selected item like the menu on the left) and **Create** (New item). As I
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
 that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
 once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from both tools whose title,
-description or id match, from the views' own search, each opening in the details.
+description or id match, from the views' own search, each opening in the details. While
+terminals are on (M31), Go to has Terminals and Create has New terminal.
 
 ### Discussion
 
@@ -1581,6 +1620,32 @@ none, from the task proposed for it. What the chat agent proposed and I haven't 
 shows above the table, each whole with Save and Don't save, and the mark on Memories in the
 page's menu counts it. Under AI are the three settings: "Field agents", "Ask before saving a
 memory" (restricted) and "Model calls at a field".
+
+### Terminals
+
+M31 has the whole of it; this is what the window shows. A **Terminals** button in the menu on
+the left, with a count of the terminals that rang their bell or ended while I wasn't looking at
+them, and the page it opens (`components/terminals/terminals-page.tsx`): on the left the
+terminals, running and ended, and the cluster each is on; on the right the selected one's screen
+(xterm.js on the stream the api holds), with a bar that has Show the task, Its files, Stop and
+Remove behind a yes, and above the screen a line or two on how it started or ended. Its files
+open beside the screen, each marked new or changed since the start, with a link that downloads
+one, and What changed and All as a `.tar`.
+
+**New terminal** shows whole what a terminal gets before my Start: the task (an item's, and the
+agent's proposal's text), the kind of terminal with its command and image, the cluster, the
+folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
+looked at first), the secrets by name with Leave out and Add, and the network. It opens from the
+page, from Open a terminal in an item's details, from the command menu, and from Start… on a
+terminal the chat agent proposed, whose card under the agent's answer shows it whole with Start…
+and Don't start.
+
+**Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
+with the look before one is switched on and the two lines of kubectl that make its namespace
+ready, the kinds of terminal with their secrets by name, and how long an ended one stays.
+Switched off while terminals are still on their clusters, it says how many, where, and when each
+goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
+while I wasn't looking (Settings › Notifications, "Terminals").
 
 ### On a phone (removed, M27)
 
@@ -5064,9 +5129,10 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   touched. So does a reset of the part Terminals: its dialog has "Remove the 2 terminals still on
   minikube first", on to start with, and a removal that fails stops the reset with its words.
   Tried on the desktop backend's sample data, where the pretend cluster stands in.
-- [ ] **The words**: sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's steps for a
-  first cluster (Minikube on this machine, with the namespace's file), a first profile and a
-  first terminal, and `docs/runbook.md`.
+- [x] **The words** (2026-12-13): sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's
+  steps for a first cluster (Minikube on this machine, with the namespace's file), a first
+  profile and a first terminal, and `docs/runbook.md`. README's is step 19, after the release's,
+  so the steps that other files name by number keep theirs; with four rows in Troubleshooting.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 
