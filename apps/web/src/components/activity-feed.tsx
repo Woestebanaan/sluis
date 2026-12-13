@@ -101,11 +101,11 @@ const highlightClass = (highlighted: boolean) => highlighted && "rounded-md bg-a
 // ---------------------------------------------------------------------------
 
 /**
- * A draft that waits for me: a change, a revert, or one that failed and can be tried again.
- * `actions`: Apply, Discard and Edit, which only an item's details show; in a list of them
- * (the activity page) the line opens the item instead.
+ * A draft that waits for me: a change, a revert, or one that failed and can be tried again,
+ * with Apply and Discard, in an item's details and on the activity page alike. On the
+ * activity page its line also opens the item.
  */
-function WaitingDraft({ draft, when = dateTime, actions = false }: { draft: DraftRow & { item?: ActivityItem }; when?: When; actions?: boolean }) {
+function WaitingDraft({ draft, when = dateTime }: { draft: DraftRow & { item?: ActivityItem }; when?: When }) {
   const failed = draft.state === "failed";
   const anchor = `draft-${draft.id}`;
   const highlighted = useHighlighted(anchor);
@@ -124,11 +124,9 @@ function WaitingDraft({ draft, when = dateTime, actions = false }: { draft: Draf
         <Note>{why(draft)}</Note>
         <Note tone="destructive">{draft.error}</Note>
       </ItemContent>
-      {actions && (
-        <ItemActions>
-          <DraftButtons draft={draft} />
-        </ItemActions>
-      )}
+      <ItemActions>
+        <DraftButtons draft={draft} />
+      </ItemActions>
     </Item>
   );
 }
@@ -289,11 +287,9 @@ export interface ActivityFeedProps {
   footer?: ReactNode;
   /** The entry to pick out, such as the one a toast linked to: "change-…" or "draft-…". */
   highlight?: string | undefined;
-  /** Apply, Discard and Edit on the drafts that wait: in an item's details, not on the activity page. */
-  draftActions?: boolean;
 }
 
-export function ActivityFeed({ waiting, entries, tool, heading: H, stickyDays = false, empty, footer, highlight, draftActions = false }: ActivityFeedProps) {
+export function ActivityFeed({ waiting, entries, tool, heading: H, stickyDays = false, empty, footer, highlight }: ActivityFeedProps) {
   const id = useId();
   // Day names are worked out when the entries change; a page left open past midnight catches up on the next refresh.
   const days = useMemo(() => byDay(entries, Date.now()), [entries]);
@@ -310,7 +306,7 @@ export function ActivityFeed({ waiting, entries, tool, heading: H, stickyDays = 
             {/* Room for each card's dashed outline, which sits outside it. */}
             <ItemGroup className="gap-3 p-1">
               {waiting.map((draft) => (
-                <WaitingDraft key={draft.id} draft={draft} actions={draftActions} />
+                <WaitingDraft key={draft.id} draft={draft} />
               ))}
             </ItemGroup>
           </section>

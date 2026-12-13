@@ -1,6 +1,6 @@
 /**
- * Apply and Discard for one draft that waits, wherever it shows: a draft item's details and
- * an item's activity. Applying is my explicit action (CLAUDE.md, hard rule 1): it goes
+ * Apply and Discard for one draft that waits, wherever it shows: a draft item's details, an
+ * item's activity and the activity page. Applying is my explicit action (CLAUDE.md, hard rule 1): it goes
  * through the changes flow, which shows the conflict dialog when a tool changed since the
  * draft was made, and a toast for how it went.
  *

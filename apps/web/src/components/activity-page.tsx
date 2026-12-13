@@ -1,7 +1,7 @@
 /**
  * Everything that happened to every work item, newest first and grouped by day: changes
  * made from here, changes the sync found in the tools, and drafts. Drafts that wait for
- * me come first, as in an item's details. Older entries load as the page scrolls. The
+ * me come first, with Apply and Discard, as in an item's details. Older entries load as the page scrolls. The
  * search keeps what happened to the items whose id or title it matches; the api does the
  * matching (packages/db/src/activity.ts), so older pages are searched too.
  */

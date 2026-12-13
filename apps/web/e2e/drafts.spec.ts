@@ -1,7 +1,7 @@
 /**
  * Milestone 5's flows against the pretend tools: draft changes by hand, see them in each
  * view (unless the Filter menu's Drafts is at Hide; at Only, nothing else), and apply or discard one where it
- * waits: in its item's activity, or for a new item, in the draft item's details.
+ * waits: in its item's activity or on the activity page, or for a new item, in the draft item's details.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -103,15 +103,35 @@ test.describe("drafting by hand", () => {
 });
 
 test.describe("drafts that wait, on the activity page", () => {
-  test("have no Apply or Discard there; their line opens the item, whose details have them", async ({ page, request }) => {
+  test("have Apply and Discard there, as in an item's details", async ({ page, request }) => {
+    const made = await makeDrafts(request, [retitle("jira:SHOP-14", "Delivery date in the cart"), retitle("jira:SHOP-23", "Gift wrap at checkout")]);
+    const giftWrap = made.drafts[1]!.id;
+    await page.goto("/activity");
+    const waiting = page.getByRole("main").getByRole("region", { name: /Waiting for you/ });
+    const draftOf = (text: string) => waiting.getByRole("listitem").filter({ hasText: text });
+    await expect(waiting.getByRole("listitem")).toHaveCount(2);
+    // Outlined like a draft on the board and the graph: an orange dashed line.
+    await expect(draftOf("Gift wrap at checkout")).toHaveCSS("outline-style", "dashed");
+    await expect(draftOf("Gift wrap at checkout")).toHaveCSS("outline-width", "2px");
+
+    // Discarded, it leaves the drafts that wait and shows among what happened.
+    await draftOf("Gift wrap at checkout").getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(toast(page, "Discarded the draft")).toBeVisible();
+    await expect(waiting.getByRole("listitem")).toHaveCount(1);
+    await expect(page.locator(`#draft-${giftWrap}`)).toContainText("Discarded");
+
+    // Applied, Jira has it, and nothing waits any more.
+    await draftOf("Delivery date in the cart").getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(toast(page, "Changed in Jira")).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    expect(((await (await request.get(`${API}/api/items/jira:SHOP-14`)).json()) as { item: { title: string } }).item.title).toBe("Delivery date in the cart");
+  });
+
+  test("open their item from their line, whose details have Apply and Discard too", async ({ page, request }) => {
     await makeDrafts(request, [retitle("ado:1207", "Retry declined card payments")]);
     await page.goto("/activity");
     const waiting = page.getByRole("main").getByRole("region", { name: /Waiting for you/ });
     await expect(waiting.getByRole("listitem")).toHaveCount(1);
-    for (const name of ["Apply", "Discard"]) await expect(waiting.getByRole("button", { name, exact: true })).toHaveCount(0);
-    // Outlined like a draft on the board and the graph: an orange dashed line.
-    await expect(waiting.getByRole("listitem")).toHaveCSS("outline-style", "dashed");
-    await expect(waiting.getByRole("listitem")).toHaveCSS("outline-width", "2px");
 
     await waiting.getByRole("link").first().click();
     await expect(page).toHaveURL(/focus=ado(%3A|:)1207/);
