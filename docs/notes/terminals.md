@@ -601,3 +601,84 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   as where the token comes from, isn't in this repository or in another one on this Mac, and
   is out of this ("forget about: sluis-kubeconfig.sh"): whatever writes the file, the setting
   names it.
+
+## The first box, on Minikube (2026-12-13)
+
+Tried on my Mac after my yes to the rules: Minikube 1.39.0 on its `vfkit` driver, Kubernetes
+v1.37.0, containerd 2.3.4, kernel 6.6.152 on arm64, started without `--cni calico`; kubectl
+1.37.4. Every call below was made from Node by a script outside the repository, through
+Kubernetes' API and never through kubectl, except applying the namespace's file and asking for
+the account's token. My own cluster, which is in kubectl's second file, wasn't called. The
+namespace's file as it was tried is `docs/notes/terminals-namespace.yaml`; it moves to
+`packages/clusters` with the client.
+
+**It holds.** What was seen, in the order of the plan's box:
+
+- **kubectl's files by hand.** `~/.kube/config` and a second file, with a colon between them
+  and a third that isn't there: parsed with `yaml`, merged with the first file winning, the
+  missing one passed over. Two contexts came out: Minikube's, which signs in with a client
+  certificate whose files kubectl's file points at, and my cluster's, with a token and a
+  client certificate written in the file. About forty lines, and nothing in them can start a
+  program, so `@kubernetes/client-node` wasn't tried: sluis doesn't need it.
+- **The calls.** `https` with the context's certificate authority and its client certificate or
+  its token. In the test that was `undici`'s `fetch`; Node's own `https` does the same, so
+  `ws` is the one package to add.
+- **The namespace's file.** Applied with my own sign-in. After it: a pod without
+  `hostUsers: false` is refused ("needs a user namespace of its own"), one without
+  `automountServiceAccountToken: false` is refused, and a privileged one is refused by
+  Kubernetes' `baseline` level. The two rules of the file's own took a few seconds to hold:
+  two pods made in the same second as the file were let in.
+- **All of a start with the namespace's account**, signed in with a token of ten minutes
+  (`kubectl create token`): the Job, its Secret, its NetworkPolicy, letting the Job go, exec,
+  attach, the log, removal. The same account is refused when it reads a secret back, lists
+  namespaces or looks at pods elsewhere (403 each). Its rights are the Role in the file: jobs
+  (create, get, list, watch, patch, delete), pods (get, list, watch), `pods/attach` and
+  `pods/exec` (get and create), `pods/log` (get), secrets (create, delete), networkpolicies
+  (create, get, list, delete).
+- **The order of a start.** The Job is made with `suspend: true`, which gives it an id before
+  any pod exists; its Secret and its NetworkPolicy are made with that Job as their owner;
+  then `suspend` is set to false. From the first call to a running pod: 5.6 s, with the image
+  on the node already.
+- **The terminal.** `GET .../pods/<pod>/attach?container=terminal&stdin=true&stdout=true&tty=true`
+  as a WebSocket, with the subprotocol `v5.channel.k8s.io`: the first byte of a message is
+  its channel, 0 for what's typed, 1 for what's shown, 3 for how a program ended, 4 for the
+  size as `{"Width":132,"Height":43}`, and a message of the two bytes 255 and 0 closes the
+  input. `stty size` in the pod said 43 132 and then 24 80 after a second size.
+- **Root inside, nobody outside.** In the pod `id -u` says 0 and `/proc/self/uid_map` says
+  `0 4231397376 65536`; on the node the same programs run as that user and not as root. Each
+  pod gets a range of its own. `apt-get install` as that root worked. It was slow to start,
+  since the name it asks for answers with an IPv6 address first and a pod here has none.
+- **No token of the cluster in it**: `/var/run/secrets` isn't there. The secret is: a variable
+  of its length was in the program's environment.
+- **The copies.** `exec` of `tar -xf - -C /workspace` with the archive sent on channel 0 and
+  the input closed after it; out with `tar -cf -`. A folder of two files, and a file of
+  100 MB in 0.4 s and out in 0.2 s, on a cluster on this machine. Two things to build in: the
+  files arrive owned by my Mac's user number unless tar is told `--no-same-owner` or the
+  archive says root; and the test's own way of reading a child's output late lost bytes,
+  which is the script's fault and not the cluster's, since sluis writes the archive itself.
+- **Closing the window.** The socket closed, the program went on, and a line it wrote
+  meanwhile was in the cluster's log (`GET .../pods/<pod>/log`). Attaching again shows nothing
+  until something new is written. The log has what was written with each line's `\r\n` turned
+  into `\n`, so a replay puts the carriage returns back, and a program that draws the whole
+  screen is better served by the backend keeping the screen while sluis runs.
+- **A program that ends.** sluis's lines note its code in `/sluis/exit` (7 in the test), say
+  so on the screen, and wait; the pod stays Running and its files can still be fetched.
+- **Stop.** `exec` of `kill -TERM -1` ends every program in the pod but the first, which is
+  sluis's lines; they noted 143 and went on waiting.
+- **Removed by itself.** When the lines' wait is over they end, the Job is done, and
+  `ttlSecondsAfterFinished` takes it: 22 s after a wait of 12 and a time of 8. Its pod, its
+  Secret and its NetworkPolicy went with it. A removal by hand (`DELETE` of the Job with
+  `propagationPolicy=Background`) takes the same three.
+- **A NetworkPolicy isn't enforced on this Minikube.** A pod whose policy lets nothing out
+  reached the cluster's name server on port 53 and an address on the internet. That is the
+  test sluis can make at a first start: a connection to the name server in
+  `/etc/resolv.conf` while the network is none. It takes a program in the image that can
+  connect: debian has bash, alpine has `nc` and `wget`. To have policies enforced, Minikube is
+  made anew with `--cni calico`, which removes the cluster as it is.
+- **A model server on this machine** listens on 127.0.0.1 alone, and a pod doesn't reach it
+  at the node's gateway, 192.168.64.1.
+
+**Not tried**, and why: the window's side (xterm.js, a WebSocket through the public port, a
+download), which waits for the routes and the page; Claude Code and Qwen Code in a terminal,
+which take my own secrets; the Mac's sandboxed shape, which takes a build of it; a sleeping
+Mac and `minikube stop`, since stopping my cluster is mine to do.

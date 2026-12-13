@@ -52,7 +52,11 @@ Jira Server/Data Center, writing anything without a human click.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
 6. The agent reads and writes files only in its skills folder and where I gave it access in the
-   app's own window, and runs no command (decided 2026-12-11; M29, not built yet).
+   app's own window, and runs no command (decided 2026-12-11; M29, not built yet). It may
+   propose a terminal, and starts none.
+7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
+   I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
+   and nothing else of sluis (decided 2026-12-13; M31, being built).
 
 ## 3. Architecture
 
@@ -1909,18 +1913,20 @@ Still open:
       the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
       tests with my look, and a memory for the chat, for me and for the duplicate judge.
 - [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
-      `terminals`; nothing built but a prototype of the page, which is on that branch. From a
-      work item I start a short-lived container on a Kubernetes cluster I enabled, which sluis
-      signs in to as kubectl does, with a terminal on it in sluis's window, where Claude Code,
-      Qwen Code or anything else does the work; a Terminals page between Planning and Activity
-      lists them. A container gets the task as a file, copies of the files I picked, the
-      secrets I added for it, and a limited network; nothing of mine is mounted, and its files
-      come back as downloads. The agent may propose a terminal and starts none, and a harness
-      can draft through sluis's MCP server. Terminals are off until I switch them on in
-      Settings. Decided 2026-12-13: Kubernetes only, Minikube on my Mac for now, through the
-      cluster's API into a namespace made ready once. Waiting for my yes: a hard rule 9 and a
-      sentence each in rules 1, 7 and 8. First box: whether it holds up on Minikube on my Mac,
-      which I'll install.
+      `terminals`, and being built there since my yes to the rules on 2026-12-13: the rules are
+      in `CLAUDE.md`, and the cluster's side of the first box held on Minikube. Of the app
+      there's a prototype of the pages. From a work item I start a short-lived container on a
+      Kubernetes cluster I enabled, which sluis signs in to as kubectl does, with a terminal on
+      it in sluis's window, where Claude Code, Qwen Code or anything else does the work; a
+      Terminals page between Planning and Activity lists them. A container gets the task as a
+      file, copies of the files I picked, the secrets I added for it, and a limited network;
+      nothing of mine is mounted, and its files come back as downloads. The agent may propose a
+      terminal and starts none, and a harness can draft through sluis's MCP server. Terminals
+      are off until I switch them on in Settings. Decided 2026-12-13: Kubernetes only, Minikube
+      on my Mac for now, through the cluster's API into a namespace made ready once. Agreed
+      2026-12-13: a hard rule 9 and a sentence each in rules 1, 7 and 8. First box: whether it
+      holds up on Minikube on my Mac. The cluster's side did; the window's side comes with the
+      routes and the page.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4507,8 +4513,12 @@ once, "Yes I go for your recommendation". And later that day, after listing what
 asks for (an address, a client certificate with its key, a token of 30 days and a namespace): "I
 changed my mind. Sluis should just use the standard kubectl login credentials. In the settings
 in sluis the user should just enable them." What was read and checked is in
-`docs/notes/terminals.md`. **Planned; nothing is built** but a prototype of the page, which
-draws sample terminals and starts nothing.
+`docs/notes/terminals.md`. **Being built since 2026-12-13**, when I said yes to the rules and
+that Minikube and my own cluster are in kubectl's files ("I agree on 1,7,8 and 9 and minikube
+and access to" my cluster "are configured in ~/.kube/config" and a second file. "Go start
+implementing it"). So far: the rules, and the first box's side of the cluster, tried on
+Minikube. Of the app there's still only a prototype of the pages, which draws sample terminals
+and starts nothing.
 
 This is what M29 left for a milestone of its own ("Handing a task to another harness"), turned
 around. There the agent handed a task to a program with my rights. Here I start a terminal, it
@@ -4540,8 +4550,8 @@ in settings if you want to use terminals or not", which rule 9 got a sentence fo
 sluis uses kubectl's own sign-in, rule 9 says a cluster I enabled where it said one I named and
 keeps that sign-in out of a container, and rule 7 says where a cluster's sign-in comes from.
 Rule 9's last sentences were rewritten on my "ok rewrite it", so that sluis may watch the
-terminals I started. I haven't said yes yet. **Nothing is built until I said yes to this
-wording:**
+terminals I started. I said yes on 2026-12-13, "I agree on 1,7,8 and 9", and they're in
+`CLAUDE.md` as they read here:
 
 - Hard rule 9: "**A terminal is a shell in a short-lived container on a Kubernetes cluster I
   enabled on the settings page, and only I start one, in the app's own window.** Terminals are
@@ -4740,6 +4750,16 @@ the namespace):
 A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
 the profile, the cluster, what was copied in, when it started and ended.
 
+**A start, in the order that held on Minikube** (the first box). The Job is made held back
+(`suspend: true`); its Secret and its NetworkPolicy are made as belonging to it, so the cluster
+takes them when it takes the Job; then the Job is let go. The copies go in through `tar` in the
+pod while sluis's lines wait for the word to go on, with root in the container as their owner
+and not my Mac's user. Stop ends every program in the pod but the lines (`kill -TERM -1`), which
+note how it ended and wait. Attaching again shows nothing of before, so while sluis runs it
+keeps the screen itself, and after a restart it asks the cluster's log, which has the lines
+without their carriage returns. A rule of the namespace's file takes a few seconds to hold after
+it's applied.
+
 **What every pod is made with**, whatever its profile says: no token of the cluster
 (`automountServiceAccountToken: false`; a cluster hands every pod one unless told not to, and
 rule 9 keeps a cluster's sign-in out of a container); a user namespace of its own (`hostUsers:
@@ -4784,8 +4804,10 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   have no addresses to list. A profile with a narrower network starts from an image that has its
   tools.
 - The cluster has to enforce policies. k3s does, with its own controller; Minikube only with
-  `--cni calico`. A cluster that doesn't is told from one that does at the first start, and the
-  page says so.
+  `--cni calico`. A cluster that doesn't is told from one that does at the first start: a
+  connection from the pod to the cluster's name server while its network lets nothing out, tried
+  with whichever of bash, `nc`, `wget` and `curl` the image has. The page says so. My Minikube,
+  started without Calico, doesn't enforce one (seen 2026-12-13).
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. A list of names takes a proxy the container must go through,
   which is a later box.
@@ -4869,14 +4891,30 @@ most 200 MB, each refused or cut with a line that says so.
   terminal; a model server on this machine reached from a container; a harness's first questions
   in a home that's new each time; and Kubernetes' API by hand (`fetch`, and `ws` for the
   streams) against the package made for it. Written up in `docs/notes/terminals.md`. If it
-  doesn't hold, the rest waits and this box says what was seen.
-- [ ] **The rules**: `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its first
-  paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing of
-  sluis), principle 6 here, and the dependency rules, which fail before anything can import the
-  cluster's client.
-- [ ] **`packages/clusters`**: the reading of kubectl's file and the client, every answer
-  checked with zod, tested on recorded answers as the connectors are, and a pretend cluster for
-  the browser tests and `pnpm dev`, as `fake-tool.ts` is.
+  doesn't hold, the rest waits and this box says what was seen. **Seen on Minikube, 2026-12-13,
+  and it holds** (the note, "The first box, on Minikube"): kubectl's two files read and merged
+  by hand; a call with Minikube's certificate, and all of a start with the token of the
+  namespace's own account; the namespace's file, which refuses a pod without a user namespace,
+  one with the cluster's token and a privileged one; a pod on a TTY attached over a WebSocket,
+  typed in and resized; root in it that is nobody on the node, and `apt-get` as that root; a
+  folder and 100 MB in and out through `tar`; a program that ends, its code noted and the pod
+  waiting; Stop; the cluster taking an ended terminal with its secret and its network by itself;
+  and that this Minikube enforces no NetworkPolicy, which a connection from the pod tells.
+  **Left for the routes and the page**, where the window's side can be tried: xterm.js in the
+  window with Claude Code, Qwen Code and `vim`, paste, a WebSocket through the public port, a
+  download, and the screen kept by the backend. **Left for me**: the Mac's sandboxed shape, a
+  sleeping Mac and `minikube stop`, and a model server on this machine, which a pod doesn't
+  reach while it listens on 127.0.0.1 alone.
+- [x] **The rules** (2026-12-13): `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its
+  first paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing
+  of sluis), principles 6 and 7 here, and three dependency rules, which fail before anything but
+  the terminals' part of the api can import the cluster's client.
+- [ ] **`packages/clusters`**: the reading of kubectl's file and the client, by hand as the
+  first box tried it: `yaml`, Node's own `https` for the calls and `ws` (MIT, with `pnpm
+  license:check`) for the streams, and no `@kubernetes/client-node`, so nothing in sluis can
+  start a sign-in program. Every answer checked with zod, tested on recorded answers as the
+  connectors are, and a pretend cluster for the browser tests and `pnpm dev`, as `fake-tool.ts`
+  is.
 - [ ] **The namespace, made ready once**: the file of YAML as it's described above, kept in the
   repository and handed out by Save in Settings; the two lines of kubectl; README's step; and
   the look that tells a namespace that's ready from one that isn't.
@@ -5011,11 +5049,10 @@ folder that holds a file kubectl's file points at; and that DNS is a way out. Wh
 is what the first box is for: none of this has run on a cluster, and all of it is read from
 docs.
 
-**Mine to decide before the first box:** the rules' wording above, and nothing else: rule 9 with
-its sentence about the switch, a cluster I enabled and its rewritten last sentences, rule 7 with
-where a cluster's sign-in comes from, and the sentences in rules 1 and 8. The first box also
-waits on Minikube and kubectl on my Mac. The agent's proposal is left as M30 leaves a change to
-a memory, which is built; Picking files waits on M29, of which nothing is.
+**Decided before the first box** (2026-12-13, "I agree on 1,7,8 and 9"): the rules' wording,
+which is in `CLAUDE.md` since. Minikube and kubectl are on my Mac, and the namespace is made
+ready on it. The agent's proposal is left as M30 leaves a change to a memory, which is built;
+Picking files waits on M29, of which nothing is.
 
 Decided: Kubernetes only, on Minikube on my Mac for now; sluis uses kubectl's own sign-in and I
 enable its contexts in Settings, from kubectl's file, which is a setting and `~/.kube/config` to
