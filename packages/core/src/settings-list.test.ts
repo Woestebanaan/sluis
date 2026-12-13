@@ -76,6 +76,11 @@ describe("the list of settings", () => {
       "ai.fieldAgents.calls": 3,
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
+      "terminals.enabled": false,
+      "terminals.kubeconfig": ["~/.kube/config"],
+      "terminals.contexts": [],
+      "terminals.profiles": [],
+      "terminals.removeAfterHours": 24,
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,
@@ -114,7 +119,7 @@ describe("the list of settings", () => {
     for (const [id, setting] of all) for (const value of Object.keys(setting.choices ?? {})) expect(setting.schema.safeParse(value).success, `${id}: ${value}`).toBe(true);
   });
 
-  it("holds back what decides where a token is sent, which fields an Apply writes, and whether the agent's change to a memory waits for my click", () => {
+  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory waits for my click, and where a terminal may run", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
@@ -140,6 +145,10 @@ describe("the list of settings", () => {
       "ai.embeddings.address",
       "ai.embeddings.key",
       "ai.memories.askBeforeSaving",
+      "terminals.enabled",
+      "terminals.kubeconfig",
+      "terminals.contexts",
+      "terminals.profiles",
     ]);
   });
 

@@ -13,8 +13,7 @@ describe("the Settings page's sections", () => {
     for (const id of SETTING_IDS) expect(isListSection(sectionOf(id)), id).toBe(true);
     // And each section of the list has a setting: none is an empty heading.
     const used = new Set<string>(Object.values(SETTINGS).map((setting) => setting.section));
-    // But Terminals, a prototype whose settings aren't in the list yet (PLAN.md M31).
-    expect(LIST_SECTIONS.filter((key) => !used.has(key))).toEqual(["terminals"]);
+    expect(LIST_SECTIONS.filter((key) => !used.has(key))).toEqual([]);
   });
 
   it("names a section and a setting's row in the address, and nothing for the first section", () => {

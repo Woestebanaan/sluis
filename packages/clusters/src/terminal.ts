@@ -1,0 +1,558 @@
+/**
+ * A terminal on a cluster (PLAN.md M31, "A terminal" and "A start, in the order that held on
+ * Minikube"; docs/notes/terminals.md, "The first box, on Minikube"): one Job with one pod and
+ * one container on a TTY, whose first program is a few lines of `sh` of sluis's. They wait
+ * until the copies are in, run the profile's setup and then its command, note how it ended, and
+ * wait so the files can still be fetched. Then they end, and the cluster removes the Job with
+ * all that belongs to it.
+ *
+ * What every pod is made with, whatever its profile says (CLAUDE.md, hard rule 9): no token of
+ * the cluster, a user namespace of its own, no volume, and nothing of this machine mounted. Its
+ * secrets are a Secret that belongs to the Job, and its network a NetworkPolicy that does.
+ *
+ * `terminalsOn` is all of it for one cluster, as the api's terminals part uses it. The pretend
+ * cluster (pretend.ts) is the same thing without a cluster.
+ */
+import { NOTHING_BY_ITSELF, privateRanges, type ClusterState, type TerminalNetwork } from "@planner/core";
+import { z } from "zod";
+import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
+
+/** The container's name in the pod, and the label every part of a terminal carries. */
+const CONTAINER = "terminal";
+const LABEL = "sluis/terminal";
+const MANAGED = { "app.kubernetes.io/managed-by": "sluis" };
+
+/** Where sluis's own files are in a container, and where the copies go. */
+const SLUIS_FOLDER = "/sluis";
+const WORKSPACE = "/workspace";
+
+/**
+ * How every program in the container but its first is ended: asked to (TERM, and HUP for a
+ * shell at a prompt, which doesn't listen to TERM), given three seconds, and then ended for
+ * good. The first program is sluis's lines, which the system keeps from all three. Whatever
+ * runs this ignores the first two itself, so it lives to send the last.
+ */
+const END_ALL = "trap '' TERM HUP; kill -TERM -1; kill -HUP -1; sleep 3; kill -KILL -1";
+
+/**
+ * sluis's lines, the container's first program. `sleep` takes a part of a second in most
+ * images and whole ones in every one. The longest run ends every program but these lines, as
+ * Stop does, and says so.
+ */
+export const LINES = `
+mkdir -p ${SLUIS_FOLDER} ${WORKSPACE}
+until [ -e ${SLUIS_FOLDER}/go ]; do sleep 0.2 2>/dev/null || sleep 1; done
+cd ${WORKSPACE}
+if [ -n "\${SLUIS_SETUP:-}" ]; then sh -c "$SLUIS_SETUP"; code=$?; else code=0; fi
+if [ "$code" -eq 0 ]; then
+  : > ${SLUIS_FOLDER}/running
+  if [ -n "\${SLUIS_LONGEST:-}" ]; then ( sleep "$SLUIS_LONGEST" && : > ${SLUIS_FOLDER}/too-long && { ${END_ALL}; } ) & timer=$!; fi
+  sh -c "$SLUIS_COMMAND"; code=$?
+  if [ -n "\${timer:-}" ]; then kill "$timer" 2>/dev/null; fi
+  if [ -e ${SLUIS_FOLDER}/too-long ]; then printf '\\n[sluis] Ended: it ran as long as its kind of terminal may.\\n'; fi
+else
+  printf '\\n[sluis] The setup ended with an error (%s), so the program was not started.\\n' "$code"
+fi
+echo "$code" > ${SLUIS_FOLDER}/exit
+ended=$(date +%s)
+printf '\\n[sluis] Ended with code %s. The files stay until this terminal is removed.\\n' "$code"
+while [ $(( $(date +%s) - ended )) -lt "$SLUIS_KEEP" ]; do sleep 2; done 2>/dev/null
+`;
+
+/** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
+export interface TerminalSpec {
+  /** The Job's name, and the terminal's in every label: letters, digits and dashes. */
+  name: string;
+  image: string;
+  setup: string;
+  command: string;
+  /** How long an ended terminal's container stays, in seconds. */
+  keepSeconds: number;
+  /** The longest the command may run, in seconds. */
+  longestRunSeconds?: number;
+  /** The secrets I added, each under the name its program looks for. */
+  secrets: Readonly<Record<string, string>>;
+  network: TerminalNetwork;
+  memoryGb?: number;
+  processors?: number;
+}
+
+const NAME = /^[a-z]([-a-z0-9]{0,50}[a-z0-9])?$/;
+
+/** The Job, made held back: nothing runs until its Secret and its NetworkPolicy are there. */
+export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, unknown> {
+  if (!NAME.test(spec.name)) throw new ClusterError("rejected", "A terminal's name on the cluster is small letters, digits and dashes.");
+  const limits = { ...(spec.memoryGb ? { memory: `${spec.memoryGb}Gi` } : {}), ...(spec.processors ? { cpu: String(spec.processors) } : {}) };
+  return {
+    apiVersion: "batch/v1",
+    kind: "Job",
+    metadata: { name: spec.name, labels: { ...MANAGED, [LABEL]: spec.name } },
+    spec: {
+      suspend: true,
+      backoffLimit: 0,
+      // The lines keep an ended terminal; this is only how soon after them the cluster tidies up.
+      ttlSecondsAfterFinished: 60,
+      template: {
+        metadata: { labels: { ...MANAGED, [LABEL]: spec.name } },
+        spec: {
+          restartPolicy: "Never",
+          hostUsers: false,
+          automountServiceAccountToken: false,
+          enableServiceLinks: false,
+          terminationGracePeriodSeconds: 3,
+          containers: [
+            {
+              name: CONTAINER,
+              image: spec.image,
+              command: ["sh", "-c", LINES],
+              tty: true,
+              stdin: true,
+              env: [
+                { name: "SLUIS_SETUP", value: spec.setup },
+                { name: "SLUIS_COMMAND", value: spec.command },
+                { name: "SLUIS_KEEP", value: String(Math.max(0, Math.round(spec.keepSeconds))) },
+                ...(spec.longestRunSeconds ? [{ name: "SLUIS_LONGEST", value: String(Math.round(spec.longestRunSeconds)) }] : []),
+                { name: "TERM", value: "xterm-256color" },
+              ],
+              ...(hasSecret ? { envFrom: [{ secretRef: { name: spec.name } }] } : {}),
+              ...(Object.keys(limits).length > 0 ? { resources: { limits } } : {}),
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+/** What makes the cluster take a thing along when it takes the Job. */
+const ownedBy = (name: string, uid: string) => [{ apiVersion: "batch/v1", kind: "Job", name, uid, controller: false, blockOwnerDeletion: false }];
+
+/** The terminal's secrets, as a Secret that belongs to its Job. */
+export function secretOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
+  return {
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name: spec.name, labels: { ...MANAGED, [LABEL]: spec.name }, ownerReferences: ownedBy(spec.name, jobUid) },
+    type: "Opaque",
+    stringData: { ...spec.secrets },
+  };
+}
+
+/**
+ * The terminal's network, as a NetworkPolicy that belongs to its Job: nothing in, and out only
+ * what the profile says, with the cluster's name server unless it says nothing at all. The name
+ * server is whatever answers on port 53 in `kube-system`, and no other port 53.
+ */
+export function networkPolicyOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
+  const names = {
+    to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } } }],
+    ports: [
+      { protocol: "UDP", port: 53 },
+      { protocol: "TCP", port: 53 },
+    ],
+  };
+  const egress =
+    spec.network.kind === "none"
+      ? []
+      : spec.network.kind === "internet"
+        ? [names, { to: [{ ipBlock: { cidr: "0.0.0.0/0", except: [...privateRanges()] } }] }]
+        : [names, ...spec.network.to.map((address) => ({ to: [{ ipBlock: { cidr: address.cidr } }], ...(address.port ? { ports: [{ protocol: "TCP", port: address.port }] } : {}) }))];
+  return {
+    apiVersion: "networking.k8s.io/v1",
+    kind: "NetworkPolicy",
+    metadata: { name: spec.name, labels: { ...MANAGED, [LABEL]: spec.name }, ownerReferences: ownedBy(spec.name, jobUid) },
+    spec: { podSelector: { matchLabels: { [LABEL]: spec.name } }, policyTypes: ["Ingress", "Egress"], egress },
+  };
+}
+
+const q = encodeURIComponent;
+const jobs = (namespace: string) => `/apis/batch/v1/namespaces/${q(namespace)}/jobs`;
+const pods = (namespace: string) => `/api/v1/namespaces/${q(namespace)}/pods`;
+const policies = (namespace: string) => `/apis/networking.k8s.io/v1/namespaces/${q(namespace)}/networkpolicies`;
+
+const anything = z.looseObject({});
+const made = z.looseObject({ metadata: z.looseObject({ uid: z.string().min(1) }) });
+
+const containerState = z.looseObject({
+  waiting: z.looseObject({ reason: z.string().optional(), message: z.string().optional() }).optional(),
+  running: z.looseObject({ startedAt: z.string().optional() }).optional(),
+  terminated: z.looseObject({ exitCode: z.number().optional(), reason: z.string().optional(), message: z.string().optional(), finishedAt: z.string().nullish() }).optional(),
+});
+const podSchema = z.looseObject({
+  metadata: z.looseObject({ name: z.string(), deletionTimestamp: z.string().optional() }),
+  status: z
+    .looseObject({
+      phase: z.string().optional(),
+      message: z.string().optional(),
+      conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional(),
+      containerStatuses: z.array(z.looseObject({ name: z.string(), state: containerState.optional() })).optional(),
+    })
+    .optional(),
+});
+const podList = z.looseObject({ items: z.array(podSchema) });
+const jobSchema = z.looseObject({
+  metadata: z.looseObject({ name: z.string() }),
+  status: z.looseObject({ conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional() }).optional(),
+});
+const jobList = z.looseObject({ items: z.array(jobSchema) });
+const eventList = z.looseObject({ items: z.array(z.looseObject({ type: z.string().optional(), reason: z.string().optional(), message: z.string().optional(), lastTimestamp: z.string().nullish() })) });
+
+/**
+ * Where a terminal is on its cluster:
+ * - "waiting": the cluster has no place for its pod yet, or made none
+ * - "fetching": the pod is placed, and its image is fetched and started
+ * - "stuck": it can't come up as it is: an image that isn't found, a pod that was refused
+ * - "up": its container runs, sluis's lines in it
+ * - "over": its container ended, so its files are gone
+ * - "gone": the cluster no longer has it
+ */
+type PodStage = "waiting" | "fetching" | "stuck" | "up" | "over" | "gone";
+export interface PodLook {
+  stage: PodStage;
+  /** The pod's name, once there is one. */
+  pod?: string;
+  /** The cluster's own words for a wait or a refusal. */
+  said?: string;
+}
+
+/** How far sluis's lines are in a container that's up. */
+export interface Progress {
+  /** The setup is done and the command was started. */
+  running: boolean;
+  /** The command's exit code, or the setup's when that failed: it ended, and the lines wait. */
+  exit?: number;
+  /** It was ended for running as long as its kind may. */
+  tooLong: boolean;
+}
+
+interface RunOptions {
+  /** What the program reads. Sent a piece at a time, each when the one before is on its way. */
+  input?: AsyncIterable<Buffer> | Buffer | string;
+  /** Takes the program's output as it comes, in place of collecting it. The stream is held back while a piece is taken. */
+  onOutput?: (data: Buffer) => void | Promise<void>;
+  /** Collected output beyond this ends the program with an error. */
+  maxOutput?: number;
+}
+interface RunResult {
+  /** The program's exit code, when the cluster said it. */
+  code?: number;
+  /** The collected output, when nothing took it as it came. */
+  out: Buffer;
+  /** What it wrote as errors, at most its first few thousand bytes. */
+  errors: string;
+}
+
+/** A watch on a terminal's progress: `ended` resolves when the watch is over, whatever ended it. */
+interface ProgressWatch {
+  ended: Promise<void>;
+  stop(): void;
+}
+
+/** Everything sluis does with one cluster's terminals. */
+export interface TerminalCluster {
+  /** Whether the cluster answers, and whether the context's namespace was made ready: the file's NetworkPolicy is what tells. */
+  look(): Promise<{ state: ClusterState; said?: string }>;
+  /**
+   * Starts a terminal: the Job held back, its Secret and its NetworkPolicy as belonging to it,
+   * and then the Job let go. If a step fails the Job is removed again, and what belongs to it
+   * goes along.
+   */
+  start(spec: TerminalSpec): Promise<void>;
+  /** Looks at a terminal's Job and pod. */
+  lookAt(name: string): Promise<PodLook>;
+  /** The terminals the cluster has in the context's namespace, by name: for telling which of mine are gone. */
+  there(): Promise<string[]>;
+  /** The stream to a terminal's TTY. What it wrote before isn't sent again: see `writtenBefore`. */
+  attach(pod: string): ContainerStream;
+  /** What a terminal wrote so far, as the cluster's own machine kept it: its last bytes, with a line's end as a line feed alone. */
+  writtenBefore(pod: string, bytes: number): Promise<string>;
+  /** Tells sluis's lines that the copies are in, so the setup and the command start. */
+  go(pod: string): Promise<void>;
+  /** How far the lines are, asked once. */
+  progress(pod: string): Promise<Progress>;
+  /** Says so when the command starts and when it ends, without asking again and again. A watch that ends without having said the end is to be started again. */
+  watch(pod: string, onProgress: (progress: Progress) => void): ProgressWatch;
+  /** Stop: ends every program in the container but sluis's lines, which note how it ended and wait. */
+  stop(pod: string): Promise<void>;
+  /** Removes a terminal: its Job, and with it its pod, its Secret and its NetworkPolicy. One that's gone already is removed. */
+  remove(name: string): Promise<void>;
+  /**
+   * Whether the cluster holds a terminal to its network: tries, from the container, the
+   * cluster's own API, which no terminal's network lets it reach. False when the connection
+   * opened; nothing when the image has no program to try with.
+   */
+  holdsNetwork(pod: string): Promise<boolean | undefined>;
+}
+
+const STUCK = new Set(["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CreateContainerError", "RunContainerError"]);
+const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined);
+
+/** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
+const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long; true`;
+/** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
+const WATCH = `trap '' TERM HUP
+until [ -e ${SLUIS_FOLDER}/running ] || [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
+if [ -e ${SLUIS_FOLDER}/running ]; then echo running; fi
+until [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
+if [ -e ${SLUIS_FOLDER}/too-long ]; then echo too-long; fi
+echo "exit $(cat ${SLUIS_FOLDER}/exit)"`;
+/**
+ * A connection to the cluster's own API from inside the container, with whichever of bash, nc,
+ * wget and curl the image has, three seconds at most. Every pod is told that address.
+ */
+const TRY_NETWORK = `h="$KUBERNETES_SERVICE_HOST"; p="\${KUBERNETES_SERVICE_PORT:-443}"
+[ -n "$h" ] || { echo unknown; exit 0; }
+if command -v bash >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+  if timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>/dev/null; then echo open; else echo closed; fi
+elif command -v nc >/dev/null 2>&1; then
+  if nc -z -w 3 "$h" "$p" 2>/dev/null; then echo open; else echo closed; fi
+elif command -v curl >/dev/null 2>&1; then
+  curl -k -s -o /dev/null -m 3 "https://$h:$p/" 2>/dev/null; code=$?
+  if [ "$code" -eq 0 ] || [ "$code" -eq 22 ] || [ "$code" -eq 35 ] || [ "$code" -eq 60 ]; then echo open; else echo closed; fi
+elif command -v wget >/dev/null 2>&1; then
+  out=$(wget -T 3 -t 1 -q -O /dev/null --no-check-certificate "https://$h:$p/" 2>&1); code=$?
+  if [ "$code" -eq 0 ] || echo "$out" | grep -qiE "40[0-9]|unauthorized|forbidden|server returned"; then echo open; else echo closed; fi
+else
+  echo unknown
+fi`;
+
+const exitOf = (text: string): number | undefined => (/^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : undefined);
+
+/** Everything sluis does with the terminals of one cluster, over a connection to it (client.ts). */
+export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
+  /** Runs a program in a terminal's container, beside whatever runs there, and waits for its end. */
+  const run = async (pod: string, command: readonly string[], options: RunOptions = {}): Promise<RunResult> => {
+    const namespace = await cluster.namespace();
+    const query = command.map((part) => `command=${q(part)}`).join("&");
+    const stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&${query}&stdout=true&stderr=true${options.input === undefined ? "" : "&stdin=true"}`);
+    return collect(stream, options);
+  };
+
+  const remove = async (name: string): Promise<void> => {
+    try {
+      await cluster.call("DELETE", `${jobs(await cluster.namespace())}/${q(name)}?propagationPolicy=Background`, anything);
+    } catch (error) {
+      if (!(error instanceof ClusterError && error.problem === "missing")) throw error;
+    }
+  };
+
+  /** The last warning the cluster gave about a Job that has no pod. Nothing when it may not be read: the namespace's file allows it. */
+  const whyNoPod = async (namespace: string, name: string): Promise<string | undefined> => {
+    try {
+      const events = await cluster.call("GET", `/api/v1/namespaces/${q(namespace)}/events?fieldSelector=${q(`involvedObject.kind=Job,involvedObject.name=${name}`)}`, eventList);
+      const warnings = events.items.filter((event) => event.type === "Warning" && event.message);
+      warnings.sort((a, b) => (a.lastTimestamp ?? "").localeCompare(b.lastTimestamp ?? ""));
+      return cut(warnings.at(-1)?.message);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const progress = async (pod: string): Promise<Progress> => {
+    const [first = "", ...words] = (await run(pod, ["sh", "-c", PROGRESS], { maxOutput: 4096 })).out.toString("utf8").split("\n");
+    const exit = exitOf(first);
+    return { running: words.includes("running"), tooLong: words.includes("too-long"), ...(exit !== undefined ? { exit } : {}) };
+  };
+
+  return {
+    look: async () => {
+      try {
+        await cluster.call("GET", `${policies(await cluster.namespace())}/${NOTHING_BY_ITSELF}`, anything, { timeoutMs: 6000 });
+        return { state: "ready" };
+      } catch (error) {
+        if (!(error instanceof ClusterError)) throw error;
+        if (error.problem === "missing") return { state: "notReady" };
+        return { state: error.problem === "refused" ? "refused" : "silent", said: error.message };
+      }
+    },
+
+    start: async (spec) => {
+      const namespace = await cluster.namespace();
+      const hasSecret = Object.keys(spec.secrets).length > 0;
+      const job = await cluster.call("POST", jobs(namespace), made, { body: jobOf(spec, hasSecret) });
+      try {
+        if (hasSecret) await cluster.call("POST", `/api/v1/namespaces/${q(namespace)}/secrets`, anything, { body: secretOf(spec, job.metadata.uid) });
+        await cluster.call("POST", policies(namespace), anything, { body: networkPolicyOf(spec, job.metadata.uid) });
+        await cluster.call("PATCH", `${jobs(namespace)}/${q(spec.name)}`, anything, { body: { spec: { suspend: false } }, contentType: "application/merge-patch+json" });
+      } catch (error) {
+        await remove(spec.name).catch(() => undefined);
+        throw error;
+      }
+    },
+
+    lookAt: async (name) => {
+      const namespace = await cluster.namespace();
+      const list = await cluster.call("GET", `${pods(namespace)}?labelSelector=${q(`job-name=${name}`)}`, podList);
+      const pod = list.items[0];
+      if (!pod) {
+        let job: z.infer<typeof jobSchema>;
+        try {
+          job = await cluster.call("GET", `${jobs(namespace)}/${q(name)}`, jobSchema);
+        } catch (error) {
+          if (error instanceof ClusterError && error.problem === "missing") return { stage: "gone" };
+          throw error;
+        }
+        const ended = job.status?.conditions?.find((condition) => (condition.type === "Failed" || condition.type === "Complete") && condition.status === "True");
+        if (ended) return { stage: "over", ...(cut(ended.message) ? { said: cut(ended.message) } : {}) };
+        // A pod the namespace's rule or its quota refused is in the Job's events and nowhere else.
+        const said = await whyNoPod(namespace, name);
+        return said ? { stage: "stuck", said } : { stage: "waiting" };
+      }
+
+      const state = pod.status?.containerStatuses?.find((container) => container.name === CONTAINER)?.state;
+      const named = { pod: pod.metadata.name };
+      if (state?.running && !pod.metadata.deletionTimestamp) return { stage: "up", ...named };
+      if (state?.terminated || pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed" || pod.metadata.deletionTimestamp) {
+        const said = cut(state?.terminated?.message ?? pod.status?.message) ?? (state?.terminated?.reason && state.terminated.reason !== "Completed" ? state.terminated.reason : undefined);
+        return { stage: "over", ...named, ...(said ? { said } : {}) };
+      }
+      if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) return { stage: "stuck", ...named, said: cut(state.waiting.message) ?? state.waiting.reason };
+      const unplaced = pod.status?.conditions?.find((condition) => condition.type === "PodScheduled" && condition.status === "False");
+      if (unplaced) return { stage: "waiting", ...named, ...(cut(unplaced.message) ? { said: cut(unplaced.message) } : {}) };
+      return { stage: state?.waiting ? "fetching" : "waiting", ...named };
+    },
+
+    there: async () => {
+      const list = await cluster.call("GET", `${jobs(await cluster.namespace())}?labelSelector=${q("app.kubernetes.io/managed-by=sluis")}`, jobList);
+      return list.items.map((job) => job.metadata.name);
+    },
+
+    attach: (pod) => deferred(cluster.namespace().then((namespace) => cluster.stream(`${pods(namespace)}/${q(pod)}/attach?container=${CONTAINER}&stdin=true&stdout=true&tty=true`))),
+
+    writtenBefore: async (pod, bytes) => cluster.text(`${pods(await cluster.namespace())}/${q(pod)}/log?container=${CONTAINER}&limitBytes=${bytes}`, { maxBytes: bytes + 4096 }),
+
+    go: async (pod) => {
+      const went = await run(pod, ["sh", "-c", `: > ${SLUIS_FOLDER}/go`]);
+      if (went.code !== 0) throw new ClusterError("failed", `The container couldn't be told to go on${went.errors ? `: ${went.errors.trim().slice(0, 300)}` : "."}`);
+    },
+    progress,
+
+    watch: (pod, onProgress) => {
+      let stopped = false;
+      let stream: ContainerStream | undefined;
+      const seen: Progress = { running: false, tooLong: false };
+      let rest = "";
+      const ended = (async () => {
+        const namespace = await cluster.namespace();
+        if (stopped) return;
+        stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(WATCH)}&stdout=true&stderr=true`);
+        stream.onOutput((channel, data) => {
+          if (channel !== 1 || rest.length > 4096) return;
+          const lines = (rest + data.toString("utf8")).split("\n");
+          rest = lines.pop() ?? "";
+          for (const line of lines) {
+            if (line === "running") seen.running = true;
+            else if (line === "too-long") seen.tooLong = true;
+            else if (line.startsWith("exit ")) {
+              const exit = exitOf(line.slice(5));
+              if (exit === undefined) continue;
+              seen.exit = exit;
+            } else continue;
+            if (line !== "too-long") onProgress({ ...seen });
+          }
+        });
+        await stream.opened;
+        await stream.closed;
+      })().catch(() => undefined);
+      return {
+        ended,
+        stop: () => {
+          stopped = true;
+          stream?.close();
+        },
+      };
+    },
+
+    stop: async (pod) => void (await run(pod, ["sh", "-c", END_ALL])),
+    remove,
+
+    holdsNetwork: async (pod) => {
+      const word = (await run(pod, ["sh", "-c", TRY_NETWORK], { maxOutput: 4096 })).out.toString("utf8").trim();
+      return word === "open" ? false : word === "closed" ? true : undefined;
+    },
+  };
+}
+
+/** Takes a stream that's still being opened as one that is: what's asked of it waits for it. */
+function deferred(coming: Promise<ContainerStream>): ContainerStream {
+  const listeners: ((channel: 1 | 2, data: Buffer) => void)[] = [];
+  let closing = false;
+  let stream: ContainerStream | undefined;
+  const ready = coming.then((made) => {
+    stream = made;
+    made.onOutput((channel, data) => {
+      for (const listener of listeners) listener(channel, data);
+    });
+    if (closing) made.close();
+    return made;
+  });
+  const opened = ready.then((made) => made.opened);
+  opened.catch(() => undefined);
+  return {
+    opened,
+    closed: ready.then(
+      (made) => made.closed,
+      () => ({}),
+    ),
+    onOutput: (listener) => void listeners.push(listener),
+    write: async (data) => (await ready).write(data),
+    resize: (columns, rows) => void ready.then((made) => made.resize(columns, rows)).catch(() => undefined),
+    endInput: () => stream?.endInput(),
+    pause: () => stream?.pause(),
+    resume: () => stream?.resume(),
+    close: () => {
+      closing = true;
+      stream?.close();
+    },
+  };
+}
+
+/** Feeds a program its input and takes its output until its stream is over. */
+async function collect(stream: ContainerStream, options: RunOptions): Promise<RunResult> {
+  const out: Buffer[] = [];
+  let size = 0;
+  let errors = "";
+  let failure: ClusterError | undefined;
+  let busy: Promise<void> = Promise.resolve();
+  const maxOutput = options.maxOutput ?? 4 * 1024 * 1024;
+
+  stream.onOutput((channel, data) => {
+    if (channel === 2) {
+      if (errors.length < 4000) errors += data.toString("utf8").slice(0, 4000 - errors.length);
+      return;
+    }
+    if (options.onOutput) {
+      // One piece at a time, in order, and nothing more from the cluster while a piece is being taken.
+      stream.pause();
+      busy = busy
+        .then(() => options.onOutput?.(data))
+        .catch(() => {
+          failure ??= new ClusterError("failed", "What the container sent couldn't be passed on.");
+          stream.close();
+        })
+        .finally(() => stream.resume());
+      return;
+    }
+    size += data.length;
+    if (size > maxOutput) {
+      failure ??= new ClusterError("failed", "The container sent more than sluis takes for this.");
+      stream.close();
+    } else out.push(data);
+  });
+
+  await stream.opened;
+  if (options.input !== undefined) {
+    try {
+      if (typeof options.input === "string" || Buffer.isBuffer(options.input)) await stream.write(options.input);
+      else for await (const piece of options.input) await stream.write(piece);
+      stream.endInput();
+    } catch (error) {
+      stream.close();
+      failure ??= error instanceof ClusterError ? error : new ClusterError("failed", "What was to be sent to the container couldn't be read.");
+    }
+  }
+  const end = await stream.closed;
+  await busy;
+  if (failure) throw failure;
+  return { ...(end.code !== undefined ? { code: end.code } : {}), out: Buffer.concat(out), errors };
+}

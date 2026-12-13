@@ -88,6 +88,8 @@ import {
   jobsOverviewSchema,
   type JobsOverview,
   type RunnableJob,
+  clusterLookSchema,
+  clustersViewSchema,
   secretsViewSchema,
   settingsViewSchema,
   resetStatusSchema,
@@ -102,6 +104,9 @@ import {
   type ModelList,
   type ModelListInput,
   type SecretsView,
+  type ClusterLook,
+  type ClustersView,
+  type EnabledContext,
   type SecretDayInput,
   type SecretInput,
   type SettingsChange,
@@ -218,6 +223,9 @@ export const api = {
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
   /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
+  // Settings › Terminals: the contexts of kubectl's files, and a look at one I'm about to switch on. Never a sign-in.
+  terminalClusters: (): Promise<ClustersView> => request("/api/terminals/clusters", clustersViewSchema),
+  lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
   testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),

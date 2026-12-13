@@ -1,5 +1,18 @@
-# Makes a cluster ready for sluis's terminals (PLAN.md M31). Apply it once, signed in as
-# someone who may: kubectl apply -f sluis-namespace.yaml
+/**
+ * The file that makes a cluster ready for terminals (PLAN.md M31, "How sluis and the cluster
+ * meet"; docs/notes/terminals.md, "The first box, on Minikube", where it was tried). Settings ›
+ * Terminals hands it out with Save, beside the two lines of kubectl that use it. sluis never
+ * applies it: whoever may make a namespace on the cluster does, once.
+ *
+ * sluis starts nothing in a namespace where this file's NetworkPolicy isn't found
+ * (`lookAtCluster` in terminal.ts). Its Role is all sluis asks of a cluster: a change here is a
+ * change of what sluis may do there.
+ */
+import { NOTHING_BY_ITSELF, TERMINALS_NAMESPACE } from "@planner/core";
+
+/** The file's text, as YAML. */
+export const namespaceFile = (): string => `# Makes a cluster ready for sluis's terminals. Apply it once, signed in as someone who may:
+#   kubectl apply -f sluis-namespace.yaml
 #
 # What it makes:
 # - the namespace sluis, at Kubernetes' baseline level: no privileged container, and none that
@@ -13,7 +26,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: sluis
+  name: ${TERMINALS_NAMESPACE}
   labels:
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: baseline
@@ -46,13 +59,13 @@ spec:
   matchResources:
     namespaceSelector:
       matchLabels:
-        kubernetes.io/metadata.name: sluis
+        kubernetes.io/metadata.name: ${TERMINALS_NAMESPACE}
 ---
 apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: sluis-terminals
-  namespace: sluis
+  namespace: ${TERMINALS_NAMESPACE}
 spec:
   hard:
     pods: "16"
@@ -64,7 +77,7 @@ apiVersion: v1
 kind: LimitRange
 metadata:
   name: sluis-terminals
-  namespace: sluis
+  namespace: ${TERMINALS_NAMESPACE}
 spec:
   limits:
     - type: Container
@@ -77,8 +90,8 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: sluis-nothing-by-itself
-  namespace: sluis
+  name: ${NOTHING_BY_ITSELF}
+  namespace: ${TERMINALS_NAMESPACE}
 spec:
   podSelector: {}
   policyTypes: ["Ingress", "Egress"]
@@ -87,14 +100,14 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: sluis
-  namespace: sluis
+  namespace: ${TERMINALS_NAMESPACE}
 automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: sluis-terminals
-  namespace: sluis
+  namespace: ${TERMINALS_NAMESPACE}
 rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
@@ -114,17 +127,21 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["create", "get", "list", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: sluis-terminals
-  namespace: sluis
+  namespace: ${TERMINALS_NAMESPACE}
 subjects:
   - kind: ServiceAccount
     name: sluis
-    namespace: sluis
+    namespace: ${TERMINALS_NAMESPACE}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: sluis-terminals
+`;

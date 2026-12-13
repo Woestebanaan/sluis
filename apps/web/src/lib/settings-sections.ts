@@ -14,7 +14,7 @@ import { SETTINGS, type SettingId } from "@planner/core";
 export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs", "secrets", "memories", "about", "reset"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** The sections that hold settings. Terminals is a prototype (PLAN.md M31): it draws sample values, and its settings aren't in the list yet. */
+/** The sections that hold settings. */
 export const LIST_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const satisfies readonly SettingsSection[];
 export const isListSection = (key: SettingsSection): boolean => (LIST_SECTIONS as readonly SettingsSection[]).includes(key);
 

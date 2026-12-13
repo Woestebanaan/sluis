@@ -1,0 +1,175 @@
+/**
+ * A pretend cluster, for the browser tests and for `pnpm dev` without a cluster (PLAN.md M31;
+ * as the connectors' fake-tool.ts is for Jira and Azure DevOps). It's everything `Clusters` is
+ * and talks to nothing: its contexts are made up, a start makes a terminal in memory, and the
+ * program in it is a few lines here that echo what's typed and know a handful of commands.
+ *
+ * It keeps a secret's name and never shows its value: `env` prints the names.
+ */
+import type { Clusters, KubeconfigLook } from "./clusters";
+import { ClusterError, type ContainerStream } from "./client";
+import type { PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
+
+/** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
+const PRETEND_CONTEXTS: KubeconfigLook["contexts"] = [
+  { name: "sluis-pretend", cluster: "pretend", user: "pretend", server: "https://pretend.example.com:6443", namespace: "sluis", file: "~/.kube/config", signIn: ["token"], tokenRunsOut: "2027-06-01T00:00:00.000Z" },
+  { name: "pretend", cluster: "pretend", user: "pretend", server: "https://pretend.example.com:6443", namespace: "default", file: "~/.kube/config", signIn: ["token"], tokenRunsOut: "2027-06-01T00:00:00.000Z" },
+  { name: "work", cluster: "work", user: "me@work", server: "https://k8s.work.example.com", namespace: "default", file: "~/.kube/work.yaml", signIn: ["program"], program: "aws", cant: "It signs in through a program, which sluis doesn't run yet." },
+];
+
+interface Pretended {
+  spec: TerminalSpec;
+  pod: string;
+  /** How many times it was looked at: it comes up at the second. */
+  looks: number;
+  progress: Progress;
+  /** All it wrote, for a stream attached later and for what it wrote before. */
+  written: string;
+  listeners: Set<(data: Buffer) => void>;
+  /** What's typed and not yet entered. */
+  line: string;
+  size: { columns: number; rows: number };
+}
+
+const NO_IMAGE = /no-such-image/;
+const PROMPT = "/workspace # ";
+
+/** Everything `Clusters` is, in memory. One per process: what's started stays until it's removed. */
+export function pretendClusters(): Clusters {
+  const terminals = new Map<string, Pretended>();
+  const byPod = (pod: string): Pretended => {
+    const found = [...terminals.values()].find((terminal) => terminal.pod === pod);
+    if (!found) throw new ClusterError("missing", `The cluster said: pods "${pod}" not found`, 404);
+    return found;
+  };
+  const write = (terminal: Pretended, text: string) => {
+    terminal.written = (terminal.written + text).slice(-200_000);
+    for (const listener of terminal.listeners) listener(Buffer.from(text));
+  };
+  const end = (terminal: Pretended, code: number, why = "") => {
+    if (terminal.progress.exit !== undefined) return;
+    terminal.progress = { ...terminal.progress, exit: code };
+    write(terminal, `${why}\r\n[sluis] Ended with code ${code}. The files stay until this terminal is removed.\r\n`);
+  };
+
+  /** The program: echo, env, size, bell, ask, exit, and "not found" for the rest. */
+  const enter = (terminal: Pretended, line: string) => {
+    const [command = "", ...rest] = line.trim().split(/\s+/);
+    if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
+    else if (command === "env") write(terminal, `${Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`).join("\r\n")}\r\n`);
+    else if (command === "size") write(terminal, `${terminal.size.rows} ${terminal.size.columns}\r\n`);
+    else if (command === "bell") write(terminal, "\u0007");
+    else if (command === "ask") write(terminal, "Do you want to go on? (y/n) \u0007");
+    else if (command === "exit") {
+      end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
+      return;
+    } else if (command !== "") write(terminal, `sh: ${command}: not found\r\n`);
+    write(terminal, PROMPT);
+  };
+  const type = (terminal: Pretended, text: string) => {
+    if (!terminal.progress.running || terminal.progress.exit !== undefined) return;
+    for (const key of text) {
+      if (key === "\r" || key === "\n") {
+        write(terminal, "\r\n");
+        const line = terminal.line;
+        terminal.line = "";
+        enter(terminal, line);
+        if (terminal.progress.exit !== undefined) return;
+      } else if (key === "\u007f") {
+        if (terminal.line.length > 0) {
+          terminal.line = terminal.line.slice(0, -1);
+          write(terminal, "\b \b");
+        }
+      } else if (key === "\u0003") {
+        terminal.line = "";
+        write(terminal, `^C\r\n${PROMPT}`);
+      } else if (key >= " ") {
+        terminal.line += key;
+        write(terminal, key);
+      }
+    }
+  };
+
+  const cluster = (ready: boolean): TerminalCluster => ({
+    look: async () => (ready ? { state: "ready" } : { state: "notReady" }),
+    start: async (spec) => {
+      if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
+      if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
+      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 } });
+    },
+    lookAt: async (name): Promise<PodLook> => {
+      const terminal = terminals.get(name);
+      if (!terminal) return { stage: "gone" };
+      terminal.looks += 1;
+      if (NO_IMAGE.test(terminal.spec.image)) return { stage: "stuck", pod: terminal.pod, said: `failed to pull and unpack image "${terminal.spec.image}": pull access denied, repository does not exist or may require authorization` };
+      return { stage: terminal.looks < 2 ? "fetching" : "up", pod: terminal.pod };
+    },
+    there: async () => [...terminals.keys()],
+    attach: (pod): ContainerStream => {
+      let listener: ((data: Buffer) => void) | undefined;
+      let done: (end: { code?: number }) => void = () => undefined;
+      const closed = new Promise<{ code?: number }>((resolve) => {
+        done = resolve;
+      });
+      const terminal = [...terminals.values()].find((one) => one.pod === pod);
+      const opened: Promise<void> = terminal ? Promise.resolve() : Promise.reject(new ClusterError("missing", `The cluster said: pods "${pod}" not found`, 404));
+      opened.catch(() => undefined);
+      return {
+        opened,
+        closed,
+        onOutput: (take) => {
+          listener = (data) => take(1, data);
+          terminal?.listeners.add(listener);
+        },
+        write: async (data) => {
+          if (terminal) type(terminal, data.toString());
+        },
+        resize: (columns, rows) => {
+          if (terminal) terminal.size = { columns, rows };
+        },
+        endInput: () => undefined,
+        pause: () => undefined,
+        resume: () => undefined,
+        close: () => {
+          if (listener) terminal?.listeners.delete(listener);
+          done({});
+        },
+      };
+    },
+    writtenBefore: async (pod, bytes) => byPod(pod).written.replace(/\r/g, "").slice(-bytes),
+    go: async (pod) => {
+      const terminal = byPod(pod);
+      if (terminal.progress.running) return;
+      if (terminal.spec.setup) write(terminal, "set up\r\n");
+      terminal.progress = { ...terminal.progress, running: true };
+      write(terminal, PROMPT);
+    },
+    progress: async (pod) => ({ ...byPod(pod).progress }),
+    watch: (pod, onProgress) => {
+      let stopped = false;
+      let said = "";
+      const ended = (async () => {
+        while (!stopped) {
+          const terminal = [...terminals.values()].find((one) => one.pod === pod);
+          if (!terminal) return;
+          const now = JSON.stringify(terminal.progress);
+          if (now !== said && (terminal.progress.running || terminal.progress.exit !== undefined)) {
+            said = now;
+            onProgress({ ...terminal.progress });
+          }
+          if (terminal.progress.exit !== undefined) return;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      })();
+      return { ended, stop: () => void (stopped = true) };
+    },
+    stop: async (pod) => end(byPod(pod), 143, "Terminated"),
+    remove: async (name) => void terminals.delete(name),
+    holdsNetwork: async () => true,
+  });
+
+  return {
+    read: async (files) => ({ files: files.map((path) => ({ path })), contexts: PRETEND_CONTEXTS, sensitive: [] }),
+    on: (_files, context) => cluster(context.name === "sluis-pretend"),
+  };
+}

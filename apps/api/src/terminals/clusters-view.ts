@@ -1,0 +1,54 @@
+/**
+ * Settings › Terminals' clusters (PLAN.md M31, "Clusters"): kubectl's files as the setting names
+ * them, and their contexts, each with where it is, how it signs in and whether I enabled it.
+ * Only an enabled context's cluster is asked whether it answers and whether its namespace was
+ * made ready, and only at the address it was enabled with. Nothing here is a sign-in: the rows
+ * are what `packages/clusters` describes, which holds none (CLAUDE.md, hard rules 7 and 9).
+ */
+import { NAMESPACE_FILE_NAME, TERMINALS_NAMESPACE, type ClusterLook, type ClusterRow, type ClustersView, type EnabledContext, type KubeconfigSeparator } from "@planner/core";
+import { ClusterError, KubeconfigError, sameAddress, type Clusters } from "@planner/clusters";
+
+const UNEXPECTED = "sluis couldn't look at this cluster. Try again, and look at this app's log if it stays this way.";
+
+/** One look at an enabled context's cluster. Never throws: what went wrong is what it says. */
+export async function lookAt(clusters: Clusters, files: readonly string[], context: EnabledContext): Promise<ClusterLook> {
+  try {
+    return await clusters.on(files, context).look();
+  } catch (error) {
+    if (error instanceof KubeconfigError || error instanceof ClusterError) return { state: "silent", said: error.message };
+    return { state: "silent", said: UNEXPECTED };
+  }
+}
+
+export interface ClustersViewOptions {
+  files: readonly string[];
+  enabled: readonly EnabledContext[];
+  separator: KubeconfigSeparator;
+  /** Terminals are switched on: only then is a cluster asked anything. */
+  on: boolean;
+}
+
+export async function clustersView(clusters: Clusters, options: ClustersViewOptions): Promise<ClustersView> {
+  const { files, enabled } = options;
+  const read = await clusters.read(files);
+  const rows = await Promise.all(
+    read.contexts.map(async (context): Promise<ClusterRow> => {
+      const mine = enabled.find((one) => one.name === context.name);
+      const moved = mine !== undefined && !sameAddress(mine.server, context.server);
+      const { program, ...row } = context;
+      const looked = options.on && mine && !moved && !context.cant ? await lookAt(clusters, files, mine) : undefined;
+      return {
+        ...row,
+        ...(program && context.cant ? { cant: `It signs in through a program, ${program}, which sluis doesn't run yet.` } : {}),
+        enabled: mine !== undefined,
+        moved,
+        ...(looked ? { state: looked.state, ...(looked.said ? { said: looked.said } : {}) } : {}),
+      };
+    }),
+  );
+  // A context I enabled that kubectl's files no longer have stays listed, so it can be switched off.
+  const gone = enabled
+    .filter((mine) => !read.contexts.some((context) => context.name === mine.name))
+    .map((mine): ClusterRow => ({ name: mine.name, cluster: "", user: "", server: mine.server, namespace: "", file: "", signIn: [], cant: "kubectl's file no longer has this context.", enabled: true, moved: false }));
+  return { files: read.files, separator: options.separator, contexts: [...rows, ...gone], namespace: TERMINALS_NAMESPACE, namespaceFile: NAMESPACE_FILE_NAME };
+}

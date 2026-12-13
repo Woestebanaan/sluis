@@ -611,8 +611,8 @@ v1.37.0, containerd 2.3.4, kernel 6.6.152 on arm64, started without `--cni calic
 1.37.4. Every call below was made from Node by a script outside the repository, through
 Kubernetes' API and never through kubectl, except applying the namespace's file and asking for
 the account's token. My own cluster, which is in kubectl's second file, wasn't called. The
-namespace's file as it was tried is `docs/notes/terminals-namespace.yaml`; it moves to
-`packages/clusters` with the client.
+namespace's file as it was tried was kept beside this note; it's
+`packages/clusters/src/namespace-file.ts` since the client was written (below).
 
 **It holds.** What was seen, in the order of the plan's box:
 
@@ -684,3 +684,44 @@ namespace's file as it was tried is `docs/notes/terminals-namespace.yaml`; it mo
 download), which waits for the routes and the page; Claude Code and Qwen Code in a terminal,
 which take my own secrets; the Mac's sandboxed shape, which takes a build of it; a sleeping
 Mac and `minikube stop`, since stopping my cluster is mine to do.
+
+## The package against Minikube (2026-12-13)
+
+`packages/clusters`, written from the first box's scripts, tried as a whole against the same
+Minikube with a script outside the repository. What it changed in what's written above:
+
+- **Stop at a shell's prompt.** `kill -TERM -1` ends a program that listens to it; a shell at
+  its prompt doesn't (alpine's `sh` and debian's `bash`, both tried). So Stop asks with TERM and
+  HUP, waits three seconds, and ends what's left with KILL. The pod's first program, sluis's
+  lines, gets none of the three: the system keeps a namespace's first process from signals it
+  has no handler for, KILL included, when they come from inside. Seen: 129 noted for alpine's
+  shell (HUP) and 143 for node's (TERM), each within the three seconds, and the lines waiting
+  on.
+- **A refusal by the namespace's rule is a 422, not a 403**: "ValidatingAdmissionPolicy
+  'sluis-terminals' with binding 'sluis-terminals' denied request", with the rule's own
+  sentence after it. A quota's is a 403 that says "exceeded quota". An account that may not is
+  a 403 that says "cannot list resource". The client tells the last from the first two by those
+  words, since only the last is about who asked.
+- **A pod that's refused is in no status.** A Job whose pod the quota refused has no pod and
+  nothing in its own status; the reason is an event about the Job ("Error creating: pods ... is
+  forbidden: exceeded quota: sluis-terminals, requested: limits.memory=100Gi ..."). So the
+  namespace's file lets sluis's account read events, in that namespace alone, and it was applied
+  again.
+- **How far the lines are** is asked of files they write in `/sluis`: `go` (written by sluis:
+  the copies are in), `running` (the setup is done and the command started), `exit` (its code)
+  and `too-long`. One `exec` reads them; a second kind stays open and says so when one appears,
+  2 s after the fact at most.
+- **Whether the cluster holds a terminal to its network** is tried against the cluster's own
+  API, whose address every pod has in `KUBERNETES_SERVICE_HOST`: it's in a private range, so
+  neither none nor the internet lets a terminal reach it, where the name server is let through
+  for every network but none. On this Minikube the connection opened in 13 ms from alpine
+  (`nc`) and 15 ms from node's image (bash): not held, as before.
+- **Times**: a look at the namespace 5 ms; a start (four calls) 19 ms; attach 17 ms; an `exec`
+  24 ms; a removal 6 ms, and the Job gone 3.5 s later. With `ttlSecondsAfterFinished` at 60, an
+  ended terminal was gone 66 s after its lines stopped waiting.
+- **`ws` 8.23.2** (MIT, no dependencies). Adding it to the workspace also gives it to `openai`,
+  which the agent's model client brings and which names `ws` as a package it uses when it's
+  there. Nothing of the agent imports the cluster's client, and the dependency rules hold that.
+- **Recorded answers**: `packages/clusters/fixtures/minikube.json`, trimmed to what's read, for
+  the package's tests. No sign-in is in them: the calls were made with a ten-minute token of
+  the namespace's own account, which is in no file.

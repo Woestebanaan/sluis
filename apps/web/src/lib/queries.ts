@@ -20,6 +20,8 @@ export const queryKeys = {
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: which contexts are switched on and which files are read are settings.
+  terminalClusters: ["settings", "terminal-clusters"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -164,6 +166,7 @@ function showSettings(client: QueryClient, view: SettingsView): void {
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  void client.invalidateQueries({ queryKey: queryKeys.terminalClusters });
   // Whether fields have their agents is a setting.
   void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
@@ -180,6 +183,14 @@ export function useConfirmSettings() {
     onSuccess: (view) => showSettings(client, view),
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
   });
+}
+
+/**
+ * Settings, Terminals: the contexts of kubectl's files, each with where it is, how it signs in
+ * and whether I switched it on, and for those whether its cluster answers. Never a sign-in.
+ */
+export function useTerminalClusters() {
+  return useQuery({ queryKey: queryKeys.terminalClusters, queryFn: api.terminalClusters });
 }
 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */

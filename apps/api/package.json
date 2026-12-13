@@ -9,6 +9,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@planner/clusters": "workspace:*",
     "@planner/connectors": "workspace:*",
     "@planner/core": "workspace:*",
     "@planner/db": "workspace:*",

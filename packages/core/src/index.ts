@@ -43,6 +43,7 @@ export * from "./labels";
 export * from "./mapping";
 export * from "./settings";
 export * from "./secrets";
+export * from "./terminals";
 export * from "./settings-list";
 export * from "./settings-new-file";
 export * from "./settings-layers";

@@ -57,6 +57,7 @@ import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
 import { registerSecretRoutes } from "./secrets-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
+import { registerTerminalRoutes, type TerminalRouteDeps } from "./terminals/routes";
 
 export interface AppDeps {
   db: Db;
@@ -82,6 +83,8 @@ export interface AppDeps {
   settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
   /** The settings in use, when they aren't the store's: a test's. */
   values?: () => SettingsValues;
+  /** Terminals (PLAN.md M31): the clusters when they aren't kubectl's own or, on sample data, the pretend ones. A test's. */
+  terminals?: Pick<TerminalRouteDeps, "clusters">;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
   /** How often an idle event stream sends a comment, so proxies keep it open. */
@@ -252,6 +255,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
   registerMemoryRoutes(app, { db: deps.db, values });
+  registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {

@@ -4690,7 +4690,10 @@ What holds them:
 2026-12-13; Docker and Podman were kinds of their own in the plan before). A cluster isn't set
 up in sluis: it's a context of kubectl's file that I enabled (above). Its namespace is the
 context's, and `default` when it names none, as with kubectl; the row says which, since that's
-where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled.
+where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled:
+my click on its switch has sluis look at its cluster, and it's saved as enabled only when the
+look finds the namespace ready. No cluster is asked anything before that click, and none while
+terminals are switched off.
 On Minikube that's kubectl's own context, in `default`, and the one to enable is a second
 context with the same sign-in and the namespace `sluis`. "Is it there" asks for what's in that
 namespace and no more: a sign-in for one namespace can't list them. All of it is HTTPS, the
@@ -4743,8 +4746,8 @@ the namespace):
    and goes on.
 3. **Ended.** When the command ends, or I stop it, the lines note its exit code and wait, so
    the files are still there to fetch. Stop ends the command and removes nothing.
-4. **Removed.** By my Remove, or by itself a set time after it ended (`terminals.removeAfter`),
-   also when sluis isn't running. A profile can set the longest its command may run: the lines
+4. **Removed.** By my Remove, or by itself a set time after it ended
+   (`terminals.removeAfterHours`), also when sluis isn't running. A profile can set the longest its command may run: the lines
    end it then and wait as after any end, so its files are still there.
 
 A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
@@ -4754,11 +4757,19 @@ the profile, the cluster, what was copied in, when it started and ended.
 (`suspend: true`); its Secret and its NetworkPolicy are made as belonging to it, so the cluster
 takes them when it takes the Job; then the Job is let go. The copies go in through `tar` in the
 pod while sluis's lines wait for the word to go on, with root in the container as their owner
-and not my Mac's user. Stop ends every program in the pod but the lines (`kill -TERM -1`), which
-note how it ended and wait. Attaching again shows nothing of before, so while sluis runs it
+and not my Mac's user. Stop ends every program in the pod but the lines, which note how it ended
+and wait: it asks first (`kill -TERM -1`, and `-HUP`, since a shell at its prompt doesn't listen
+to the first), gives three seconds, and then ends what's left (`-KILL`), which the system keeps
+from the pod's first program. Attaching again shows nothing of before, so while sluis runs it
 keeps the screen itself, and after a restart it asks the cluster's log, which has the lines
 without their carriage returns. A rule of the namespace's file takes a few seconds to hold after
 it's applied.
+
+How far the lines are is in files of their own in the container: one that says the command was
+started, one with its exit code. sluis reads them once when it has to know, and otherwise has a
+small program in the container say so when one appears, so a running terminal isn't asked again
+and again. A pod the namespace's quota or its rule refused is said only in the Job's events,
+which the namespace's file lets sluis's account read.
 
 **What every pod is made with**, whatever its profile says: no token of the cluster
 (`automountServiceAccountToken: false`; a cluster hands every pod one unless told not to, and
@@ -4799,15 +4810,19 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   network are. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
   in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
   created using the k8s-cluster network policies"). DNS is itself a way out, a few bytes at a
-  time, which a NetworkPolicy can't close while names are looked up.
+  time, which a NetworkPolicy can't close while names are looked up. The name server is what
+  answers on port 53 in the cluster's `kube-system` namespace, and no other port 53; a cluster
+  whose name server is elsewhere looks up no name from a terminal. The addresses are IPv4: a
+  terminal reaches nothing over IPv6.
 - A setup that fetches, `npm install` or `apt-get`, takes the internet: the hosts it reaches
   have no addresses to list. A profile with a narrower network starts from an image that has its
   tools.
 - The cluster has to enforce policies. k3s does, with its own controller; Minikube only with
-  `--cni calico`. A cluster that doesn't is told from one that does at the first start: a
-  connection from the pod to the cluster's name server while its network lets nothing out, tried
-  with whichever of bash, `nc`, `wget` and `curl` the image has. The page says so. My Minikube,
-  started without Calico, doesn't enforce one (seen 2026-12-13).
+  `--cni calico`. A cluster that doesn't is told from one that does at a start: a connection
+  from the pod to the cluster's own API, whose address every pod is told and which no terminal's
+  network lets it reach, tried with whichever of bash, `nc`, `curl` and `wget` the image has.
+  The page says so. My Minikube, started without Calico, doesn't enforce one (seen 2026-12-13,
+  with `nc` in one image and bash in another).
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. A list of names takes a proxy the container must go through,
   which is a later box.
@@ -4866,7 +4881,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 | `terminals.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
 | `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
-| `terminals.removeAfter` | How long an ended terminal's container stays, for its files | A day |
+| `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
 Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
@@ -4909,24 +4924,35 @@ most 200 MB, each refused or cut with a line that says so.
   first paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing
   of sluis), principles 6 and 7 here, and three dependency rules, which fail before anything but
   the terminals' part of the api can import the cluster's client.
-- [ ] **`packages/clusters`**: the reading of kubectl's file and the client, by hand as the
-  first box tried it: `yaml`, Node's own `https` for the calls and `ws` (MIT, with `pnpm
-  license:check`) for the streams, and no `@kubernetes/client-node`, so nothing in sluis can
-  start a sign-in program. Every answer checked with zod, tested on recorded answers as the
-  connectors are, and a pretend cluster for the browser tests and `pnpm dev`, as `fake-tool.ts`
-  is.
+- [x] **`packages/clusters`** (2026-12-13): the reading of kubectl's file and the client, by
+  hand as the first box tried it: `yaml`, Node's own `https` for the calls and `ws` (MIT, with
+  `pnpm license:check`) for the streams, and no `@kubernetes/client-node`, so nothing in sluis
+  can start a sign-in program. Every answer checked with zod, tested on answers recorded from
+  Minikube as the connectors are on theirs, and a pretend cluster for the browser tests, as
+  `fake-tool.ts` is: on sample data (`CONNECTORS_MODE=fixtures`) the clusters are pretend ones
+  too, so `pnpm desktop` in a throwaway folder shows the section without a cluster. Tried
+  against Minikube again as a whole: a start in 19 ms and a prompt five seconds after, a
+  missing image and a quota's refusal said in the cluster's words, Stop at a shell's prompt,
+  the longest run, and a terminal the cluster took by itself 66 seconds after its lines ended.
+  Copies and a container's files come with their own box.
 - [ ] **The namespace, made ready once**: the file of YAML as it's described above, kept in the
   repository and handed out by Save in Settings; the two lines of kubectl; README's step; and
-  the look that tells a namespace that's ready from one that isn't.
+  the look that tells a namespace that's ready from one that isn't. Done 2026-12-13 but for
+  README's step, which waits until a terminal can be started: the file is
+  `packages/clusters/src/namespace-file.ts`, with the right to read events added to the
+  account's and applied to Minikube again. Save is a download, which a browser takes; the app's
+  own window takes none yet, and gets that with the copies' box, where the shell is changed.
 - [ ] **Adding a secret**: to a profile in Settings and to one start in New terminal, the list
   New terminal shows with a way to leave one out, and the line for a secret that changes. In the
   cluster, a Secret that belongs to the Job, and an ended terminal's line that says its secrets
   are still there.
-- [ ] **Clusters from kubectl's file**: the setting for it, several files merged as kubectl
-  merges them, one that isn't there named on the page; its contexts in Settings with what each
-  row says, enabling one by name and address, asking again when its address changed, a token's
-  day read from the token, a context that signs in with a program listed and not to be enabled,
-  and one whose namespace isn't made ready, with its lines of kubectl.
+- [x] **Clusters from kubectl's file** (2026-12-13): the setting for it, several files merged as
+  kubectl merges them, one that isn't there named on the page; its contexts in Settings with
+  what each row says, enabling one by name and address, asking again when its address changed, a
+  token's day read from the token, a context that signs in with a program listed and not to be
+  enabled, and one whose namespace isn't made ready, with its lines of kubectl. A context's
+  address is held to the one I enabled at every call, in `packages/clusters`, since kubectl's
+  file can change between two.
 - [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
   capped, with its tests.
 - [ ] **The copies**: a folder picked in the system's own dialog (the shell gets
@@ -4939,7 +4965,9 @@ most 200 MB, each refused or cut with a line that says so.
   and what a start asks for.
 - [ ] **The settings** in `settings-list.ts`, the section, the switch for terminals as a whole
   with what it hides and what it says when terminals still run, and the controls for clusters
-  and profiles.
+  and profiles. Done 2026-12-13: the five settings, the section and its controls, with a kind's
+  secrets by name (Adding a secret's half in Settings). Left for the page's box: what the switch
+  hides, and what it says while terminals still run.
 - [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
   the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
   stops no terminal.

@@ -1,0 +1,283 @@
+/**
+ * Terminals (PLAN.md M31): what the settings, the api and the page share about where a terminal
+ * may run and what starts in it. Pure. kubectl's files as the setting writes them, a context I
+ * enabled, a cluster's row on the settings page, which says how a context signs in and never
+ * with what (CLAUDE.md, hard rules 7 and 9), and a kind of terminal: the image it starts from,
+ * its setup and command, the secrets I added to it by name, and the network it gets.
+ */
+import { z } from "zod";
+import { secretNameSchema } from "./secrets";
+
+/** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
+export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
+
+/** The namespace the file makes ready, and the name Save gives that file. */
+export const TERMINALS_NAMESPACE = "sluis";
+export const NAMESPACE_FILE_NAME = "sluis-namespace.yaml";
+
+const kubeconfigPathSchema = z
+  .string()
+  .trim()
+  .min(1, { error: "Give a file's path, such as ~/.kube/config." })
+  .max(1024, { error: "That's too long for a file's path." });
+
+/** kubectl's files, read in this order: the first to name a cluster, a user or a context wins, as with kubectl. */
+export const kubeconfigFilesSchema = z
+  .array(kubeconfigPathSchema)
+  .min(1, { error: "Name at least one file, such as ~/.kube/config." })
+  .max(16, { error: "That's more files than sluis reads: name at most 16." });
+
+/** What separates two files in the variable KUBECONFIG: a colon, and a semicolon on Windows, where a path has colons of its own. */
+export type KubeconfigSeparator = ":" | ";";
+
+/** The files as the variable KUBECONFIG writes them. */
+export const kubeconfigText = (files: readonly string[], separator: KubeconfigSeparator): string => files.join(separator);
+
+/** The files of a line written as the variable KUBECONFIG is. Empty names are passed over, as kubectl does. */
+export const kubeconfigFiles = (text: string, separator: KubeconfigSeparator): string[] =>
+  text
+    .split(separator)
+    .map((file) => file.trim())
+    .filter((file) => file !== "");
+
+/** The NetworkPolicy the namespace's file makes, which lets nothing through by itself. Where it's found, the namespace was made ready. */
+export const NOTHING_BY_ITSELF = "sluis-nothing-by-itself";
+
+/**
+ * The ranges "the internet" leaves out: where a cluster's own machines and my own network are.
+ * Private networks, link-local addresses (a cloud's metadata service among them) and the range
+ * providers share.
+ */
+export const privateRanges = (): readonly string[] => ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"];
+
+/** An address a terminal may reach: a range of IPv4 addresses, and a TCP port when only one is meant. */
+export interface NetworkAddress {
+  cidr: string;
+  port?: number;
+}
+
+/** What a terminal's container may reach: nothing; the addresses listed; or every address but the private ranges. */
+export type TerminalNetwork = { kind: "none" } | { kind: "internet" } | { kind: "addresses"; to: readonly NetworkAddress[] };
+
+const ADDRESS = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?(?::(\d{1,5}))?$/;
+const NOT_AN_ADDRESS = "Give an address as 192.0.2.10, a range as 192.0.2.0/24, and a port after a colon: 192.0.2.10:443. A cluster's network rule knows addresses, not names.";
+
+/** An address as a kind of terminal lists it: `192.0.2.10`, `192.0.2.0/24`, and either with `:443`. Nothing for a text that isn't one. */
+export function networkAddressOf(text: string): NetworkAddress | undefined {
+  const match = ADDRESS.exec(text.trim());
+  if (!match) return undefined;
+  const [, a, b, c, d, prefix, port] = match;
+  if ([a, b, c, d].some((part) => Number(part) > 255)) return undefined;
+  if (prefix !== undefined && Number(prefix) > 32) return undefined;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65_535)) return undefined;
+  return { cidr: `${Number(a)}.${Number(b)}.${Number(c)}.${Number(d)}/${prefix === undefined ? 32 : Number(prefix)}`, ...(port !== undefined ? { port: Number(port) } : {}) };
+}
+
+/** The three networks a kind of terminal chooses from, and what each means. */
+export const TERMINAL_NETWORKS = ["none", "addresses", "internet"] as const;
+export type TerminalNetworkKind = (typeof TERMINAL_NETWORKS)[number];
+export const TERMINAL_NETWORK_WORDS: Record<TerminalNetworkKind, { label: string; description: string }> = {
+  none: { label: "None", description: "It reaches nothing, and no name is looked up." },
+  addresses: { label: "The addresses listed", description: "It reaches only these, and the cluster's name server." },
+  internet: { label: "The internet", description: "It reaches every address but the private ranges, where the cluster's machines and your own network are." },
+};
+
+/** The name a program looks for a secret under, in its environment. `SLUIS_` is the lines' own. */
+const environmentNameSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, { error: "Give the name the program looks for it under, such as CLAUDE_CODE_OAUTH_TOKEN: letters, digits and underscores." })
+  .refine((name) => !/^SLUIS_/i.test(name) && !["TERM", "PATH", "HOME"].includes(name.toUpperCase()), { error: "That name is taken by the container itself. Choose another." });
+
+/** A secret I added to a kind of terminal or to one start: which of Settings › Secrets, and under what name in the container. Never its value. */
+const terminalSecretSchema = z.strictObject({ as: environmentNameSchema, secret: secretNameSchema });
+export type TerminalSecret = z.infer<typeof terminalSecretSchema>;
+
+const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((secret) => secret.as)).size === secrets.length;
+export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
+
+/**
+ * A kind of terminal, which the plan calls a profile: what New terminal offers under Start. The
+ * image it starts from, the lines that set it up, the command that runs, the secrets I added
+ * to it, the network it gets, and its limits.
+ */
+export const terminalProfileSchema = z
+  .strictObject({
+    name: z.string().trim().min(1, { error: "Give the kind a name, such as Shell." }).max(60, { error: "A kind's name is at most 60 characters." }),
+    image: z
+      .string()
+      .trim()
+      .min(1, { error: "Name the image it starts from, such as docker.io/library/debian:13." })
+      .max(500)
+      .regex(/^\S+$/, { error: "An image's name has no spaces: docker.io/library/debian:13." }),
+    setup: z.string().max(8000, { error: "The setup is at most 8,000 characters. Put a longer one into the image." }).default(""),
+    command: z.string().trim().min(1, { error: "Give the command that runs, such as bash." }).max(4000),
+    secrets: terminalSecretsSchema.default([]),
+    network: z.enum(TERMINAL_NETWORKS).default("none"),
+    addresses: z
+      .array(z.string().trim().refine((text) => networkAddressOf(text) !== undefined, { error: NOT_AN_ADDRESS }))
+      .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." })
+      .default([]),
+    memoryGb: z.number().positive({ error: "Give its memory in GB, such as 4." }).max(1024).optional(),
+    processors: z.number().positive({ error: "Give its processors as a number, such as 2." }).max(256).optional(),
+    longestRunHours: z.number().positive({ error: "Give its longest run in hours, such as 4." }).max(720, { error: "The longest run is at most 720 hours." }).optional(),
+  })
+  .refine((profile) => profile.network !== "addresses" || profile.addresses.length > 0, { path: ["addresses"], error: "List at least one address, or choose another network." });
+export type TerminalProfile = z.infer<typeof terminalProfileSchema>;
+
+export const terminalProfilesSchema = z
+  .array(terminalProfileSchema)
+  .max(64, { error: "That's more kinds than sluis takes: keep at most 64." })
+  .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two kinds have the same name. Give each its own." });
+
+/** A kind's network as the cluster is asked for it. */
+export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses">): TerminalNetwork {
+  if (profile.network === "none") return { kind: "none" };
+  if (profile.network === "internet") return { kind: "internet" };
+  return { kind: "addresses", to: profile.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
+}
+
+/**
+ * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
+ * and a command to know by heart. A harness's kind names the secret its program looks for; the
+ * secret itself is saved under Secrets, and nothing goes in that isn't saved there.
+ */
+export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+  {
+    name: "Claude Code",
+    image: "docker.io/library/node:22",
+    setup: "npm install -g @anthropic-ai/claude-code",
+    command: 'claude "Read /sluis/task.md and start on it"',
+    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
+    network: "internet",
+    addresses: [],
+    longestRunHours: 4,
+  },
+  {
+    name: "Qwen Code",
+    image: "docker.io/library/node:22",
+    setup: "npm install -g @qwen-code/qwen-code",
+    command: 'qwen "Read /sluis/task.md and start on it"',
+    secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
+    network: "internet",
+    addresses: [],
+    longestRunHours: 4,
+  },
+];
+
+/** A kind with nothing filled in but what has to be something. */
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+
+/** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
+export function freeProfileName(wanted: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((name) => name.toLowerCase()));
+  if (!used.has(wanted.toLowerCase())) return wanted;
+  for (let number = 2; ; number++) if (!used.has(`${wanted} ${number}`.toLowerCase())) return `${wanted} ${number}`;
+}
+
+/** How long an ended terminal's container stays to start with, in hours: a day. */
+export const DEFAULT_REMOVE_AFTER_HOURS = 24;
+export const removeAfterHoursSchema = z
+  .number({ error: "Give a number of hours, such as 24." })
+  .min(0.1, { error: "An ended terminal stays at least six minutes (0.1), so its files can be fetched." })
+  .max(720, { error: "An ended terminal stays at most 720 hours, which is 30 days." });
+
+/**
+ * A context I enabled: its name, and the cluster's address it had when I did. Both, since
+ * kubectl's file is other programs' to change and it decides where copies of my files and my
+ * secrets are sent: a name that points somewhere else since isn't used until I've said so again.
+ */
+export const enabledContextSchema = z
+  .object({
+    name: z.string().trim().min(1, { error: "Give the context's name, as kubectl's file has it." }).max(253),
+    server: z.string().trim().min(1, { error: "Give the cluster's address, as kubectl's file has it." }).max(2048),
+  })
+  .strict();
+export type EnabledContext = z.infer<typeof enabledContextSchema>;
+
+export const enabledContextsSchema = z
+  .array(enabledContextSchema)
+  .max(64, { error: "That's more clusters than sluis takes: enable at most 64." })
+  .refine((contexts) => new Set(contexts.map((context) => context.name)).size === contexts.length, { error: "A context is listed twice. Keep one line for each name." });
+
+/** The enabled contexts with one switched on, at the address it has now, or off. */
+export function withContext(enabled: readonly EnabledContext[], context: EnabledContext, on: boolean): EnabledContext[] {
+  const others = enabled.filter((one) => one.name !== context.name);
+  return on ? [...others, context] : others;
+}
+
+/** How a context signs in. Never the sign-in itself. */
+const SIGN_IN_KINDS = ["token", "certificate", "program", "password"] as const;
+export type SignInKind = (typeof SIGN_IN_KINDS)[number];
+
+const SIGN_IN_WORDS: Record<SignInKind, string> = { token: "a token", certificate: "a client certificate", program: "a program", password: "a password" };
+
+/** "Signs in with a token and a client certificate." */
+export function signInSentence(kinds: readonly SignInKind[]): string {
+  if (kinds.length === 0) return "Has no sign-in in kubectl's file.";
+  const words = kinds.map((kind) => SIGN_IN_WORDS[kind]);
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+  return `Signs in with ${list}.`;
+}
+
+/**
+ * What an enabled cluster said when sluis asked: it answers and its namespace is made ready;
+ * it answers and the namespace isn't; it refused the sign-in or the question; or nothing came.
+ */
+const CLUSTER_STATES = ["ready", "notReady", "refused", "silent"] as const;
+export type ClusterState = (typeof CLUSTER_STATES)[number];
+
+/** What one look at a cluster says: its state, and what went wrong in words when it isn't ready. */
+export const clusterLookSchema = z.object({ state: z.enum(CLUSTER_STATES), said: z.string().optional() });
+export type ClusterLook = z.infer<typeof clusterLookSchema>;
+
+const day = z.iso.datetime({ offset: true });
+
+/** A context of kubectl's file, as its row on the settings page shows it. */
+const clusterRowSchema = z.object({
+  name: z.string(),
+  /** The cluster and the user as kubectl's file names them, for the lines of kubectl that make a namespace ready. */
+  cluster: z.string(),
+  user: z.string(),
+  server: z.string(),
+  namespace: z.string(),
+  /** The file it's from, as the setting writes it. */
+  file: z.string(),
+  signIn: z.array(z.enum(SIGN_IN_KINDS)),
+  /** When its token says it runs out, and its client certificate. */
+  tokenRunsOut: day.optional(),
+  certificateRunsOut: day.optional(),
+  /** Why it can't be enabled, in a sentence. */
+  cant: z.string().optional(),
+  enabled: z.boolean(),
+  /** Enabled under this name at another address than it has now, so it isn't used. */
+  moved: z.boolean(),
+  /** Asked of an enabled one only: sluis calls no cluster I didn't enable. */
+  state: z.enum(CLUSTER_STATES).optional(),
+  /** What went wrong and what to do, when it isn't ready. */
+  said: z.string().optional(),
+});
+export type ClusterRow = z.infer<typeof clusterRowSchema>;
+
+/** Settings › Terminals' clusters: kubectl's files with what's wrong with one, and their contexts. */
+export const clustersViewSchema = z.object({
+  files: z.array(z.object({ path: z.string(), problem: z.string().optional() })),
+  separator: z.enum([":", ";"]),
+  contexts: z.array(clusterRowSchema),
+  namespace: z.string(),
+  namespaceFile: z.string(),
+});
+export type ClustersView = z.infer<typeof clustersViewSchema>;
+
+/** The two lines of kubectl that make a context's cluster ready and add the context that points at the namespace. */
+export function makeReadyLines(row: Pick<ClusterRow, "name" | "cluster" | "user">): { context: string; lines: string[] } {
+  const context = `${TERMINALS_NAMESPACE}-${row.name}`;
+  return {
+    context,
+    lines: [
+      `kubectl --context ${row.name} apply -f ${NAMESPACE_FILE_NAME}`,
+      `kubectl config set-context ${context} --cluster=${row.cluster} --user=${row.user} --namespace=${TERMINALS_NAMESPACE}`,
+    ],
+  };
+}
