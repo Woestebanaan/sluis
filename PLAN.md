@@ -4747,11 +4747,38 @@ the namespace):
 3. **Ended.** When the command ends, or I stop it, the lines note its exit code and wait, so
    the files are still there to fetch. Stop ends the command and removes nothing.
 4. **Removed.** By my Remove, or by itself a set time after it ended
-   (`terminals.removeAfterHours`), also when sluis isn't running. A profile can set the longest its command may run: the lines
-   end it then and wait as after any end, so its files are still there.
+   (`terminals.removeAfterHours`), also when sluis isn't running. A profile can set the longest
+   its command may run: the lines end it then and wait as after any end, so its files are still
+   there.
 
 A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
 the profile, the cluster, what was copied in, when it started and ended.
+
+On the list a terminal is in one of five states: starting (waiting for room on the cluster,
+fetching its image, copying, setting up), running, ended, failed (it didn't come up, with the
+cluster's own words for why: a quota, an image that isn't there, a setup that ended with an
+error), and gone, when the cluster no longer has it and only the row is left. Its cluster is
+asked only while terminals are switched on and its context is still enabled at the address it
+was started on. Otherwise nothing is asked of it, and Remove offers to take it off the list
+alone.
+
+**Between the window and the backend** (built 2026-12-13). The backend holds each terminal's
+stream to its cluster and keeps its screen (`@xterm/headless`, MIT, with the 2,000 lines above
+it), so a window that opens gets the screen as it is and then what comes, with nothing twice
+and nothing lost; two windows on one terminal see the same, at the size of the one typed in
+last. What a terminal writes goes to the window as events (`GET /api/terminals/:id/stream`),
+and what I type and the window's size as posts (`…/input`, `…/size`): not a WebSocket of the
+window's own, so every check of the public port holds for a terminal as for any other request,
+and `pnpm dev`'s proxy and Playwright pass it as they are. The stream says "still here" every
+five seconds, and a window that hears nothing for three of those asks for it again: a stream
+can break without saying so. A window says whether it's in front (`…/looking`), so a bell
+behind another window still counts. What a program asks of its terminal (where the cursor is,
+what it can do) is answered once: by the window in front, and by the screen the backend keeps
+while there's none, so a harness that runs while I'm elsewhere isn't left waiting. While a
+terminal has the keyboard a key is the terminal's, Ctrl+K and Alt with an arrow too; only what's
+pressed with ⌘ stays the app's. After a restart of sluis the screen is sluis's own first
+lines again and then what the cluster's log has. What a terminal writes is passed on and kept
+nowhere: not in the database, not in the log, not in an error.
 
 **A start, in the order that held on Minikube** (the first box). The Job is made held back
 (`suspend: true`); its Secret and its NetworkPolicy are made as belonging to it, so the cluster
@@ -4915,11 +4942,13 @@ most 200 MB, each refused or cut with a line that says so.
   folder and 100 MB in and out through `tar`; a program that ends, its code noted and the pod
   waiting; Stop; the cluster taking an ended terminal with its secret and its network by itself;
   and that this Minikube enforces no NetworkPolicy, which a connection from the pod tells.
-  **Left for the routes and the page**, where the window's side can be tried: xterm.js in the
-  window with Claude Code, Qwen Code and `vim`, paste, a WebSocket through the public port, a
-  download, and the screen kept by the backend. **Left for me**: the Mac's sandboxed shape, a
-  sleeping Mac and `minikube stop`, and a model server on this machine, which a pod doesn't
-  reach while it listens on 127.0.0.1 alone.
+  **Seen with the page, 2026-12-13** (the note, "The page against Minikube"): xterm.js in a
+  browser on a terminal on Minikube, typed in, resized, `vi` on its whole screen, a paste,
+  Ctrl+C, the page read again, sluis stopped and started under it, the screen kept by the
+  backend, and events out with posts in where a WebSocket was thought of. **Left**: a download,
+  with the copies. **Left for me**: Claude Code and Qwen Code with their own secrets, the app's
+  own window, the Mac's sandboxed shape, a sleeping Mac and `minikube stop`, and a model server
+  on this machine, which a pod doesn't reach while it listens on 127.0.0.1 alone.
 - [x] **The rules** (2026-12-13): `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its
   first paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing
   of sluis), principles 6 and 7 here, and three dependency rules, which fail before anything but
@@ -4945,7 +4974,10 @@ most 200 MB, each refused or cut with a line that says so.
 - [ ] **Adding a secret**: to a profile in Settings and to one start in New terminal, the list
   New terminal shows with a way to leave one out, and the line for a secret that changes. In the
   cluster, a Secret that belongs to the Job, and an ended terminal's line that says its secrets
-  are still there.
+  are still there. Done 2026-12-13 but for that last line: a kind's secrets in Settings, New
+  terminal's list with Leave out and Add for one start, the amber line for one saved for
+  changing and for the internet, a start refused when one isn't saved, and each opened with the
+  key of its own use (`readTerminalSecrets`) only at my Start.
 - [x] **Clusters from kubectl's file** (2026-12-13): the setting for it, several files merged as
   kubectl merges them, one that isn't there named on the page; its contexts in Settings with
   what each row says, enabling one by name and address, asking again when its address changed, a
@@ -4965,21 +4997,28 @@ most 200 MB, each refused or cut with a line that says so.
   and read into an archive without what its `.gitignore` leaves out and with its links as links,
   with a list of what went in; and a container's folder listed against that list, for what's new
   and what changed.
-- [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its states
-  and what a start asks for.
+- [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0029, additive), and in
+  `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
+  part Terminals for the table and the section's settings; what's still on a cluster stays
+  there until the cluster removes it, which At a reset's box changes.
 - [ ] **The settings** in `settings-list.ts`, the section, the switch for terminals as a whole
   with what it hides and what it says when terminals still run, and the controls for clusters
   and profiles. Done 2026-12-13: the five settings, the section and its controls, with a kind's
-  secrets by name (Adding a secret's half in Settings). Left for the page's box: what the switch
-  hides, and what it says while terminals still run.
+  secrets by name (Adding a secret's half in Settings). With the page's box the switch hides the
+  menu's button, the command menu's two lines and Open a terminal. Left: what the section says
+  while terminals still run.
 - [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
   the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
-  stops no terminal.
+  stops no terminal. Done 2026-12-13 but for the files and their download, which come with the
+  copies: `apps/api/src/terminals` (`life.ts`, `session.ts`, `screen.ts`, `routes.ts`), as
+  Between the window and the backend describes it.
 - [ ] **The page**: the route, the list, the terminal (`@xterm/xterm`, MIT, with `pnpm
   license:check`), Files, New terminal, the menu's button and its count, the command menu, and
-  Open a terminal in the details. The prototype's sample goes.
+  Open a terminal in the details. The prototype's sample goes. Done 2026-12-13 but for Files and
+  the folders in New terminal, which come with the copies.
 - [ ] **A bell and an end**: the backend holding every running terminal's stream, its look at
-  the cluster when sluis starts, the count, the dot, and the notification.
+  the cluster when sluis starts, the count, the dot, and the notification. Done 2026-12-13 but
+  for the notification.
 - [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
   card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
   when I ask for work to be started, and not otherwise. With terminals switched off it has no

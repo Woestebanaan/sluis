@@ -211,6 +211,18 @@ describe("in a terminal's container", () => {
     await expect(failed.terminals.go("the-pod")).rejects.toThrow("The container couldn't be told to go on: sh: can't create /sluis/go: Read-only file system");
   });
 
+  it("writes the task's file where a program finds it, as what the file's writer reads and never as a command", async () => {
+    const wrote = withStreams((stream) => later(() => stream.ends({ code: 0 })));
+    await wrote.terminals.writeTask("the-pod", "# The task: SHOP-14\n\n$(rm -rf /) `id`\n");
+    const stream = wrote.streams[0] as ScriptedStream;
+    expect(commandOf(stream)).toEqual(["sh", "-c", 'cat > "$0"', "/sluis/task.md"]);
+    expect(new URL(`https://cluster${stream.path}`).searchParams.get("stdin")).toBe("true");
+    expect(Buffer.concat(stream.sent).toString()).toBe("# The task: SHOP-14\n\n$(rm -rf /) `id`\n");
+    expect(stream.inputEnded).toBe(true);
+    const failed = withStreams((one) => later(() => (one.says(2, "sh: can't create /sluis/task.md: No space left on device\n"), one.ends({ code: 1 }))));
+    await expect(failed.terminals.writeTask("the-pod", "x")).rejects.toThrow("The task's file couldn't be written into the container: sh: can't create /sluis/task.md: No space left on device");
+  });
+
   it("reads how far the lines are", async () => {
     const at = async (said: string) => withStreams((stream) => later(() => (stream.says(1, said), stream.ends()))).terminals.progress("the-pod");
     expect(await at("\n")).toEqual({ running: false, tooLong: false });

@@ -22,6 +22,7 @@ export const queryKeys = {
   secrets: ["settings", "secrets"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
   terminalClusters: ["settings", "terminal-clusters"] as const,
+  terminals: ["terminals"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -191,6 +192,15 @@ export function useConfirmSettings() {
  */
 export function useTerminalClusters() {
   return useQuery({ queryKey: queryKeys.terminalClusters, queryFn: api.terminalClusters });
+}
+
+/**
+ * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
+ * terminals are switched on; live updates read it again when one changes.
+ */
+export function useTerminals() {
+  const on = useSetting("terminals.enabled");
+  return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && on.value });
 }
 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */

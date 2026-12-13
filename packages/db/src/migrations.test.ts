@@ -40,6 +40,7 @@ describe("migrations on an empty database", () => {
       "sprints",
       "sync_state",
       "tags",
+      "terminals",
       "work_item_attachments",
       "work_item_comments",
       "work_item_types",

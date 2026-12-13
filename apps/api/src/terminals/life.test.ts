@@ -1,0 +1,510 @@
+/**
+ * The terminals' own routes and their life (routes.ts, life.ts; PLAN.md M31), on the pretend
+ * cluster and a database of the test's own: a start with all of it chosen, what's refused and
+ * why, the screen and typing through the stream's two halves, a bell and an end while nobody
+ * looks, Stop and Remove, and what sluis finds when it starts again. The secrets here are
+ * words that open nothing, and none may be anywhere but in what's handed to the cluster.
+ */
+import { randomBytes } from "node:crypto";
+import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { ClusterError, pretendClusters, type Clusters, type TerminalSpec } from "@planner/clusters";
+import { saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb } from "@planner/db/test-support";
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createEventHub } from "../events";
+import { createTerminals, type Terminals } from "./life";
+import { registerTerminalRoutes } from "./routes";
+
+const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
+const ADDRESS = "https://pretend.example.com:6443";
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
+const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
+const ON: Partial<SettingsValues> = {
+  "terminals.enabled": true,
+  "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
+  "terminals.profiles": [SHELL, HARNESS, NO_IMAGE],
+};
+
+let db: Db;
+let close: () => Promise<void>;
+let settings: Partial<SettingsValues>;
+let made: Terminals[];
+
+beforeEach(async () => {
+  ({ db, close } = await createTestDb());
+  settings = { ...ON };
+  made = [];
+});
+afterEach(async () => {
+  for (const life of made) life.close();
+  await close();
+});
+
+/** Clusters that keep what a start handed them, on top of the pretend ones. */
+function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; specs: TerminalSpec[]; asked: string[] } {
+  const specs: TerminalSpec[] = [];
+  const asked: string[] = [];
+  return {
+    specs,
+    asked,
+    clusters: {
+      read: pretend.read,
+      on: (files, context) => {
+        asked.push(context.name);
+        const cluster = pretend.on(files, context);
+        return { ...cluster, start: (spec) => (specs.push(spec), cluster.start(spec)) };
+      },
+    },
+  };
+}
+
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000) {
+  const events = createEventHub();
+  const heard: PlannerEvent[] = [];
+  events.subscribe((event) => void heard.push(event));
+  const under: Promise<unknown>[] = [];
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work) });
+  made.push(life);
+  const app = new Hono();
+  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
+  const json = (method: string, path: string, body?: unknown) => app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+  const start = (body: Record<string, unknown> = {}) => json("POST", "/api/terminals", { kind: "Shell", context: "sluis-pretend", ...body });
+  const started = async (body: Record<string, unknown> = {}): Promise<Terminal> => {
+    const response = await start(body);
+    expect(response.status, await response.clone().text()).toBe(201);
+    return terminalSchema.parse(await response.json());
+  };
+  const list = async () => terminalsViewSchema.parse(await (await app.request("/api/terminals")).json()).terminals;
+  const one = async (id: string) => (await list()).find((terminal) => terminal.id === id);
+  /** Waits until a terminal is as wanted, by asking the list as the page does. */
+  const until = async (id: string, wanted: (terminal: Terminal) => boolean): Promise<Terminal> => {
+    for (let tries = 0; tries < 400; tries++) {
+      const now = await one(id);
+      if (now && wanted(now)) return now;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`The terminal never got there. It is: ${JSON.stringify(await one(id))}`);
+  };
+  const type = (id: string, text: string) => app.request(`/api/terminals/${id}/input`, { method: "POST", body: text });
+  /** Reads a terminal's stream until `wanted` is on it, and says what was drawn: the screen first, then what came. */
+  const screenUntil = async (id: string, wanted: (text: string, events: string[]) => boolean): Promise<{ text: string; events: string[] }> => {
+    const response = await app.request(`/api/terminals/${id}/stream`);
+    expect(response.status).toBe(200);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let raw = "";
+    let text = "";
+    const events: string[] = [];
+    const deadline = Date.now() + 3000;
+    try {
+      while (Date.now() < deadline) {
+        const next = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 200))]);
+        if (next === undefined) continue;
+        if (next.done) break;
+        raw += decoder.decode(next.value, { stream: true });
+        const blocks = raw.split("\n\n");
+        raw = blocks.pop() ?? "";
+        for (const block of blocks) {
+          const event = /^event: (.+)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
+          if (!event) continue;
+          events.push(event);
+          if (event === "screen") text += Buffer.from((JSON.parse(data) as { drawn: string }).drawn, "base64").toString("utf8");
+          if (event === "data") text += Buffer.from(data, "base64").toString("utf8");
+        }
+        if (wanted(text, events)) return { text, events };
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+    throw new Error(`The screen never showed it. It shows: ${JSON.stringify(text)}`);
+  };
+  return { app, life, heard, under, json, start, started, list, one, until, type, screenUntil };
+}
+
+describe("a start", () => {
+  it("is refused while terminals are switched off, and nothing is asked of a cluster", async () => {
+    settings = { ...ON, "terminals.enabled": false };
+    const { clusters, asked } = keeping();
+    const { start, list } = world(clusters);
+    const response = await start();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "Terminals are switched off. Switch them on in Settings, under Terminals." });
+    expect(asked).toEqual([]);
+    expect(await list()).toEqual([]);
+  });
+
+  it("says which choice it can't take: a kind that isn't there, a cluster I didn't switch on, an item that isn't synced", async () => {
+    const { start } = world();
+    const kind = await start({ kind: "Nothing" });
+    expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no kind of terminal named Nothing. Settings, under Terminals, lists the kinds." }]);
+    const context = await start({ context: "pretend" });
+    expect([context.status, await context.json()]).toEqual([409, { error: "pretend isn't a cluster you switched on. Switch it on in Settings, under Terminals." }]);
+    const item = await start({ itemId: "jira:NONE-1" });
+    expect(item.status).toBe(404);
+    expect(((await item.json()) as { error: string }).error).toContain("There's no synced item with the id jira:NONE-1");
+    const shape = await start({ command: "rm -rf /" });
+    expect(shape.status).toBe(400);
+  });
+
+  it("is refused where the context's address is no longer the one I switched on, or its namespace isn't made ready", async () => {
+    settings = { ...ON, "terminals.contexts": [{ name: "sluis-pretend", server: "https://before.example.com" }] };
+    const moved = await world().start();
+    expect([moved.status, await moved.json()]).toEqual([409, { error: "kubectl's file now has another address for sluis-pretend than the one you switched on. Switch it on again in Settings, under Terminals, if that's right." }]);
+    settings = { ...ON, "terminals.contexts": [{ name: "pretend", server: ADDRESS }] };
+    const unready = await world().start({ context: "pretend" });
+    expect([unready.status, await unready.json()]).toEqual([409, { error: "The namespace default of pretend isn't made ready for terminals. Settings, under Terminals, says how." }]);
+  });
+
+  it("comes up through its stages to a prompt, with what it was given said first on its screen", async () => {
+    const { started, until, screenUntil, heard, under } = world();
+    const terminal = await started();
+    expect(terminal).toMatchObject({ kind: "Shell", image: "docker.io/library/debian:13", command: "bash", network: "none", context: "sluis-pretend", namespace: "sluis", state: "starting", stage: "waiting", secrets: [], folders: [], hasTask: false, wantsMe: false });
+    expect(terminal.id).toMatch(/^[a-z0-9]{10}$/);
+    // The rest of the start is handed over, so a stop of sluis waits for it.
+    expect(under).toHaveLength(1);
+    const running = await until(terminal.id, (now) => now.state === "running");
+    expect(running).not.toHaveProperty("stage");
+    expect(running.networkHeld).toBe(true);
+    const { text, events } = await screenUntil(terminal.id, (screen) => screen.includes("/workspace # "));
+    expect(events[0]).toBe("screen");
+    expect(text).toContain("[sluis] Image    docker.io/library/debian:13");
+    expect(text).toContain("[sluis] Copy     nothing: /workspace is empty");
+    expect(text).toContain("[sluis] Secrets  none");
+    expect(text).toContain("[sluis] Network  none");
+    expect(text.indexOf("[sluis] Network")).toBeLessThan(text.indexOf("/workspace # "));
+    expect(heard.filter((event) => event.type === "terminals.changed").length).toBeGreaterThan(2);
+  });
+
+  it("hands the cluster the kind's lines as they are, and the secrets I added under the names its programs look for", async () => {
+    await saveNamedSecret(db, keys, { name: "harness", use: "read", value: "the-harness-value" }, new Date());
+    await saveNamedSecret(db, keys, { name: "jira.write", use: "write", value: "the-write-value" }, new Date());
+    await saveNamedSecret(db, keys, { name: "unused", use: "read", value: "never-asked-for" }, new Date());
+    const { clusters, specs } = keeping();
+    const { started, until, type, screenUntil, list } = world(clusters);
+    const terminal = await started({ kind: "Harness", secrets: [{ as: "JIRA_TOKEN", secret: "jira.write" }] });
+    expect(specs).toHaveLength(1);
+    expect(specs[0]).toEqual({
+      name: `sluis-${terminal.id}`,
+      image: "docker.io/library/debian:13",
+      setup: "install it",
+      command: "bash",
+      keepSeconds: 86_400,
+      secrets: { HARNESS_TOKEN: "the-harness-value", JIRA_TOKEN: "the-write-value" },
+      network: { kind: "internet" },
+      longestRunSeconds: 14_400,
+      memoryGb: 2,
+    });
+    // The page and the table have the names, and no value is in either.
+    expect(terminal.secrets).toEqual([{ as: "HARNESS_TOKEN", secret: "harness" }, { as: "JIRA_TOKEN", secret: "jira.write" }]);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "env\r");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes("JIRA_TOKEN="));
+    expect(text).toContain("[sluis] Secrets  HARNESS_TOKEN, JIRA_TOKEN");
+    const everything = JSON.stringify([await list(), await db.select().from(terminalsTable), text]);
+    for (const value of ["the-harness-value", "the-write-value", "never-asked-for"]) expect(everything).not.toContain(value);
+  });
+
+  it("leaves a kind's secret out of one start when I say so, and refuses two under one name", async () => {
+    await saveNamedSecret(db, keys, { name: "harness", use: "read", value: "the-harness-value" }, new Date());
+    const { clusters, specs } = keeping();
+    const { started, start } = world(clusters);
+    const terminal = await started({ kind: "Harness", without: ["HARNESS_TOKEN"] });
+    expect(terminal.secrets).toEqual([]);
+    expect(specs[0]?.secrets).toEqual({});
+    const twice = await start({ kind: "Harness", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }] });
+    expect([twice.status, await twice.json()]).toEqual([400, { error: "Two secrets have the same name in the container. Leave one of them out." }]);
+  });
+
+  it("starts nothing when a secret I added can't be opened, and says which", async () => {
+    const { clusters, specs } = keeping();
+    const { start, list } = world(clusters);
+    const response = await start({ kind: "Harness" });
+    expect([response.status, await response.json()]).toEqual([409, { error: "No secret is saved as harness. Save it in Settings, under Secrets, or leave it out of this start. Nothing was started." }]);
+    expect(specs).toEqual([]);
+    expect(await list()).toEqual([]);
+  });
+
+  it("gets the task's file from the item it's for, and never the item's text as a command", async () => {
+    await seedSampleData(db);
+    const { clusters, specs } = keeping();
+    const { started, until, type, screenUntil, json } = world(clusters);
+    const terminal = await started({ itemId: "jira:SHOP-14" });
+    expect(terminal.item).toMatchObject({ id: "jira:SHOP-14", displayId: "SHOP-14", system: "jira" });
+    expect(terminal.hasTask).toBe(true);
+    expect(specs[0]?.command).toBe("bash");
+    await until(terminal.id, (now) => now.state === "running");
+    const task = (await (await json("GET", `/api/terminals/${terminal.id}/task`)).json()) as { text: string; cut: string[] };
+    expect(task.text).toContain("# The task: SHOP-14");
+    expect(task.text).toContain(`## SHOP-14 ${terminal.item?.title}`);
+    await type(terminal.id, "cat /sluis/task.md\r");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes("# The task: SHOP-14"));
+    expect(text).toContain("[sluis] Task     /sluis/task.md, from SHOP-14");
+
+    const without = await started();
+    expect((await json("GET", `/api/terminals/${without.id}/task`)).status).toBe(404);
+  });
+
+  it("stays in the list as failed, in the cluster's words, when its image doesn't come", async () => {
+    const { started, until, json, list } = world();
+    const terminal = await started({ kind: "No image" });
+    const failed = await until(terminal.id, (now) => now.state === "failed");
+    expect(failed.said).toContain("pull access denied");
+    expect(failed).not.toHaveProperty("stage");
+    // Nothing to stop; Remove takes it off the cluster and the list.
+    expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
+    expect((await json("DELETE", `/api/terminals/${terminal.id}`)).status).toBe(200);
+    expect(await list()).toEqual([]);
+  });
+
+  it("is taken back when the cluster refuses it, in the cluster's words", async () => {
+    const pretend = pretendClusters();
+    const refusing: Clusters = {
+      read: pretend.read,
+      on: (files, context) => ({ ...pretend.on(files, context), start: async () => Promise.reject(new ClusterError("rejected", "The cluster said: exceeded quota: sluis-terminals", 403)) }),
+    };
+    const { start, list } = world(refusing);
+    const response = await start();
+    expect([response.status, await response.json()]).toEqual([409, { error: "The cluster said: exceeded quota: sluis-terminals" }]);
+    expect(await list()).toEqual([]);
+  });
+});
+
+describe("a running terminal", () => {
+  it("takes what's typed and shows what comes back, and a second window gets the same screen", async () => {
+    const { started, until, type, screenUntil, json } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    expect((await type(terminal.id, "echo hello there\r")).status).toBe(200);
+    const first = await screenUntil(terminal.id, (screen) => screen.includes("hello there\r\n"));
+    expect(first.text).toContain("/workspace # echo hello there");
+    // Opened again, the screen is drawn as it stands: the same words, once.
+    const again = await screenUntil(terminal.id, (screen) => screen.includes("hello there"));
+    expect(again.events[0]).toBe("screen");
+    expect(again.text.match(/echo hello there/g)).toHaveLength(1);
+
+    expect((await json("POST", `/api/terminals/${terminal.id}/size`, { columns: 120, rows: 40 })).status).toBe(200);
+    await type(terminal.id, "size\r");
+    await screenUntil(terminal.id, (screen) => screen.includes("40 120"));
+    expect((await json("POST", `/api/terminals/${terminal.id}/size`, { columns: 100_000, rows: 1 })).status).toBe(400);
+  });
+
+  it("says it's still there every so often, and how often with the screen, so a window knows a stream that broke silently", async () => {
+    const { started, until, screenUntil, app } = world(pretendClusters(), 20);
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    const { events } = await screenUntil(terminal.id, (_text, heard) => heard.filter((event) => event === "beat").length >= 2);
+    expect(events[0]).toBe("screen");
+    const response = await app.request(`/api/terminals/${terminal.id}/stream`);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    expect(JSON.parse(/^data: (.*)$/m.exec(first)?.[1] ?? "{}")).toMatchObject({ beatMs: 20 });
+  });
+
+  it("wants me when it rings behind another window, and not while I'm looking at it", async () => {
+    const { started, until, type, json, one, app } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    // A window that shows it and says I'm looking: its bell is no news.
+    const response = await app.request(`/api/terminals/${terminal.id}/stream?window=window-one`);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    await type(terminal.id, "bell\r");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await one(terminal.id))?.wantsMe).toBe(false);
+    // The same window, behind another one: now it is. (A second bell within two seconds of the first isn't written down, so this one is the first.)
+    expect((await json("POST", `/api/terminals/${terminal.id}/looking`, { window: "window-one", looking: false })).status).toBe(200);
+    await type(terminal.id, "ask\r");
+    await until(terminal.id, (now) => now.wantsMe);
+    // Back in front: seen.
+    expect((await json("POST", `/api/terminals/${terminal.id}/looking`, { window: "window-one", looking: true })).status).toBe(200);
+    expect((await one(terminal.id))?.wantsMe).toBe(false);
+    expect((await json("POST", `/api/terminals/${terminal.id}/looking`, { window: "../x", looking: true })).status).toBe(400);
+    await reader.cancel();
+  });
+
+  it("answers what a program asks of its terminal while no window is in front, and leaves it to the window that is", async () => {
+    const { started, until, type, json, screenUntil, app } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    // Nobody looks: the kept screen is the terminal, and says where its cursor is.
+    await type(terminal.id, "where\r");
+    // The question is taken in a moment after it's written; a window that opened meanwhile would be the one to answer.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const alone = await screenUntil(terminal.id, (screen) => /at \d+ \d+/.test(screen));
+    expect(alone.text.match(/at \d+ \d+/g)).toHaveLength(1);
+
+    // A window in front answers for itself, so the backend doesn't: this one says nothing, and nothing is answered.
+    const response = await app.request(`/api/terminals/${terminal.id}/stream?window=window-one`);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    await type(terminal.id, "where\r");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await json("POST", `/api/terminals/${terminal.id}/looking`, { window: "window-one", looking: false });
+    // Behind another window, it's the backend's again.
+    await type(terminal.id, "\u001b[1;1R");
+    await type(terminal.id, "where\r");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await reader.cancel();
+    const after = await screenUntil(terminal.id, (screen) => (screen.match(/at \d+ \d+/g) ?? []).length >= 3);
+    // The first, the one typed by hand above, and the last: the one asked while a window was in front got no second answer.
+    expect(after.text.match(/at \d+ \d+/g)).toHaveLength(3);
+    expect(after.text).toContain("at 1 1");
+  });
+
+  it("wants me when it rings its bell while no window looks, until I've looked", async () => {
+    const { started, until, type, json, one } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "ask\r");
+    await until(terminal.id, (now) => now.wantsMe);
+    expect((await json("POST", `/api/terminals/${terminal.id}/seen`)).status).toBe(200);
+    expect((await one(terminal.id))?.wantsMe).toBe(false);
+  });
+
+  it("ends with its program's code, keeps its screen, and wants me if I wasn't looking", async () => {
+    const { started, until, type, screenUntil } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "exit 3\r");
+    const ended = await until(terminal.id, (now) => now.state === "ended");
+    expect(ended).toMatchObject({ exitCode: 3, wantsMe: true });
+    expect(ended.endedAt).toBeDefined();
+    expect(new Date(ended.removedAfter ?? 0).getTime() - new Date(ended.endedAt ?? 0).getTime()).toBe(86_400_000);
+    expect(ended).not.toHaveProperty("stopped");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes("Ended with code 3"));
+    expect(text).toContain("[sluis] Ended with code 3. The files stay until this terminal is removed.");
+  });
+
+  it("stops on my click: its program ends, its container stays, and it says it was stopped", async () => {
+    const { started, until, json } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    const response = await json("POST", `/api/terminals/${terminal.id}/stop`);
+    expect(response.status).toBe(200);
+    const ended = await until(terminal.id, (now) => now.state === "ended");
+    expect(ended).toMatchObject({ stopped: true, exitCode: 143 });
+    const again = await json("POST", `/api/terminals/${terminal.id}/stop`);
+    expect([again.status, await again.json()]).toEqual([409, { error: "Its program isn't running, so there's nothing to stop." }]);
+  });
+
+  it("is removed from its cluster and the list, and its stream is over", async () => {
+    const pretend = pretendClusters();
+    const { started, until, json, list, app } = world(pretend);
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    expect((await json("DELETE", `/api/terminals/${terminal.id}`)).status).toBe(200);
+    expect(await list()).toEqual([]);
+    expect(await pretend.on([], { name: "sluis-pretend", server: ADDRESS }).there()).toEqual([]);
+    expect((await app.request(`/api/terminals/${terminal.id}/stream`)).status).toBe(409);
+    expect((await json("POST", `/api/terminals/${terminal.id}/input`)).status).toBe(409);
+    expect((await json("DELETE", `/api/terminals/${terminal.id}`)).status).toBe(404);
+    expect((await json("DELETE", "/api/terminals/..%2Fjobs")).status).toBe(404);
+  });
+
+  it("is gone, and says so, once its cluster no longer has it", async () => {
+    const pretend = pretendClusters();
+    const { started, until } = world(pretend);
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    // As the cluster does by itself when a terminal's time is over.
+    await pretend.on([], { name: "sluis-pretend", server: ADDRESS }).remove(`sluis-${terminal.id}`);
+    const gone = await until(terminal.id, (now) => now.state === "gone");
+    expect(gone.goneAt).toBeDefined();
+    expect(gone.wantsMe).toBe(false);
+  });
+});
+
+describe("a context I switched off, and terminals switched off", () => {
+  it("isn't reached: Remove says so and offers the list alone, which takes it", async () => {
+    const { clusters, asked } = keeping();
+    const { started, until, json, list } = world(clusters);
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    settings = { ...ON, "terminals.contexts": [] };
+    asked.length = 0;
+    const refused = await json("DELETE", `/api/terminals/${terminal.id}`);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      "The context sluis-pretend isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals. It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.",
+    );
+    expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
+    expect(asked).toEqual([]);
+    expect((await json("DELETE", `/api/terminals/${terminal.id}?forget=true`)).status).toBe(200);
+    expect(await list()).toEqual([]);
+  });
+
+  it("lets go of every stream when terminals are switched off, and takes hold again when they're back on", async () => {
+    const { started, until, life, app } = world();
+    const terminal = await started();
+    await until(terminal.id, (now) => now.state === "running");
+    settings = { ...ON, "terminals.enabled": false };
+    await life.resume();
+    expect(life.session(terminal.id)).toBeUndefined();
+    expect((await app.request(`/api/terminals/${terminal.id}/stream`)).status).toBe(409);
+    settings = { ...ON };
+    await life.resume();
+    expect(life.session(terminal.id)).toBeDefined();
+  });
+});
+
+describe("sluis started again", () => {
+  it("takes hold of the terminals that still run, with what they wrote before", async () => {
+    const pretend = pretendClusters();
+    const first = world(pretend);
+    const terminal = await first.started();
+    await first.until(terminal.id, (now) => now.state === "running");
+    await first.type(terminal.id, "echo before the restart\r");
+    await first.screenUntil(terminal.id, (screen) => screen.includes("before the restart\r\n"));
+    first.life.close();
+
+    const second = world(pretend);
+    expect(second.life.session(terminal.id)).toBeUndefined();
+    await second.life.resume();
+    expect((await second.one(terminal.id))?.state).toBe("running");
+    const { text } = await second.screenUntil(terminal.id, (screen) => screen.includes("before the restart"));
+    expect(text).toContain("/workspace # echo before the restart");
+    // sluis's own first lines are no cluster's to keep: they're written again, before what the cluster's log has.
+    expect(text.indexOf("[sluis] Image    docker.io/library/debian:13")).toBe(0);
+    expect(text.match(/\[sluis\] Image/g)).toHaveLength(1);
+    // And it goes on from there.
+    await second.type(terminal.id, "exit\r");
+    expect((await second.until(terminal.id, (now) => now.state === "ended")).exitCode).toBe(0);
+  });
+
+  it("says what became of one that ended, or went, while sluis wasn't there", async () => {
+    const pretend = pretendClusters();
+    const cluster = pretend.on([], { name: "sluis-pretend", server: ADDRESS });
+    const first = world(pretend);
+    const ended = await first.started();
+    const went = await first.started();
+    await first.until(ended.id, (now) => now.state === "running");
+    await first.until(went.id, (now) => now.state === "running");
+    first.life.close();
+    await cluster.stop(`sluis-${ended.id}-pod`);
+    await cluster.remove(`sluis-${went.id}`);
+
+    const second = world(pretend);
+    await second.life.resume();
+    expect(await second.one(ended.id)).toMatchObject({ state: "ended", exitCode: 143 });
+    expect((await second.one(went.id))?.state).toBe("gone");
+  });
+
+  it("says a start was cut short when sluis stopped before the container got the word to go on", async () => {
+    const pretend = pretendClusters();
+    // A start whose cluster took it, and nothing after: as if sluis had been stopped right then.
+    const cluster = pretend.on([], { name: "sluis-pretend", server: ADDRESS });
+    const first = world({ read: pretend.read, on: (files, context) => ({ ...pretend.on(files, context), lookAt: () => new Promise(() => undefined) }) });
+    const terminal = await first.started();
+    first.life.close();
+    expect((await cluster.lookAt(`sluis-${terminal.id}`)).stage).toBe("fetching");
+
+    const second = world(pretend);
+    await second.life.resume();
+    const cut = await second.one(terminal.id);
+    expect(cut).toMatchObject({ state: "failed", said: "sluis stopped while this terminal was starting, so it never got its files. Remove it and start it again." });
+  });
+});

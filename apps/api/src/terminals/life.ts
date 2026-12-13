@@ -1,0 +1,513 @@
+/**
+ * The terminals I started, through their life (PLAN.md M31, "A terminal" and "A start, in the
+ * order that held on Minikube"): a start on my click, the wait until its container is up, the
+ * task's file and the word to go on, the hold on its stream while it runs (session.ts), its
+ * end, and the look at the cluster that says it's gone. The table (packages/db's terminals.ts)
+ * keeps what the cluster doesn't; the cluster is asked through packages/clusters and nothing
+ * else (CLAUDE.md, hard rule 9).
+ *
+ * What starts, stops or removes one is a route on the public port, on my click (routes.ts). By
+ * itself this only watches the terminals I started: it holds their streams, where a bell and an
+ * end are seen, and looks at their clusters when sluis starts. It asks no cluster anything
+ * while terminals are switched off, and none whose context isn't switched on at the address a
+ * terminal was started on.
+ *
+ * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
+ * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
+ * goes in as a file.
+ */
+import { randomBytes } from "node:crypto";
+import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
+import { displayId, firstLines, networkOf, taskFile, type SettingsValues, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
+import {
+  changeTerminal,
+  deleteTerminal,
+  insertTerminal,
+  listTerminals,
+  readTaskSource,
+  readTerminal,
+  readTerminalSecrets,
+  readTerminalTask,
+  safeErrorText,
+  terminalsIn,
+  terminalView,
+  type Db,
+  type SettingsKeys,
+  type StoredTerminal,
+  type TerminalChange,
+} from "@planner/db";
+import { log } from "@planner/telemetry";
+import type { EventHub } from "../events";
+import { openSession, type Session } from "./session";
+
+export interface TerminalsDeps {
+  db: Db;
+  clusters: Clusters;
+  /** The settings in use. */
+  values: () => SettingsValues;
+  /** What opens the secrets I added: the app's own window's side has both keys. */
+  keys: SettingsKeys;
+  events: EventHub;
+  now?: () => Date;
+  /** Told of the work a start still has to do after its answer, so a stop of sluis lets it finish (apps/desktop's writes.ts). */
+  underWay?: (work: Promise<unknown>) => void;
+  /** How long between two looks at a terminal that's coming up. A test's. */
+  lookEveryMs?: number;
+}
+
+/** Why something asked of a terminal isn't done, in words for the page, with the status its answer gets. */
+export class TerminalRefusal extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409 | 502,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface Terminals {
+  list(): Promise<Terminal[]>;
+  /** Starts one. Answers once the cluster took it; the rest of its start goes on by itself. */
+  start(request: TerminalStart): Promise<Terminal>;
+  /** Ends its program. Its container and its files stay. */
+  stop(id: string): Promise<Terminal>;
+  /** Removes it from its cluster and from the list. `forget` takes it from the list alone, for a cluster that can't be reached. */
+  remove(id: string, options?: { forget?: boolean }): Promise<void>;
+  /** I looked at it: it no longer wants me. */
+  seen(id: string): Promise<void>;
+  /** Its task's file, as it was written. */
+  task(id: string): Promise<{ text: string; cut: string[] } | null>;
+  /** The task's file an item would give a terminal started now: to read in New terminal before my Start. */
+  taskOf(itemId: string): Promise<{ text: string; cut: string[] } | null>;
+  /** The hold on its stream, while there is one. */
+  session(id: string): Session | undefined;
+  /** Looks at the cluster for every terminal that may still be there, and takes hold of the ones that are: when sluis starts, and when the settings change. */
+  resume(): Promise<void>;
+  /** Lets go of every stream. Stops no terminal. */
+  close(): void;
+}
+
+export const TERMINALS_OFF = "Terminals are switched off. Switch them on in Settings, under Terminals.";
+const CUT_SHORT = "sluis stopped while this terminal was starting, so it never got its files. Remove it and start it again.";
+/** How much of what a terminal wrote before is asked of its cluster when sluis takes hold of it again. */
+const WRITTEN_BEFORE_BYTES = 256 * 1024;
+/** How long until the next try at a cluster that didn't answer: longer each time. */
+const TRY_AGAIN_MS = [5000, 15_000, 60_000];
+/** A bell is written down at most this often: a program can ring many in a second. */
+const BELL_EVERY_MS = 2000;
+
+const jobName = (id: string) => `sluis-${id}`;
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const newTerminalId = () => [...randomBytes(10)].map((byte) => ALPHABET[byte % ALPHABET.length]).join("");
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+/** What went wrong, as a refusal the page can say. Anything that isn't the cluster's or kubectl's file's is not for the page, and goes on as it is. */
+function refusalOf(error: unknown): TerminalRefusal {
+  if (error instanceof TerminalRefusal) return error;
+  if (error instanceof KubeconfigError) return new TerminalRefusal(409, error.message);
+  if (error instanceof ClusterError) return new TerminalRefusal(error.problem === "silent" || error.problem === "failed" ? 502 : 409, error.message);
+  throw error;
+}
+const wordsOf = (error: unknown): string => (error instanceof TerminalRefusal || error instanceof KubeconfigError || error instanceof ClusterError ? error.message : `Something went wrong in sluis: ${safeErrorText(error)}`);
+
+export function createTerminals(deps: TerminalsDeps): Terminals {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+  const lookEvery = deps.lookEveryMs ?? 1000;
+  const sessions = new Map<string, Session>();
+  const watches = new Map<string, ProgressWatch>();
+  /** Being brought up right now, by this process. */
+  const comingUp = new Set<string>();
+  /** Removed while something was still looking at it. */
+  const removed = new Set<string>();
+  /** A look at the cluster that's under way, so two reasons to look make one. */
+  const looking = new Map<string, Promise<void>>();
+  const tries = new Map<string, { count: number; timer: NodeJS.Timeout }>();
+  const lastBell = new Map<string, number>();
+  let closing = false;
+  let resumed = false;
+
+  const announce = () => deps.events.publish({ type: "terminals.changed" });
+  const change = async (id: string, what: TerminalChange): Promise<StoredTerminal | null> => {
+    const row = await changeTerminal(db, id, what);
+    if (row) announce();
+    return row;
+  };
+  const fail = (id: string, said: string) => change(id, { state: "failed", stage: null, said });
+  const letGo = (id: string) => {
+    watches.get(id)?.stop();
+    watches.delete(id);
+    sessions.get(id)?.close();
+    sessions.delete(id);
+    const again = tries.get(id);
+    if (again) clearTimeout(again.timer);
+    tries.delete(id);
+  };
+
+  /** The cluster a terminal is on, while its context is still switched on at the address it was started on. */
+  const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">): TerminalCluster => {
+    const values = deps.values();
+    if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+    const enabled = values["terminals.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
+    if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
+    return deps.clusters.on(values["terminals.kubeconfig"], { name: terminal.context, server: terminal.server });
+  };
+
+  /** A terminal rang its bell or ended while no window looked at it: it wants me. */
+  const wantsMe = (id: string): { rangAt?: Date } => (sessions.get(id)?.watched() ? {} : { rangAt: now() });
+  const rang = (id: string) => {
+    if (sessions.get(id)?.watched()) return;
+    const at = now().getTime();
+    if (at - (lastBell.get(id) ?? 0) < BELL_EVERY_MS) return;
+    lastBell.set(id, at);
+    void change(id, { rangAt: new Date(at) }).catch((error: unknown) => log.warn(`A terminal's bell couldn't be written down: ${safeErrorText(error)}`));
+  };
+
+  /** How far sluis's lines are, written down. */
+  const took = async (id: string, progress: Progress): Promise<void> => {
+    const row = await readTerminal(db, id);
+    if (!row) return;
+    if (progress.exit !== undefined) {
+      if (row.state !== "starting" && row.state !== "running") return;
+      if (!progress.running) {
+        await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...wantsMe(id) });
+        return;
+      }
+      await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...wantsMe(id) });
+    } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
+  };
+
+  const lookSoon = (id: string) => {
+    if (closing || removed.has(id)) return;
+    void sleep(lookEvery).then(() => lookAgain(id));
+  };
+
+  /** Takes hold of a terminal's stream. When it's over without sluis having let go, the cluster is asked what became of it. */
+  const hold = (id: string, cluster: TerminalCluster, pod: string, before?: string): Session => {
+    sessions.get(id)?.close();
+    const session = openSession(cluster.attach(pod), { ...(before ? { before } : {}), onBell: () => rang(id) });
+    sessions.set(id, session);
+    void session.closed.then(() => {
+      if (sessions.get(id) !== session) return;
+      sessions.delete(id);
+      lookSoon(id);
+    });
+    return session;
+  };
+
+  /** Hears when the command starts and when it ends. A watch that's over without having said the end has the cluster asked again. */
+  const follow = (id: string, cluster: TerminalCluster, pod: string) => {
+    watches.get(id)?.stop();
+    let saidTheEnd = false;
+    const watch = cluster.watch(pod, (progress) => {
+      if (progress.exit !== undefined) saidTheEnd = true;
+      void took(id, progress).catch((error: unknown) => log.warn(`What a terminal's program did couldn't be written down: ${safeErrorText(error)}`));
+    });
+    watches.set(id, watch);
+    void watch.ended.then(() => {
+      if (watches.get(id) !== watch) return;
+      watches.delete(id);
+      if (!saidTheEnd) lookSoon(id);
+    });
+  };
+
+  /** Whether the cluster holds this terminal to its network, tried once and written down. */
+  const tryNetwork = async (id: string, cluster: TerminalCluster, pod: string) => {
+    try {
+      const held = await cluster.holdsNetwork(pod);
+      if (held !== undefined) await change(id, { networkHeld: held });
+    } catch {
+      // Not known, then: the page says nothing about it.
+    }
+  };
+
+  /**
+   * One look at the cluster for one terminal, and what follows from it: gone, still coming up,
+   * or up, in which case sluis takes hold of its stream and hears how far its lines are.
+   */
+  const look = async (id: string): Promise<void> => {
+    const row = await readTerminal(db, id);
+    if (!row || row.state === "gone" || closing || removed.has(id) || comingUp.has(id)) return;
+    let cluster: TerminalCluster;
+    try {
+      cluster = clusterOf(row);
+    } catch {
+      // Not mine to reach as the settings are now: nothing is asked, and nothing is held.
+      letGo(id);
+      return;
+    }
+    let seen: PodLook;
+    try {
+      seen = await cluster.lookAt(jobName(id));
+    } catch (error) {
+      if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
+      const count = tries.get(id)?.count ?? 0;
+      const timer = setTimeout(() => void lookAgain(id), TRY_AGAIN_MS[Math.min(count, TRY_AGAIN_MS.length - 1)]).unref();
+      tries.set(id, { count: count + 1, timer });
+      return;
+    }
+    tries.delete(id);
+    if (seen.stage === "gone" || seen.stage === "over") {
+      letGo(id);
+      await change(id, { state: "gone", stage: null, goneAt: now() });
+      return;
+    }
+    if (seen.stage !== "up" || !seen.pod) {
+      if (row.state === "starting") await fail(id, CUT_SHORT);
+      return;
+    }
+    const { pod } = seen;
+    const progress = await cluster.progress(pod);
+    if (!sessions.has(id)) {
+      // The screen again, from what's left of it: sluis's own first lines, which no cluster kept, and then what the cluster's log has.
+      const given = firstLines(terminalView(row), (await readTerminalTask(db, id))?.cut).join("\n");
+      const written = await cluster.writtenBefore(pod, WRITTEN_BEFORE_BYTES).catch(() => "");
+      hold(id, cluster, pod, `${given}\n${written}`);
+    }
+    // Never told to go on: whoever was bringing it up is gone. One that was told is setting up, however long that takes.
+    if (row.state === "starting" && row.stage !== "settingUp" && !progress.running && progress.exit === undefined) {
+      await fail(id, CUT_SHORT);
+      return;
+    }
+    await took(id, progress);
+    if (progress.exit === undefined && !watches.has(id)) follow(id, cluster, pod);
+  };
+  const lookAgain = (id: string): Promise<void> => {
+    const under = looking.get(id);
+    if (under) return under;
+    const work = look(id)
+      .catch((error: unknown) => log.warn(`A look at a terminal's cluster failed: ${wordsOf(error)}`))
+      .finally(() => looking.delete(id));
+    looking.set(id, work);
+    return work;
+  };
+
+  /** Waits until the cluster has the container up, saying where it is meanwhile. Nothing when it failed, or was removed while waiting. */
+  const untilUp = async (id: string, cluster: TerminalCluster): Promise<string | undefined> => {
+    let last = "";
+    let silent = 0;
+    for (;;) {
+      if (closing || removed.has(id)) return undefined;
+      let seen: PodLook;
+      try {
+        seen = await cluster.lookAt(jobName(id));
+        silent = 0;
+      } catch (error) {
+        silent += 1;
+        if (silent >= 5) throw error;
+        await sleep(lookEvery);
+        continue;
+      }
+      if (seen.stage === "up" && seen.pod) {
+        await change(id, { pod: seen.pod, said: null });
+        return seen.pod;
+      }
+      if (seen.stage === "stuck") {
+        await change(id, { state: "failed", stage: null, said: seen.said ?? "The cluster couldn't start its container, and didn't say why.", ...(seen.pod ? { pod: seen.pod } : {}) });
+        return undefined;
+      }
+      if (seen.stage === "over" || seen.stage === "gone") {
+        await fail(id, `Its container was gone before it started${seen.said ? `: ${seen.said}` : "."}`);
+        return undefined;
+      }
+      const stage = seen.stage === "fetching" ? "fetching" : "waiting";
+      const key = `${stage}|${seen.said ?? ""}|${seen.pod ?? ""}`;
+      if (key !== last) {
+        last = key;
+        if (!(await change(id, { stage, said: seen.said ?? null, ...(seen.pod ? { pod: seen.pod } : {}) }))) return undefined;
+      }
+      await sleep(lookEvery);
+    }
+  };
+
+  /** The rest of a start, after the cluster took it: up, sluis's lines on the screen, the task's file in, and the word to go on. */
+  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined): Promise<void> => {
+    const { id } = terminal;
+    comingUp.add(id);
+    try {
+      const pod = await untilUp(id, cluster);
+      if (!pod) return;
+      const session = hold(id, cluster, pod);
+      await session.opened;
+      session.say(firstLines(terminalView(terminal), task?.cut));
+      await change(id, { stage: "copying" });
+      if (task) await cluster.writeTask(pod, task.text);
+      await cluster.go(pod);
+      await change(id, { stage: "settingUp" });
+      follow(id, cluster, pod);
+      void tryNetwork(id, cluster, pod);
+    } catch (error) {
+      // A stop of sluis isn't the terminal's failure: the next start of sluis looks at it and says what became of it.
+      if (!removed.has(id) && !closing) await fail(id, wordsOf(error)).catch(() => undefined);
+      if (!(error instanceof ClusterError || error instanceof KubeconfigError)) log.error(`A terminal's start failed: ${safeErrorText(error)}`);
+    } finally {
+      comingUp.delete(id);
+    }
+  };
+
+  const mine = async (id: string): Promise<StoredTerminal> => {
+    const row = await readTerminal(db, id);
+    if (!row) throw new TerminalRefusal(404, "There's no such terminal. It was removed, or the address is wrong.");
+    return row;
+  };
+
+  let stopHearing: () => void = () => undefined;
+  const resume = (): Promise<void> => terminals.resume();
+
+  const terminals: Terminals = {
+    list: async () => (await listTerminals(db)).map(terminalView),
+
+    start: async (request) => {
+      const values = deps.values();
+      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      const profile = values["terminals.profiles"].find((kind) => kind.name === request.kind);
+      if (!profile) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
+      const context = values["terminals.contexts"].find((one) => one.name === request.context);
+      if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
+
+      // The kind's secrets, less the ones left out of this start, and the ones added to it alone.
+      const without = new Set(request.without);
+      const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
+      if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
+
+      let item: TerminalItem | undefined;
+      let task: { text: string; cut: string[] } | undefined;
+      if (request.itemId) {
+        const source = await readTaskSource(db, request.itemId);
+        if (!source) throw new TerminalRefusal(404, `There's no synced item with the id ${request.itemId}, so there's no task to give the terminal. Check the id, or run a sync if it's new.`);
+        item = { id: source.item.id, displayId: displayId(source.item), title: source.item.title, system: source.item.source.system, type: source.item.source.type, kind: source.item.kind };
+        task = taskFile(source, { at: now().toISOString() });
+      }
+
+      const files = values["terminals.kubeconfig"];
+      let cluster: TerminalCluster;
+      let namespace: string;
+      try {
+        const described = (await deps.clusters.read(files)).contexts.find((one) => one.name === context.name);
+        if (!described) throw new TerminalRefusal(409, `kubectl's file no longer has the context ${context.name}. Look at Settings, under Terminals.`);
+        if (described.cant) throw new TerminalRefusal(409, `sluis can't use the context ${context.name}: ${described.cant}`);
+        if (!sameAddress(described.server, context.server)) throw new TerminalRefusal(409, `kubectl's file now has another address for ${context.name} than the one you switched on. Switch it on again in Settings, under Terminals, if that's right.`);
+        namespace = described.namespace;
+        cluster = deps.clusters.on(files, context);
+        const there = await cluster.look();
+        if (there.state === "notReady") throw new TerminalRefusal(409, `The namespace ${namespace} of ${context.name} isn't made ready for terminals. Settings, under Terminals, says how.`);
+        if (there.state !== "ready") throw new TerminalRefusal(there.state === "silent" ? 502 : 409, there.said ?? `The cluster of ${context.name} doesn't answer.`);
+      } catch (error) {
+        throw refusalOf(error);
+      }
+
+      const opened = await readTerminalSecrets(db, deps.keys, secrets.map((secret) => secret.secret));
+      if (opened.problems.length > 0) throw new TerminalRefusal(409, `${opened.problems.join(" ")} Nothing was started.`);
+
+      const id = newTerminalId();
+      const keepSeconds = Math.round(values["terminals.removeAfterHours"] * 3600);
+      const row = await insertTerminal(db, {
+        id,
+        profile,
+        secrets,
+        context: context.name,
+        server: context.server,
+        namespace,
+        folders: [],
+        keepSeconds,
+        startedAt: now(),
+        ...(item ? { item } : {}),
+        ...(task ? { task: task.text, taskCut: task.cut } : {}),
+      });
+      // The only place a secret's value is: handed to the cluster here, and dropped with this object.
+      const spec: TerminalSpec = {
+        name: jobName(id),
+        image: profile.image,
+        setup: profile.setup,
+        command: profile.command,
+        keepSeconds,
+        secrets: Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])),
+        network: networkOf(profile),
+        ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
+        ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),
+        ...(profile.processors ? { processors: profile.processors } : {}),
+      };
+      try {
+        await cluster.start(spec);
+      } catch (error) {
+        await deleteTerminal(db, id);
+        throw refusalOf(error);
+      }
+      announce();
+      const rest = bringUp(row, cluster, task);
+      deps.underWay?.(rest);
+      return terminalView(row);
+    },
+
+    stop: async (id) => {
+      const row = await mine(id);
+      if (row.state !== "running" && row.state !== "starting") throw new TerminalRefusal(409, "Its program isn't running, so there's nothing to stop.");
+      if (!row.pod || comingUp.has(id)) throw new TerminalRefusal(409, "It hasn't come up yet, so there's no program to stop. Remove it to end its start.");
+      try {
+        await clusterOf(row).stop(row.pod);
+      } catch (error) {
+        throw refusalOf(error);
+      }
+      const stopped = await change(id, { stopped: true });
+      return terminalView(stopped ?? row);
+    },
+
+    remove: async (id, options = {}) => {
+      const row = await mine(id);
+      removed.add(id);
+      try {
+        if (!options.forget && row.state !== "gone") await clusterOf(row).remove(jobName(id));
+      } catch (error) {
+        removed.delete(id);
+        const refusal = refusalOf(error);
+        throw new TerminalRefusal(refusal.status, `${refusal.message} It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.`);
+      }
+      letGo(id);
+      await deleteTerminal(db, id);
+      lastBell.delete(id);
+      announce();
+    },
+
+    seen: async (id) => {
+      const row = await mine(id);
+      if (row.rangAt && (!row.seenAt || row.seenAt < row.rangAt)) await change(id, { seenAt: now() });
+    },
+
+    task: async (id) => {
+      await mine(id);
+      return readTerminalTask(db, id);
+    },
+
+    taskOf: async (itemId) => {
+      const source = await readTaskSource(db, itemId);
+      return source ? taskFile(source, { at: now().toISOString() }) : null;
+    },
+
+    session: (id) => sessions.get(id),
+
+    resume: async () => {
+      if (closing) return;
+      if (!resumed) {
+        resumed = true;
+        // A context switched off or on, terminals switched off or on: what's held follows the settings.
+        stopHearing = deps.events.subscribe((event) => {
+          if (event.type === "settings.changed") void resume().catch((error: unknown) => log.warn(`The terminals couldn't follow a change of the settings: ${safeErrorText(error)}`));
+        });
+      }
+      if (!deps.values()["terminals.enabled"]) {
+        // Switched off: nothing is held and no cluster is asked. What runs, runs on.
+        for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys()]) letGo(id);
+        return;
+      }
+      const rows = await terminalsIn(db, ["starting", "running", "ended", "failed"]);
+      await Promise.all(rows.filter((row) => !sessions.has(row.id)).map((row) => lookAgain(row.id)));
+    },
+
+    close: () => {
+      closing = true;
+      stopHearing();
+      for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys()]) letGo(id);
+    },
+  };
+  return terminals;
+}

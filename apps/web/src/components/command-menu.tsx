@@ -27,7 +27,7 @@
  */
 import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
@@ -46,7 +46,7 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMeta, useSettings } from "@/lib/queries";
+import { useAiOn, useMeta, useSetting, useSettings } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
@@ -84,6 +84,7 @@ export function CommandMenu() {
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
   const syncing = useSyncing();
+  const terminalsOn = useSetting("terminals.enabled").value;
 
   // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
   // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
@@ -143,6 +144,13 @@ export function CommandMenu() {
       }),
     ),
     { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
+    // Terminals (PLAN.md M31), only while they're switched on. New terminal opens the page's own dialog: Start is my click there.
+    ...(terminalsOn
+      ? ([
+          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
+          { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
+        ] satisfies MenuCommand[])
+      : []),
     {
       id: "new-item",
       label: "New item",

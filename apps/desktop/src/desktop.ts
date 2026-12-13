@@ -52,6 +52,8 @@ import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
 import { followSettings } from "../../api/src/settings-follow";
+import { createTerminals } from "../../api/src/terminals/life";
+import { clustersFor } from "../../api/src/terminals/routes";
 import { startWorker } from "../../worker/src/worker";
 import { startAgent, type AgentProcess } from "./agent-process";
 import { openFolderDatabase } from "./database";
@@ -344,6 +346,13 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
 
     // The changes under way on both ports, so a stop lets them finish (writes.ts).
     const writes = trackWrites();
+    // The terminals I started (PLAN.md M31): on the public port alone, behind this run's key. It
+    // has the key that opens a secret saved for changing, since adding one to a terminal is my
+    // own act there (CLAUDE.md, hard rules 1 and 9); the jobs and the agent's port get neither.
+    const clusters = clustersFor(sampleData);
+    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track });
+    // Lets go of their streams; stops none of them. After the changes under way are done.
+    opened.push(() => terminals.close());
     const app = new Hono();
     app.use("*", requireOwnHost(() => port, options.hosts));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
@@ -374,6 +383,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           open: openInSystem,
         },
         reset: { run: runId, request: start.onReset },
+        terminals: { clusters, life: terminals },
         tracer,
         meter,
       }),
@@ -399,6 +409,8 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     opened.push(() => closeServer(site.server));
     port = site.port;
     const url = `http://${HOST}:${port}`;
+    // What became of the terminals while sluis wasn't running: a look at their clusters, which starts and stops nothing.
+    void terminals.resume().catch((error: unknown) => log.warn(`The terminals' clusters couldn't be looked at: ${safeErrorText(error)}`));
 
     if (options.agent) {
       agent = startAgent({

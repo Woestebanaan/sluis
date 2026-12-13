@@ -344,6 +344,8 @@ export const plannerEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.changed") }),
   /** A field's memory was defined, changed or taken away (PLAN.md M30). The fields' buttons and the Memories page read again. */
   z.object({ type: z.literal("memories.changed") }),
+  /** A terminal was started, changed where it is in its life, rang its bell or was removed (PLAN.md M31). The page and the menu's count read again. */
+  z.object({ type: z.literal("terminals.changed") }),
 ]);
 export type PlannerEvent = z.infer<typeof plannerEventSchema>;
 

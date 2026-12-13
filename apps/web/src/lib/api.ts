@@ -90,6 +90,11 @@ import {
   type RunnableJob,
   clusterLookSchema,
   clustersViewSchema,
+  terminalSchema,
+  type Terminal,
+  type terminalStartSchema,
+  terminalsViewSchema,
+  type TerminalsView,
   secretsViewSchema,
   settingsViewSchema,
   resetStatusSchema,
@@ -160,6 +165,10 @@ const postJson = (body: unknown, method = "POST"): RequestInit => ({
 });
 
 const syncResponseSchema = z.object({ status: z.enum(["queued", "already-queued"]) });
+const okSchema = z.object({ ok: z.literal(true) });
+/** A task's file as text, and what was cut from it to fit. */
+const taskPreviewSchema = z.object({ text: z.string(), cut: z.array(z.string()) });
+export type TaskPreview = z.infer<typeof taskPreviewSchema>;
 const discardedSchema = z.object({ status: z.literal("discarded") });
 const uploadedSchema = z.object({ file: attachmentFileSchema });
 
@@ -226,6 +235,21 @@ export const api = {
   // Settings › Terminals: the contexts of kubectl's files, and a look at one I'm about to switch on. Never a sign-in.
   terminalClusters: (): Promise<ClustersView> => request("/api/terminals/clusters", clustersViewSchema),
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
+  // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
+  terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
+  startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),
+  stopTerminal: (id: string): Promise<Terminal> => request(`/api/terminals/${encodeURIComponent(id)}/stop`, terminalSchema, { method: "POST" }),
+  /** `forget`: off the list alone, for one whose cluster can't be reached. */
+  removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
+  terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
+  terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),
+  /** What's typed in a terminal, as the bytes a terminal sends for it. */
+  terminalInput: (id: string, typed: Uint8Array<ArrayBuffer>) => request(`/api/terminals/${encodeURIComponent(id)}/input`, okSchema, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: typed }),
+  /** Whether I'm looking at a terminal in this window: in front, with the keyboard. */
+  terminalLooking: (id: string, window: string, looking: boolean) => request(`/api/terminals/${encodeURIComponent(id)}/looking`, okSchema, postJson({ window, looking })),
+  /** The task's file an item would give a terminal, to read before a start. */
+  taskOf: (itemId: string): Promise<TaskPreview> => request(`/api/terminals/task?item=${encodeURIComponent(itemId)}`, taskPreviewSchema),
+  terminalSize: (id: string, size: { columns: number; rows: number }) => request(`/api/terminals/${encodeURIComponent(id)}/size`, okSchema, postJson(size)),
   testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),

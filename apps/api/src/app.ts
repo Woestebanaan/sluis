@@ -83,8 +83,8 @@ export interface AppDeps {
   settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
   /** The settings in use, when they aren't the store's: a test's. */
   values?: () => SettingsValues;
-  /** Terminals (PLAN.md M31): the clusters when they aren't kubectl's own or, on sample data, the pretend ones. A test's. */
-  terminals?: Pick<TerminalRouteDeps, "clusters">;
+  /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
+  terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
   /** How often an idle event stream sends a comment, so proxies keep it open. */

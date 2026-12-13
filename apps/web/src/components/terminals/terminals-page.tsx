@@ -1,83 +1,126 @@
 /**
- * The Terminals page (PLAN.md M31): the terminals I started, the running ones first, the one
- * that's selected beside them, and its files to download. A terminal is a shell in a
- * short-lived container on a Kubernetes cluster, started for a task.
+ * The Terminals page (PLAN.md M31): the terminals I started, the ones that still run first,
+ * and the selected one beside them. A terminal is a shell in a short-lived container on a
+ * Kubernetes cluster, started for a task. The selected one is in the address.
  *
- * A PROTOTYPE, to look at: the terminals are sample.ts's, the screen is drawn text, and no
- * button starts, stops or removes anything. M31 is planned and nothing of it is built.
+ * Every button here is my own click: New terminal's Start, Stop, and Remove, which takes its
+ * container off the cluster with the files in it (CLAUDE.md, hard rule 9). While terminals are
+ * switched off the page says so and asks the api nothing.
  */
+import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere, terminalName, terminalTakesInput, type Terminal, type TerminalItem } from "@planner/core";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Download, FileText, Files, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Bell, FileText, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { NewTerminalDialog } from "@/components/terminals/new-terminal-dialog";
-import { SAMPLE_CLUSTERS, SAMPLE_FILES, SAMPLE_TERMINALS, type SampleTerminal, type TerminalState } from "@/components/terminals/sample";
+import { TerminalScreen } from "@/components/terminals/terminal-screen";
 import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { api } from "@/lib/api";
 import { FocusLink } from "@/lib/details";
+import { dateTime, errorMessage, timeAgo } from "@/lib/format";
+import { queryKeys, useItem, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
 
-const STATE_WORDS: Record<TerminalState, string> = { running: "Running", "wants-me": "Rang its bell", ended: "Ended" };
+const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-/** The dot before a terminal: green while it runs, amber once it rang its bell, grey when its program ended. */
-function StateDot({ state }: { state: TerminalState }) {
+/** Keeps "3 min ago" honest. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** A terminal's state in a word, as its dot says it. */
+function stateWord(terminal: Terminal): string {
+  if (terminal.wantsMe) return "Wants you";
+  return { starting: "Starting", running: "Running", ended: "Ended", failed: "Failed", gone: "Gone" }[terminal.state];
+}
+
+/** The dot before a terminal: green while it runs, amber once it wants me, red when it failed, grey when it's over. */
+function StateDot({ terminal }: { terminal: Terminal }) {
   return (
     <span
       role="img"
-      aria-label={STATE_WORDS[state]}
-      className={cn("size-2 shrink-0 rounded-full", state === "running" && "bg-emerald-500", state === "wants-me" && "bg-amber-500", state === "ended" && "bg-muted-foreground/40")}
+      aria-label={stateWord(terminal)}
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        terminal.wantsMe
+          ? "bg-amber-500"
+          : {
+              starting: "animate-pulse bg-sky-500",
+              running: "bg-emerald-500",
+              ended: "bg-muted-foreground/40",
+              failed: "bg-destructive",
+              gone: "border border-muted-foreground/50",
+            }[terminal.state],
+      )}
     />
   );
 }
 
 /** What a terminal is called: its item in its tool's style, or what started in it. */
-function TerminalName({ terminal }: { terminal: SampleTerminal }) {
+function TerminalName({ terminal }: { terminal: Terminal }) {
   if (!terminal.item) {
     return (
       <span className="flex min-w-0 items-center gap-1.5">
         <SquareTerminal className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="truncate">{terminal.profile}</span>
+        <span className="truncate">{terminal.kind}</span>
       </span>
     );
   }
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <TypeIcon system={terminal.item.system} type={terminal.item.type} kind={terminal.item.kind} className="shrink-0" />
-      <span className="shrink-0 font-mono text-xs text-muted-foreground">{terminal.item.shown}</span>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground">{terminal.item.displayId}</span>
       <span className="truncate">{terminal.item.title}</span>
     </span>
   );
 }
 
-function TerminalRow({ terminal, selected, onSelect }: { terminal: SampleTerminal; selected: boolean; onSelect: () => void }) {
-  const ended = terminal.state === "ended";
+/** The line under a terminal's name in the list. */
+function underName(terminal: Terminal, now: number): string {
+  const ago = timeAgo(terminal.endedAt ?? terminal.goneAt ?? terminal.startedAt, now);
+  if (terminal.state === "starting") return terminal.stage ? TERMINAL_STAGE_WORDS[terminal.stage] : "Starting";
+  if (terminal.state === "running") return [terminal.item ? terminal.kind : null, terminal.context, ago].filter(Boolean).join(" · ");
+  if (terminal.state === "ended") return [terminal.item ? terminal.kind : null, endWords(terminal), ago].filter(Boolean).join(" · ");
+  if (terminal.state === "failed") return `Didn't start · ${ago}`;
+  return `Gone from ${terminal.context} · ${ago}`;
+}
+
+function TerminalRow({ terminal, selected, now }: { terminal: Terminal; selected: boolean; now: number }) {
+  const over = terminal.state !== "starting" && terminal.state !== "running";
   return (
     <li>
-      <button
-        type="button"
+      <Link
+        to="/terminals"
+        search={(before) => ({ ...before, terminal: terminal.id })}
         aria-current={selected ? "true" : undefined}
-        onClick={onSelect}
         className={cn(
           "flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
           selected && "bg-accent",
-          ended && "text-muted-foreground",
+          over && !terminal.wantsMe && "text-muted-foreground",
         )}
       >
         <span className="flex items-center gap-2">
-          <StateDot state={terminal.state} />
+          <StateDot terminal={terminal} />
           <span className="min-w-0 flex-1">
             <TerminalName terminal={terminal} />
           </span>
-          {terminal.state === "wants-me" && <Bell className="size-3.5 shrink-0 text-amber-600" aria-hidden />}
+          {terminal.wantsMe && <Bell className="size-3.5 shrink-0 text-amber-600" aria-hidden />}
         </span>
-        <span className="truncate pl-4 text-xs text-muted-foreground">
-          {(ended ? [terminal.profile, `exit ${terminal.exitCode ?? 0}`, terminal.age] : [terminal.item ? terminal.profile : null, terminal.cluster, terminal.age]).filter(Boolean).join(" · ")}
-        </span>
-      </button>
+        <span className="truncate pl-4 text-xs text-muted-foreground">{underName(terminal, now)}</span>
+      </Link>
     </li>
   );
 }
 
-function Group({ title, terminals, selected, onSelect }: { title: string; terminals: SampleTerminal[]; selected: string; onSelect: (id: string) => void }) {
+function Group({ title, terminals, selected, now }: { title: string; terminals: Terminal[]; selected: string | undefined; now: number }) {
   if (terminals.length === 0) return null;
   return (
     <section className="flex flex-col gap-1">
@@ -86,18 +129,18 @@ function Group({ title, terminals, selected, onSelect }: { title: string; termin
       </h2>
       <ul className="flex flex-col gap-0.5">
         {terminals.map((terminal) => (
-          <TerminalRow key={terminal.id} terminal={terminal} selected={terminal.id === selected} onSelect={() => onSelect(terminal.id)} />
+          <TerminalRow key={terminal.id} terminal={terminal} selected={terminal.id === selected} now={now} />
         ))}
       </ul>
     </section>
   );
 }
 
-function BarButton({ label, icon: Icon, destructive = false, pressed, onClick }: { label: string; icon: LucideIcon; destructive?: boolean; pressed?: boolean; onClick?: () => void }) {
+function BarButton({ label, icon: Icon, destructive = false, disabled, onClick }: { label: string; icon: LucideIcon; destructive?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant={pressed ? "secondary" : "ghost"} size="icon-sm" aria-label={label} aria-pressed={pressed} onClick={onClick} className={cn(!pressed && "text-muted-foreground", destructive && "hover:text-destructive")}>
+        <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick} className={cn("text-muted-foreground", destructive && "hover:text-destructive")}>
           <Icon />
         </Button>
       </TooltipTrigger>
@@ -106,195 +149,240 @@ function BarButton({ label, icon: Icon, destructive = false, pressed, onClick }:
   );
 }
 
-/** The line over a terminal: what it's for, where it runs, and what I can do with it. */
-function TerminalBar({ terminal, files, onFiles }: { terminal: SampleTerminal; files: boolean; onFiles: () => void }) {
+/** The task's file as the terminal got it. */
+function TaskDialog({ terminal, open, onOpenChange }: { terminal: Terminal; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const task = useQuery({ queryKey: [...queryKeys.terminals, "task", terminal.id], queryFn: () => api.terminalTask(terminal.id), enabled: open });
   return (
-    <header className="flex items-center gap-3 border-b px-3 py-1.5 text-sm">
-      <StateDot state={terminal.state} />
-      <div className="min-w-0 flex-1">
-        {terminal.item ? (
-          <FocusLink id={terminal.item.id} className="flex min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            <TerminalName terminal={terminal} />
-          </FocusLink>
-        ) : (
-          <TerminalName terminal={terminal} />
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>The task it was given</DialogTitle>
+          <DialogDescription>/sluis/task.md, as sluis wrote it when the terminal started. The item may have changed since.</DialogDescription>
+        </DialogHeader>
+        {task.isPending && <p className="text-sm text-muted-foreground">Reading…</p>}
+        {task.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(task.error)}
+          </p>
         )}
-      </div>
-      <span className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground xl:flex">
-        {terminal.item && <span>{terminal.profile}</span>}
-        <span className="flex items-center gap-1">
-          <Server className="size-3.5" aria-hidden />
-          {terminal.cluster}
-        </span>
-      </span>
-      <div className="flex shrink-0 items-center">
-        {terminal.item && <BarButton label="Show the task it was given" icon={FileText} />}
-        <BarButton label="Files" icon={Files} pressed={files} onClick={onFiles} />
-        {terminal.state !== "ended" && <BarButton label="Stop" icon={Square} />}
-        <BarButton label="Remove, with its container and its files" icon={Trash2} destructive />
-      </div>
-    </header>
+        {task.data && (
+          <>
+            {task.data.cut.map((line) => (
+              <p key={line} className="text-xs text-amber-700 dark:text-amber-400">
+                {line}
+              </p>
+            ))}
+            <pre aria-label="The task's file" tabIndex={0} className="max-h-[60vh] overflow-auto rounded-md border bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              {task.data.text}
+            </pre>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
-const DIM = "text-[#7d8590]";
-const GREEN = "text-[#56d364]";
-const BLUE = "text-[#79c0ff]";
-const AMBER = "text-[#e3b341]";
-
-/** One line of the drawn screen; an empty one keeps its height. */
-function Line({ children }: { children?: ReactNode }) {
-  return <div className="min-h-[1.45em] whitespace-pre">{children}</div>;
-}
-
-function Prompt({ host, children }: { host: string; children?: ReactNode }) {
+/** Remove, behind a yes: its container goes from the cluster with every file in it. */
+function RemoveDialog({ terminal, open, onOpenChange, onRemoved }: { terminal: Terminal; open: boolean; onOpenChange: (open: boolean) => void; onRemoved: () => void }) {
+  const client = useQueryClient();
+  const there = terminalIsThere(terminal.state);
+  const remove = useMutation({
+    mutationFn: (forget: boolean) => api.removeTerminal(terminal.id, forget),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.terminals });
+      onOpenChange(false);
+      onRemoved();
+    },
+  });
+  const { reset } = remove;
+  useEffect(() => {
+    if (open) reset();
+  }, [open, reset]);
   return (
-    <Line>
-      <span className={GREEN}>dev@{host}</span>:<span className={BLUE}>/workspace</span>$ {children}
-    </Line>
-  );
-}
-
-/** The first lines of every terminal, which sluis writes itself: what it was given. */
-function Given({ terminal }: { terminal: SampleTerminal }) {
-  return (
-    <>
-      {terminal.item && (
-        <Line>
-          <span className={DIM}>task   </span> /sluis/task.md <span className={DIM}> {terminal.item.shown}, its parent, 2 links and 4 comments</span>
-        </Line>
-      )}
-      <Line>
-        <span className={DIM}>files  </span> /workspace <span className={DIM}> {terminal.copies ? `${terminal.copies.files} copied from ${terminal.copies.from}` : "empty"}</span>
-      </Line>
-      <Line>
-        <span className={DIM}>secrets</span> {terminal.secrets.length > 0 ? terminal.secrets.join(", ") : <span className={DIM}>none</span>}
-      </Line>
-      <Line>
-        <span className={DIM}>network</span> {terminal.network}
-      </Line>
-      <Line>
-        <span className={DIM}>image  </span> {terminal.image} <span className={DIM}> on {terminal.cluster}</span>
-      </Line>
-      <Line />
-    </>
-  );
-}
-
-/** What each sample terminal shows. Drawn text: the real one is xterm.js on the container's own output. */
-function Screen({ terminal }: { terminal: SampleTerminal }) {
-  const host = terminal.item ? terminal.item.shown.replace("#", "ado-").toLowerCase() : "shell";
-  if (terminal.id === "t-18") {
-    return (
-      <>
-        <Given terminal={terminal} />
-        <Prompt host={host}>claude &quot;Read /sluis/task.md and start on it&quot;</Prompt>
-        <Line />
-        <Line>
-          <span className={GREEN}>●</span> I&apos;ll read the task first.
-        </Line>
-        <Line>
-          <span className={DIM}> Read /sluis/task.md (58 lines)</span>
-        </Line>
-        <Line>
-          <span className={GREEN}>●</span> The coupon check compares the code and never its end date. Looking for where it&apos;s validated.
-        </Line>
-        <Line>
-          <span className={DIM}> Search &quot;validateCoupon&quot; (3 files)</span>
-        </Line>
-        <Line>
-          <span className={DIM}> Read src/checkout/coupons.ts</span>
-        </Line>
-        <Line>
-          <span className={GREEN}>●</span> validateCoupon() returns before it looks at expiresAt. Fixing that and adding a test.
-        </Line>
-        <Line>
-          <span className={DIM}> Edit src/checkout/coupons.ts </span>
-          <span className={GREEN}>+9</span> <span className="text-[#f85149]">-2</span>
-        </Line>
-        <Line>
-          <span className={DIM}> Edit src/checkout/coupons.test.ts </span>
-          <span className={GREEN}>+21</span>
-        </Line>
-        <Line>
-          <span className={DIM}> Run pnpm test coupons</span>
-        </Line>
-        <Line>
-          <span className={GREEN}> ✓ 15 passed</span>
-        </Line>
-        <Line />
-        <Line>
-          <span className={AMBER}>Commit this on a new branch, shop-18-expired-coupons?</span>
-        </Line>
-        <Line>
-          <span className={BLUE}>❯ 1. Yes</span>
-        </Line>
-        <Line> 2. Show me the diff first</Line>
-        <Line> 3. No</Line>
-        <Line>
-          <span className="inline-block h-[1.1em] w-[0.6em] translate-y-[0.2em] bg-[#e6edf3]" />
-        </Line>
-      </>
-    );
-  }
-  return (
-    <>
-      <Given terminal={terminal} />
-      <Prompt host={host}>{terminal.state === "ended" ? "exit" : <span className="inline-block h-[1.1em] w-[0.6em] translate-y-[0.2em] bg-[#e6edf3]" />}</Prompt>
-      {terminal.state === "ended" && (
-        <Line>
-          <span className={DIM}>Ended with exit code {terminal.exitCode ?? 0}. Its files stay until tomorrow 14:10, or until it&apos;s removed.</span>
-        </Line>
-      )}
-    </>
-  );
-}
-
-/** What's in the terminal's folder, with what's new or changed since the copies went in, each to download. */
-function FilesPanel({ terminal }: { terminal: SampleTerminal }) {
-  const files = terminal.copies ? SAMPLE_FILES : [];
-  const touched = files.filter((file) => file.mark).length;
-  return (
-    <aside aria-label="Files" className="flex w-72 shrink-0 flex-col border-l">
-      <header className="flex items-center justify-between gap-2 px-3 py-1.5">
-        <h2 className="text-sm font-medium">
-          Files <span className="font-normal text-muted-foreground">{files.length === 0 ? "none" : `${touched} new or changed`}</span>
-        </h2>
-        {files.length > 0 && (
-          <Button variant="outline" size="xs">
-            <Download />
-            All
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove {terminalName(terminal)}?</DialogTitle>
+          <DialogDescription>
+            {there ? `Its container goes from ${terminal.context}, with every file in it. This can't be undone.` : `Its container is already gone from ${terminal.context}. This takes it off the list.`}
+          </DialogDescription>
+        </DialogHeader>
+        {remove.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(remove.error)}
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Keep it
           </Button>
-        )}
-      </header>
-      <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-2 text-sm">
-        {files.map((file) => (
-          <li key={file.path} className="group flex items-center gap-2 rounded-md px-2 py-1 hover:bg-accent">
-            <span className={cn("w-3 shrink-0 text-center font-mono text-xs", file.mark === "new" ? "text-emerald-600" : "text-amber-600")} aria-hidden>
-              {file.mark === "new" ? "+" : file.mark === "changed" ? "~" : ""}
-            </span>
-            <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", !file.mark && "text-muted-foreground")} title={file.path}>
-              {file.path}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{file.size}</span>
-            <Button variant="ghost" size="icon-xs" aria-label={`Download ${file.path}`} className="shrink-0 text-muted-foreground">
-              <Download />
+          {/* Its cluster didn't take the removal: the list alone, then, which is all sluis can change. */}
+          {remove.isError && there && (
+            <Button type="button" variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(true)}>
+              Take it off the list alone
             </Button>
-          </li>
-        ))}
-      </ul>
-      <footer className="border-t px-3 py-1.5 text-xs text-muted-foreground">Copies. Nothing here changes {terminal.copies?.from ?? "a folder of yours"}.</footer>
-    </aside>
+          )}
+          <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(false)}>
+            Remove
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+/** The line over a terminal: what it's for, where it runs, and what I can do with it. */
+function TerminalBar({ terminal, onRemoved }: { terminal: Terminal; onRemoved: () => void }) {
+  const client = useQueryClient();
+  const [task, setTask] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const stop = useMutation({ mutationFn: () => api.stopTerminal(terminal.id), onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.terminals }) });
+  const { reset } = stop;
+  useEffect(() => reset(), [terminal.id, reset]);
+  return (
+    <>
+      <header className="flex items-center gap-3 border-b px-3 py-1.5 text-sm">
+        <StateDot terminal={terminal} />
+        <div className="min-w-0 flex-1">
+          {terminal.item ? (
+            <FocusLink id={terminal.item.id} className="flex min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <TerminalName terminal={terminal} />
+            </FocusLink>
+          ) : (
+            <TerminalName terminal={terminal} />
+          )}
+        </div>
+        <span className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground xl:flex">
+          {terminal.item && <span>{terminal.kind}</span>}
+          <span className="flex items-center gap-1">
+            <Server className="size-3.5" aria-hidden />
+            {terminal.context}
+          </span>
+        </span>
+        <div className="flex shrink-0 items-center">
+          {terminal.hasTask && <BarButton label="Show the task it was given" icon={FileText} onClick={() => setTask(true)} />}
+          {terminal.state === "running" && <BarButton label="Stop its program" icon={Square} disabled={stop.isPending || terminal.stopped} onClick={() => stop.mutate()} />}
+          <BarButton label={terminalIsThere(terminal.state) ? "Remove, with its container and its files" : "Take off the list"} icon={Trash2} destructive onClick={() => setRemoving(true)} />
+        </div>
+      </header>
+      {stop.isError && (
+        <p role="alert" className="border-b bg-destructive/5 px-3 py-1.5 text-sm text-destructive">
+          {errorMessage(stop.error)}
+        </p>
+      )}
+      <TaskDialog terminal={terminal} open={task} onOpenChange={setTask} />
+      <RemoveDialog terminal={terminal} open={removing} onOpenChange={setRemoving} onRemoved={onRemoved} />
+    </>
+  );
+}
+
+/** What's to say about a terminal that its screen doesn't: where its start is, how it ended, and what the cluster didn't do. */
+function StateLines({ terminal }: { terminal: Terminal }) {
+  const lines: { text: string; tone: "plain" | "amber" | "red" }[] = [];
+  if (terminal.state === "starting") lines.push({ text: `${terminal.stage ? TERMINAL_STAGE_WORDS[terminal.stage] : "Starting"}…${terminal.said ? ` ${terminal.said}` : ""}`, tone: "plain" });
+  if (terminal.state === "failed") lines.push({ text: terminal.said ?? "It didn't start, and the cluster didn't say why.", tone: "red" });
+  if (terminal.state === "ended") lines.push({ text: `${endWords(terminal)}.${terminal.removedAfter ? ` ${terminal.context} removes its container ${dateTime(terminal.removedAfter)}.` : ""}`, tone: "plain" });
+  if (terminal.state === "gone") lines.push({ text: `Its container is gone from ${terminal.context}, with what was in it.`, tone: "plain" });
+  if (terminal.networkHeld === false && terminalIsThere(terminal.state)) {
+    lines.push({ text: `${terminal.context} doesn't hold it to its network: it reached an address it shouldn't. The cluster needs a network plugin that enforces NetworkPolicies.`, tone: "amber" });
+  }
+  if (lines.length === 0) return null;
+  return (
+    <div className="flex flex-col border-b text-xs">
+      {lines.map((line) => (
+        <p key={line.text} role={line.tone === "red" ? "alert" : "status"} className={cn("px-3 py-1.5", line.tone === "plain" && "text-muted-foreground", line.tone === "amber" && "bg-amber-500/10 text-amber-800 dark:text-amber-300", line.tone === "red" && "bg-destructive/5 text-destructive")}>
+          {line.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Says I've seen a terminal that wanted me, once it's the selected one in a window that's in front. */
+function useSeen(terminal: Terminal | undefined) {
+  const client = useQueryClient();
+  const id = terminal?.id;
+  const wantsMe = terminal?.wantsMe ?? false;
+  useEffect(() => {
+    if (!id || !wantsMe) return;
+    const see = () => {
+      if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+      void api
+        .terminalSeen(id)
+        .then(() => client.invalidateQueries({ queryKey: queryKeys.terminals }))
+        .catch(() => undefined);
+    };
+    see();
+    window.addEventListener("focus", see);
+    return () => window.removeEventListener("focus", see);
+  }, [id, wantsMe, client]);
+}
+
+/** Where terminals run: the clusters I switched on, each with whether it answers. */
+function Clusters() {
+  const contexts = (useTerminalClusters().data?.contexts ?? []).filter((row) => row.enabled);
+  if (contexts.length === 0) return null;
+  return (
+    <footer className="flex flex-col gap-0.5 border-t px-3 py-1.5 text-xs text-muted-foreground">
+      {contexts.map((row) => {
+        const words = row.moved ? "Not used: its address changed" : row.state === "ready" ? "Answers" : row.state === "notReady" ? "Not made ready" : "Doesn't answer";
+        return (
+          <span key={row.name} className="flex items-center gap-1.5" title={row.said}>
+            <span role="img" aria-label={words} className={cn("size-1.5 rounded-full", row.state === "ready" && !row.moved ? "bg-emerald-500" : row.state === "notReady" ? "bg-amber-500" : "bg-destructive")} />
+            {row.name} <span className="text-muted-foreground/70">{row.state === "ready" && !row.moved ? row.namespace : words.toLowerCase()}</span>
+          </span>
+        );
+      })}
+    </footer>
+  );
+}
+
+/** The item a new terminal is for, as New terminal shows it. */
+function useTaskItem(itemId: string | undefined): TerminalItem | undefined {
+  const item = useItem(itemId ?? "", { enabled: itemId !== undefined }).data?.item;
+  if (!item || item.id !== itemId) return undefined;
+  return { id: item.id, displayId: displayId(item), title: item.title, system: item.source.system, type: item.source.type, kind: item.kind };
+}
+
+function Message({ children }: { children: React.ReactNode }) {
+  return <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">{children}</div>;
 }
 
 export function TerminalsPage() {
-  const [selected, setSelected] = useState(SAMPLE_TERMINALS[0]!.id);
-  const [starting, setStarting] = useState(false);
-  const [files, setFiles] = useState(false);
-  const terminal = SAMPLE_TERMINALS.find((one) => one.id === selected) ?? SAMPLE_TERMINALS[0]!;
-  const running = SAMPLE_TERMINALS.filter((one) => one.state !== "ended");
-  const ended = SAMPLE_TERMINALS.filter((one) => one.state === "ended");
+  const search = useSearch({ from: "/_site/terminals" });
+  const navigate = useNavigate();
+  const on = useSetting("terminals.enabled");
+  const list = useTerminals();
+  const clusters = useTerminalClusters().data;
+  const now = useNow();
+  const terminals = inListOrder(list.data?.terminals ?? []);
+  const terminal = terminals.find((one) => one.id === search.terminal) ?? terminals[0];
+  const taskItem = useTaskItem(search.for);
+  useSeen(terminal);
+
+  const starting = search.new === true || search.for !== undefined;
+  const setStarting = (open: boolean) => void navigate({ to: "/terminals", search: (before) => ({ ...before, new: open ? true : undefined, for: undefined }), replace: true });
+  const select = (id: string | undefined) => void navigate({ to: "/terminals", search: (before) => ({ ...before, terminal: id, new: undefined, for: undefined }), replace: true });
+
+  if (on.loaded && !on.value) {
+    return (
+      <Message>
+        <p>
+          Terminals are switched off. Switch them on in{" "}
+          <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+            Settings, under Terminals
+          </Link>
+          .
+        </p>
+      </Message>
+    );
+  }
+
+  const live = terminals.filter((one) => one.state === "starting" || one.state === "running");
+  const over = terminals.filter((one) => one.state !== "starting" && one.state !== "running");
+  const anyCluster = clusters === undefined || clusters.contexts.some((row) => row.enabled && !row.moved);
+  /** Whether its screen can be drawn: its container is up, as far as sluis knows. */
+  const drawn = terminal !== undefined && terminalIsThere(terminal.state) && !(terminal.state === "starting" && (terminal.stage === "waiting" || terminal.stage === "fetching"));
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -307,30 +395,42 @@ export function TerminalsPage() {
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-2">
-          <Group title="Running" terminals={running} selected={selected} onSelect={setSelected} />
-          <Group title="Ended" terminals={ended} selected={selected} onSelect={setSelected} />
+          <Group title="Running" terminals={live} selected={terminal?.id} now={now} />
+          <Group title="Ended" terminals={over} selected={terminal?.id} now={now} />
+          {list.isError && (
+            <p role="alert" className="px-2 text-sm text-destructive">
+              {errorMessage(list.error)}
+            </p>
+          )}
         </div>
-        {/* Where they run: the clusters of the settings, each with whether it answers. */}
-        <footer className="flex flex-col gap-0.5 border-t px-3 py-1.5 text-xs text-muted-foreground">
-          {SAMPLE_CLUSTERS.map((cluster) => (
-            <span key={cluster.name} className="flex items-center gap-1.5">
-              <span role="img" aria-label={cluster.answers ? "Answers" : "Doesn't answer"} className={cn("size-1.5 rounded-full", cluster.answers ? "bg-emerald-500" : "bg-destructive")} />
-              {cluster.name} <span className="text-muted-foreground/70">{cluster.namespace}</span>
-            </span>
-          ))}
-        </footer>
+        <Clusters />
       </aside>
-      <section aria-label={terminal.item ? `${terminal.item.shown} ${terminal.item.title}` : terminal.profile} className="flex min-w-0 flex-1 flex-col">
-        <TerminalBar terminal={terminal} files={files} onFiles={() => setFiles((open) => !open)} />
-        <div className="flex min-h-0 flex-1">
-          {/* Dark in both themes, as a terminal is. */}
-          <div data-testid="terminal-screen" className="min-h-0 min-w-0 flex-1 overflow-auto bg-[#0d1117] px-3 py-2 font-mono text-[13px] leading-[1.45] text-[#e6edf3]">
-            <Screen terminal={terminal} />
-          </div>
-          {files && <FilesPanel terminal={terminal} />}
-        </div>
-      </section>
-      <NewTerminalDialog open={starting} onOpenChange={setStarting} />
+      {terminal ? (
+        <section aria-label={terminalName(terminal)} className="flex min-w-0 flex-1 flex-col">
+          <TerminalBar terminal={terminal} onRemoved={() => select(undefined)} />
+          <StateLines terminal={terminal} />
+          {drawn ? (
+            <TerminalScreen key={terminal.id} id={terminal.id} takesInput={terminalTakesInput(terminal.state)} waitingWords={terminal.state === "failed" ? "" : "Reaching its container…"} />
+          ) : (
+            <div className="min-h-0 flex-1 bg-[#0d1117]" />
+          )}
+        </section>
+      ) : (
+        <Message>
+          {!anyCluster ? (
+            <p>
+              No cluster is switched on. Switch one on in{" "}
+              <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+                Settings, under Terminals
+              </Link>
+              .
+            </p>
+          ) : (
+            list.isSuccess && <p>No terminals yet. A terminal is a shell in a short-lived container on your cluster.</p>
+          )}
+        </Message>
+      )}
+      <NewTerminalDialog open={starting} onOpenChange={setStarting} {...(taskItem ? { item: taskItem } : {})} itemPending={search.for !== undefined && !taskItem} onStarted={select} />
     </div>
   );
 }

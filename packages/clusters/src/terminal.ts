@@ -13,7 +13,7 @@
  * `terminalsOn` is all of it for one cluster, as the api's terminals part uses it. The pretend
  * cluster (pretend.ts) is the same thing without a cluster.
  */
-import { NOTHING_BY_ITSELF, privateRanges, type ClusterState, type TerminalNetwork } from "@planner/core";
+import { NOTHING_BY_ITSELF, privateRanges, TASK_FILE_PATH, type ClusterState, type TerminalNetwork } from "@planner/core";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
 
@@ -243,7 +243,7 @@ interface RunResult {
 }
 
 /** A watch on a terminal's progress: `ended` resolves when the watch is over, whatever ended it. */
-interface ProgressWatch {
+export interface ProgressWatch {
   ended: Promise<void>;
   stop(): void;
 }
@@ -266,6 +266,8 @@ export interface TerminalCluster {
   attach(pod: string): ContainerStream;
   /** What a terminal wrote so far, as the cluster's own machine kept it: its last bytes, with a line's end as a line feed alone. */
   writtenBefore(pod: string, bytes: number): Promise<string>;
+  /** Writes the task's file into the container, where its programs find it (core's TASK_FILE_PATH). */
+  writeTask(pod: string, text: string): Promise<void>;
   /** Tells sluis's lines that the copies are in, so the setup and the command start. */
   go(pod: string): Promise<void>;
   /** How far the lines are, asked once. */
@@ -420,6 +422,12 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     attach: (pod) => deferred(cluster.namespace().then((namespace) => cluster.stream(`${pods(namespace)}/${q(pod)}/attach?container=${CONTAINER}&stdin=true&stdout=true&tty=true`))),
 
     writtenBefore: async (pod, bytes) => cluster.text(`${pods(await cluster.namespace())}/${q(pod)}/log?container=${CONTAINER}&limitBytes=${bytes}`, { maxBytes: bytes + 4096 }),
+
+    writeTask: async (pod, text) => {
+      // The path is the script's own first word, so nothing of it is read as a command.
+      const wrote = await run(pod, ["sh", "-c", 'cat > "$0"', TASK_FILE_PATH], { input: text });
+      if (wrote.code !== 0) throw new ClusterError("failed", `The task's file couldn't be written into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
+    },
 
     go: async (pod) => {
       const went = await run(pod, ["sh", "-c", `: > ${SLUIS_FOLDER}/go`]);

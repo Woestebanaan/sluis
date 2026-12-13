@@ -39,6 +39,20 @@ describe("the pretend cluster", () => {
     expect(await cluster.writtenBefore("sluis-one-pod", 80)).toContain("[sluis] Ended with code 7.");
   });
 
+  it("asks its terminal where the cursor is, and says what it's told", async () => {
+    const cluster = pretendClusters().on([], READY);
+    await cluster.start(SPEC);
+    await cluster.lookAt(SPEC.name);
+    const stream = cluster.attach("sluis-one-pod");
+    let screen = "";
+    stream.onOutput((_channel, data) => (screen += data.toString()));
+    await cluster.go("sluis-one-pod");
+    await stream.write("where\r");
+    expect(screen.endsWith("where\r\n\u001b[6n")).toBe(true);
+    await stream.write("\u001b[3;14R");
+    expect(screen.endsWith("at 3 14\r\n/workspace # ")).toBe(true);
+  });
+
   it("rings its bell, stops, and is gone once removed", async () => {
     const cluster = pretendClusters().on([], READY);
     await cluster.start(SPEC);
@@ -52,8 +66,28 @@ describe("the pretend cluster", () => {
     await cluster.stop("sluis-one-pod");
     expect((await cluster.progress("sluis-one-pod")).exit).toBe(143);
     expect(await cluster.there()).toEqual(["sluis-one"]);
+    let over = false;
+    void stream.closed.then(() => (over = true));
     await cluster.remove(SPEC.name);
     expect(await cluster.lookAt(SPEC.name)).toEqual({ stage: "gone" });
+    // Its stream ends with it, as a cluster's does.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(over).toBe(true);
+  });
+
+  it("has the task's file once it was written", async () => {
+    const cluster = pretendClusters().on([], READY);
+    await cluster.start(SPEC);
+    await cluster.lookAt(SPEC.name);
+    const stream = cluster.attach("sluis-one-pod");
+    let screen = "";
+    stream.onOutput((_channel, data) => (screen += data.toString()));
+    await cluster.go("sluis-one-pod");
+    await stream.write("cat /sluis/task.md\r");
+    expect(screen).toContain("No such file or directory");
+    await cluster.writeTask("sluis-one-pod", "# The task: SHOP-14\nline two");
+    await stream.write("cat /sluis/task.md\r");
+    expect(screen).toContain("# The task: SHOP-14\r\nline two\r\n/workspace # ");
   });
 
   it("refuses a second terminal under a name, and one whose image isn't there stays stuck", async () => {

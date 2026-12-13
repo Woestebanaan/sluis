@@ -6,16 +6,15 @@
  * item to every page, so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
-import { isWaitingDraft } from "@planner/core";
+import { isWaitingDraft, terminalsWantingMe } from "@planner/core";
 import { ChartGantt, History, List, Network, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
-import { SAMPLE_WANTS_ME } from "@/components/terminals/sample";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useDrafts } from "@/lib/queries";
+import { useDrafts, useSetting, useTerminals } from "@/lib/queries";
 import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
@@ -82,7 +81,6 @@ export function NavMenu() {
           />
         );
       })}
-      <Separator className="my-1 w-6!" />
       <TerminalsItem focus={focus} current={pathname === "/terminals"} />
       <Separator className="my-1 w-6!" />
       <ActivityItem focus={focus} current={pathname === "/activity"} />
@@ -104,23 +102,29 @@ export function NavMenu() {
 }
 
 /**
- * Terminals, with how many rang their bell since I looked at them: a program in one that asks
- * me something. The count is the prototype's sample until M31 has an api.
+ * Terminals, with how many want me: the ones that rang their bell or ended since I looked at
+ * them. Not there while terminals are switched off (PLAN.md M31). Live updates refresh the
+ * list, so the count follows a bell.
  */
 function TerminalsItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
-  const wantMe = SAMPLE_WANTS_ME;
+  const on = useSetting("terminals.enabled").value;
+  const wantMe = terminalsWantingMe(useTerminals().data?.terminals ?? []);
+  if (!on) return null;
   const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;
   return (
-    <MenuItem
-      label={label}
-      current={current}
-      link={
-        <Link to="/terminals" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
-          <SquareTerminal />
-          <MenuCount count={wantMe} testId="terminals-count" />
-        </Link>
-      }
-    />
+    <>
+      <Separator className="my-1 w-6!" />
+      <MenuItem
+        label={label}
+        current={current}
+        link={
+          <Link to="/terminals" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+            <SquareTerminal />
+            <MenuCount count={wantMe} testId="terminals-count" />
+          </Link>
+        }
+      />
+    </>
   );
 }
 

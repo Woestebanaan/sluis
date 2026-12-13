@@ -8,12 +8,18 @@
  * What counts is every request but GET, HEAD and OPTIONS, apart from the agent's chat on the
  * public port (`/agent/`): it streams for as long as the model writes, and changes nothing itself.
  * The drafts the agent proposes come in on its own port, and count there.
+ *
+ * A terminal's start goes on after its request was answered (PLAN.md M31): the copies go in,
+ * and the container is told to go on. That work is counted too (`track`), so a stop doesn't
+ * leave a container waiting for files that never come.
  */
 import type { MiddlewareHandler } from "hono";
 
 export interface Writes {
   /** Counts the changes that come in, and refuses them once the stop has begun. */
   middleware: MiddlewareHandler;
+  /** Counts work that goes on after its request was answered, until it's over. */
+  track(work: Promise<unknown>): void;
   /**
    * The stop begins: a change that comes in from now on is refused. Resolves once the ones under
    * way are done, with 0, or after `deadlineMs` with how many still weren't.
@@ -27,6 +33,10 @@ export function trackWrites(): Writes {
   let underWay = 0;
   let stopping = false;
   let allDone: (() => void) | undefined;
+  const over = () => {
+    underWay -= 1;
+    if (underWay === 0) allDone?.();
+  };
   return {
     middleware: async (c, next) => {
       if (READS.has(c.req.method) || c.req.path.startsWith("/agent/")) return next();
@@ -35,9 +45,12 @@ export function trackWrites(): Writes {
       try {
         await next();
       } finally {
-        underWay -= 1;
-        if (underWay === 0) allDone?.();
+        over();
       }
+    },
+    track: (work) => {
+      underWay += 1;
+      void work.then(over, over);
     },
     finish: (deadlineMs) => {
       stopping = true;

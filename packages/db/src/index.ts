@@ -16,6 +16,7 @@ export * from "./drafts";
 export * from "./apply-reads";
 export * from "./meta";
 export * from "./chats";
+export * from "./terminals";
 export * from "./field-memories";
 export * from "./field-presses";
 export * from "./draft-store";

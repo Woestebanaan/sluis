@@ -52,6 +52,12 @@ catalog:
   "@types/react-dom": 19.3.0
   "@types/turndown": 5.0.6
   "@types/ws": 8.18.2
+  # MIT, no dependencies of their own. A terminal on the page (PLAN.md M31): xterm.js draws it and fits it to its place.
+  "@xterm/addon-fit": 0.11.0
+  # MIT. What the backend keeps of a running terminal while sluis runs: its screen (apps/api/src/terminals/screen.ts), written out for a window that opens it.
+  "@xterm/addon-serialize": 0.14.0
+  "@xterm/headless": 6.0.0
+  "@xterm/xterm": 6.0.0
   "@vitejs/plugin-react": 6.2.1
   "@xyflow/react": 12.12.1
   class-variance-authority: 0.7.1

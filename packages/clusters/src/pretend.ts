@@ -6,6 +6,7 @@
  *
  * It keeps a secret's name and never shows its value: `env` prints the names.
  */
+import { TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
 import type { PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
@@ -29,6 +30,10 @@ interface Pretended {
   /** What's typed and not yet entered. */
   line: string;
   size: { columns: number; rows: number };
+  /** The task's file, once it was written. */
+  task?: string;
+  /** Ends every stream attached to it: the container is gone. */
+  closers: Set<() => void>;
 }
 
 const NO_IMAGE = /no-such-image/;
@@ -52,7 +57,7 @@ export function pretendClusters(): Clusters {
     write(terminal, `${why}\r\n[sluis] Ended with code ${code}. The files stay until this terminal is removed.\r\n`);
   };
 
-  /** The program: echo, env, size, bell, ask, exit, and "not found" for the rest. */
+  /** The program: echo, env, size, bell, ask, where (which asks its terminal for the cursor's place), exit, and "not found" for the rest. */
   const enter = (terminal: Pretended, line: string) => {
     const [command = "", ...rest] = line.trim().split(/\s+/);
     if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
@@ -60,6 +65,12 @@ export function pretendClusters(): Clusters {
     else if (command === "size") write(terminal, `${terminal.size.rows} ${terminal.size.columns}\r\n`);
     else if (command === "bell") write(terminal, "\u0007");
     else if (command === "ask") write(terminal, "Do you want to go on? (y/n) \u0007");
+    else if (command === "where") {
+      // Asks its terminal, and says what it was told once the answer is typed back.
+      write(terminal, "\u001b[6n");
+      return;
+    }
+    else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
     else if (command === "exit") {
       end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
       return;
@@ -68,6 +79,12 @@ export function pretendClusters(): Clusters {
   };
   const type = (terminal: Pretended, text: string) => {
     if (!terminal.progress.running || terminal.progress.exit !== undefined) return;
+    // A terminal's answer to "where's the cursor?": escape, then [row;columnR.
+    const place = text.startsWith("\u001b[") ? /^(\d+);(\d+)R$/.exec(text.slice(2)) : null;
+    if (place) {
+      write(terminal, `at ${place[1]} ${place[2]}\r\n${PROMPT}`);
+      return;
+    }
     for (const key of text) {
       if (key === "\r" || key === "\n") {
         write(terminal, "\r\n");
@@ -95,7 +112,7 @@ export function pretendClusters(): Clusters {
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
-      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 } });
+      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set() });
     },
     lookAt: async (name): Promise<PodLook> => {
       const terminal = terminals.get(name);
@@ -114,6 +131,13 @@ export function pretendClusters(): Clusters {
       const terminal = [...terminals.values()].find((one) => one.pod === pod);
       const opened: Promise<void> = terminal ? Promise.resolve() : Promise.reject(new ClusterError("missing", `The cluster said: pods "${pod}" not found`, 404));
       opened.catch(() => undefined);
+      const close = () => {
+        if (listener) terminal?.listeners.delete(listener);
+        terminal?.closers.delete(close);
+        done({});
+      };
+      terminal?.closers.add(close);
+      if (!terminal) done({});
       return {
         opened,
         closed,
@@ -130,13 +154,11 @@ export function pretendClusters(): Clusters {
         endInput: () => undefined,
         pause: () => undefined,
         resume: () => undefined,
-        close: () => {
-          if (listener) terminal?.listeners.delete(listener);
-          done({});
-        },
+        close,
       };
     },
     writtenBefore: async (pod, bytes) => byPod(pod).written.replace(/\r/g, "").slice(-bytes),
+    writeTask: async (pod, text) => void (byPod(pod).task = text),
     go: async (pod) => {
       const terminal = byPod(pod);
       if (terminal.progress.running) return;
@@ -164,7 +186,11 @@ export function pretendClusters(): Clusters {
       return { ended, stop: () => void (stopped = true) };
     },
     stop: async (pod) => end(byPod(pod), 143, "Terminated"),
-    remove: async (name) => void terminals.delete(name),
+    remove: async (name) => {
+      const terminal = terminals.get(name);
+      terminals.delete(name);
+      for (const close of [...(terminal?.closers ?? [])]) close();
+    },
     holdsNetwork: async () => true,
   });
 

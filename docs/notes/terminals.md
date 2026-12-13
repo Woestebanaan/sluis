@@ -725,3 +725,41 @@ Minikube with a script outside the repository. What it changed in what's written
 - **Recorded answers**: `packages/clusters/fixtures/minikube.json`, trimmed to what's read, for
   the package's tests. No sign-in is in them: the calls were made with a ten-minute token of
   the namespace's own account, which is in no file.
+
+## The page against Minikube (2026-12-13)
+
+The routes and the page, tried as a whole: a backend of its own on a data folder outside the
+repository, Vite in front of it, a browser driven by a script, and a kubectl file with a
+90-minute token of the namespace's own account, removed afterwards. Events out and posts in,
+no WebSocket between the window and the backend.
+
+- **A start** took 2.2 s from Start to a running program with the image already on the node:
+  1.1 s until the container was up and told to go on, and up to a second more until the watch
+  in the container said the command had started.
+- **In the terminal**: typed and answered; the window resized (35 rows by 129 columns, then 21
+  by 95, as `stty size` said); busybox's `vi` on its whole screen, a file written from it; a
+  paste; Ctrl+C ending `sleep` with 130; the page read again, with the screen as it was. A
+  secret was in the container under its name and nowhere in what the api lists.
+- **A bell** while another page was open put 1 on the menu's button, and looking took it away.
+- **What a failed start says**, in the cluster's words: a setup that ends with an error
+  ("The setup ended with an error (7), so the program wasn't started", with what it wrote on
+  the screen); a kind bigger than the namespace allows ("exceeded quota: sluis-terminals,
+  requested: limits.memory=512Gi ..."), 0.15 s after Start; an image that isn't there ("failed
+  to pull and unpack image ... pull access denied, repository does not exist or may require
+  authorization"), after 1.1 s.
+- **sluis stopped and started under two running terminals**: the pods ran on; sluis was back in
+  0.8 s and held both streams again; the screen is sluis's first lines and what the cluster's
+  log has; what was typed after arrived. An end was noted with its code (3), Stop ended a
+  `sleep` in 3.3 s, and after Remove the namespace held no Job, pod or Secret of theirs.
+- **A stream can break without saying so.** Behind Vite's proxy, a stream that the backend's
+  end broke stayed open and silent on the page's side: the page never asked again, and what
+  was typed arrived while nothing came back. Three changes: a terminal's stream says "still
+  here" every five seconds as an event, and the page asks again after fifteen seconds of
+  silence; `pnpm dev`'s proxy ends the page's half when the backend's half breaks
+  (`apps/web/vite.config.ts`); and the page's events are asked for again after an answer that
+  ends them for good, a proxy's 502 while the backend restarts (`lib/live-updates.ts`). The
+  app's own window has no proxy and hears the break by itself.
+- **This Minikube still enforces no NetworkPolicy**: the page says so in a line over the
+  terminal, for a kind with no network as for one with the internet.
+- **Not tried**: Claude Code and Qwen Code, which want their own secrets; the app's own window;
+  a download.

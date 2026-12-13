@@ -6,9 +6,10 @@
  * - The secrets (app_secrets): every token and key, sealed (secrets.ts), under the name a
  *   setting names it by, with the day it runs out. This file is the only one that reads or
  *   writes that table, and nothing here returns a token except readToolAccess, readModelAccess
- *   and readAgentModel, which the services call for their own use. A secret is opened only with
- *   the key of the use the setting needs, so a write token is never taken from a secret the
- *   jobs can open (CLAUDE.md, hard rule 2).
+ *   and readAgentModel, which the services call for their own use, and readTerminalSecrets,
+ *   which the start of a terminal calls for the secrets I added to it (hard rules 1 and 9). A
+ *   secret is opened only with the key of the use the setting needs, so a write token is never
+ *   taken from a secret the jobs can open (CLAUDE.md, hard rule 2).
  * - What sluis found by itself (app_settings): what each tool offers for the mapping
  *   ("mapping-found"), whom each read token belongs to ("me-found") and the effort levels a
  *   model server named ("model-efforts"). The first two are the layer under the file
@@ -292,6 +293,37 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
     mappingFound: await readMappingFound(db),
     problems,
   };
+}
+
+/**
+ * The secrets I added to a terminal (PLAN.md M31; CLAUDE.md, hard rules 1, 7 and 9), each by
+ * the name it has under Secrets, opened with the key of the use it was saved for: one saved for
+ * changing only where the key for those is, which is the app's own window's side and never the
+ * jobs'. For the start of a terminal alone, which sends them to the cluster and keeps none. A
+ * name that can't be opened is a problem in words, and no value comes back for it.
+ */
+export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: readonly string[]): Promise<{ values: Map<string, string>; problems: string[] }> {
+  const values = new Map<string, string>();
+  const problems: string[] = [];
+  const wanted = [...new Set(names)];
+  if (wanted.length === 0) return { values, problems };
+  const rows = await db.select().from(appSecrets).where(inArray(appSecrets.name, wanted));
+  for (const name of wanted) {
+    const row = rows.find((candidate) => candidate.name === name);
+    if (!row) {
+      problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, or leave it out of this start.`);
+      continue;
+    }
+    const key = row.key === "write" ? keys.write : row.key === "settings" ? keys.settings : undefined;
+    if (!key) {
+      problems.push(`The secret ${name} is saved, but this part of sluis has no key to open it.`);
+      continue;
+    }
+    const value = openSecret(key, name, row);
+    if (value === undefined) problems.push(`The secret ${name} was sealed with another key than this data folder's, so it can't be opened. Save it again in ${SETTINGS_SECRETS}.`);
+    else values.set(name, value);
+  }
+  return { values, problems };
 }
 
 /** The model servers' keys, each from the secret its setting names. */
