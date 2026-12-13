@@ -5052,8 +5052,11 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   Behind it `/agent/mcp` with a token made for that terminal, which opens that endpoint alone
   and ends with the terminal: the harness reads work items and drafts, and I apply. How the
   bytes travel is this box's to try.
-- [ ] **At a reset**: a factory reset says which terminals still run and where, and removes them
-  when I say so; the contexts I enabled go with the rest, and kubectl's file isn't touched.
+- [x] **At a reset** (2026-12-13): a factory reset says which terminals still run and where, and
+  removes them when I say so; the contexts I enabled go with the rest, and kubectl's file isn't
+  touched. So does a reset of the part Terminals: its dialog has "Remove the 2 terminals still on
+  minikube first", on to start with, and a removal that fails stops the reset with its words.
+  Tried on the desktop backend's sample data, where the pretend cluster stands in.
 - [ ] **The words**: sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's steps for a
   first cluster (Minikube on this machine, with the namespace's file), a first profile and a
   first terminal, and `docs/runbook.md`.
