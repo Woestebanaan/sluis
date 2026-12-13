@@ -4953,8 +4953,12 @@ most 200 MB, each refused or cut with a line that says so.
   enabled, and one whose namespace isn't made ready, with its lines of kubectl. A context's
   address is held to the one I enabled at every call, in `packages/clusters`, since kubectl's
   file can change between two.
-- [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
-  capped, with its tests.
+- [x] **The task's file** (2026-12-13): pure, in `packages/core`: an item with what's around it
+  to Markdown, capped, with its tests. `task-file.ts`: the fields that are set, the parents
+  nearest first, the children and the links (fifty of each at most, the rest counted), the
+  description, and the last ten comments. The description keeps two thirds of the room at least,
+  and the newest comments are the ones kept; each cut is a line in the file and a sentence for
+  the page.
 - [ ] **The copies**: a folder picked in the system's own dialog (the shell gets
   `tauri-plugin-dialog` for it, with `pnpm license:rust`; typed where there's none, in a
   browser), refused when it holds the data folder, kubectl's file or a file that one points at,
