@@ -20,6 +20,8 @@
 import type { ToolReader } from "@planner/connectors";
 import { JOB_QUEUES as QUEUES, jobSchedulesOf, myIdsOf, SETTINGS_AI, tokenDatesOf } from "@planner/core";
 import {
+  countIndexedOpenItems,
+  countOpenItems,
   dropFinishedCandidates,
   interruptJobRuns,
   notifyEvent,
@@ -287,7 +289,9 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
     note.summary = `${dropped} pairs of finished items dropped. No embeddings model, so scans compare words.`;
     if (models.embeddings && embed) {
       const result = await updateEmbeddings({ db, embed, model: models.embeddings.model });
-      note.summary = `${result.embedded} embedded, ${result.dropped} dropped as done or removed.`;
+      // How many are in the index too: "0 embedded" alone reads like an empty one, when everything is up to date.
+      const [indexed, open] = await Promise.all([countIndexedOpenItems(db, models.embeddings.model), countOpenItems(db)]);
+      note.summary = `${result.embedded} embedded, ${result.dropped} dropped as done or removed. ${indexed} of ${open} open items are in the index.`;
       log.info(`${QUEUES.embeddings}: ${result.embedded} embedded, ${result.unchanged} changed without a new text, ${result.dropped} dropped as done or removed`, result);
       observe.embeddings(result);
     }

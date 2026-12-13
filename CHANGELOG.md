@@ -19,6 +19,10 @@ shown beside it.
 - **Find the items with possible duplicates.** The Filter menu has **Possible duplicates** under
   Drafts: **Only** keeps the items a scan found possible duplicates for that you haven't decided
   on, and **Hide** the items without. In the query line it's `duplicates = yes` or `= no`.
+- **An item says when it was last scanned**, also when the scan of every open item did it or the
+  scan found nothing, so "Not scanned yet" means just that.
+- **The duplicate search index says how many open items it holds**, under Settings, Background
+  jobs, beside how many it embedded in its last run.
 
 ## 0.63.1 — 2026-12-13
 

@@ -204,6 +204,13 @@
       "when": 1797068583833,
       "tag": "0028_memory_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797202098607,
+      "tag": "0029_item_scans",
+      "breakpoints": true
     }
   ]
 }

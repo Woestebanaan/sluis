@@ -144,7 +144,9 @@ keeps between items of one tool is marked, and drafted into the tool, in `item-l
 `job_runs` and sends the next step), wired in `worker.ts` (`scanOne`, shared with
 `duplicates.scan-item`, and `ahead`, which waits while one of those runs); the open items and the
 count it ends with in `packages/db/src/duplicate-store.ts` (`readOpenItemIds`,
-`countItemsWithPossibleDuplicates`); how far it got is `noteJobRun` in `packages/db/src/jobs.ts`.
+`countItemsWithPossibleDuplicates`); how far it got is `noteJobRun` in `packages/db/src/jobs.ts`. Every scan records when it looked at
+an item (`recordItemScan`, `item_scans`), and `GET /api/items/:id/duplicates/scan` gives the newer
+of that and the item's own scan job (`latestScan` in `apps/api/src/jobs.ts`).
 Stop is `POST /api/jobs/scanAll/stop` → `stopJob` in `apps/api/src/jobs.ts`, which cancels its
 steps; the row's Stop button is `StopNow` in `job-settings.tsx`.
 

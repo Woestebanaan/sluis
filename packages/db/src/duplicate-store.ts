@@ -19,7 +19,7 @@ import type { Db } from "./client";
 import { rowToItem } from "./mapping";
 import { duplicatesFilter, loadRelations, selectItems } from "./query";
 import { rowsOf } from "./raw";
-import { duplicateCandidates, embeddings, workItems } from "./schema";
+import { duplicateCandidates, embeddings, itemScans, workItems } from "./schema";
 
 // ---------------------------------------------------------------------------
 // Embeddings
@@ -290,6 +290,20 @@ export async function saveItemPairs(db: Db, itemId: string, candidates: readonly
   return { added, removed: removed.length };
 }
 
+/** Records that an item was scanned just now, and how many pairs the scan kept: whichever scan it was, the details say when. */
+export async function recordItemScan(db: Db, itemId: string, scan: { found: number; at: Date }): Promise<void> {
+  await db
+    .insert(itemScans)
+    .values({ itemId, scannedAt: scan.at, found: scan.found })
+    .onConflictDoUpdate({ target: itemScans.itemId, set: { scannedAt: scan.at, found: scan.found } });
+}
+
+/** When an item was last scanned, and how many pairs that scan kept. Undefined before its first. */
+export async function readItemScan(db: Db, itemId: string): Promise<{ scannedAt: Date; found: number } | undefined> {
+  const [row] = await db.select({ scannedAt: itemScans.scannedAt, found: itemScans.found }).from(itemScans).where(eq(itemScans.itemId, itemId));
+  return row;
+}
+
 /** Drops undecided pairs with an item that's done, removed or gone. Decisions stay, as history. */
 export async function dropFinishedCandidates(db: Db): Promise<number> {
   const open = (column: typeof duplicateCandidates.aId | typeof duplicateCandidates.bId) =>
@@ -385,6 +399,16 @@ export async function readOpenItemIds(db: Db, page: { after?: string | undefined
 /** How many items are open: what the scan of every open item has ahead of it when it starts. */
 export async function countOpenItems(db: Db): Promise<number> {
   const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(workItems).where(isOpen());
+  return row?.count ?? 0;
+}
+
+/** How many open items have a vector from this model: what the embeddings job says the index holds, beside how many are open. */
+export async function countIndexedOpenItems(db: Db, model: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workItems)
+    .innerJoin(embeddings, and(eq(embeddings.itemId, workItems.id), eq(embeddings.model, model)))
+    .where(isOpen());
   return row?.count ?? 0;
 }
 

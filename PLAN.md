@@ -367,6 +367,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
 | `local_links` | cross-tool links | same shape as `relations` with `source_system = 'app'` |
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
+| `item_scans` | when each item was last scanned for duplicates, by its own scan or the scan of every open item (app data: the worker's `scanItem` writes it, before the judge; migration 0029) | `item_id` pk, `scanned_at`, `found` (the pairs it kept) |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
@@ -752,7 +753,9 @@ step that ended with the worker runs again from where it started (its heartbeat 
 I asked for, or the agent did, goes first: the steps wait while one runs. **Stop** cancels the step
 that runs and the one that waits; the running step learns it from its heartbeat within a few
 seconds, and ends after the item it's on. Three items in a row without the judge's answer end the
-run as failed, saying why; an item done or removed since is passed over. It ends by saying how many
+run as failed, saying why; an item done or removed since is passed over. Each item's details say
+when it was last scanned, by either scan (`item_scans`; `latestScan` in `apps/api/src/jobs.ts` takes
+the newer of that and its own scan's job, whose judge count or failure it keeps). It ends by saying how many
 open items have possible duplicates, which the Filter menu's **Possible duplicates** finds (section
 15, "The filter bar").
 

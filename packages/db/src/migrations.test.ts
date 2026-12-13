@@ -31,6 +31,7 @@ describe("migrations on an empty database", () => {
       "duplicate_candidates",
       "embeddings",
       "field_memories",
+      "item_scans",
       "job_runs",
       "local_links",
       "memory_changes",

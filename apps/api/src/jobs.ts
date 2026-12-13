@@ -79,6 +79,18 @@ export function scanOf(job: Pick<JobWithMetadata, "state" | "output" | "complete
   }
 }
 
+/**
+ * An item's scan as its details show it: one that waits or runs, as pg-boss has it; otherwise the
+ * latest that ended, of its own scans (pg-boss, with the judge's count or why it failed) and of
+ * every scan recorded (item_scans, which the scan of every open item writes too).
+ */
+export function latestScan(job: ItemScan, recorded: { scannedAt: Date; found: number } | undefined): ItemScan {
+  if (!recorded || job.state === "queued" || job.state === "running") return job;
+  // Its own scan records itself before the judge answers, so it ends after the record.
+  if (job.finishedAt !== undefined && Date.parse(job.finishedAt) >= recorded.scannedAt.getTime()) return job;
+  return { state: "done", finishedAt: recorded.scannedAt.toISOString(), found: recorded.found };
+}
+
 /** The most runs of one queue counted as waiting. A stately queue holds one; notifications can pile up. */
 const QUEUED_COUNTED = 100;
 
