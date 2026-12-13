@@ -1916,7 +1916,7 @@ Still open:
       the task as a file, copies of the files I picked, the secrets I added for it, and a
       limited network; nothing of mine is mounted, and its files come back as downloads. The
       agent may propose a terminal and starts none, and a harness can draft through sluis's
-      MCP server. Decided 2026-12-13: Kubernetes only, Minikube on my Mac for now, through
+      MCP server. Terminals are off until I switch them on in Settings. Decided 2026-12-13: Kubernetes only, Minikube on my Mac for now, through
       the cluster's API into a namespace made ready once. Waiting for my yes: a hard rule 9
       and a sentence each in rules 1, 7 and 8. First box: whether it holds up on Minikube on
       my Mac, which I'll install.
@@ -3904,15 +3904,17 @@ request is about 10,000 before any of this.
 
 **Not in M29:**
 
-- **Handing a task to another harness** (Qwen Code, Claude Code; asked 2026-12-11: "there
-  should also be skills that sluis should have to delegate specific tasks to other harnesses
-  like qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
-  (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its
-  own after this one (my yes, 2026-12-11): a harness is a program with my rights and its own
-  shell, the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it
-  asks for a sentence in rule 1 and a rule of its own first. Planned since 2026-12-12 as M31,
-  turned around: I start a terminal in a container on a remote, and the agent can only
-  propose one.
+- **Handing a task to another harness** (Qwen Code, Claude Code; asked 2026-12-11: "there should
+  also be skills that sluis should have to delegate specific tasks to other harnesses like
+  qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
+  (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its own
+  after this one (my yes, 2026-12-11): a harness is a program with my rights and its own shell,
+  the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it asks for
+  a sentence in rule 1 and a rule of its own first. Planned since 2026-12-12 as M31, turned
+  around: I start a terminal in a container on a cluster, and the agent can only propose one.
+  Asked on 2026-12-13, for after M31 and not worked out: "I want that skills can be 'imported'
+  by specific terminals similar to secrets", which this milestone's plan is to be taken further
+  for (M31's later boxes).
 - Running a skill's scripts, and files that aren't text (PDF, Office).
 
 ### M30. An agent for every field, and its memory
@@ -4523,20 +4525,29 @@ should be able to propose to start an terminal. But the user needs to approve". 
 not really. sharing secrets (like tokens) should be deliberate action by the user. But it could
 be any secret that's loaded in sluis". Worded again for that, and once more the same day for
 Kubernetes only and for "The use of a switch is a bit double. If it's not added it should also
-not have access". I asked to have them repeated, and haven't said yes yet. **Nothing is built
-until I said yes to this wording:**
+not have access". I asked to have them repeated, and then gave my thoughts (2026-12-13). For
+rule 1: "replace "Jira or Azure DevOps" with "sluis Work Items" in the future I want to support
+more project management systems. Leave it if Jira or Azure DevOps is more explicit". Left: the
+rule is about the tools outside, and "sluis work items" would read as the copies in sluis's own
+database, which the sync does write in the background. A third tool gets its name there when it
+comes, as in rules 2 and 3. For rule 8, skills that a terminal takes in, which is for after this
+milestone (below). And "it also would be a good idea to make the terminals feature configurable
+in settings if you want to use terminals or not", which rule 9 got a sentence for. I haven't
+said yes yet. **Nothing is built until I said yes to this wording:**
 
 - Hard rule 9: "**A terminal is a shell in a short-lived container on a Kubernetes cluster I
-  named on the settings page, and only I start one, in the app's own window.** An agent may
-  propose one; nothing starts before my click, with the task, the profile, the files and the
-  secrets shown. Never a shell on the machine itself: a cluster on this machine is a cluster
-  like any other. Nothing of mine is mounted into a container, and sluis edits no file in one:
-  files go in as copies when it starts and come out as downloads when I ask. A container gets
-  the task, the copies, and the secrets I added for it: any secret sluis holds, added by my own
-  act in the app's own window, to its profile on the settings page or to that one start. One I
-  didn't add, it doesn't get. Never the data folder or a copy of it, its keys, or the run's key.
-  The code that talks to a cluster lives in one place, `packages/clusters`, reached only from
-  the public port; the agent, its tools, the worker's jobs and the agent's port never reach it."
+  named on the settings page, and only I start one, in the app's own window.** Terminals are off
+  until I switch them on on the settings page, and while they're off none can be started or
+  proposed. An agent may propose one; nothing starts before my click, with the task, the
+  profile, the files and the secrets shown. Never a shell on the machine itself: a cluster on
+  this machine is a cluster like any other. Nothing of mine is mounted into a container, and
+  sluis edits no file in one: files go in as copies when it starts and come out as downloads
+  when I ask. A container gets the task, the copies, and the secrets I added for it: any secret
+  sluis holds, added by my own act in the app's own window, to its profile on the settings page
+  or to that one start. One I didn't add, it doesn't get. Never the data folder or a copy of it,
+  its keys, or the run's key. The code that talks to a cluster lives in one place,
+  `packages/clusters`, reached only from the public port; the agent, its tools, the worker's
+  jobs and the agent's port never reach it."
 - Hard rule 1 gets a sentence, in place of the two I refused: "A program in a terminal is not
   sluis. A secret I added for its container is in that program's hands, and it does what the
   secret allows without asking me: with a token that changes Jira or Azure DevOps, it changes
@@ -4586,6 +4597,14 @@ What holds them:
 - **What opens a cluster is a secret with a use of its own**, beside reading and changing (M28):
   its token, and what a tunnel in front of it asks for. It's opened by the terminals' routes
   alone and can't be added to a terminal.
+- **Off until I switch it on** (2026-12-13: "make the terminals feature configurable in settings
+  if you want to use terminals or not"). `terminals.enabled`, off to start with and
+  `restricted`. Off, there's no Terminals button in the menu, no New terminal in the command
+  menu and no Open a terminal in an item's details; the page, reached by its address, says
+  terminals are off and where to switch them on; the terminals' routes refuse a start; and the
+  agent isn't given the tool that proposes one. Switched off while terminals still run, the
+  settings page says how many and offers to stop and remove them. Left alone they run on, and
+  the cluster removes each one a day after it ended.
 - **Clusters, profiles and folders are `restricted` settings** (M28): a line written outside the
   app's window waits for my yes on the page.
 - **Files only as copies.** In: sluis reads the folder I picked, which must be one of
@@ -4683,9 +4702,9 @@ box.
 
 **On the page** (the prototype's picture, 2026-12-12):
 
-- **The menu**: a third group between Planning and Activity, one button with a terminal icon. It
-  carries a count, amber as Activity's, of the terminals that rang their bell since I looked at
-  them: a program that asks me something.
+- **The menu**: a third group between Planning and Activity, one button with a terminal icon,
+  there only while terminals are switched on. It carries a count, amber as Activity's, of the
+  terminals that rang their bell since I looked at them: a program that asks me something.
 - **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
   each with a dot (running, rang its bell, ended), its item in its tool's style or the profile's
   name, and one line: profile, cluster, how long. New terminal at the top, and at the bottom the
@@ -4702,11 +4721,13 @@ box.
   item as its task. New terminal and Go to Terminals in the command menu. And the agent's
   proposal in its panel.
 - **No cluster set, or none answers**: the page says so, and where to set one.
+- **Switched off**: the page says so in a line, with the way to Settings › Terminals.
 
 **The settings**, a section Terminals:
 
 | Setting | What | |
 |---|---|---|
+| `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
 | `terminals.clusters` | Where containers run: a name to the address of a cluster's API, a namespace, the secret that holds its token by name, and its certificate authority | `restricted`. None to start with |
 | `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
 | `terminals.folders` | The folders whose files may be copied into a container | `restricted`. None to start with |
@@ -4751,8 +4772,9 @@ most 200 MB, each refused or cut with a line that says so.
   and what changed.
 - [ ] **The table and the shapes**: `terminals`, and in `packages/core` a terminal, its states
   and what a start asks for.
-- [ ] **The settings** in `settings-list.ts`, the section, the controls for clusters, profiles
-  and folders, and the check on a folder.
+- [ ] **The settings** in `settings-list.ts`, the section, the switch for terminals as a whole
+  with what it hides and what it says when terminals still run, the controls for clusters,
+  profiles and folders, and the check on a folder.
 - [ ] **The routes**, public port only: list, start, stop, remove, the stream with its resize,
   the files and their download. A stop of sluis lets a start under way finish (`writes.ts`), and
   stops no terminal.
@@ -4762,7 +4784,8 @@ most 200 MB, each refused or cut with a line that says so.
 - [ ] **A bell and an end**: the count, the dot, and the notification.
 - [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
   card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
-  when I ask for work to be started, and not otherwise.
+  when I ask for work to be started, and not otherwise. With terminals switched off it has no
+  such tool.
 - [ ] **sluis's MCP server in a terminal**, for a profile that has it on: a command in the
   container, `/sluis/mcp`, which a harness names as an MCP server, carried over the connection
   sluis already holds to the container, so it needs no network and works only while sluis runs.
@@ -4787,6 +4810,12 @@ After those, each for my yes when it's its turn:
 - [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on a
   cluster takes a builder and a registry.
 - [ ] **Picking files**, not a whole folder: M29's explorer, if it's built by then.
+- [ ] **Skills in a terminal** (2026-12-13: "I want that skills can be 'imported' by specific
+  terminals similar to secrets. But I don't really know how this would work. Lets first focus on
+  m31"). A skill of sluis's skills folder, added to a profile or to one start as a secret is,
+  and copied in where the harness looks for its skills. Not worked out, and M29's plan is to be
+  taken further for it first. It asks for a clause in rule 9, which keeps the data folder out of
+  a container whole, and the skills folder is in it.
 
 **Not in M31:**
 
@@ -4807,12 +4836,15 @@ terminal I saved under a name, with the image it starts from, the lines that set
 command that runs, the network it gets and the secrets I added to it. Claude Code, Qwen Code and
 Shell in the prototype's Start are three. In the app it has no name either: the row is Start.
 
-**Mine to decide before the first box:** the rules' wording above, and nothing else.
+**Mine to decide before the first box:** the rules' wording above, with rule 9's sentence about
+the switch, and nothing else.
 
 Decided: Kubernetes only, on Minikube on my Mac for now; through the cluster's API into the
-namespace `sluis-runners`; a secret goes in because I added it, with no switch; the copies with
-their `.git`; terminals go on when sluis quits. Taken as said, since I was told and didn't say
-otherwise: an ended terminal stays a day, and a profile may set a longest run and needn't.
+namespace `sluis-runners`; a secret goes in because I added it, with no switch; terminals as a
+whole are off until I switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps;
+the copies with their `.git`; terminals go on when sluis quits. Taken as said, since I was told
+and didn't say otherwise: an ended terminal stays a day, and a profile may set a longest run and
+needn't.
 
 ## 20. Questions to ask me along the way
 
