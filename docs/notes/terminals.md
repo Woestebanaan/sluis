@@ -585,6 +585,18 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   it to ~/.kube/config by default"): `terminals.kubeconfig`, which holds what the variable
   would, and sluis doesn't read the variable. The page then shows which file is read, the same
   from the Dock and from a shell.
+- **Several files** ("it should also be able to support" `~/.kube/config` and a second file
+  with a colon between them, 2026-12-13). The setting is written as the variable is. From
+  Kubernetes' page, by a summary of it since the page came back cut off: "The `KUBECONFIG`
+  environment variable holds a list of kubeconfig files. For Linux and Mac, the list is
+  colon-delimited. For Windows, the list is semicolon-delimited." Its rules for merging:
+  "Ignore empty filenames.", "Produce errors for files with content that cannot be
+  deserialized.", "The first file to set a particular value or map key wins.", with the
+  example "If two files specify a `red-user`, use only values from the first file's
+  `red-user`." What happens with a file that isn't there isn't on the page; sluis names it on
+  the page and uses the others. A path inside a file is "relative to the location of the
+  kubeconfig file", so each file's own folder counts for what it points at. Source:
+  <https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/>.
 - **My cluster's script**, `scripts/sluis-kubeconfig.sh`, which my table of 2026-12-13 names
   as where the token comes from, isn't in this repository or in another one on this Mac, and
   is out of this ("forget about: sluis-kubeconfig.sh"): whatever writes the file, the setting

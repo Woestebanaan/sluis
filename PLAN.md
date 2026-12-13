@@ -4567,10 +4567,11 @@ wording:**
 - Hard rule 8, where it reads "It runs no command": "It runs no command. It may propose a
   terminal (rule 9); it starts none, types in none and reads none."
 - Hard rule 7 gets two sentences: "A cluster's sign-in isn't saved in sluis: it reads it from
-  kubectl's file, which is `~/.kube/config` unless the settings page names another, each time it
-  calls the cluster, for a context I enabled on the settings page, keeps no copy of it and never
-  writes that file. A secret I added for a terminal is sent to the cluster that runs its
-  container, and nowhere else: not to the browser, not to the log, not into the task's file."
+  kubectl's own files, which are `~/.kube/config` unless the settings page names others, each
+  time it calls the cluster, for a context I enabled on the settings page, keeps no copy of it
+  and never writes those files. A secret I added for a terminal is sent to the cluster that runs
+  its container, and nowhere else: not to the browser, not to the log, not into the task's
+  file."
 - Hard rule 3 doesn't change: what calls the MCP endpoint drafts and no more, a harness in a
   terminal included.
 - Hard rule 5 as it reads: a cluster, an image and a harness are not dependencies. sluis carries
@@ -4613,18 +4614,23 @@ What holds them:
   no secret, and can't add one.
 - **What opens a cluster is kubectl's own sign-in, and sluis keeps none of it** (2026-12-13:
   "Sluis should just use the standard kubectl login credentials. In the settings in sluis the
-  user should just enable them"). Which file is a setting, `terminals.kubeconfig`:
-  `~/.kube/config` to start with, and if I change it what the variable `KUBECONFIG` would hold,
-  one file or several ("make the KUBECONFIG configurable in settings. but set it to
-  ~/.kube/config by default"). sluis doesn't look at the variable itself, which an app opened
-  from the Dock isn't given, so the page shows what's read. In that file it reads, as kubectl
-  does: its contexts, and for one I enabled its cluster's address and certificate authority, its
-  user's token or client certificate with its key, and its namespace. It reads the file again at
-  each call, so a token that was renewed there is used without my doing anything in sluis. It
-  never writes that file, copies nothing of it into the database or `settings.jsonc`, and puts
-  none of it into a container. The browser gets a context's name, address and namespace, the
-  kind of sign-in and the day a token runs out, read from the token itself, and never the
-  sign-in. Only `packages/clusters` reads the file. sluis needs kubectl's file and not kubectl.
+  user should just enable them"). Which files is a setting, `terminals.kubeconfig`:
+  `~/.kube/config` to start with ("make the KUBECONFIG configurable in settings. but set it to
+  ~/.kube/config by default"), and written as the variable `KUBECONFIG` is, so several files
+  with a colon between them work as they do for kubectl ("it should also be able to support"
+  `~/.kube/config` and a second file that way, 2026-12-13). A semicolon on Windows; `~` is my
+  home folder; and the files are merged by kubectl's own rule, "The first file to set a
+  particular value or map key wins". A file that isn't there or can't be read is named on the
+  page, and the others are used. With several, a context's line says which file it's from. sluis
+  doesn't look at the variable itself, which an app opened from the Dock isn't given, so the
+  page shows what's read. In those files it reads, as kubectl does: its contexts, and for one I
+  enabled its cluster's address and certificate authority, its user's token or client
+  certificate with its key, and its namespace. It reads them again at each call, so a token that
+  was renewed there is used without my doing anything in sluis. It never writes them, copies
+  nothing of them into the database or `settings.jsonc`, and puts none of it into a container.
+  The browser gets a context's name, address and namespace, the kind of sign-in and the day a
+  token runs out, read from the token itself, and never the sign-in. Only `packages/clusters`
+  reads them. sluis needs kubectl's files and not kubectl.
 - **A context is enabled by its name and its address together.** `terminals.contexts` is
   `restricted`, and a context whose address in kubectl's file is no longer the one I enabled
   isn't used until I've said yes again: that file is other programs' to change, and it decides
@@ -4818,16 +4824,16 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   proposal in its panel.
 - **No cluster enabled, or none answers**: the page says so, and where to enable one.
 - **Settings › Terminals** (the prototype's pictures, 2026-12-13): the switch for terminals as a
-  whole; Clusters, which is kubectl's file by its path and then its contexts, each with a
-  switch, its address and namespace, how it signs in, the day its token runs out and whether it
-  answers; one whose namespace isn't made ready says so in a word and opens to the two lines of
-  kubectl that do it, with that context's own names in them, Copy, Save for the file, and what
-  the file does behind More ("provide kubectl example how to configure you k8s cluster", "try to
-  keep the UI compact"); Kinds of terminal, each opening to its image, setup, command, the
-  secrets I added to it, its network and its longest run, where Add a kind starts from Shell,
-  Claude Code, Qwen Code or nothing, as lines of text I change, since a first kind is otherwise
-  an image, a setup and a command to know by heart; and how long an ended terminal stays. No
-  folders: those are New terminal's.
+  whole; Clusters, which is kubectl's file by its path, or several as `KUBECONFIG` writes them,
+  and then its contexts, each with a switch, its address and namespace, how it signs in, the day
+  its token runs out and whether it answers; one whose namespace isn't made ready says so in a
+  word and opens to the two lines of kubectl that do it, with that context's own names in them,
+  Copy, Save for the file, and what the file does behind More ("provide kubectl example how to
+  configure you k8s cluster", "try to keep the UI compact"); Kinds of terminal, each opening to
+  its image, setup, command, the secrets I added to it, its network and its longest run, where
+  Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
+  since a first kind is otherwise an image, a setup and a command to know by heart; and how long
+  an ended terminal stays. No folders: those are New terminal's.
 - **Switched off**: the page says so in a line, with the way to Settings › Terminals.
 
 **The settings**, a section Terminals:
@@ -4835,7 +4841,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 | Setting | What | |
 |---|---|---|
 | `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
-| `terminals.kubeconfig` | kubectl's file: the file sluis reads the clusters and their sign-ins from, or several, as the variable `KUBECONFIG` holds them. The variable itself isn't read | `restricted`. `~/.kube/config` |
+| `terminals.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
 | `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run | `restricted`. None to start with |
 | `terminals.removeAfter` | How long an ended terminal's container stays, for its files | A day |
@@ -4878,10 +4884,11 @@ most 200 MB, each refused or cut with a line that says so.
   New terminal shows with a way to leave one out, and the line for a secret that changes. In the
   cluster, a Secret that belongs to the Job, and an ended terminal's line that says its secrets
   are still there.
-- [ ] **Clusters from kubectl's file**: its contexts in Settings with what each row says,
-  enabling one by name and address, asking again when its address changed, a token's day read
-  from the token, a context that signs in with a program listed and not to be enabled, and one
-  whose namespace isn't made ready, with its lines of kubectl.
+- [ ] **Clusters from kubectl's file**: the setting for it, several files merged as kubectl
+  merges them, one that isn't there named on the page; its contexts in Settings with what each
+  row says, enabling one by name and address, asking again when its address changed, a token's
+  day read from the token, a context that signs in with a program listed and not to be enabled,
+  and one whose namespace isn't made ready, with its lines of kubectl.
 - [ ] **The task's file**: pure, in `packages/core`: an item with what's around it to Markdown,
   capped, with its tests.
 - [ ] **The copies**: a folder picked in the system's own dialog (the shell gets
@@ -4991,10 +4998,10 @@ terminal it has no name: the row is Start. In Settings its part is Kinds of term
 KUBECONFIG configurable in settings. but set it to ~/.kube/config by default"). `KUBECONFIG` is
 a variable of the program that reads it. A shell gets it from its start-up file, and an app
 opened from the Dock isn't started by a shell: seen on this Mac, where the running app's backend
-was started by `launchd` with sixteen variables and none of a shell's own. So which file sluis
-reads is a setting, `terminals.kubeconfig`, and the variable isn't looked at. My cluster's
-script, which I'd named as where its token comes from, is out of this ("forget about:
-sluis-kubeconfig.sh").
+was started by `launchd` with sixteen variables and none of a shell's own. So which files sluis
+reads is a setting, `terminals.kubeconfig`, written as the variable is, several files included,
+and the variable isn't looked at. My cluster's script, which I'd named as where its token comes
+from, is out of this ("forget about: sluis-kubeconfig.sh").
 
 **Nothing of the design is open** after a second read (2026-12-13, "are there still gaps?").
 What that read found is written in above, and holds unless I say otherwise: Add a kind starts

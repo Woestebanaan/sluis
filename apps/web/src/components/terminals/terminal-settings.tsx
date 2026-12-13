@@ -6,7 +6,8 @@
  * A cluster isn't set up here. sluis uses kubectl's own sign-in: the contexts of its file are
  * listed, and one is switched on. Nothing of a sign-in is kept or shown. Which file is the one
  * thing set here: ~/.kube/config unless changed, since an app opened from the Dock isn't given
- * the variable KUBECONFIG.
+ * the variable KUBECONFIG. It's written as that variable is, so several files go in with a
+ * colon between them; then a context's line says which file it's from.
  * A context whose namespace wasn't made ready can't be switched on; its line opens to the two
  * lines of kubectl that make it ready, with that context's own names in them.
  *
@@ -29,6 +30,8 @@ interface SampleContext {
   name: string;
   server: string;
   namespace: string;
+  /** The file it's from, shown when kubectl's file is more than one. */
+  file: string;
   signIn: string;
   /** The day its token says it runs out, when it signs in with one. */
   runsOut?: string;
@@ -39,10 +42,10 @@ interface SampleContext {
   notReady?: { cluster: string; user: string };
 }
 const CONTEXTS: SampleContext[] = [
-  { name: "homelab", server: "https://k8s.example.com", namespace: "sluis", signIn: "Signs in with a token and a client certificate.", runsOut: "2027-01-06", on: true },
-  { name: "sluis-minikube", server: "https://192.168.105.2:8443", namespace: "sluis", signIn: "Signs in with a client certificate.", on: true },
-  { name: "minikube", server: "https://192.168.105.2:8443", namespace: "default", signIn: "Signs in with a client certificate.", on: false, notReady: { cluster: "minikube", user: "minikube" } },
-  { name: "work-aks", server: "https://work-aks.example.net", namespace: "default", signIn: "Signs in with a program, kubelogin.", on: false, cant: "sluis doesn't run one yet." },
+  { name: "homelab", server: "https://k8s.example.com", namespace: "sluis", file: "homelab.yaml", signIn: "Signs in with a token and a client certificate.", runsOut: "2027-01-06", on: true },
+  { name: "sluis-minikube", server: "https://192.168.105.2:8443", namespace: "sluis", file: "config", signIn: "Signs in with a client certificate.", on: true },
+  { name: "minikube", server: "https://192.168.105.2:8443", namespace: "default", file: "config", signIn: "Signs in with a client certificate.", on: false, notReady: { cluster: "minikube", user: "minikube" } },
+  { name: "work-aks", server: "https://work-aks.example.net", namespace: "default", file: "config", signIn: "Signs in with a program, kubelogin.", on: false, cant: "sluis doesn't run one yet." },
 ];
 
 /** The namespace sluis's file makes, and the file's name as Save offers it. */
@@ -186,7 +189,7 @@ function Context({ context }: { context: SampleContext }) {
             )}
           </div>
           <p className="truncate text-xs text-muted-foreground">
-            <span className="font-mono">{context.server}</span>, namespace <span className="font-mono">{context.namespace}</span>
+            <span className="font-mono">{context.server}</span>, namespace <span className="font-mono">{context.namespace}</span>, from <span className="font-mono">{context.file}</span>
           </p>
           <p className="text-xs text-muted-foreground">
             {context.signIn}
@@ -261,8 +264,8 @@ export function TerminalSettings() {
       <SettingsPart section="terminals" part="clusters" title="Clusters" detail="Where terminals may run: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.">
         <Row
           title="kubectl's file"
-          description="Where sluis reads the clusters and their sign-ins from."
-          beside={<Input readOnly defaultValue="~/.kube/config" aria-label="kubectl's file" className="h-8 w-64 font-mono md:text-sm" />}
+          description="Where sluis reads the clusters and their sign-ins from. Several, as in KUBECONFIG, with a colon between."
+          beside={<Input readOnly defaultValue="~/.kube/config:~/.kube/homelab.yaml" aria-label="kubectl's file" className="h-8 w-80 font-mono md:text-sm" />}
         />
         <ul className="flex flex-col gap-2">
           {CONTEXTS.map((context) => (
