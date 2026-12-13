@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
-import { stepOf, type ToolCall } from "./agent-steps";
+import { stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
 
 /** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
 const runCall = (output?: unknown): ToolCall =>
@@ -64,5 +64,24 @@ describe("a run's progress from the chat's stream", () => {
     takeFieldRunProgress("sluis.field-run-progress", { done: 1, total: 2, toolCallId: "call_9" }, {});
     takeFieldRunProgress("sluis.field-run-progress", { done: 2, total: 2 }, { toolCallId: "call_9" });
     expect(shown()).toEqual([["call_9", { done: 2, total: 2 }]]);
+  });
+});
+
+describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
+  const proposeCall = (output?: unknown): ToolCall =>
+    ({
+      type: "tool-call",
+      id: "call_2_0",
+      name: "propose_terminal",
+      arguments: JSON.stringify({ task: "Fix it.", kind: "Claude Code", itemId: "jira:SHOP-14" }),
+      state: output === undefined ? "input-complete" : "complete",
+      ...(output === undefined ? {} : { output }),
+    }) as ToolCall;
+
+  it("says it waits for my Start, and the card goes under the answer by the proposal's id", () => {
+    expect(stepOf(proposeCall()).text).toBe("Proposing a terminal…");
+    const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
+    expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
+    expect(terminalProposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })])).toEqual(["tpr_1"]);
   });
 });

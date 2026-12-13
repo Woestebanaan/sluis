@@ -95,6 +95,8 @@ describe("sluis's first lines on a terminal's screen", () => {
   it("say so when nothing went in, and what the task's file left out", () => {
     expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  none"]);
     expect(firstLines(terminal({ item: shop14, hasTask: true }), ["3 comments are left out."])[1]).toBe("[sluis] Task     /sluis/task.md, from SHOP-14. 3 comments are left out.");
+    // From a proposal of the agent's that names no item.
+    expect(firstLines(terminal({ hasTask: true }))[1]).toBe("[sluis] Task     /sluis/task.md");
     expect(firstLines(terminal({ folders: [{ name: "one", path: "/one", files: 1, bytes: 12 }] }))[1]).toBe("[sluis] Copy     /workspace/one (1 file, 12 B)");
   });
 });

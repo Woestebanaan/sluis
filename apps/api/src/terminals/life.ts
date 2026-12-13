@@ -19,13 +19,15 @@
  */
 import { randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { displayId, firstLines, networkOf, taskFile, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalStart } from "@planner/core";
+import { firstLines, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, TASK_FILE_LIMIT, taskFile, terminalItemOf, terminalName, type FolderLook, type SettingsValues, type TerminalFiles, type Terminal, type TerminalItem, type TerminalProposal, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
+  decideTerminalProposal,
   insertTerminal,
   listTerminals,
   readTaskSource,
+  readTerminalProposal,
   readTerminal,
   readTerminalSecrets,
   readTerminalManifest,
@@ -90,6 +92,10 @@ export interface Terminals {
   task(id: string): Promise<{ text: string; cut: string[] } | null>;
   /** The task's file an item would give a terminal started now: to read in New terminal before my Start. */
   taskOf(itemId: string): Promise<{ text: string; cut: string[] } | null>;
+  /** A terminal the agent proposed, for its card in the chat panel. */
+  proposal(id: string): Promise<TerminalProposal>;
+  /** My Don't start: it waits no more. */
+  decline(id: string): Promise<TerminalProposal>;
   /** A folder as it would be copied, for New terminal: refused, with why, as a start would refuse it. */
   folder(path: string): Promise<FolderLook>;
   /** The files under its /workspace, each marked against what went in. */
@@ -449,14 +455,21 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
       if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
 
+      // The agent's proposal I started this from: its text is read here, as it was kept, and never taken from the page.
+      const proposal = request.proposal ? await readTerminalProposal(db, request.proposal) : undefined;
+      if (proposal === null) throw new TerminalRefusal(404, "That proposed terminal isn't there any more. Ask the agent again, or start one in New terminal.");
+      if (proposal && proposal.status !== "waiting") throw new TerminalRefusal(409, proposal.status === "started" ? "That proposed terminal was started already. It's in the list of terminals." : "You chose not to start that proposed terminal. Ask the agent again to start it after all.");
+
       let item: TerminalItem | undefined;
       let task: { text: string; cut: string[] } | undefined;
       if (request.itemId) {
         const source = await readTaskSource(db, request.itemId);
         if (!source) throw new TerminalRefusal(404, `There's no synced item with the id ${request.itemId}, so there's no task to give the terminal. Check the id, or run a sync if it's new.`);
-        item = { id: source.item.id, displayId: displayId(source.item), title: source.item.title, system: source.item.source.system, type: source.item.source.type, kind: source.item.kind };
-        task = taskFile(source, { at: now().toISOString() });
+        item = terminalItemOf(source.item);
+        // With a proposal's text in front of it, the item's part has that much less room.
+        task = taskFile(source, { at: now().toISOString(), ...(proposal ? { limit: TASK_FILE_LIMIT - PROPOSED_TASK_MAX - 1_000 } : {}) });
       }
+      if (proposal) task = proposedTaskFile(proposal.task, now().toISOString(), task);
 
       const files = values["terminals.kubeconfig"];
       let cluster: TerminalCluster;
@@ -496,6 +509,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         ...(item ? { item } : {}),
         ...(task ? { task: task.text, taskCut: task.cut } : {}),
       });
+      if (proposal) await decideTerminalProposal(db, proposal.id, { status: "started", terminalId: id }, now());
       // The only place a secret's value is: handed to the cluster here, and dropped with this object.
       const spec: TerminalSpec = {
         name: jobName(id),
@@ -558,6 +572,20 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     task: async (id) => {
       await mine(id);
       return readTerminalTask(db, id);
+    },
+
+    proposal: async (id) => {
+      const proposal = await readTerminalProposal(db, id);
+      if (!proposal) throw new TerminalRefusal(404, "That proposed terminal isn't there any more: a reset took it. Ask the agent again.");
+      return proposal;
+    },
+
+    decline: async (id) => {
+      const declined = await decideTerminalProposal(db, id, { status: "declined" }, now());
+      if (declined) return declined;
+      const proposal = await readTerminalProposal(db, id);
+      if (!proposal) throw new TerminalRefusal(404, "That proposed terminal isn't there any more: a reset took it.");
+      throw new TerminalRefusal(409, proposal.status === "started" ? "That proposed terminal was started already. Stop or remove it in Terminals." : "That proposed terminal isn't waiting any more.");
     },
 
     taskOf: async (itemId) => {

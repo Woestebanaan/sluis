@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -609,6 +609,29 @@ export const terminals = pgTable(
     networkHeld: boolean("network_held"),
   },
   (t) => [index("terminals_started_at_idx").on(t.startedAt)],
+);
+
+/**
+ * The terminals the agent proposed (PLAN.md M31, "The agent proposes and starts nothing"): its
+ * text, a kind by name and an item by id, never a folder or a secret. Written by the agent's
+ * port, and decided on the public port by my Start or Don't start: nothing here starts one.
+ */
+export const terminalProposals = pgTable(
+  "terminal_proposals",
+  {
+    id: text("id").primaryKey(),
+    task: text("task").notNull(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id"),
+    status: text("status").$type<TerminalProposalStatus>().notNull(),
+    /** The terminal my Start started from it. */
+    terminalId: text("terminal_id"),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+  },
+  (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
 );
 
 // ---------------------------------------------------------------------------

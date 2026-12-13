@@ -23,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/api";
 import { FocusLink } from "@/lib/details";
 import { dateTime, errorMessage, timeAgo } from "@/lib/format";
-import { queryKeys, useItem, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
+import { queryKeys, useItem, useSetting, useTerminalClusters, useTerminalProposal, useTerminals } from "@/lib/queries";
 
 const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
@@ -362,14 +362,17 @@ export function TerminalsPage() {
   const now = useNow();
   const terminals = inListOrder(list.data?.terminals ?? []);
   const terminal = terminals.find((one) => one.id === search.terminal) ?? terminals[0];
-  const taskItem = useTaskItem(search.for);
+  // Opened from what the chat agent proposed: its item is the task's, and the dialog shows its text.
+  const proposal = useTerminalProposal(search.proposal).data;
+  const forItem = useTaskItem(search.for);
+  const taskItem = search.proposal !== undefined ? (proposal?.id === search.proposal ? proposal.item : undefined) : forItem;
   useSeen(terminal);
   /** Whether the files are open beside the terminal. Before any return, as every hook is. */
   const [filesOpen, setFilesOpen] = useState(false);
 
-  const starting = search.new === true || search.for !== undefined;
-  const setStarting = (open: boolean) => void navigate({ to: "/terminals", search: (before) => ({ ...before, new: open ? true : undefined, for: undefined }), replace: true });
-  const select = (id: string | undefined) => void navigate({ to: "/terminals", search: (before) => ({ ...before, terminal: id, new: undefined, for: undefined }), replace: true });
+  const starting = search.new === true || search.for !== undefined || search.proposal !== undefined;
+  const setStarting = (open: boolean) => void navigate({ to: "/terminals", search: (before) => ({ ...before, new: open ? true : undefined, for: undefined, proposal: undefined }), replace: true });
+  const select = (id: string | undefined) => void navigate({ to: "/terminals", search: (before) => ({ ...before, terminal: id, new: undefined, for: undefined, proposal: undefined }), replace: true });
 
   if (on.loaded && !on.value) {
     return (
@@ -440,7 +443,14 @@ export function TerminalsPage() {
           )}
         </Message>
       )}
-      <NewTerminalDialog open={starting} onOpenChange={setStarting} {...(taskItem ? { item: taskItem } : {})} itemPending={search.for !== undefined && !taskItem} onStarted={select} />
+      <NewTerminalDialog
+        open={starting}
+        onOpenChange={setStarting}
+        {...(taskItem ? { item: taskItem } : {})}
+        {...(proposal && proposal.id === search.proposal ? { proposal } : {})}
+        itemPending={search.proposal !== undefined ? proposal?.id !== search.proposal : search.for !== undefined && !taskItem}
+        onStarted={select}
+      />
     </div>
   );
 }

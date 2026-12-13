@@ -5042,10 +5042,17 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   window was in front of the terminal, a bell at most once an hour for each, and a click opens
   the terminal (`/terminals?terminal=<id>`, the shell's `Terminal` target). Its words carry the
   terminal's name and an end's code, and nothing it wrote.
-- [ ] **The agent proposes a terminal**: the tool, the proposal behind the internal port, the
-  card in the panel with Start and Don't start, the prompt's part, and eval cases: it proposes
-  when I ask for work to be started, and not otherwise. With terminals switched off it has no
-  such tool.
+- [x] **The agent proposes a terminal** (2026-12-13): the tool, the proposal behind the
+  internal port, the card in the panel with Start and Don't start, the prompt's part, and eval
+  cases: it proposes when I ask for work to be started, and not otherwise. With terminals
+  switched off it has no such tool. As built: `propose_terminal` takes the task, a kind by name
+  and an item, and nothing else; the agent's port keeps it in `terminal_proposals` (at most 10
+  wait) and starts nothing. The kinds are read at each turn (`GET /internal/terminal-kinds`), so
+  a switch reaches the next question; off, there's no tool and no part of the prompt. Start…
+  opens New terminal on the Terminals page filled in; my Start there carries the proposal's id,
+  and its text, read where it's kept, is the task's file before the item's. The MCP endpoint
+  has no such tool. Eval: five cases, all passed on the local Qwen4 35B at effort low (one on
+  a second run, after the model server's own 503).
 - [ ] **sluis's MCP server in a terminal**, for a profile that has it on: a command in the
   container, `/sluis/mcp`, which a harness names as an MCP server, carried over the connection
   sluis already holds to the container, so it needs no network and works only while sluis runs.

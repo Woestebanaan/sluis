@@ -179,8 +179,9 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
- * title" proposes taking it out, anything else answers in words. After a tool
- * result, it says what happened in one sentence.
+ * title" proposes taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
+ * that item while it has propose_terminal (and says terminals are off otherwise), anything else
+ * answers in words. After a tool result, it says what happened in one sentence.
  *
  * In a conversation about a field's memory (the question has the app's [About …] note) it goes
  * by the note's field: "What is this about?" repeats the note and says which messages it was
@@ -236,6 +237,7 @@ export const defaultScript: FakeScript = (messages, request) => {
       const asked = run.asked?.length ? ` It asked: ${run.asked.map((one) => one.question).join(" ")}` : "";
       return { text: `${run.label ?? "The field"}'s agent drafted ${run.drafted?.length ?? 0}. Review and apply them in the drafts.${asked}` };
     }
+    if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
     if (last.name === "remember") {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
@@ -278,6 +280,13 @@ export const defaultScript: FakeScript = (messages, request) => {
   // A field's agent at many items (PLAN.md M30): the field as the person said it, and the items they named.
   const runAt = /^run the (\w+) agent (?:at|on|for) (.+)$/i.exec(question);
   if (runAt) return { reasoning: "The person wants that field's agent run at these.", toolCalls: [{ name: "run_field_agent", arguments: { field: runAt[1], itemIds: itemIdsIn(runAt[2]!) } }] };
+  // A terminal for an item (PLAN.md M31): proposed while the agent has the tool, which it has only while terminals are on.
+  const startOn = /^start (.+?) on (\S+?)\.?$/i.exec(question);
+  if (startOn) {
+    if (!toolNames(request).includes("propose_terminal")) return { text: "I can't propose a terminal: terminals are switched off in Settings." };
+    const item = itemIdIn(startOn[2]!);
+    return { reasoning: "The person wants work started in a terminal.", toolCalls: [{ name: "propose_terminal", arguments: { task: `Work on ${startOn[2]!}: make it done, and say what you changed.`, kind: startOn[1], ...(item ? { itemId: item } : {}) } }] };
+  }
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
   const keep = /^remember for (\w+): (.+)$/i.exec(question);
   if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };

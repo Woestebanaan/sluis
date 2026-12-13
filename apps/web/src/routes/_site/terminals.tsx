@@ -7,9 +7,10 @@ const searchSchema = z.object({
   focus: z.string().min(1).optional().catch(undefined),
   /** The selected terminal. Without one, the first of the list. */
   terminal: z.string().min(1).max(64).optional().catch(undefined),
-  /** New terminal is open; with `for`, on that item as its task. */
+  /** New terminal is open; with `for`, on that item as its task; with `proposal`, filled in from what the chat agent proposed. */
   new: z.literal(true).optional().catch(undefined),
   for: z.string().min(1).max(200).optional().catch(undefined),
+  proposal: z.string().min(1).max(40).optional().catch(undefined),
 });
 
 /** The Terminals page (PLAN.md M31). */

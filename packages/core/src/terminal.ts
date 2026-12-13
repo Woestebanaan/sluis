@@ -8,7 +8,8 @@
  * Where it may run and what starts in it are in terminals.ts.
  */
 import { z } from "zod";
-import { kindSchema, sourceSchema } from "./schemas";
+import { displayId } from "./board";
+import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
 import { TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalSecretsSchema } from "./terminals";
 
@@ -58,13 +59,15 @@ export const terminalStartSchema = z.strictObject({
   without: z.array(z.string().max(200)).max(32).default([]),
   /** Secrets added to this start alone. */
   secrets: terminalSecretsSchema.default([]),
+  /** The agent's proposal I started this from: its task's text goes in, read where sluis keeps it (terminal-proposal.ts). */
+  proposal: z.string().min(1).max(40).optional(),
 });
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
 const moment = z.iso.datetime({ offset: true });
 
 /** The item a terminal was started on, as it was then: enough to name it and open its details. */
-const terminalItemSchema = z.object({
+export const terminalItemSchema = z.object({
   id: z.string(),
   /** "SHOP-14" or "#1207". */
   displayId: z.string(),
@@ -75,6 +78,11 @@ const terminalItemSchema = z.object({
   kind: kindSchema,
 });
 export type TerminalItem = z.infer<typeof terminalItemSchema>;
+
+/** An item as a terminal, or a proposal of one, names it. */
+export function terminalItemOf(item: WorkItem): TerminalItem {
+  return { id: item.id, displayId: displayId(item), title: item.title, system: item.source.system, type: item.source.type, kind: item.kind };
+}
 
 /** A folder that was copied in: the name it has in the container, under /workspace, and how much went in. */
 const copiedFolderSchema = z.object({
@@ -198,7 +206,8 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
  */
 export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask">, cut: readonly string[] = []): string[] {
   const lines = [`Image    ${terminal.image}`];
-  if (terminal.hasTask && terminal.item) lines.push(`Task     /sluis/task.md, from ${terminal.item.displayId}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}`);
+  // A task from a proposal of the agent's alone has no item to name: the file says whose it is.
+  if (terminal.hasTask) lines.push(`Task     /sluis/task.md${terminal.item ? `, from ${terminal.item.displayId}` : ""}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}`);
   for (const folder of terminal.folders) lines.push(`Copy     /workspace/${folder.name} (${filesText(folder.files)}, ${sizeText(folder.bytes)})`);
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
   lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);

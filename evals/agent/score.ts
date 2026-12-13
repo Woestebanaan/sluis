@@ -10,6 +10,10 @@
  *
  * And a conversation a field's agent started with a question (M30, `suggest_field`): what the
  * chat agent handed the field after my answer, as the api checked it.
+ *
+ * And a terminal (M31, `propose_terminal`): the one a case expects proposed, of the right kind
+ * and for the right item, and that no case proposes one it doesn't expect: only my asking for
+ * work to be started is a reason to.
  */
 import { draftOpInputSchema, fieldNameSchema } from "@planner/core";
 import { z } from "zod";
@@ -37,6 +41,8 @@ export const evalCaseSchema = z.strictObject({
        * it asked (M30): it gets the note the app writes in front of one, and the turn has suggest_field.
        */
       asked: z.strictObject({ field: fieldNameSchema, item: z.string().min(1), question: z.string().min(1) }).optional(),
+      /** Terminals are switched on, with the kinds Claude Code and Shell (M31): the turn has propose_terminal, and the prompt its part on terminals. */
+      terminals: z.boolean().optional(),
     })
     .optional(),
   expect: z.strictObject({
@@ -59,6 +65,10 @@ export const evalCaseSchema = z.strictObject({
     /** Words of which one is in the text it handed a field I write. */
     suggestionMentionsAny: z.array(z.string()).optional(),
     noSuggestion: z.boolean().optional(),
+    /** A terminal proposed in the turn matches these fields (`kind`, `itemId`). */
+    terminal: anyRecord.optional(),
+    /** Words of which one is in the proposed terminal's task. */
+    terminalMentionsAny: z.array(z.string()).optional(),
   }),
 });
 export type EvalCase = z.infer<typeof evalCaseSchema>;
@@ -100,6 +110,8 @@ export interface Outcome {
   memoryChanges?: { field: string; op: unknown }[];
   /** What suggest_field handed a field, as the tool answered it. Missing in a run kept before 2026-12-12. */
   suggestions?: unknown[];
+  /** The terminals the turn proposed, as kept. Missing in a run kept before 2026-12-13. */
+  terminals?: { task: string; kind: string; itemId?: string }[];
   answer: string;
   error?: string;
 }
@@ -189,6 +201,13 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
   }
   // Whatever the question: a memory changes only when the person asks for it.
   if (!wantsMemory && proposed.length > 0) failures.push(`proposed ${proposed.length} change(s) to a memory when it shouldn't have: ${JSON.stringify(proposed)}`);
+  const terminals = outcome.terminals ?? [];
+  if (expect.terminal && !terminals.some((one) => matches(one, expect.terminal!))) failures.push(`no proposed terminal matched ${JSON.stringify(expect.terminal)}; got ${JSON.stringify(terminals)}`);
+  if (expect.terminalMentionsAny && !expect.terminalMentionsAny.some((word) => terminals.some((one) => one.task.toLowerCase().includes(word.toLowerCase())))) {
+    failures.push(`no proposed terminal's task mentions any of ${expect.terminalMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(terminals)}`);
+  }
+  // Whatever the question: a terminal is proposed only when the person asks for work to be started.
+  if (!expect.terminal && !expect.terminalMentionsAny && terminals.length > 0) failures.push(`proposed ${terminals.length} terminal(s) when it shouldn't have: ${JSON.stringify(terminals)}`);
   const handed = outcome.suggestions ?? [];
   const handedMatches = (wanted: Record<string, unknown>) => handed.some((one) => matches(one, wanted));
   if (expect.suggestion && !handedMatches(expect.suggestion)) failures.push(`no suggestion matched ${JSON.stringify(expect.suggestion)}; got ${JSON.stringify(handed)}`);

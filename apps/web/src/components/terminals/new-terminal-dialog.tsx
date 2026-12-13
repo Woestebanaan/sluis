@@ -11,8 +11,12 @@
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings.
+ *
+ * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
+ * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
+ * for any start: the agent names no cluster, folder or secret.
  */
-import { sizeText, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalSecret } from "@planner/core";
+import { sizeText, TERMINAL_NETWORK_WORDS, type FolderLook, type TerminalItem, type TerminalProposal, type TerminalSecret } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
@@ -187,11 +191,13 @@ interface Props {
   item?: TerminalItem;
   /** An item was asked for and is still being read: nothing starts without it meanwhile. */
   itemPending?: boolean;
+  /** What the chat agent proposed, when it's opened from that: its kind to start with, and its text, which goes in before the item's. */
+  proposal?: TerminalProposal;
   /** Runs once the cluster took the start, with the new terminal's id. */
   onStarted: (id: string) => void;
 }
 
-export function NewTerminalDialog({ open, onOpenChange, item, itemPending = false, onStarted }: Props) {
+export function NewTerminalDialog({ open, onOpenChange, item, itemPending = false, proposal, onStarted }: Props) {
   const kinds = useSetting("terminals.profiles").value;
   const clusters = useTerminalClusters().data;
   const saved = useSecrets().data?.secrets ?? [];
@@ -217,6 +223,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     },
   });
   const { reset } = start;
+  const proposedKind = proposal?.kind;
   // Each opening starts from the kind's own: what was left out or added last time was for that start alone.
   useEffect(() => {
     if (!open) return;
@@ -226,8 +233,9 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setSecret("");
     setShowTask(false);
     setFolders([]);
+    if (proposedKind) setKindName(proposedKind);
     reset();
-  }, [open, reset]);
+  }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...added] : [];
   const leaveOut = (one: TerminalSecret) => {
@@ -252,6 +260,13 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <Row label="Task">
+            {proposal && (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] font-medium text-muted-foreground">What the agent proposed it for</span>
+                {/* Whole, as it goes in: it scrolls in its own box. */}
+                <p className="max-h-32 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 text-sm whitespace-pre-wrap wrap-anywhere">{proposal.task}</p>
+              </div>
+            )}
             {item ? (
               <>
                 <div className="flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm">
@@ -263,10 +278,10 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
                     {showTask ? "Hide" : "Show"}
                   </Button>
                 </div>
-                {showTask ? <TaskText itemId={item.id} /> : <p className="text-xs text-muted-foreground">As /sluis/task.md: the item, its parents, children, links and last comments.</p>}
+                {showTask ? <TaskText itemId={item.id} /> : <p className="text-xs text-muted-foreground">As /sluis/task.md{proposal ? ", after what the agent proposed it for" : ""}: the item, its parents, children, links and last comments.</p>}
               </>
             ) : (
-              <p className="pt-2 text-sm text-muted-foreground">{itemPending ? "Reading the item…" : "None. Open a terminal from an item to give it that item as its task."}</p>
+              !proposal && <p className="pt-2 text-sm text-muted-foreground">{itemPending ? "Reading the item…" : "None. Open a terminal from an item to give it that item as its task."}</p>
             )}
           </Row>
           <Row label="Start" htmlFor="terminal-kind">
@@ -385,7 +400,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Button
             type="button"
             disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added })}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

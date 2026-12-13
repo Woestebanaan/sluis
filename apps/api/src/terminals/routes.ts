@@ -18,6 +18,11 @@
  * GET /api/terminals/task?item= the one an item would give, to read before a start, and POST
  * /api/terminals/folder a folder of mine as it would be copied: both only read.
  *
+ * What the agent proposed (its port keeps it; internal.ts): GET /api/terminals/proposals/:id is
+ * one, for its card in the chat panel, and POST /api/terminals/proposals/:id/decline my Don't
+ * start. My Start opens New terminal, and its start carries the proposal's id: the text that
+ * goes in is read from where it's kept.
+ *
  * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
  * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
  * bytes; GET /api/terminals/:id/files/archive?which=changed|all is a .tar sluis wrote of what
@@ -194,6 +199,31 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     const itemId = c.req.query("item") ?? "";
     const task = itemId.length > 0 && itemId.length <= 200 ? await life.taskOf(itemId) : null;
     return task ? c.json(task) : c.json({ error: `There's no synced item with the id ${itemId.slice(0, 200)}, so there's no task to show.` }, 404);
+  });
+
+  // A terminal the agent proposed, for its card in the chat panel, and my Don't start (PLAN.md M31). My Start is a start above, with the proposal's id.
+  const proposalId = (c: Context) => {
+    const id = c.req.param("id") ?? "";
+    return /^tpr_[0-9a-f-]{36}$/.test(id) ? id : undefined;
+  };
+  const NO_PROPOSAL = "There's no proposed terminal with that id.";
+  app.get("/api/terminals/proposals/:id", async (c) => {
+    const id = proposalId(c);
+    if (!id) return c.json({ error: NO_PROPOSAL }, 404);
+    try {
+      return c.json(await life.proposal(id));
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+  app.post("/api/terminals/proposals/:id/decline", async (c) => {
+    const id = proposalId(c);
+    if (!id) return c.json({ error: NO_PROPOSAL }, 404);
+    try {
+      return c.json(await life.decline(id));
+    } catch (error) {
+      return refused(c, error);
+    }
   });
 
   app.post("/api/terminals/:id/stop", async (c) => {

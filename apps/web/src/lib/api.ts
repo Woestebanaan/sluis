@@ -98,6 +98,8 @@ import {
   type Terminal,
   type terminalStartSchema,
   terminalsViewSchema,
+  terminalProposalSchema,
+  type TerminalProposal,
   type TerminalsView,
   secretsViewSchema,
   settingsViewSchema,
@@ -246,6 +248,9 @@ export const api = {
   /** `forget`: off the list alone, for one whose cluster can't be reached. */
   removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
   terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
+  /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
+  terminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}`, terminalProposalSchema),
+  declineTerminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}/decline`, terminalProposalSchema, { method: "POST" }),
   terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),
   /** What's typed in a terminal, as the bytes a terminal sends for it. */
   terminalInput: (id: string, typed: Uint8Array<ArrayBuffer>) => request(`/api/terminals/${encodeURIComponent(id)}/input`, okSchema, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: typed }),

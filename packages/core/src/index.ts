@@ -45,6 +45,7 @@ export * from "./settings";
 export * from "./secrets";
 export * from "./task-file";
 export * from "./terminal";
+export * from "./terminal-proposal";
 export * from "./terminals";
 export * from "./settings-list";
 export * from "./settings-new-file";

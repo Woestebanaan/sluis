@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
 import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
-import { readTerminalManifest, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
+import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -267,6 +267,42 @@ describe("a start", () => {
 
     const without = await started();
     expect((await json("GET", `/api/terminals/${without.id}/task`)).status).toBe(404);
+  });
+
+  it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
+    await seedSampleData(db);
+    const { started, start, until, type, screenUntil, json } = world();
+    const made = await proposeTerminal(db, { task: "Find why the checkout rounds the total wrong.", kind: "Shell", itemId: "jira:SHOP-14" }, new Date());
+    if (!("proposal" in made)) throw new Error(made.problem);
+    const { id } = made.proposal;
+    expect(await (await json("GET", `/api/terminals/proposals/${id}`)).json()).toMatchObject({ id, status: "waiting", item: { displayId: "SHOP-14" } });
+
+    const terminal = await started({ itemId: "jira:SHOP-14", proposal: id });
+    const task = (await (await json("GET", `/api/terminals/${terminal.id}/task`)).json()) as { text: string };
+    expect(task.text.indexOf("## What it's for\n\nFind why the checkout rounds the total wrong.")).toBeGreaterThan(0);
+    expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("What it's for"));
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "cat /sluis/task.md\r");
+    await screenUntil(terminal.id, (screen) => screen.includes("rounds the total wrong"));
+    expect(await readTerminalProposal(db, id)).toMatchObject({ status: "started", terminalId: terminal.id });
+
+    // Once: a second start, or a Don't start after it, is refused.
+    const again = await start({ proposal: id });
+    expect([again.status, await again.json()]).toEqual([409, { error: "That proposed terminal was started already. It's in the list of terminals." }]);
+    expect((await json("POST", `/api/terminals/proposals/${id}/decline`)).status).toBe(409);
+  });
+
+  it("from a proposal I didn't start: Don't start keeps it from starting, and one that's gone says so", async () => {
+    const { start, json } = world();
+    const made = await proposeTerminal(db, { task: "Look around.", kind: "Shell" }, new Date());
+    if (!("proposal" in made)) throw new Error(made.problem);
+    const declined = await json("POST", `/api/terminals/proposals/${made.proposal.id}/decline`);
+    expect(await declined.json()).toMatchObject({ status: "declined" });
+    expect((await start({ proposal: made.proposal.id })).status).toBe(409);
+    const gone = `tpr_${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}`;
+    expect((await start({ proposal: gone })).status).toBe(404);
+    expect((await json("GET", `/api/terminals/proposals/${gone}`)).status).toBe(404);
+    expect((await json("GET", "/api/terminals/proposals/not-an-id")).status).toBe(404);
   });
 
   it("stays in the list as failed, in the cluster's words, when its image doesn't come", async () => {

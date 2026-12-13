@@ -25,6 +25,8 @@ import {
   type FieldText,
   memoryProposalResponseSchema,
   tagsInUseSchema,
+  terminalKindsSchema,
+  terminalProposalResponseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
   type AgentDraftEditResponse,
@@ -47,6 +49,9 @@ import {
   type MemoryProposalRequest,
   type MemoryProposalResponse,
   type SuggestedField,
+  type TerminalKinds,
+  type TerminalProposalRequest,
+  type TerminalProposalResponse,
   type TagsInUse,
   type TraverseRequest,
   type TraverseResponse,
@@ -98,6 +103,10 @@ export interface InternalApi {
    * they switched asking off: the answer says which. What can't be kept comes back as the problem.
    */
   proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
+  terminalKinds(): Promise<TerminalKinds["kinds"]>;
+  /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */
+  proposeTerminal(request: TerminalProposalRequest): Promise<TerminalProposalResponse | ApiProblem>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -190,6 +199,11 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
     memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
     proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
+    async terminalKinds() {
+      const result = await call("GET", "/internal/terminal-kinds", terminalKindsSchema);
+      return "error" in result ? null : result.kinds;
+    },
+    proposeTerminal: (request) => call("POST", "/internal/terminal-proposals", terminalProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),

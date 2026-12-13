@@ -4,7 +4,9 @@
  * commands. Off, there's no button and the page says so. On: a terminal started from New
  * terminal with what it gets shown first, its screen drawn by xterm.js and typed in, an item's
  * task in its file, a secret by its name and never its value, a bell that the menu counts until
- * I've looked, an end, Stop, and Remove behind a yes.
+ * I've looked, an end, Stop, and Remove behind a yes. And the chat agent's proposal: a card in
+ * its answer, whose Start… opens New terminal filled in, and whose Don't start starts nothing
+ * (the e2e agent's model is scripted: "Start Shell on SHOP-14").
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,6 +59,18 @@ async function type(page: Page, text: string) {
   await screen(page).click();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
+}
+
+/** Asks the agent in its sidebar, as the memories' test does. */
+async function ask(page: Page, question: string) {
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await expect(expand.or(box)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await box.fill(question);
+  await box.press("Enter");
+  return panel;
 }
 
 const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean }[] }).terminals;
@@ -276,6 +290,46 @@ test.describe("Terminals", () => {
     await still.getByRole("button", { name: "Remove it" }).click();
     await page.getByRole("dialog", { name: "Remove the terminal?" }).getByRole("button", { name: "Remove" }).click();
     await expect(still).toBeHidden();
+    expect(await terminals(request)).toEqual([]);
+  });
+
+  test("the agent proposes one: its card shows it whole, Start… opens New terminal filled in, and my Start starts it", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list");
+    const panel = await ask(page, "Start Shell on SHOP-14");
+    await expect(panel.getByText("I proposed a terminal. It waits for your Start.")).toBeVisible();
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Proposed a Shell terminal for SHOP-14: it waits for your Start");
+    const card = panel.getByRole("region", { name: "A terminal the agent proposed: Shell for SHOP-14" });
+    await expect(card).toContainText("Work on SHOP-14: make it done, and say what you changed.");
+    await expect(card).toContainText("Nothing starts until you do.");
+    // Nothing started by itself.
+    expect(await terminals(request)).toEqual([]);
+
+    await card.getByRole("button", { name: "Start…" }).click();
+    await expect(page).toHaveURL(/\/terminals\?proposal=tpr_/);
+    await expect(dialog(page)).toContainText("What the agent proposed it for");
+    await expect(dialog(page)).toContainText("Work on SHOP-14: make it done");
+    await expect(dialog(page)).toContainText("SHOP-14");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    // Its task's file: the proposal's text first, as it was kept, then the item's.
+    const [started] = await terminals(request);
+    const task = (await (await request.get(`${API}/api/terminals/${started?.id}/task`)).json()) as { text: string };
+    expect(task.text).toContain("## What it's for\n\nWork on SHOP-14: make it done, and say what you changed.");
+    expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("What it's for"));
+    await expect(card.getByRole("status")).toHaveText("Started.Open it");
+    await expect(card.getByRole("link", { name: "Open it" })).toHaveAttribute("title", /^SHOP-14 /);
+    await expect(card.getByRole("button", { name: "Start…" })).toHaveCount(0);
+  });
+
+  test("the agent's proposal I don't start: Don't start, and nothing starts", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list");
+    const panel = await ask(page, "Start Shell on SHOP-14");
+    const card = panel.getByRole("region", { name: "A terminal the agent proposed: Shell for SHOP-14" });
+    await card.getByRole("button", { name: "Don't start" }).click();
+    await expect(card.getByRole("status")).toHaveText("Not started");
     expect(await terminals(request)).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 /**
  * One message in the agent's conversation: its answer with the steps it took, each change it
- * proposed to a field's memory with Save and Don't save (M30), and "Thinking…"
+ * proposed to a field's memory with Save and Don't save (M30), each terminal it proposed with
+ * Start… and Don't start (M31), and "Thinking…"
  * while it reasons, my question with what it was told was on screen and the pencil that opens
  * it to change (MessageEditor, which a queued message uses too), and the round eye that
  * decides whether a question carries what's on screen (PLAN.md section 15).
@@ -9,8 +10,9 @@ import { screenContextSchema, type ScreenContext } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Eye, EyeOff, Loader2, Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { memoryChangeIdsOf, StepLine, stepOf, type Part, type ToolCall } from "@/components/agent-steps";
+import { memoryChangeIdsOf, StepLine, stepOf, terminalProposalIdsOf, type Part, type ToolCall } from "@/components/agent-steps";
 import { MemoryChangeCard } from "@/components/memory-change";
+import { TerminalProposalCard } from "@/components/terminals/terminal-proposal";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,6 +52,10 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
       {/* Under the answer, where my click belongs: what it proposed for a field's memory, whole. */}
       {memoryChangeIdsOf(steps).map((id) => (
         <MemoryChangeCard key={id} id={id} />
+      ))}
+      {/* And a terminal it proposed, whole, with the way to start it: New terminal, where my Start is. */}
+      {terminalProposalIdsOf(steps).map((id) => (
+        <TerminalProposalCard key={id} id={id} />
       ))}
       {thinking && (
         <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">

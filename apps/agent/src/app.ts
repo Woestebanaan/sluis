@@ -98,9 +98,13 @@ export function createAgentApp(deps: AgentDeps): Hono {
       throw thrown;
     }
     let prompt: string;
+    let terminals: boolean;
     try {
+      // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
+      const [known, kinds] = await Promise.all([meta(), deps.api.terminalKinds()]);
       // The day in UTC: around midnight it can be a day off from the person's own.
-      prompt = systemPrompt(await meta(), new Date(now()).toISOString().slice(0, 10));
+      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds);
+      terminals = kinds !== null;
     } catch {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
     }
@@ -130,7 +134,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents),
+      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents, { terminals }), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents, { terminals }),
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).

@@ -16,6 +16,8 @@ export const queryKeys = {
   memories: ["memories"] as const,
   // Under "memories": one change the chat agent proposed, read again whenever a memory changes.
   memoryChange: (id: string) => ["memories", "change", id] as const,
+  // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
+  terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
@@ -54,6 +56,11 @@ const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].f
 /** Every field with its agent and its memory, for Settings › Memories. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
   return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+}
+
+/** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
+export function useTerminalProposal(id: string | undefined) {
+  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
 }
 
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */
