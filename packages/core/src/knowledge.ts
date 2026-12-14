@@ -1,9 +1,11 @@
 /**
- * What the agent in the sidebar knows (PLAN.md M30, "What the agent knows"): a short list of
- * sentences about my work and about me, said to the chat agent with every question, after its
- * rules. It's the one memory that isn't a field's: no task, no button, only the list and a
- * switch. I change it on the Memories page or in memories.jsonc; the agent proposes changes to
- * it with `remember`, also by itself when I tell it something that stays true.
+ * The general knowledge (PLAN.md M30, "General knowledge"): what the agent in the sidebar knows,
+ * a short list of sentences about my work and about me, said to the chat agent with every
+ * question, after its rules. It's the one memory that isn't a field's: no task, no button, only
+ * the list. I change it on the Memories page or in memories.jsonc; the agent proposes changes to
+ * it with `remember`, also by itself when I tell it something that stays true. Whether the agent
+ * reads it is a setting, General knowledge (Settings, under AI, Memories), which only I change:
+ * the file has no switch for it, and `remember` none either.
  *
  * The fields' rules are said to the chat agent too (`fieldRulesPrompt`), so a title it drafts
  * itself follows what Title's agent keeps in mind.
@@ -31,27 +33,22 @@ export const memoryNameSchema = z.enum(MEMORY_NAMES);
 /** What a memory is called: a field's label, or what the agent knows. */
 export const memoryLabel = (name: MemoryName): string => (name === KNOWLEDGE ? KNOWLEDGE_LABEL : FIELD_AGENTS[name].label);
 
-/** What memories.jsonc keeps of it. None: nothing yet, and on. */
+/** What memories.jsonc keeps of it. None: nothing yet. */
 export interface StoredKnowledge {
-  on: boolean;
   entries: StoredMemoryEntry[];
 }
 
-/** What the agent knows, as the page and the agent read it. */
+/** The general knowledge, as the page and the agent read it. Whether it's read is the setting's to say. */
 export const knowledgeSchema = z.object({
-  /** Off: the agent isn't told any of it, and the list waits. */
-  on: z.boolean(),
   entries: z.array(memoryEntrySchema),
 });
 export type Knowledge = z.infer<typeof knowledgeSchema>;
 
-export const knowledgeOf = (stored: StoredKnowledge | null | undefined): Knowledge => ({ on: stored?.on ?? true, entries: shownEntries(stored?.entries ?? []) });
+export const knowledgeOf = (stored: StoredKnowledge | null | undefined): Knowledge => ({ entries: shownEntries(stored?.entries ?? []) });
 
-/** PATCH /api/memories/knowledge: what should be different. `entries` is the whole list as it should be. */
-export const knowledgeChangeSchema = z
-  .strictObject({
-    on: z.boolean().optional(),
-    entries: z
+/** PATCH /api/memories/knowledge: the whole list as it should be. */
+export const knowledgeChangeSchema = z.strictObject({
+  entries: z
       .array(
         z.strictObject({
           id: z.string().min(1).max(64).optional(),
@@ -62,31 +59,25 @@ export const knowledgeChangeSchema = z
             .max(KNOWLEDGE_LIMITS.entry, { error: `One thing to know is at most ${KNOWLEDGE_LIMITS.entry} characters.` }),
         }),
       )
-      .max(KNOWLEDGE_LIMITS.entryCount, { error: `The agent knows at most ${KNOWLEDGE_LIMITS.entryCount} things.` })
-      .optional(),
-  })
-  .refine((change) => Object.keys(change).length > 0, { error: "Send what should change: on or entries." });
+      .max(KNOWLEDGE_LIMITS.entryCount, { error: `The agent knows at most ${KNOWLEDGE_LIMITS.entryCount} things.` }),
+});
 export type KnowledgeChange = z.infer<typeof knowledgeChangeSchema>;
 
-/** What the agent knows with a change made to it, as memories.jsonc should keep it (null: nothing, and on), or why not in words. */
+/** The general knowledge with a change made to it, as memories.jsonc should keep it (null: nothing), or why not in words. */
 export function changeKnowledge(stored: StoredKnowledge | null | undefined, change: KnowledgeChange, by: MemoryAuthor, now: Date): { stored: StoredKnowledge | null } | { problem: string } {
-  let entries = stored?.entries ?? [];
-  if (change.entries) {
-    const changed = changeEntries(entries, change.entries, by, now.toISOString(), { room: KNOWLEDGE_LIMITS.entries, whose: KNOWLEDGE_LABEL, memory: KNOWLEDGE_LABEL });
-    if ("problem" in changed) return changed;
-    entries = changed.entries;
-  }
-  const on = change.on ?? stored?.on ?? true;
-  return { stored: on && entries.length === 0 ? null : { on, entries } };
+  const changed = changeEntries(stored?.entries ?? [], change.entries, by, now.toISOString(), { room: KNOWLEDGE_LIMITS.entries, whose: KNOWLEDGE_LABEL, memory: KNOWLEDGE_LABEL });
+  if ("problem" in changed) return changed;
+  return { stored: changed.entries.length === 0 ? null : { entries: changed.entries } };
 }
 
 /**
  * The part of the chat agent's prompt that says what it knows, numbered as `remember` numbers
  * them, so it can change or remove one without asking to see the list first. Nothing while
- * it's switched off; while it's empty, one line that says so, so the agent knows the list is there.
+ * the setting General knowledge is off; while it's empty, one line that says so, so the agent
+ * knows the list is there.
  */
-export function knowledgePrompt(knowledge: Knowledge): string {
-  if (!knowledge.on) return "";
+export function knowledgePrompt(knowledge: Knowledge, on: boolean): string {
+  if (!on) return "";
   if (knowledge.entries.length === 0) return "What you know about the person and their work, from earlier conversations: nothing yet.";
   return `What you know about the person and their work, from earlier conversations and from what they wrote down for you. Go by it; where it differs from what a tool shows now, say so:\n${knowledge.entries
     .map((entry, index) => `${index + 1}. ${entry.text}`)

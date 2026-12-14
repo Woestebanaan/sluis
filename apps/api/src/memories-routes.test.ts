@@ -1,6 +1,6 @@
 /**
  * The memories on the public port (memories-routes.ts; PLAN.md M30): the fields' memories and
- * what the agent knows, changed as me; the file they're kept in, opened in an editor and read
+ * the general knowledge, changed as me, with whether the settings have them used; the file they're kept in, opened in an editor and read
  * with its mistakes; and my click on a change the chat agent proposed. The memories are kept in
  * memory here, and in a real memories.jsonc in a folder of the test's own where the file counts.
  */
@@ -70,11 +70,12 @@ describe("the fields' memories on the public port", () => {
   it("lists every field with its agent: the title's and the description's memory from the start", async () => {
     const response = await send("GET", "/api/memories");
     expect(response.status).toBe(200);
-    const { fields, agentsOn, knowledge, file } = await viewOf(response);
+    const { fields, agentsOn, knowledgeOn, knowledge, file } = await viewOf(response);
     // Fields have their agents unless the setting says otherwise.
     expect(agentsOn).toBe(true);
-    // The agent knows nothing yet, and reads the list once there is one.
-    expect(knowledge).toEqual({ on: true, entries: [] });
+    // The agent knows nothing yet, and reads the list once there is one, unless the setting says otherwise.
+    expect(knowledgeOn).toBe(true);
+    expect(knowledge).toEqual({ entries: [] });
     // Where they're kept, and that this api has nothing to open a file with.
     expect(file).toEqual({ path: memories.file, canOpen: false, problems: [] });
     expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES]);
@@ -158,7 +159,7 @@ describe("the fields' memories on the public port", () => {
     const own = memoriesInMemory();
     routes({ memories: own, announce: async (event) => void events.push(event) });
     // As the store does when the file was saved elsewhere: no route was called.
-    await own.update((stored) => ({ next: withKnowledge(stored, { on: true, entries: [{ text: "Sprints run two weeks.", by: "me", at: null }] }), done: () => undefined }));
+    await own.update((stored) => ({ next: withKnowledge(stored, { entries: [{ text: "Sprints run two weeks.", by: "me", at: null }] }), done: () => undefined }));
     expect(events).toEqual([{ type: "memories.changed" }]);
     // The same again changes nothing, and says nothing.
     await own.update((stored) => ({ next: stored, done: () => undefined }));
@@ -176,19 +177,32 @@ describe("the fields' memories on the public port", () => {
     expect((await read()).agentsOn).toBe(true);
   });
 
+  it("says whether the agent reads the general knowledge, as its own setting has it now, apart from field agents", async () => {
+    let knowledge = false;
+    const own = memoriesInMemory();
+    await own.update((stored) => ({ next: withKnowledge(stored, { entries: [{ text: "Sprints run two weeks.", by: "me", at: null }] }), done: () => undefined }));
+    const call = routes({ memories: own, values: () => ({ ...DEFAULT_SETTINGS, "ai.memories.knowledge": knowledge }) });
+    const read = async () => viewOf(await call("GET", "/api/memories"));
+    expect(await read()).toMatchObject({ knowledgeOn: false, agentsOn: true });
+    // The list is there all the same, to look at and to change.
+    expect((await read()).knowledge.entries.map((one) => one.text)).toEqual(["Sprints run two weeks."]);
+    knowledge = true;
+    expect(await read()).toMatchObject({ knowledgeOn: true, agentsOn: true });
+  });
+
   it("still answers when open pages can't be told", async () => {
     const quiet = routes({ memories: memoriesInMemory(), announce: async () => Promise.reject(new Error("no listeners")) });
     expect((await quiet("PATCH", "/api/memories/title", { on: false })).status).toBe(200);
   });
 });
 
-describe("what the agent knows, on the public port", () => {
+describe("the general knowledge, on the public port", () => {
   const SPRINT = "Sprints run two weeks, from Thursday to Wednesday.";
   const TEAM = "The checkout team is called Kassa.";
   const change = (body: unknown) => send("PATCH", "/api/memories/knowledge", body);
 
   it("is added to, changed and taken from as mine, and a sentence that stays keeps who wrote it and when", async () => {
-    expect(await knowledgeOf(await send("GET", "/api/memories/knowledge"))).toEqual({ on: true, entries: [] });
+    expect(await knowledgeOf(await send("GET", "/api/memories/knowledge"))).toEqual({ entries: [] });
 
     const added = await change({ entries: [{ text: ` ${SPRINT} ` }] });
     expect(added.status).toBe(200);
@@ -211,13 +225,13 @@ describe("what the agent knows, on the public port", () => {
     expect((await viewOf(await send("GET", "/api/memories"))).knowledge.entries).toEqual([both[1]]);
   });
 
-  it("is switched off and on again, and keeps its sentences meanwhile", async () => {
+  it("isn't switched here: that's the setting General knowledge, and a switch sent is refused with the list kept", async () => {
     await change({ entries: [{ text: SPRINT }] });
-    expect(await knowledgeOf(await change({ on: false }))).toMatchObject({ on: false, entries: [{ text: SPRINT }] });
-    expect(await knowledgeOf(await change({ on: true }))).toMatchObject({ on: true, entries: [{ text: SPRINT }] });
-    // Off with nothing in it is kept too: the agent isn't told a list that comes later.
-    await change({ entries: [] });
-    expect(await knowledgeOf(await change({ on: false }))).toEqual({ on: false, entries: [] });
+    for (const body of [{ on: false }, { on: true, entries: [] }]) expect([body, (await change(body)).status]).toEqual([body, 400]);
+    expect(await knowledgeOf(await send("GET", "/api/memories/knowledge"))).toMatchObject({ entries: [{ text: SPRINT }] });
+    // Emptied, nothing is kept: the file needs no line for it.
+    expect(await knowledgeOf(await change({ entries: [] }))).toEqual({ entries: [] });
+    expect(memories.state().memories.knowledge).toBeNull();
   });
 
   it("says in words why a change isn't kept, and keeps what was there", async () => {
@@ -229,17 +243,17 @@ describe("what the agent knows, on the public port", () => {
     };
     // Eleven sentences of 300 characters: each fits, together they don't.
     const long = (index: number) => `Sentence ${index} ${"goes on and on ".repeat(20)}`.slice(0, 299) + ".";
-    await refused({ entries: Array.from({ length: 11 }, (_, index) => ({ text: long(index) })) }, 409, /What the agent knows would be 3,300 characters, and 3,000 fit/);
+    await refused({ entries: Array.from({ length: 11 }, (_, index) => ({ text: long(index) })) }, 409, /General knowledge would be 3,300 characters, and 3,000 fit/);
     await refused({ entries: [{ text: TEAM }, { text: TEAM.toUpperCase() }] }, 409, /is there twice/);
     // Made up for this test: it opens nothing.
     await refused({ entries: [{ text: `The Jira token is ghp_${"a1B2".repeat(9)}.` }] }, 409, /belong in Settings, under Secrets/);
     await refused({ entries: [{ id: "m_gone", text: TEAM }] }, 409, /has nothing with the id m_gone any more/);
-    await refused({}, 400, /Send what should change: on or entries/);
+    await refused({}, 400, /entries/);
     await refused({ entries: [{ text: "a".repeat(301) }] }, 400, /at most 300 characters/);
     await refused({ entries: [{ text: "  " }] }, 400, /can't be empty/);
     await refused({ task: "Know things." }, 400, /isn't valid/);
     expect((await send("PATCH", "/api/memories/knowledge", "{")).status).toBe(400);
-    // What the agent knows is no field: it isn't taken away whole.
+    // The general knowledge is no field: it isn't taken away whole.
     expect((await send("DELETE", "/api/memories/knowledge")).status).toBe(404);
 
     expect((await knowledgeOf(await send("GET", "/api/memories/knowledge"))).entries.map((one) => one.text)).toEqual([SPRINT]);
@@ -334,7 +348,7 @@ describe("the memories in a real memories.jsonc", () => {
 
     const refused = await call("PATCH", "/api/memories/knowledge", { entries: [{ text: "Sprints run two weeks." }] });
     expect(refused.status).toBe(409);
-    expect(await errorOf(refused)).toMatch(/^What the agent knows can't be changed while memories\.jsonc has a mistake in it, on line 2: .*Nothing was saved: fix it in the file first\.$/s);
+    expect(await errorOf(refused)).toMatch(/^General knowledge can't be changed while memories\.jsonc has a mistake in it, on line 2: .*Nothing was saved: fix it in the file first\.$/s);
 
     expect((await call("PATCH", "/api/memories/title", { entries: [{ text: "Titles are in Dutch." }] })).status).toBe(200);
     // The line with the mistake is as I wrote it.
@@ -381,7 +395,7 @@ describe("a change the chat agent proposed, and my click (remember)", () => {
 
   it("is saved to what the agent knows at my click, and answers with the list and no field's agent", async () => {
     const change = await proposed("knowledge", { action: "add", text: "Sprints run two weeks.", reason: "You said so." });
-    expect(change).toMatchObject({ field: "knowledge", label: "What the agent knows", status: "waiting", becomes: "Sprints run two weeks." });
+    expect(change).toMatchObject({ field: "knowledge", label: "General knowledge", status: "waiting", becomes: "Sprints run two weeks." });
     // Nothing is known until the click.
     expect((await list()).knowledge.entries).toEqual([]);
 
@@ -390,7 +404,7 @@ describe("a change the chat agent proposed, and my click (remember)", () => {
     const saved = memoryChangeSavedSchema.parse(await response.json());
     expect(saved.change).toMatchObject({ id: change.id, field: "knowledge", status: "saved", seen: true });
     expect(saved.agent).toBeNull();
-    expect(saved.knowledge).toEqual({ on: true, entries: [{ id: expect.any(String), text: "Sprints run two weeks.", by: "agent", at: expect.any(String) }] });
+    expect(saved.knowledge).toEqual({ entries: [{ id: expect.any(String), text: "Sprints run two weeks.", by: "agent", at: expect.any(String) }] });
     expect((await list()).knowledge).toEqual(saved.knowledge);
   });
 

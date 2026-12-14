@@ -1,9 +1,11 @@
 /**
- * The memories on the public port (PLAN.md M30): what the agent knows, and what each field's
- * agent does and keeps in mind. GET /api/memories lists them: what the agent knows, every field
+ * The memories on the public port (PLAN.md M30): the general knowledge, and what each field's
+ * agent does and keeps in mind. GET /api/memories lists them: the general knowledge and whether
+ * the setting has the agent read it, every field
  * of a work item with its agent (a memory where it has one), the agent's changes that want
  * looking at, and the file they're kept in. GET /api/memories/:field is one field's.
- * PATCH /api/memories/knowledge changes what the agent knows: on or off, and the whole list.
+ * PATCH /api/memories/knowledge changes the general knowledge: the whole list. Whether it's read
+ * is the setting General knowledge (under AI), not this.
  * PATCH /api/memories/:field defines a field's memory or changes one: its task, on or off,
  * whether it may ask first, and what it keeps in mind as the whole list.
  * DELETE /api/memories/:field takes away what's kept for the field: its memory is gone, or, for
@@ -146,7 +148,7 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
 
   app.patch(`/api/memories/${KNOWLEDGE}`, (c) =>
     kept(c, async () => {
-      const body = await jsonBody(c, knowledgeChangeSchema, "change to what the agent knows");
+      const body = await jsonBody(c, knowledgeChangeSchema, "change to the general knowledge");
       if ("response" in body) return body.response;
       const saved = await saveKnowledge(memories, body.value, "me", now());
       if ("problem" in saved) return c.json({ error: saved.problem }, 409);

@@ -4,8 +4,9 @@
 {
   "$schema": "./memories.schema.json",
 
-  // What the agent in the sidebar knows about your work and about you: short sentences, said
-  // to it with every question. At most 3,000 characters together, 300 a sentence.
+  // The general knowledge: what the agent in the sidebar knows about your work and about you,
+  // short sentences said to it with every question while it's on in Settings, under AI, Memories.
+  // At most 3,000 characters together, 300 a sentence.
   // Such as: "Sprints run two weeks, from Thursday to Wednesday."
   "knowledge": {
     "knows": []

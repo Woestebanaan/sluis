@@ -35,7 +35,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     draftsAsked,
     model: async () => ({ chat: null }),
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
-    memories: async () => ({ agentsOn: true, knowledge: knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
+    memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
     fieldText: async () => ({ error: "No text in this test." }),
     checkFieldValue: async () => ({ error: "No press in this test." }),
@@ -405,9 +405,9 @@ describe("remember", () => {
     if ("problem" in made || !made.stored) throw new Error("problem" in made ? made.problem : "Nothing to keep.");
     return made.stored;
   };
-  /** What the agent knows, with these sentences as mine. */
-  const knowing = (texts: string[], on = true): Knowledge => {
-    const made = changeKnowledge(null, { on, entries: texts.map((text) => ({ text })) }, "me", NOW);
+  /** The general knowledge, with these sentences as mine. */
+  const knowing = (texts: string[]): Knowledge => {
+    const made = changeKnowledge(null, { entries: texts.map((text) => ({ text })) }, "me", NOW);
     if ("problem" in made) throw new Error(made.problem);
     return knowledgeOf(made.stored);
   };
@@ -447,7 +447,7 @@ describe("remember", () => {
 
   it("shows every memory, what it keeps in mind numbered, and which fields have none", async () => {
     const { remember } = memoryApi({
-      memories: async () => ({ agentsOn: true, knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]), fields: fieldAgentsOf([titleWith("Titles are in Dutch.", "No abbreviations.")]), fromAgent: [] }),
+      memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]), fields: fieldAgentsOf([titleWith("Titles are in Dutch.", "No abbreviations.")]), fromAgent: [] }),
     });
     const shown = (await remember({ action: "show" })) as { whatYouKnow: unknown; memories: { field: string; keepsInMind: unknown[]; task: string; on: boolean }[]; fieldsWithoutAgent: string[] };
     // What the agent knows itself comes first, numbered as its prompt numbers it.
@@ -477,6 +477,7 @@ describe("remember", () => {
     const { remember } = memoryApi({
       memories: async () => ({
         agentsOn: false,
+        knowledgeOn: true,
         knowledge: knowing(["Sprints run two weeks."]),
         fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]),
         fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("description", "Switch Description's agent off"), waitingChange("knowledge", 'Know from now on: "No abbreviations."')],
@@ -489,10 +490,11 @@ describe("remember", () => {
     });
   });
 
-  it("shows what the agent knows alone when that's asked, with what waits for it and no word on the fields", async () => {
+  it("shows the general knowledge alone when that's asked, with what waits for it and no word on the fields", async () => {
     const { remember } = memoryApi({
       memories: async () => ({
         agentsOn: false,
+        knowledgeOn: true,
         knowledge: knowing(["Sprints run two weeks."]),
         fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]),
         fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("knowledge", 'Know from now on: "No abbreviations."')],
@@ -506,13 +508,16 @@ describe("remember", () => {
     });
   });
 
-  it("says that what the agent knows is switched off, and that it knows nothing yet as an empty list", async () => {
-    const off = memoryApi({ memories: async () => ({ agentsOn: true, knowledge: knowing(["Sprints run two weeks."], false), fields: fieldAgentsOf([]), fromAgent: [] }) });
+  it("says that the setting General knowledge is off, where the person switches it on, and that it knows nothing yet as an empty list", async () => {
+    const off = memoryApi({ memories: async () => ({ agentsOn: true, knowledgeOn: false, knowledge: knowing(["Sprints run two weeks."]), fields: fieldAgentsOf([]), fromAgent: [] }) });
     expect(await off.remember({ action: "show", field: "knowledge" })).toEqual({
       whatYouKnow: { on: false, knows: [{ number: 1, text: "Sprints run two weeks." }] },
       memories: [],
-      note: "What you know is switched off: you aren't told it until the person switches it on, under Memories.",
+      note: "What you know is switched off: you aren't told it until the person switches General knowledge on, in Settings under AI, Memories.",
     });
+    // Shown whole, it says the same of what it knows, and nothing of a note it only gives for the list alone.
+    expect(await off.remember({ action: "show" })).toMatchObject({ whatYouKnow: { on: false, knows: [{ number: 1, text: "Sprints run two weeks." }] } });
+    expect(await off.remember({ action: "show" })).not.toHaveProperty("note");
     expect(await memoryApi().remember({ action: "show", field: "knowledge" })).toEqual({ whatYouKnow: { on: true, knows: [] }, memories: [] });
   });
 
@@ -531,7 +536,7 @@ describe("remember", () => {
     expect(result).toEqual({ id: "mch_1", field: "title", label: "Title", change: 'Keep in mind for Title: "Titles are in Dutch."', waits: true, note: expect.stringMatching(/^Proposed, not saved: it waits for the person's click on Save/) });
   });
 
-  it("proposes a change to what the agent knows, by the name it has or one a model gives it", async () => {
+  it("proposes a change to the general knowledge, by the name it has or one a model gives it", async () => {
     const { remember, proposals } = memoryApi({
       proposeMemoryChange: async (field, request) => {
         proposals.push({ field, request });
@@ -539,32 +544,37 @@ describe("remember", () => {
       },
     });
     const result = await remember({ action: "add", field: "knowledge", text: "Sprints run two weeks.", reason: "You said how sprints run." }, "chat_7");
-    expect(result).toEqual({ id: "mch_3", field: "knowledge", label: "What the agent knows", change: 'Know from now on: "Sprints run two weeks."', waits: true, note: expect.stringMatching(/^Proposed, not saved/) });
+    expect(result).toEqual({ id: "mch_3", field: "knowledge", label: "General knowledge", change: 'Know from now on: "Sprints run two weeks."', waits: true, note: expect.stringMatching(/^Proposed, not saved/) });
     await remember({ action: "remove", field: "me", entry: 2 });
     await remember({ action: "change", field: "General", entry: 1, text: "Sprints run three weeks." });
-    await remember({ action: "switch_off", field: "What you know" });
+    await remember({ action: "remove", field: "What you know", entry: 1 });
     expect(proposals).toEqual([
       { field: "knowledge", request: { action: "add", text: "Sprints run two weeks.", reason: "You said how sprints run.", threadId: "chat_7" } },
       { field: "knowledge", request: { action: "remove", entry: 2 } },
       { field: "knowledge", request: { action: "change", entry: 1, text: "Sprints run three weeks." } },
-      { field: "knowledge", request: { action: "switch_off" } },
+      { field: "knowledge", request: { action: "remove", entry: 1 } },
     ]);
   });
 
-  it("passes on that what the agent knows has no task and isn't removed whole", async () => {
+  it("passes on that the general knowledge has no task, isn't removed whole, and isn't switched by the agent", async () => {
     const asked: { field: MemoryName; action: string }[] = [];
+    const setting = "Whether you read what you know is a setting, General knowledge, in Settings under AI, Memories: only the person changes it there. Say so if they ask.";
     const { remember } = memoryApi({
-      // As the api answers these two for what the agent knows (core's resolveMemoryProposal).
+      // As the api answers these for the general knowledge (core's resolveMemoryProposal).
       proposeMemoryChange: async (field, request) => {
         asked.push({ field, action: request.action });
-        return { error: request.action === "set_task" ? "What you know has no task: it's a list of sentences." : "What you know isn't removed whole." };
+        return { error: request.action === "set_task" ? "What you know has no task: it's a list of sentences." : request.action === "forget" ? "What you know isn't removed whole." : setting };
       },
     });
     expect(await remember({ action: "set_task", field: "knowledge", text: "Know everything." })).toEqual({ error: expect.stringMatching(/has no task/) });
     expect(await remember({ action: "forget", field: "knowledge" })).toEqual({ error: expect.stringMatching(/isn't removed whole/) });
+    expect(await remember({ action: "switch_off", field: "What you know" })).toEqual({ error: setting });
+    expect(await remember({ action: "switch_on", field: "knowledge" })).toEqual({ error: setting });
     expect(asked).toEqual([
       { field: "knowledge", action: "set_task" },
       { field: "knowledge", action: "forget" },
+      { field: "knowledge", action: "switch_off" },
+      { field: "knowledge", action: "switch_on" },
     ]);
   });
 

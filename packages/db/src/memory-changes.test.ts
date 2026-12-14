@@ -215,13 +215,13 @@ describe("a change the agent proposes to a field's memory", () => {
   });
 });
 
-describe("a change the agent proposes to what it knows", () => {
+describe("a change the agent proposes to the general knowledge", () => {
   it("waits as it was shown, and what it knows stays as it is until I save it", async () => {
     const change = await proposed("knowledge", { action: "add", text: SPRINTS, reason: "You said how sprints run.", threadId: "chat_2" }, true, NOW);
     expect(change).toEqual({
       id: expect.stringMatching(/^mch_/),
       field: "knowledge",
-      label: "What the agent knows",
+      label: "General knowledge",
       op: { op: "add", text: SPRINTS },
       words: `Know from now on: "${SPRINTS}"`,
       was: null,
@@ -245,7 +245,6 @@ describe("a change the agent proposes to what it knows", () => {
       change: { id: change.id, field: "knowledge", status: "saved", seen: true },
       agent: null,
       knowledge: {
-        on: true,
         entries: [
           { text: KASSA, by: "me" },
           { id: memoryEntryId(SPRINTS), text: SPRINTS, by: "agent", at: LATER.toISOString() },
@@ -258,47 +257,59 @@ describe("a change the agent proposes to what it knows", () => {
     ]);
   });
 
-  it("changes and removes a sentence by its number, and switches the list off", async () => {
+  it("changes and removes a sentence by its number, and doesn't switch the list off: that's the setting's", async () => {
     memories.know({ entries: [{ text: KASSA }, { text: SPRINTS }] });
     const changed = await proposed("knowledge", { action: "change", entry: 2, text: "Sprints run three weeks." }, true, NOW);
-    expect(changed).toMatchObject({ words: `Change what the agent knows: "${SPRINTS}" becomes "Sprints run three weeks."`, was: SPRINTS, becomes: "Sprints run three weeks." });
+    expect(changed).toMatchObject({ words: `Change the general knowledge: "${SPRINTS}" becomes "Sprints run three weeks."`, was: SPRINTS, becomes: "Sprints run three weeks." });
     const removed = await proposed("knowledge", { action: "remove", entry: 1 }, true, NOW);
     expect(removed).toMatchObject({ op: { op: "remove", entryId: memoryEntryId(KASSA), was: KASSA }, was: KASSA, becomes: null });
     await saveMemoryChange(db, memories.access, changed.id, LATER);
     await saveMemoryChange(db, memories.access, removed.id, LATER);
     expect(memories.known()).toEqual([["Sprints run three weeks.", "agent"]]);
 
-    const off = await proposed("knowledge", { action: "switch_off" }, true, LATER);
-    expect(off).toMatchObject({ was: "On", becomes: "Off" });
-    expect(await saveMemoryChange(db, memories.access, off.id, LATER)).toMatchObject({ knowledge: { on: false } });
-    expect(memories.stored().knowledge?.on).toBe(false);
+    const setting = "Whether you read what you know is a setting, General knowledge, in Settings under AI, Memories: only the person changes it there. Say so if they ask.";
+    for (const ask of [true, false]) {
+      expect(await proposeMemoryChange(db, memories.access, "knowledge", { action: "switch_off" }, ask, LATER)).toEqual({ problem: setting });
+      expect(await proposeMemoryChange(db, memories.access, "knowledge", { action: "switch_on" }, ask, LATER)).toEqual({ problem: setting });
+    }
+    expect(memories.stored().knowledge).toEqual({ entries: [{ text: "Sprints run three weeks.", by: "agent", at: LATER.toISOString() }] });
+    expect(await listMemoryChangesToSee(db)).toEqual([]);
+  });
+
+  it("refuses at my click a switch that waited from before it became a setting, and lets me drop it", async () => {
+    memories.know({ entries: [{ text: SPRINTS }] });
+    const op = JSON.stringify({ op: "switch", on: false });
+    await db.execute(sql`INSERT INTO memory_changes (id, field, op, was, becomes, status, created_at) VALUES ('mch_old', 'knowledge', ${op}::jsonb, 'On', 'Off', 'waiting', ${NOW.toISOString()})`);
+    expect(await saveMemoryChange(db, memories.access, "mch_old", LATER)).toEqual({ problem: "The general knowledge has no task, isn't removed whole, and is switched in Settings, so this change can't be made." });
+    expect(memories.known()).toEqual([[SPRINTS, "me"]]);
+    expect(await dropMemoryChange(db, "mch_old", LATER)).toMatchObject({ status: "dropped", words: "General knowledge" });
   });
 
   it("is saved at once while I've switched asking off, as the agent's", async () => {
     const change = await proposed("knowledge", { action: "add", text: SPRINTS }, false, NOW);
     expect(change).toMatchObject({ status: "saved", seen: false, decidedAt: NOW.toISOString() });
-    expect(memories.stored().knowledge).toEqual({ on: true, entries: [{ text: SPRINTS, by: "agent", at: NOW.toISOString() }] });
+    expect(memories.stored().knowledge).toEqual({ entries: [{ text: SPRINTS, by: "agent", at: NOW.toISOString() }] });
     expect(await listMemoryChangesToSee(db)).toEqual([change]);
   });
 
-  it("says why when what it knows moved before my click, and goes on waiting", async () => {
+  it("says why when the general knowledge moved before my click, and goes on waiting", async () => {
     memories.know({ entries: [{ text: KASSA }, { text: SPRINTS }] });
     const change = await proposed("knowledge", { action: "remove", entry: 2 }, true, NOW);
     // I said it another way meanwhile: that's another sentence.
     memories.know({ entries: [{ text: KASSA }, { text: "Sprints run three weeks." }] });
-    expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toEqual({ problem: "What the agent knows changed since this was proposed, so it no longer fits. Ask the agent again." });
+    expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toEqual({ problem: "General knowledge changed since this was proposed, so it no longer fits. Ask the agent again." });
     expect((await readMemoryChange(db, change.id))?.status).toBe("waiting");
     expect(memories.known()).toHaveLength(2);
   });
 
-  it("isn't kept when it can't be: no task, not removed whole, nothing twice", async () => {
+  it("isn't kept when it can't be: no task, not removed whole, no switch, nothing twice", async () => {
     memories.know({ entries: [{ text: SPRINTS }] });
     const refused = async (request: Parameters<typeof proposeMemoryChange>[3]) => proposeMemoryChange(db, memories.access, "knowledge", request, true, NOW);
     expect(await refused({ action: "set_task", text: "Know everything." })).toMatchObject({ problem: expect.stringMatching(/has no task/) });
     expect(await refused({ action: "forget" })).toMatchObject({ problem: expect.stringMatching(/isn't removed whole/) });
     expect(await refused({ action: "add", text: "sprints run two weeks." })).toMatchObject({ problem: expect.stringMatching(/is there twice/) });
     expect(await refused({ action: "remove", entry: 3 })).toMatchObject({ problem: expect.stringMatching(/there's no number 3/) });
-    expect(await refused({ action: "switch_on" })).toMatchObject({ problem: expect.stringMatching(/switched on already/) });
+    expect(await refused({ action: "switch_on" })).toMatchObject({ problem: expect.stringMatching(/is a setting, General knowledge/) });
     expect(await listMemoryChangesToSee(db)).toEqual([]);
   });
 });

@@ -522,8 +522,8 @@ Its drafts wait for you in each item's details, where you apply or discard them.
 
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
-   agent may propose a change to a memory and can never change a setting. Three settings under **Settings**, **AI**
-   go with it: **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
+   agent may propose a change to a memory and can never change a setting. The settings that go with it are under
+   **Settings**, **AI**, **Memories**: **General knowledge** (section 5), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
    it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
    a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
@@ -534,11 +534,14 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - Just say it in a conversation. When you tell the agent something that will matter later, it proposes to keep
      it, and the sentence shows under its answer with **Save** and **Don't save**. Correct it the same way: "no,
      sprints start on Monday".
-   - **Memories**, **What the agent knows** has the list. Add a sentence, change one in place with the pencil,
-     remove one, or switch the whole list off. **Talk about it** opens a conversation about it.
+   - **Memories**, **General knowledge** has the list. Add a sentence, change one in place with the pencil, or
+     remove one. **Talk about it** opens a conversation about it.
+   - To have the agent ignore the list for a while, switch **General knowledge** off in **Settings**, **AI**,
+     **Memories**. The list stays as it is.
    - At most 3,000 characters together and 300 a sentence: it's said to the model every time.
 6. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
-   Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name on the Memories page:
+   Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
+   **Memories**:
    the file opens in your editor, with comments that say what each part takes. sluis follows the file while it
    runs, and keeps your comments when it writes in it. A sentence is a text between double quotes:
 

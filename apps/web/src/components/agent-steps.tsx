@@ -113,7 +113,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       }
       if (running) return { icon: <NotebookPen />, text: "Proposing a change to a memory…" };
       // What the agent knows itself isn't a field's: said as its own.
-      const whose = output.field === "knowledge" ? "what it knows" : `${label ?? "a field"}'s memory`;
+      const whose = output.field === "knowledge" ? "the general knowledge" : `${label ?? "a field"}'s memory`;
       return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${whose}` : `Proposed a change to ${whose}`, link: { to: "/memories", ...(typeof output.field === "string" ? { search: { memory: output.field } } : {}), label: "Memories" } };
     }
     case "propose_terminal": {

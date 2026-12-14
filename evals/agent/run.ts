@@ -156,7 +156,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
   // In one a field's agent started with a question, the note on that question, and the question is my answer.
   const fieldQuestion = given?.asked ? await fieldQuestionOf(id, given.asked) : null;
-  const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, given.about === KNOWLEDGE ? knowledgeTalkOf(await readKnowledge(memories)) : memoryTalkOf(await readFieldAgent(memories, given.about))) : question;
+  const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, given.about === KNOWLEDGE ? knowledgeTalkOf(await readKnowledge(memories), true) : memoryTalkOf(await readFieldAgent(memories, given.about))) : question;
   const suggestions: unknown[] = [];
   const views: unknown[] = [];
   const tools: string[] = [];

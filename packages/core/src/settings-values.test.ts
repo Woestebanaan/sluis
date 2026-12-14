@@ -382,6 +382,7 @@ describe("what a reset takes out", () => {
       "ai.embeddings.address",
       "ai.embeddings.model",
       "ai.embeddings.key",
+      "ai.memories.knowledge",
       "ai.memories.enabled",
       "ai.memories.askBeforeSaving",
       "ai.fieldAgents.calls",

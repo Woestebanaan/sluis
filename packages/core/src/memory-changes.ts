@@ -149,15 +149,12 @@ export function resolveMemoryProposal(memories: StoredMemories, name: MemoryName
       case "remove":
         return changed(knowledge.entries, "You know", toSee);
       case "switch_on":
-      case "switch_off": {
-        const on = request.action === "switch_on";
-        if (knowledge.on === on) return { problem: `What you know is switched ${on ? "on" : "off"} already.` };
-        return { op: { op: "switch", on } };
-      }
+      case "switch_off":
+        return { problem: "Whether you read what you know is a setting, General knowledge, in Settings under AI, Memories: only the person changes it there. Say so if they ask." };
       case "set_task":
         return { problem: "What you know has no task: it's a list of sentences. Add one with action add, or name a field whose agent's task you mean." };
       case "forget":
-        return { problem: "What you know isn't removed whole. Remove a sentence by its number with action remove, or switch it off with switch_off." };
+        return { problem: "What you know isn't removed whole. Remove a sentence by its number with action remove." };
     }
   }
 
@@ -203,8 +200,6 @@ export function memoryOpTitle(name: MemoryName, op: MemoryOp): string {
         return "Change the general knowledge";
       case "remove":
         return "No longer know";
-      case "switch":
-        return op.on ? "Have the agent read what it knows again" : "Stop the agent reading what it knows";
       default:
         return KNOWLEDGE_LABEL;
     }
@@ -253,7 +248,7 @@ export function memoryOpPreview(memories: StoredMemories, name: MemoryName, op: 
       return { was: op.was, becomes: null };
     default:
   }
-  if (name === KNOWLEDGE) return op.op === "switch" ? { was: onOrOff(knowledgeOf(memories.knowledge).on), becomes: onOrOff(op.on) } : { was: null, becomes: null };
+  if (name === KNOWLEDGE) return { was: null, becomes: null };
   const memory = fieldMemoryOf(name, memories.fields[name]);
   const { fromStart, task } = FIELD_AGENTS[name];
   const whole = (of: { task: string; entries: readonly { text: string }[] }) => [of.task, ...of.entries.map((entry) => `- ${entry.text}`)].join("\n");
@@ -297,8 +292,8 @@ export function applyMemoryOp(memories: StoredMemories, name: MemoryName, op: Me
   if (listed && "problem" in listed) return listed;
 
   if (name === KNOWLEDGE) {
-    if (op.op === "task" || op.op === "forget") return { problem: "What the agent knows has no task and isn't removed whole, so this change can't be made." };
-    const changed = changeKnowledge(memories.knowledge, listed ?? { on: op.op === "switch" ? op.on : true }, by, now);
+    if (!listed) return { problem: "The general knowledge has no task, isn't removed whole, and is switched in Settings, so this change can't be made." };
+    const changed = changeKnowledge(memories.knowledge, listed, by, now);
     return "problem" in changed ? changed : { memories: withKnowledge(memories, changed.stored) };
   }
   if (op.op === "forget") return { memories: withFieldMemory(memories, name, null) };

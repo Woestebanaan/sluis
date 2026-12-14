@@ -592,7 +592,8 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       await reset(desktop, { kind: "parts", parts: ["memories"] });
       expect(existsSync(memoriesFile)).toBe(false);
       const after = await json<MemoriesView>(desktop, "/api/memories");
-      expect(after.knowledge).toEqual({ on: true, entries: [] });
+      expect(after.knowledge).toEqual({ entries: [] });
+      expect(after.knowledgeOn).toBe(true);
       expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: [], asCame: true });
       expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
     } finally {

@@ -1,9 +1,11 @@
 /**
  * The Memories page (PLAN.md M30), from the menu on the left: a menu of the memories and the one
- * picked beside it. First what the agent in the sidebar knows, then every field that has an
- * agent, then under "No agent yet" the fields that haven't. A memory's side has its sentences,
- * each changed in place, and for a field its task, On, Reset or Remove. Off, a field loses its
- * agent's button and its memory waits; the setting "Field agents" under AI takes every field's
+ * picked beside it. First the general knowledge, what the agent in the sidebar knows, then every
+ * field that has an agent, then under "No agent yet" the fields that haven't. A memory's side has
+ * its sentences, each changed in place, and for a field its task, On, Reset or Remove. Off, a
+ * field loses its agent's button and its memory waits. The general knowledge has no switch of
+ * its own: the settings under AI, Memories, do that. "General knowledge" there has the agent
+ * read none of it, which its side says with a link back; "Field agents" takes every field's
  * button away. The memory picked is in the address (`?memory=title`), so the Memories link in a
  * conversation about a memory, and under the agent's step that proposed a change, opens that
  * memory. What a memory holds reaches the model at the next press or question: the e2e agent's
@@ -22,13 +24,13 @@
  *
  * And the file: the memories are memories.jsonc in the data folder, which the e2e api keeps in
  * a folder of its own. What the page saves is in its text, what an editor writes there shows on
- * the page, a mistake in it is said with its line, and Open memories.jsonc, on the page and in
- * the command menu, hands it to the editor (which the e2e api only notes).
+ * the page, a mistake in it is said with its line, and Open memories.jsonc, in Settings under
+ * AI, Memories, and in the command menu, hands it to the editor (which the e2e api only notes).
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
-const KNOWN = "What the agent knows";
+const KNOWN = "General knowledge";
 
 test.beforeEach(async ({ page, request }) => {
   page.on("pageerror", (error) => {
@@ -45,7 +47,7 @@ const memories = (page: Page) => page.getByRole("region", { name: "Memories", ex
 /** The page's own menu: a button for each memory. Its name also says how many of the agent's changes wait there. */
 const pageMenu = (page: Page) => memories(page).getByRole("navigation", { name: "Memories", exact: true });
 const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", { name: new RegExp(`^${label}(: \\d+ from the agent)?$`) });
-/** The memory picked in the menu, beside it: what the agent knows, a field's agent, or a field that has none yet. */
+/** The memory picked in the menu, beside it: the general knowledge, a field's agent, or a field that has none yet. */
 const side = (page: Page, name: string) => memories(page).getByRole("region", { name, exact: true });
 const known = (page: Page) => side(page, KNOWN);
 const agentSide = (page: Page, field: string) => side(page, `${field}'s agent`);
@@ -73,10 +75,17 @@ const field = (page: Page, name: string) => details(page).locator(`[data-field="
 type Kept = { text: string; by: string; at: string | null }[];
 const memoryOf = async (request: APIRequestContext, field: string) =>
   ((await (await request.get(`${API}/api/memories/${field}`)).json()) as { memory: { task: string; ownTask: boolean; on: boolean; entries: Kept; asCame: boolean } }).memory;
-const knowledgeOf = async (request: APIRequestContext) => (await (await request.get(`${API}/api/memories/knowledge`)).json()) as { on: boolean; entries: Kept };
-/** What the agent knows, set as I would on the page. */
+const knowledgeOf = async (request: APIRequestContext) => (await (await request.get(`${API}/api/memories/knowledge`)).json()) as { entries: Kept };
+/** Whether the agent reads the general knowledge: the setting's value, as GET /api/memories says it. */
+const knowledgeOn = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/memories`)).json()) as { knowledgeOn: boolean }).knowledgeOn;
+/** The general knowledge, set as I would on the page. */
 const know = async (request: APIRequestContext, ...texts: string[]) =>
   expect((await request.patch(`${API}/api/memories/knowledge`, { data: { entries: texts.map((text) => ({ text })) } })).ok()).toBe(true);
+/** A setting changed as the Settings page changes it. */
+const setSetting = async (request: APIRequestContext, id: string, value: unknown) => expect((await request.patch(`${API}/api/settings`, { data: { set: { [id]: value } } })).ok()).toBe(true);
+/** A part of Settings' AI section: "Memories" holds the memories' settings and memories.jsonc. */
+const settingsPart = (page: Page, name: string) => page.getByRole("region", { name: "AI", exact: true }).getByRole("region", { name, exact: true });
+const settingRow = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
 
 /** memories.jsonc as it is on disk (null: there's none), and written the way an editor outside the app would. */
 const fileText = async (request: APIRequestContext) => ((await (await request.get(`${API}/__test/memories-file`)).json()) as { text: string | null }).text;
@@ -94,14 +103,18 @@ async function openListening(page: Page, path: string) {
 // The page: its menu, and a field's memory
 // ---------------------------------------------------------------------------
 
-test("lists what the agent knows first, then the fields with an agent, then those that have none yet", async ({ page }) => {
+test("lists the general knowledge first, then the fields with an agent, then those that have none yet", async ({ page }) => {
   await page.goto("/memories");
-  // What the agent knows is picked to start with, and empty.
+  // The general knowledge is picked to start with, and empty.
   await expect(entry(page, KNOWN)).toHaveAttribute("aria-current", "true");
   await expect(known(page)).toContainText("The agent in the sidebar reads this with every question, and proposes what to add as you talk.");
   await expect(known(page)).toContainText("Nothing yet. Tell the agent how you and your team work, or add a sentence here.");
   await expect(known(page)).toContainText("0 of 3,000 characters");
-  await expect(known(page).getByRole("switch", { name: "On" })).toBeChecked();
+  // It has no switch of its own: whether the agent reads it is a setting, which is on, so nothing says it's off.
+  await expect(known(page).getByRole("switch")).toHaveCount(0);
+  await expect(known(page).getByRole("status")).toHaveCount(0);
+  // Nor has the page a button for the file: that's in Settings, and in the command menu.
+  await expect(memories(page).getByRole("button", { name: "Open memories.jsonc" })).toHaveCount(0);
 
   // The title and the description have their agent as sluis comes; the other ten have none.
   await expect(pageMenu(page).getByRole("listitem")).toHaveText([
@@ -255,7 +268,7 @@ test("a memory doesn't keep a token: the api's words say where one belongs", asy
   await expect(title.getByRole("alert")).toContainText("belong in Settings, under Secrets");
   expect((await memoryOf(request, "title")).entries).toEqual([]);
 
-  // Nor does what the agent knows.
+  // Nor does the general knowledge.
   await entry(page, KNOWN).click();
   await known(page).getByRole("textbox", { name: "Something for the agent to know" }).fill(token);
   await known(page).getByRole("button", { name: "Add" }).click();
@@ -287,10 +300,9 @@ test("switching a field's agent off takes its button away, and the memory waits"
   await expect((await openNewItem(page)).getByRole("button", { name: "Write the title from the description" })).toBeVisible();
 });
 
-test("Field agents, under AI, takes every field's button away and says so on Memories", async ({ page }) => {
+test("Field agents, under AI's Memories, takes every field's button away and says so on Memories", async ({ page }) => {
   await page.goto("/settings?section=ai");
-  const agents = page.getByRole("region", { name: "Field agents", exact: true });
-  const all = agents.getByRole("switch", { name: "Field agents", exact: true });
+  const all = settingsPart(page, "Memories").getByRole("switch", { name: "Field agents", exact: true });
   await expect(all).toBeChecked();
   await all.click();
   await expect(page.getByRole("main").locator('[data-setting="ai.memories.enabled"]').getByRole("status")).toHaveText("Saved.");
@@ -314,16 +326,17 @@ test("Field agents, under AI, takes every field's button away and says so on Mem
   await page.goto("/memories");
   await memories(page).getByRole("link", { name: "Turn it on under AI" }).click();
   await expect(page).toHaveURL(/section=ai/);
-  await page.getByRole("region", { name: "Field agents", exact: true }).getByRole("switch", { name: "Field agents", exact: true }).click();
+  await settingsPart(page, "Memories").getByRole("switch", { name: "Field agents", exact: true }).click();
+  await expect(settingRow(page, "ai.memories.enabled").getByRole("status")).toHaveText("Saved.");
   await page.goto("/views/list");
   await expect((await openNewItem(page)).getByRole("button", { name: "Write the title from the description" })).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------
-// What the agent knows
+// The general knowledge
 // ---------------------------------------------------------------------------
 
-test("what the agent knows: a sentence is added, changed in place and removed, and the whole list switched off", async ({ page, request }) => {
+test("the general knowledge: a sentence is added, changed in place and removed", async ({ page, request }) => {
   await page.goto("/memories");
   const add = known(page).getByRole("textbox", { name: "Something for the agent to know" });
   await expect(known(page).getByRole("button", { name: "Add" })).toBeDisabled();
@@ -335,7 +348,7 @@ test("what the agent knows: a sentence is added, changed in place and removed, a
   await known(page).getByRole("button", { name: "Add" }).click();
   await expect(known(page).getByRole("listitem")).toHaveCount(2);
   await expect(known(page)).toContainText("56 of 3,000 characters");
-  await expect(entry(page, KNOWN)).toHaveText(/knows\s*2$/);
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*2$/);
   expect((await knowledgeOf(request)).entries).toMatchObject([
     { text: "Sprints run two weeks.", by: "me" },
     { text: "The checkout team is called Kassa.", by: "me" },
@@ -358,17 +371,52 @@ test("what the agent knows: a sentence is added, changed in place and removed, a
 
   await known(page).getByRole("button", { name: "Remove: The checkout team is called Kassa." }).click();
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run three weeks\./]);
-  await expect(entry(page, KNOWN)).toHaveText(/knows\s*1$/);
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*1$/);
+  expect((await knowledgeOf(request)).entries).toMatchObject([{ text: "Sprints run three weeks." }]);
+});
 
-  // Off: the list waits, and the menu says so.
-  const on = known(page).getByRole("switch", { name: "On" });
-  await on.click();
-  await expect(on).not.toBeChecked();
-  await expect(entry(page, KNOWN)).toHaveText(/knows\s*off$/);
-  expect(await knowledgeOf(request)).toMatchObject({ on: false, entries: [{ text: "Sprints run three weeks." }] });
-  await on.click();
-  await expect(on).toBeChecked();
-  await expect(entry(page, KNOWN)).toHaveText(/knows\s*1$/);
+test("General knowledge, under AI's Memories, switched off: the Memories page says so with a link back to it, and on again it says nothing", async ({ page, request }) => {
+  await know(request, "Sprints run two weeks.");
+  await page.goto("/settings?section=ai");
+  const part = settingsPart(page, "Memories");
+  // The memories' settings, in this order, with the file after them.
+  await expect(part.locator("[data-setting]")).toHaveCount(4);
+  expect(await part.locator("[data-setting]").evaluateAll((rows) => rows.map((one) => one.getAttribute("data-setting")))).toEqual([
+    "ai.memories.knowledge",
+    "ai.memories.enabled",
+    "ai.memories.askBeforeSaving",
+    "ai.fieldAgents.calls",
+  ]);
+  const general = part.getByRole("switch", { name: "General knowledge", exact: true });
+  await expect(general).toBeChecked();
+  await general.click();
+  await expect(general).not.toBeChecked();
+  await expect(settingRow(page, "ai.memories.knowledge").getByRole("status")).toHaveText("Saved.");
+  expect(await knowledgeOn(request)).toBe(false);
+
+  // On Memories its side says so, the menu says off, and the sentences wait as they are.
+  await page.goto("/memories");
+  const off = known(page).getByRole("status");
+  await expect(off).toHaveText("General knowledge is off, so the agent reads none of it. The sentences wait as they are. Turn it on in Settings");
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*off$/);
+  await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run two weeks\.\s*me, today/]);
+  // Field agents are on: the page's own note, about them, isn't there.
+  await expect(memories(page).getByRole("status")).toHaveCount(1);
+  expect((await knowledgeOf(request)).entries).toMatchObject([{ text: "Sprints run two weeks." }]);
+
+  // The link leads to the setting's row, marked, and on again the page says nothing of it.
+  await off.getByRole("link", { name: "Turn it on in Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\?section=ai&setting=ai\.memories\.knowledge$/);
+  await expect(settingRow(page, "ai.memories.knowledge")).toHaveAttribute("data-marked", "true");
+  await expect(settingRow(page, "ai.memories.knowledge")).toBeInViewport();
+  await general.click();
+  await expect(general).toBeChecked();
+  await expect(settingRow(page, "ai.memories.knowledge").getByRole("status")).toHaveText("Saved.");
+  expect(await knowledgeOn(request)).toBe(true);
+  await page.goto("/memories?memory=knowledge");
+  await expect(known(page).getByRole("listitem")).toHaveCount(1);
+  await expect(known(page).getByRole("status")).toHaveCount(0);
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*1$/);
 });
 
 // ---------------------------------------------------------------------------
@@ -490,7 +538,7 @@ test("a change that no longer fits says so at my click, and nothing else is take
 
 test("with asking switched off under AI, the agent's change is saved at once and wants looking at until I've seen it", async ({ page, request }) => {
   await page.goto("/settings?section=ai");
-  const asks = page.getByRole("region", { name: "Field agents", exact: true }).getByRole("switch", { name: "Ask before saving a memory", exact: true });
+  const asks = settingsPart(page, "Memories").getByRole("switch", { name: "Ask before saving a memory", exact: true });
   await expect(asks).toBeChecked();
   await asks.click();
   await expect(page.getByRole("main").locator('[data-setting="ai.memories.askBeforeSaving"]').getByRole("status")).toHaveText("Saved.");
@@ -523,7 +571,7 @@ test("the agent proposes something to know by itself: it shows whole in the conv
   await page.goto("/views/list");
   const panel = await ask(page, "Know from now on: The checkout team is called Kassa.");
   await expect(panel.getByText("I proposed it. It waits for your click on Save.")).toBeVisible();
-  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Proposed a change to what it knows");
+  await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Proposed a change to the general knowledge");
 
   const card = change(panel, "Know from now on");
   await expect(card).toContainText("New");
@@ -539,7 +587,7 @@ test("the agent proposes something to know by itself: it shows whole in the conv
   await expect(card.getByRole("button")).toHaveCount(0);
   expect((await knowledgeOf(request)).entries).toMatchObject([{ text: "The checkout team is called Kassa.", by: "agent" }]);
 
-  // The step's link opens what the agent knows on Memories, which the agent wrote.
+  // The step's link opens the general knowledge on Memories, which the agent wrote.
   await panel.getByRole("list", { name: "What the agent did" }).getByRole("link", { name: "Memories" }).click();
   await expect(page).toHaveURL(/\/memories\?memory=knowledge$/);
   await expect(entry(page, KNOWN)).toHaveAttribute("aria-current", "true");
@@ -547,12 +595,12 @@ test("the agent proposes something to know by itself: it shows whole in the conv
   await expect(known(page).getByRole("listitem")).toHaveText([/The checkout team is called Kassa\.\s*the agent, today/]);
 });
 
-test("what the agent wants to know, change or forget waits at What the agent knows, with a mark in both menus", async ({ page, request }) => {
+test("what the agent wants to know, change or forget waits at General knowledge, with a mark in both menus", async ({ page, request }) => {
   await know(request, "Sprints run two weeks.");
   await page.goto("/views/list");
   const panel = await ask(page, "Change what you know, number 1: Sprints run three weeks.");
   await expect(panel.getByText("I proposed it. It waits for your click on Save.")).toBeVisible();
-  const card = change(panel, "Change what the agent knows");
+  const card = change(panel, "Change the general knowledge");
   await expect(card).toContainText("Was");
   await expect(card).toContainText("Sprints run two weeks.");
   await expect(card).toContainText("Becomes");
@@ -564,7 +612,7 @@ test("what the agent wants to know, change or forget waits at What the agent kno
   await expect(entry(page, KNOWN)).toHaveAttribute("aria-current", "true");
   await expect(entry(page, KNOWN)).toHaveAccessibleName(`${KNOWN}: 1 from the agent`);
   const waiting = known(page).getByRole("region", { name: "From the agent" });
-  await change(waiting, "Change what the agent knows").getByRole("button", { name: "Save", exact: true }).click();
+  await change(waiting, "Change the general knowledge").getByRole("button", { name: "Save", exact: true }).click();
   await expect(waiting).toHaveCount(0);
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run three weeks\.\s*the agent, today/]);
   await expect(entry(page, KNOWN)).toHaveAccessibleName(KNOWN);
@@ -724,7 +772,7 @@ test("Talk about it, on a field's side, starts that conversation from the Memori
   await expect(opening(page, "description")).toContainText("Description's agent is switched off, so the field has no button for it.");
 });
 
-test("Talk about it, at What the agent knows, opens a conversation with what it knows, and my words become a change to save", async ({ page, request }) => {
+test("Talk about it, at General knowledge, opens a conversation with what it knows, and my words become a change to save", async ({ page, request }) => {
   await know(request, "Sprints run two weeks.", "The checkout team is called Kassa.");
   await page.goto("/memories");
   await known(page).getByRole("button", { name: "Talk about it" }).click();
@@ -733,7 +781,7 @@ test("Talk about it, at What the agent knows, opens a conversation with what it 
   await expect(talkLine(page, "knowledge")).toContainText(KNOWN);
   const words = opening(page, "knowledge");
   await expect(words).toContainText("This is what the agent knows about you and your work:");
-  await expect(words.getByRole("list", { name: KNOWN }).getByRole("listitem")).toHaveText(["Sprints run two weeks.", "The checkout team is called Kassa."]);
+  await expect(words.getByRole("list").getByRole("listitem")).toHaveText(["Sprints run two weeks.", "The checkout team is called Kassa."]);
   await expect(words).toContainText("What should it know, or what should change?");
   await expect(panel.getByRole("textbox", { name: "Message the agent" })).toBeFocused();
 
@@ -765,15 +813,22 @@ test("Talk about it, at What the agent knows, opens a conversation with what it 
   await panel.getByRole("button", { name: "New conversation" }).click();
   await expect(talkLine(page, "knowledge")).toHaveCount(0);
   await panel.getByRole("button", { name: "Earlier conversations" }).click();
-  await page.getByRole("menuitem", { name: /^What the agent knows: What is this about\?/ }).click();
+  await page.getByRole("menuitem", { name: /^General knowledge: What is this about\?/ }).click();
   await expect(talkLine(page, "knowledge")).toContainText(KNOWN);
   await expect(opening(page, "knowledge").getByRole("listitem")).toHaveText(["Sprints run two weeks.", "The checkout team is called Kassa."]);
 
-  // Switched off, a conversation started now says that the agent isn't told any of it.
-  await known(page).getByRole("switch", { name: "On" }).click();
-  await expect(known(page).getByRole("switch", { name: "On" })).not.toBeChecked();
+  // Switching it off isn't the agent's to propose: it's a setting, which only I change.
+  await ask(page, "switch it off");
+  await expect(panel.getByText(/^That didn't work: .*General knowledge, in Settings/)).toBeVisible();
+  expect(await knowledgeOn(request)).toBe(true);
+
+  // Switched off in Settings, the page beside it says so, and a conversation started now says that the agent isn't told any of it.
+  await setSetting(request, "ai.memories.knowledge", false);
+  await expect(known(page).getByRole("status")).toContainText("General knowledge is off");
   await known(page).getByRole("button", { name: "Talk about it" }).click();
-  await expect(opening(page, "knowledge")).toContainText("What the agent knows is switched off, so it isn't told any of this.");
+  await expect(opening(page, "knowledge")).toContainText("General knowledge is switched off in Settings, so the agent isn't told any of this.");
+  await ask(page, "What is this about?");
+  await expect(panel).toContainText(`About this: [About what you know (field knowledge): it is switched off. You know: 1. "Sprints run two weeks." 2. "Demos are on the last Wednesday of a sprint."]`);
 });
 
 test("the description has the balloon right of its agent's button, and keeps it while that agent is switched off", async ({ page, request }) => {
@@ -839,10 +894,10 @@ test("what the page saves is in memories.jsonc, and what an editor writes there 
   );
   // A sentence written as a plain text is mine, and says no day.
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run two weeks, from Thursday to Wednesday\.\s*me$/, /The checkout team is called Kassa\.\s*the agent, /]);
-  await expect(entry(page, KNOWN)).toHaveText(/knows\s*2$/);
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*2$/);
   await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
   // Priority has an agent now: it stands among the fields that have one.
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText([/^What the agent knows/, "Field agents", /^Title/, "Description", "Priority", "No agent yet", "Type", "Status", "Assignee", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"]);
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText([/^General knowledge/, "Field agents", /^Title/, "Description", "Priority", "No agent yet", "Type", "Status", "Assignee", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent it is.", on: true });
   await expect((await pick(page, "Title")).getByRole("listitem")).toHaveText([/Titles are in Dutch\.\s*me$/]);
 
@@ -894,15 +949,42 @@ test("a mistake in memories.jsonc is said with its line, and what was read befor
   await expect(entry(page, "Title")).toHaveText("Title");
 });
 
-test("Open memories.jsonc, on the page and in the command menu, hands the file to the editor", async ({ page, request }) => {
-  await page.goto("/memories");
+test("a memories.jsonc that still says \"on\" under knowledge is a mistake, said with its line: the setting switches it, and the file's line changes nothing", async ({ page, request }) => {
+  await know(request, "Sprints run two weeks.");
+  await openListening(page, "/memories");
+  await expect(known(page).getByRole("listitem")).toHaveCount(1);
+
+  // As a file from before General knowledge was a setting has it, switched off.
+  await writeFile(request, `{\n  "knowledge": {\n    "on": false,\n    "knows": ["Sprints run four weeks."]\n  }\n}\n`);
+  const problems = memories(page).getByRole("alert").filter({ hasText: "memories.jsonc has a mistake" });
+  await expect(problems.getByRole("listitem")).toHaveText([/^Line 3: knowledge has "on", which it no longer takes: whether the agent reads it is General knowledge, in Settings/]);
+  // What was read before stays in use, and the line switched nothing off.
+  await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run two weeks\./]);
+  await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*1$/);
+  await expect(known(page).getByRole("status")).toHaveCount(0);
+  expect(await knowledgeOn(request)).toBe(true);
+
+  // With the line taken out, the file is read.
+  await writeFile(request, `{\n  "knowledge": {\n    "knows": ["Sprints run four weeks."]\n  }\n}\n`);
+  await expect(problems).toHaveCount(0);
+  await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run four weeks\.\s*me$/]);
+});
+
+test("Open memories.jsonc, in Settings under AI's Memories and in the command menu, hands the file to the editor", async ({ page, request }) => {
+  await page.goto("/settings?section=ai");
   expect(await openedFiles(request)).toEqual([]);
   expect(await fileText(request)).toBeNull();
 
-  await memories(page).getByRole("button", { name: "Open memories.jsonc" }).click();
+  // The file is a row after the memories' settings: where it is, and the button that opens it.
+  const part = settingsPart(page, "Memories");
+  const row = part.getByRole("group", { name: "memories.jsonc", exact: true });
+  await expect(row).toContainText("The file the memories are kept in.");
+  await expect(row).toContainText(/[\\/]memories\.jsonc/);
+  await row.getByRole("button", { name: "Open memories.jsonc" }).click();
   await expect.poll(() => openedFiles(request)).toHaveLength(1);
   const [file] = await openedFiles(request);
   expect(file).toMatch(/[\\/]memories\.jsonc$/);
+  await expect(row).toContainText(file!);
   // There was none yet, so it was made first: its comments say what each part takes.
   const text = (await fileText(request)) ?? "";
   expect(text).toContain("// sluis's memories, as JSON with comments.");
@@ -922,4 +1004,9 @@ test("Open memories.jsonc, on the page and in the command menu, hands the file t
   await expect(menu).toBeHidden();
   await expect.poll(() => openedFiles(request)).toEqual([file, file]);
   await expect(page.locator('[data-slot="toast"]').filter({ hasText: "memories.jsonc didn't open" })).toHaveCount(0);
+
+  // What each memory says is on the Memories page, which the part's line links to.
+  await part.getByRole("link", { name: "Memories page" }).click();
+  await expect(page).toHaveURL(/\/memories$/);
+  await expect(known(page)).toBeVisible();
 });

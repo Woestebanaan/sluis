@@ -14,9 +14,9 @@ export function openingMessage(agent: FieldAgent, id: string): UIMessage {
   return { id, role: "activity", parts: [{ type: "activity", activityType: MEMORY_TALK_ACTIVITY, content: memoryTalkOf(agent) }] };
 }
 
-/** The message a conversation about what the agent knows opens with: the list as it is now. */
-export function knowledgeOpening(knowledge: Knowledge, id: string): UIMessage {
-  return { id, role: "activity", parts: [{ type: "activity", activityType: MEMORY_TALK_ACTIVITY, content: knowledgeTalkOf(knowledge) }] };
+/** The message a conversation about the general knowledge opens with: the list as it is now, and whether the setting has the agent read it. */
+export function knowledgeOpening(knowledge: Knowledge, on: boolean, id: string): UIMessage {
+  return { id, role: "activity", parts: [{ type: "activity", activityType: MEMORY_TALK_ACTIVITY, content: knowledgeTalkOf(knowledge, on) }] };
 }
 
 /** What an opening message says, if it is one in the shape this app writes. */

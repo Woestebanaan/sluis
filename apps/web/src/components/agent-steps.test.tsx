@@ -49,11 +49,11 @@ describe("the step of a change to a memory (PLAN.md M30)", () => {
   });
 
   it("says what the agent knows itself as its own, not as a field's", () => {
-    const known = { id: "mch_3", field: "knowledge", label: "What the agent knows", change: "…", note: "" };
+    const known = { id: "mch_3", field: "knowledge", label: "General knowledge", change: "…", note: "" };
     const proposed = stepOf(rememberCall({ action: "add", field: "knowledge", text: "Sprints run two weeks." }, { ...known, waits: true }));
-    expect(proposed.text).toBe("Proposed a change to what it knows");
+    expect(proposed.text).toBe("Proposed a change to the general knowledge");
     expect(proposed.link).toEqual({ to: "/memories", search: { memory: "knowledge" }, label: "Memories" });
-    expect(stepOf(rememberCall({ action: "remove", field: "knowledge", entry: 1 }, { ...known, waits: false })).text).toBe("Changed what it knows");
+    expect(stepOf(rememberCall({ action: "remove", field: "knowledge", entry: 1 }, { ...known, waits: false })).text).toBe("Changed the general knowledge");
   });
 
   it("says that it looked, for show", () => {

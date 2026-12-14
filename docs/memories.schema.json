@@ -11,7 +11,7 @@
     },
     "knowledge": {
       "type": "object",
-      "description": "What the agent in the sidebar knows about your work and about you. It's said to it with every question.",
+      "description": "The general knowledge: what the agent in the sidebar knows about your work and about you. It's said to it with every question while General knowledge is on in Settings.",
       "additionalProperties": false,
       "properties": {
         "knows": {
@@ -53,10 +53,6 @@
             ]
           },
           "description": "Short sentences. At most 3,000 characters together."
-        },
-        "on": {
-          "type": "boolean",
-          "description": "false: the agent isn't told any of it, and the list waits. Left out: on."
         }
       }
     },

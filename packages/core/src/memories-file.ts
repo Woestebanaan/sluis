@@ -81,13 +81,13 @@ function readEntries(value: unknown, path: MemoriesPath, limits: { entry: number
 function readKnowledge(value: unknown): { stored: StoredKnowledge | null } | { problem: string; path: MemoriesPath } {
   const path: MemoriesPath = [KNOWLEDGE];
   if (!isObject(value)) return { problem: `${KNOWLEDGE} has to be an object: { "knows": [ … ] }.`, path };
-  const extra = Object.keys(value).find((key) => key !== "on" && key !== "knows");
-  if (extra) return { problem: `${KNOWLEDGE} has "${extra}", which means nothing there. It takes "knows" and "on".`, path: [...path, extra] };
-  if (value.on !== undefined && typeof value.on !== "boolean") return { problem: `${KNOWLEDGE}.on is true or false.`, path: [...path, "on"] };
+  // Whether the agent reads it is a setting since 2026-12-14: a switch left in the file says where it went.
+  if ("on" in value) return { problem: `${KNOWLEDGE} has "on", which it no longer takes: whether the agent reads it is General knowledge, in Settings, under AI, Memories. Take the line out.`, path: [...path, "on"] };
+  const extra = Object.keys(value).find((key) => key !== "knows");
+  if (extra) return { problem: `${KNOWLEDGE} has "${extra}", which means nothing there. It takes "knows".`, path: [...path, extra] };
   const read = value.knows === undefined ? { entries: [] } : readEntries(value.knows, [...path, "knows"], KNOWLEDGE_LIMITS);
   if ("problem" in read) return read;
-  const on = value.on ?? true;
-  return { stored: on && read.entries.length === 0 ? null : { on, entries: read.entries } };
+  return { stored: read.entries.length === 0 ? null : { entries: read.entries } };
 }
 
 /** A field's memory as the file has it. Null for one that says nothing sluis doesn't say itself (`"title": {}`): that's the field as it came. */
@@ -169,7 +169,7 @@ export function fieldFileValue(stored: StoredFieldMemory): Record<string, unknow
 }
 
 export function knowledgeFileValue(stored: StoredKnowledge): Record<string, unknown> {
-  return { ...(stored.on ? {} : { on: false }), knows: stored.entries.map(entryFileValue) };
+  return { knows: stored.entries.map(entryFileValue) };
 }
 
 /**
@@ -183,8 +183,9 @@ export const NEW_MEMORIES_FILE = `// sluis's memories, as JSON with comments. sl
 {
   "$schema": "./${MEMORIES_SCHEMA_FILE}",
 
-  // What the agent in the sidebar knows about your work and about you: short sentences, said
-  // to it with every question. At most ${count(KNOWLEDGE_LIMITS.entries)} characters together, ${KNOWLEDGE_LIMITS.entry} a sentence.
+  // The general knowledge: what the agent in the sidebar knows about your work and about you,
+  // short sentences said to it with every question while it's on in Settings, under AI, Memories.
+  // At most ${count(KNOWLEDGE_LIMITS.entries)} characters together, ${KNOWLEDGE_LIMITS.entry} a sentence.
   // Such as: "Sprints run two weeks, from Thursday to Wednesday."
   "${KNOWLEDGE}": {
     "knows": []
@@ -255,11 +256,10 @@ export function memoriesJsonSchema(): Record<string, unknown> {
       $schema: { type: "string" },
       [KNOWLEDGE]: {
         type: "object",
-        description: "What the agent in the sidebar knows about your work and about you. It's said to it with every question.",
+        description: "The general knowledge: what the agent in the sidebar knows about your work and about you. It's said to it with every question while General knowledge is on in Settings.",
         additionalProperties: false,
         properties: {
           knows: { type: "array", maxItems: KNOWLEDGE_LIMITS.entryCount, items: sentence(KNOWLEDGE_LIMITS.entry), description: `Short sentences. At most ${count(KNOWLEDGE_LIMITS.entries)} characters together.` },
-          on: { type: "boolean", description: "false: the agent isn't told any of it, and the list waits. Left out: on." },
         },
       },
       fields: {

@@ -5,7 +5,8 @@
  * choosing it myself does, and nothing is drafted before that click. For next time adds what I
  * type to what the field's agent keeps in mind, and the next press goes by it.
  *
- * With it: Add its agent and Remove on the Memories page, and "Model calls at a field" under AI.
+ * With it: Add its agent and Remove on the Memories page, and "Model calls at a field" under AI's
+ * Memories.
  *
  * The buttons in their other places: the title's in the details, whose title opens in the
  * title's field; the description's in the New item dialog, with a way back to what I wrote;
@@ -70,7 +71,7 @@ test("Add its agent, at Priority under No agent yet, gives Priority its agent: i
   await page.goto("/memories");
   // Every field that has none is under No agent yet; the two that came with a memory aren't.
   const without = ["Type", "Status", "Assignee", "Priority", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"];
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["What the agent knows", "Field agents", "Title", "Description", "No agent yet", ...without]);
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Field agents", "Title", "Description", "No agent yet", ...without]);
   await entry(page, "Priority").click();
   const proposed = side(page, "Priority has no agent yet");
   // Its task is the one proposed for it, to change before it's added.
@@ -81,7 +82,7 @@ test("Add its agent, at Priority under No agent yet, gives Priority its agent: i
   await expect(proposed).toHaveCount(0);
   await expect(side(page, "Priority's agent").getByRole("textbox", { name: "Its task" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
   await expect(entry(page, "Priority")).toHaveAttribute("aria-current", "true");
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["What the agent knows", "Field agents", "Title", "Description", "Priority", "No agent yet", ...without.filter((one) => one !== "Priority")]);
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Field agents", "Title", "Description", "Priority", "No agent yet", ...without.filter((one) => one !== "Priority")]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent the item is, from what the description says is at stake.", on: true, entries: [] });
 
   // In an item's details Priority has its agent's button now, and Points, without a memory, hasn't.
@@ -189,10 +190,10 @@ test("Parent's agent reads other items before it answers, and a parent the item 
   await expect.poll(async () => (await waiting(request)).map((draft) => draft.op.fields.parentId)).toEqual(["ado:101"]);
 });
 
-test("Model calls at a field, under AI: with two, a field's agent answers without reading", async ({ page, request }) => {
+test("Model calls at a field, under AI's Memories: with two, a field's agent answers without reading", async ({ page, request }) => {
   await give(request, "parentId");
   await page.goto("/settings?section=ai");
-  const calls = page.getByRole("main").locator('[data-setting="ai.fieldAgents.calls"]');
+  const calls = page.getByRole("region", { name: "AI", exact: true }).getByRole("region", { name: "Memories", exact: true }).locator('[data-setting="ai.fieldAgents.calls"]');
   await expect(calls).toContainText("Model calls at a field");
   await expect(calls.getByRole("combobox")).toHaveText("3: it reads once first");
   await calls.getByRole("combobox").click();

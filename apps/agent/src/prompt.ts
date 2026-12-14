@@ -99,7 +99,7 @@ function catalog(meta: AgentMeta): string {
 }
 
 /** `today`: the day it is, as 2026-11-24, for questions about "the last week". */
-export function systemPrompt(meta: AgentMeta, today: string, terminals: TerminalKinds["kinds"] = null, memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledge" | "fields"> | null = null): string {
+export function systemPrompt(meta: AgentMeta, today: string, terminals: TerminalKinds["kinds"] = null, memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledgeOn" | "knowledge" | "fields"> | null = null): string {
   return `${RULES}\n\n${terminalsPart(terminals)}${catalog(meta)}\n${memoriesPart(memories)}Today is ${today}.`;
 }
 
@@ -108,9 +108,9 @@ export function systemPrompt(meta: AgentMeta, today: string, terminals: Terminal
  * drafts such a field. Nothing when the api couldn't say, and no list while I've switched what
  * it knows off.
  */
-function memoriesPart(memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledge" | "fields"> | null): string {
+function memoriesPart(memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledgeOn" | "knowledge" | "fields"> | null): string {
   if (!memories) return "";
-  const parts = [knowledgePrompt(memories.knowledge), fieldRulesPrompt(memories.fields, memories.agentsOn)].filter((part) => part !== "");
+  const parts = [knowledgePrompt(memories.knowledge, memories.knowledgeOn), fieldRulesPrompt(memories.fields, memories.agentsOn)].filter((part) => part !== "");
   return parts.length > 0 ? `\n${parts.join("\n\n")}\n\n` : "";
 }
 

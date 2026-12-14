@@ -51,8 +51,8 @@ export function memoryTalkOf(agent: Pick<FieldAgent, "field" | "memory">): Field
   return { field: agent.field, memory: memory ? { on: memory.on, task: memory.task, entries: memory.entries.map((entry) => entry.text) } : null };
 }
 
-/** What the agent knows as a conversation about it carries it. */
-export const knowledgeTalkOf = (knowledge: Knowledge): MemoryTalk => ({ field: KNOWLEDGE, memory: { on: knowledge.on, entries: knowledge.entries.map((entry) => entry.text) } });
+/** The general knowledge as a conversation about it carries it, with whether the setting has the agent read it. */
+export const knowledgeTalkOf = (knowledge: Knowledge, on: boolean): MemoryTalk => ({ field: KNOWLEDGE, memory: { on, entries: knowledge.entries.map((entry) => entry.text) } });
 
 /** What the conversation is called, on its line in the sidebar and in the list of earlier ones. */
 export const memoryTalkTitle = (field: MemoryTalk["field"]) => (field === KNOWLEDGE ? KNOWLEDGE_LABEL : `${FIELD_AGENTS[field].label}'s agent`);

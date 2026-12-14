@@ -26,6 +26,8 @@ const SPRINT = "Sprints run two weeks, from Thursday to Wednesday.";
 const DUTCH = "Titles are in Dutch.";
 
 const byHand = (text: string): StoredMemoryEntry => ({ text, by: "me", at: null });
+/** What a switch left in the general knowledge is told, since whether the agent reads it became a setting. */
+const ON_GONE = 'knowledge has "on", which it no longer takes: whether the agent reads it is General knowledge, in Settings, under AI, Memories. Take the line out.';
 /** A copy that shares nothing with what it was made from. */
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** The one thing wrong with a value, which keeps one memory from being read. */
@@ -62,12 +64,11 @@ describe("reading the file's value", () => {
     expect(readMemoriesValue({ knowledge: {} }).memories.knowledge).toBeNull();
   });
 
-  it("reads what the agent knows: a plain sentence is mine, without a time; an object says who wrote it and when", () => {
+  it("reads the general knowledge: a plain sentence is mine, without a time; an object says who wrote it and when", () => {
     const reading = readMemoriesValue({ knowledge: { knows: [`  ${TEAM} `, { text: SPRINT, by: "agent", at: AT }, { text: "I plan on Mondays.", at: AT }, { text: "I work in Dutch.", by: "me", at: null }] } });
     expect(reading).toEqual({
       memories: {
         knowledge: {
-          on: true,
           entries: [byHand(TEAM), { text: SPRINT, by: "agent", at: AT }, { text: "I plan on Mondays.", by: "me", at: AT }, byHand("I work in Dutch.")],
         },
         fields: {},
@@ -77,10 +78,15 @@ describe("reading the file's value", () => {
     });
   });
 
-  it("keeps what the agent knows switched off, with its list or without one", () => {
-    expect(readMemoriesValue({ knowledge: { on: false, knows: [TEAM] } }).memories.knowledge).toEqual({ on: false, entries: [byHand(TEAM)] });
-    expect(readMemoriesValue({ knowledge: { on: false } }).memories.knowledge).toEqual({ on: false, entries: [] });
-    expect(readMemoriesValue({ knowledge: { on: true, knows: [TEAM] } }).memories.knowledge).toEqual({ on: true, entries: [byHand(TEAM)] });
+  it("says where a switch left in the general knowledge went, and leaves its list unread until the line is out", () => {
+    // Whether the agent reads it is a setting since 2026-12-14: the file's "on" is a mistake, true or false.
+    for (const on of [false, true]) {
+      const reading = readMemoriesValue({ knowledge: { on, knows: [TEAM] }, fields: { title: { keepsInMind: [DUTCH] } } });
+      expect(reading.problems).toEqual([{ message: ON_GONE, memory: "knowledge", path: ["knowledge", "on"] }]);
+      expect(reading.broken).toEqual(["knowledge"]);
+      expect(reading.memories).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    }
+    expect(readMemoriesValue({ knowledge: { knows: [TEAM] } }).memories.knowledge).toEqual({ entries: [byHand(TEAM)] });
   });
 
   it("reads a field's memory: on, not asking and the task sluis comes with unless it says otherwise", () => {
@@ -118,7 +124,7 @@ describe("reading the file's value", () => {
       { message: `There's no field "comment", so it's passed over. The fields are: ${FIELD_NAMES.join(", ")}.`, path: ["fields", "comment"] },
     ]);
     expect(reading.broken).toEqual([]);
-    expect(reading.memories).toEqual({ knowledge: { on: true, entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
   });
 
   it("reads no field from fields that isn't an object: each keeps what was read of it before", () => {
@@ -127,7 +133,7 @@ describe("reading the file's value", () => {
     expect(reading.problems[0]).toMatchObject({ path: ["fields"] });
     expect(reading.problems[0]?.message).toContain('"fields" has to be an object');
     expect(reading.broken).toEqual([...FIELD_NAMES]);
-    expect(reading.memories).toEqual({ knowledge: { on: true, entries: [byHand(TEAM)] }, fields: {} });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(TEAM)] }, fields: {} });
   });
 
   it("reads nothing from a value that isn't an object: the text's own mistakes aren't said here", () => {
@@ -143,7 +149,7 @@ describe("reading the file's value", () => {
   });
 });
 
-describe("a mistake in what the agent knows", () => {
+describe("a mistake in the general knowledge", () => {
   it("leaves it unread, by name, and reads the fields all the same", () => {
     const reading = readMemoriesValue({ knowledge: { knows: [TEAM, ""] }, fields: { title: { keepsInMind: [DUTCH] } } });
     expect(reading.problems).toEqual([{ message: "knowledge.knows[2] is empty. Write a sentence there, or take the line out.", memory: "knowledge", path: ["knowledge", "knows", 1] }]);
@@ -153,8 +159,9 @@ describe("a mistake in what the agent knows", () => {
 
   it.each([
     [["a list"], 'knowledge has to be an object: { "knows": [ … ] }.', ["knowledge"]],
-    [{ knows: [], task: "Know things." }, 'knowledge has "task", which means nothing there. It takes "knows" and "on".', ["knowledge", "task"]],
-    [{ on: "no" }, "knowledge.on is true or false.", ["knowledge", "on"]],
+    [{ knows: [], task: "Know things." }, 'knowledge has "task", which means nothing there. It takes "knows".', ["knowledge", "task"]],
+    [{ on: "no" }, ON_GONE, ["knowledge", "on"]],
+    [{ on: false }, ON_GONE, ["knowledge", "on"]],
     [{ knows: TEAM }, "knowledge.knows has to be a list of sentences, between [ and ].", ["knowledge", "knows"]],
     [{ knows: [TEAM, 3] }, "knowledge.knows[2] has to be a sentence in double quotes.", ["knowledge", "knows", 1]],
     [{ knows: [[TEAM]] }, "knowledge.knows[1] has to be a sentence in double quotes.", ["knowledge", "knows", 0]],
@@ -202,14 +209,14 @@ describe("a mistake in what the agent knows", () => {
 });
 
 describe("a mistake in a field's memory", () => {
-  it("leaves that field unread, by name, and reads the others and what the agent knows", () => {
+  it("leaves that field unread, by name, and reads the others and the general knowledge", () => {
     const reading = readMemoriesValue({ knowledge: { knows: [TEAM] }, fields: { title: { keepsInMind: [DUTCH, DUTCH] }, description: { on: false }, priority: {} } });
     expect(reading.problems).toEqual([
       { message: "fields.title.keepsInMind[2] is there twice. Once is enough: take one out.", memory: "title", path: ["fields", "title", "keepsInMind", 1] },
       { message: `fields.priority needs a "task": Priority has no agent until it says what its agent should do. Such as: ${JSON.stringify(FIELD_AGENTS.priority.task)}`, memory: "priority", path: ["fields", "priority"] },
     ]);
     expect(reading.broken).toEqual(["title", "priority"]);
-    expect(reading.memories).toEqual({ knowledge: { on: true, entries: [byHand(TEAM)] }, fields: { description: { field: "description", task: null, on: false, mayAsk: false, entries: [] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(TEAM)] }, fields: { description: { field: "description", task: null, on: false, mayAsk: false, entries: [] } } });
   });
 
   const field = (name: FieldName, value: unknown) => ({ fields: { [name]: value } });
@@ -244,7 +251,7 @@ describe("a mistake in a field's memory", () => {
     }
   });
 
-  it("says when a field keeps too many sentences in mind, or too much together: less than what the agent knows holds", () => {
+  it("says when a field keeps too many sentences in mind, or too much together: less than the general knowledge holds", () => {
     const many = Array.from({ length: 41 }, (_, index) => `Rule ${index + 1}.`);
     expect(problemOf(field("title", { keepsInMind: many }))).toMatchObject({ message: "fields.title.keepsInMind has 41 sentences, and at most 40 fit. Take some out.", path: ["fields", "title", "keepsInMind"] });
     expect(problemOf(field("title", { keepsInMind: ["a".repeat(300), "b".repeat(300), "c".repeat(300), "d".repeat(101)] }))).toMatchObject({
@@ -289,19 +296,15 @@ describe("what's written for a memory", () => {
     expect(all).not.toHaveProperty("field");
   });
 
-  it("is for what the agent knows its list, always, and the switch only when it's off", () => {
-    expect(knowledgeFileValue({ on: true, entries: [byHand(TEAM), { text: SPRINT, by: "agent", at: AT }] })).toEqual({ knows: [TEAM, { text: SPRINT, by: "agent", at: AT }] });
-    expect(knowledgeFileValue({ on: false, entries: [] })).toEqual({ on: false, knows: [] });
-    expect(Object.keys(knowledgeFileValue({ on: false, entries: [byHand(TEAM)] }))).toEqual(["on", "knows"]);
+  it("is for the general knowledge its list, always, and no switch: that's the setting's", () => {
+    expect(knowledgeFileValue({ entries: [byHand(TEAM), { text: SPRINT, by: "agent", at: AT }] })).toEqual({ knows: [TEAM, { text: SPRINT, by: "agent", at: AT }] });
+    expect(knowledgeFileValue({ entries: [] })).toEqual({ knows: [] });
+    expect(Object.keys(knowledgeFileValue({ entries: [byHand(TEAM)] }))).toEqual(["knows"]);
   });
 
   it("reads back as the same memories, whoever wrote each sentence", () => {
     const entries: StoredMemoryEntry[] = [byHand("By hand."), { text: "Mine, on the page.", by: "me", at: AT }, { text: "The agent's.", by: "agent", at: AT }, { text: "The agent's, without a time.", by: "agent", at: null }];
-    const knowledge: StoredKnowledge[] = [
-      { on: true, entries },
-      { on: false, entries },
-      { on: false, entries: [] },
-    ];
+    const knowledge: StoredKnowledge[] = [{ entries }, { entries: entries.slice(0, 1) }];
     const fields: StoredFieldMemory[] = [
       { field: "title", task: null, on: true, mayAsk: false, entries },
       { field: "title", task: "Write a title in Dutch.", on: false, mayAsk: true, entries: [] },
@@ -350,7 +353,7 @@ describe("a new file", () => {
     expect(title).toBeDefined();
     const reading = readMemoriesValue({ knowledge: { knows: [JSON.parse(knows!)] }, fields: { title: JSON.parse(title!) } });
     expect(reading.problems).toEqual([]);
-    expect(reading.memories).toEqual({ knowledge: { on: true, entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
   });
 });
 
@@ -371,12 +374,11 @@ describe("the file's JSON schema", () => {
     expect(memoriesJsonSchema()).not.toBe(memoriesJsonSchema());
   });
 
-  it("takes for what the agent knows its list and its switch, with the list's limits", () => {
+  it("takes for the general knowledge its list alone, with the list's limits: no switch", () => {
     const knowledge = top.knowledge!;
     expect(knowledge.additionalProperties).toBe(false);
-    expect(Object.keys(knowledge.properties!).sort()).toEqual(["knows", "on"]);
+    expect(Object.keys(knowledge.properties!)).toEqual(["knows"]);
     expect(knowledge.required).toBeUndefined();
-    expect(knowledge.properties!.on).toMatchObject({ type: "boolean" });
     expect(knowledge.properties!.knows).toMatchObject({ type: "array", maxItems: 60, description: "Short sentences. At most 3,000 characters together." });
   });
 
@@ -420,6 +422,8 @@ describe("the file's JSON schema", () => {
     const unknownKey = (reading: ReturnType<typeof readMemoriesValue>) => reading.problems.some((problem) => problem.message.includes("means nothing"));
     for (const key of Object.keys(top.knowledge!.properties!)) expect([key, readMemoriesValue({ knowledge: { [key]: fine[key] } }).problems]).toEqual([key, []]);
     for (const key of ["task", "keepsInMind", "mayAsk", "entries"]) expect([key, unknownKey(readMemoriesValue({ knowledge: { [key]: fine[key] ?? [] } }))]).toEqual([key, true]);
+    // A switch there is a mistake of its own, which says where it went.
+    expect(readMemoriesValue({ knowledge: { on: fine.on } }).problems.map((problem) => problem.message)).toEqual([ON_GONE]);
     for (const name of FIELD_NAMES) {
       const whole = Object.fromEntries(Object.keys(fields[name]!.properties!).map((key) => [key, fine[key]]));
       expect([name, readMemoriesValue({ fields: { [name]: whole } }).problems]).toEqual([name, []]);
@@ -433,7 +437,7 @@ describe("the file's JSON schema", () => {
 describe("the memories as one value", () => {
   const title: StoredFieldMemory = { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] };
   const priority: StoredFieldMemory = { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] };
-  const known: StoredKnowledge = { on: true, entries: [byHand(TEAM)] };
+  const known: StoredKnowledge = { entries: [byHand(TEAM)] };
 
   it("takes one memory in or out, and leaves the others and what it was given as they were", () => {
     const start: StoredMemories = { knowledge: known, fields: { title } };
@@ -448,20 +452,20 @@ describe("the memories as one value", () => {
     expect(NO_MEMORIES).toEqual({ knowledge: null, fields: {} });
   });
 
-  it("is read as every field's agent in the fields' order, one field's agent, and what the agent knows", () => {
+  it("is read as every field's agent in the fields' order, one field's agent, and the general knowledge", () => {
     const memories: StoredMemories = { knowledge: known, fields: { priority, title } };
     expect(fieldAgentsIn(memories).map((agent) => agent.field)).toEqual([...FIELD_NAMES]);
     expect(fieldAgentsIn(memories).filter((agent) => agent.memory?.asCame === false).map((agent) => agent.field)).toEqual(["title", "priority"]);
     expect(fieldAgentIn(memories, "priority")).toMatchObject({ field: "priority", label: "Priority", memory: { task: "Say how urgent.", ownTask: true, asCame: false } });
     expect(fieldAgentIn(memories, "points")).toMatchObject({ field: "points", memory: null });
     expect(fieldAgentIn(NO_MEMORIES, "title")).toMatchObject({ memory: { asCame: true, entries: [] } });
-    expect(knowledgeIn(memories)).toMatchObject({ on: true, entries: [{ text: TEAM, by: "me", at: null }] });
-    expect(knowledgeIn(NO_MEMORIES)).toEqual({ on: true, entries: [] });
+    expect(knowledgeIn(memories)).toMatchObject({ entries: [{ text: TEAM, by: "me", at: null }] });
+    expect(knowledgeIn(NO_MEMORIES)).toEqual({ entries: [] });
   });
 
   it("says whether two readings keep the same for one memory, whatever the others do", () => {
     const one: StoredMemories = { knowledge: known, fields: { title } };
-    const other: StoredMemories = { knowledge: { on: true, entries: [byHand(TEAM), byHand(SPRINT)] }, fields: { title: copyOf(title), priority } };
+    const other: StoredMemories = { knowledge: { entries: [byHand(TEAM), byHand(SPRINT)] }, fields: { title: copyOf(title), priority } };
     expect(sameMemory(one, other, "title")).toBe(true);
     expect(sameMemory(one, other, "knowledge")).toBe(false);
     expect(sameMemory(one, other, "priority")).toBe(false);
@@ -470,7 +474,8 @@ describe("the memories as one value", () => {
     expect(sameMemory(NO_MEMORIES, { knowledge: null, fields: {} }, "knowledge")).toBe(true);
     // Who wrote a sentence and when count: the file says them.
     expect(sameMemory(one, { ...one, fields: { title: { ...title, entries: [{ text: DUTCH, by: "agent", at: AT }] } } }, "title")).toBe(false);
-    expect(sameMemory(one, withKnowledge(one, { on: false, entries: known.entries }), "knowledge")).toBe(false);
+    expect(sameMemory(one, withKnowledge(one, { entries: [{ text: TEAM, by: "agent", at: AT }] }), "knowledge")).toBe(false);
+    expect(sameMemory(one, withKnowledge(one, copyOf(known)), "knowledge")).toBe(true);
   });
 
   it("keeps a memory the file has a mistake at out of a change's reach: the reading before and the one after differ only there", () => {

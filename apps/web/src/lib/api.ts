@@ -305,9 +305,9 @@ export const api = {
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
 
-  /** What the agent knows, every field of a work item with its agent and its memory where it has one, whether fields have their agents at all, and the file they're kept in (PLAN.md M30). */
+  /** The general knowledge and whether it's read, every field of a work item with its agent and its memory where it has one, whether fields have their agents at all, and the file they're kept in (PLAN.md M30). */
   memories: (): Promise<MemoriesView> => request("/api/memories", memoriesViewSchema),
-  /** Changes what the agent knows: on or off, and the whole list. Changes nothing in a tool. */
+  /** Changes the general knowledge: the whole list. Changes nothing in a tool. */
   changeKnowledge: (change: KnowledgeChange): Promise<Knowledge> => request(`/api/memories/${KNOWLEDGE}`, knowledgeSchema, postJson(change, "PATCH")),
   /** Opens memories.jsonc in this computer's editor, made first when there's none yet. Only where sluis can open a file: `file.canOpen` of the memories says so. */
   openMemoriesFile: (): Promise<{ file: string }> => request("/api/memories/open", z.object({ file: z.string() }), { method: "POST" }),

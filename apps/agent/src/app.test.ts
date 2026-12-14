@@ -60,9 +60,9 @@ function createAgentApp(deps: AgentDeps) {
   };
 }
 
-/** What the agent knows, with these sentences as mine. */
-function knowing(texts: string[], on = true): Knowledge {
-  const made = changeKnowledge(null, { on, entries: texts.map((text) => ({ text })) }, "me", new Date("2026-12-12T09:00:00Z"));
+/** The general knowledge, with these sentences as mine. */
+function knowing(texts: string[]): Knowledge {
+  const made = changeKnowledge(null, { entries: texts.map((text) => ({ text })) }, "me", new Date("2026-12-12T09:00:00Z"));
   if ("problem" in made) throw new Error(made.problem);
   return knowledgeOf(made.stored);
 }
@@ -78,8 +78,8 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
     model: async () => ({ chat: null }),
     // Every field's memory as sluis comes with it: the title's and the description's, and no other.
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
-    // And what the agent knows: nothing yet, unless the test says.
-    memories: async () => ({ agentsOn: true, knowledge: options.knowledge ?? knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
+    // And what the agent knows: nothing yet, unless the test says, with the setting General knowledge on.
+    memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: options.knowledge ?? knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
     // Two items with a description, and one without.
     fieldText: async (_field, itemId) => {
@@ -261,9 +261,10 @@ describe("POST /agent/chat", () => {
     const { api } = fakeApi();
     let asked = 0;
     let knowledge = knowing(["Sprints run two weeks."]);
+    let knowledgeOn = true;
     api.memories = async () => {
       asked += 1;
-      return { agentsOn: true, knowledge, fields: fieldAgentsOf([]), fromAgent: [] };
+      return { agentsOn: true, knowledgeOn, knowledge, fields: fieldAgentsOf([]), fromAgent: [] };
     };
     const target = app(api);
     const promptOf = async () => {
@@ -277,9 +278,11 @@ describe("POST /agent/chat", () => {
     expect(next).toContain("1. Sprints run three weeks.");
     expect(next).not.toContain("Sprints run two weeks.");
     expect(asked).toBe(2);
-    // Switched off, the agent isn't told any of it.
-    knowledge = knowing(["Sprints run three weeks."], false);
+    // The setting General knowledge switched off, the agent isn't told any of it; on again, it is.
+    knowledgeOn = false;
     expect(await promptOf()).not.toContain("What you know about the person");
+    knowledgeOn = true;
+    expect(await promptOf()).toContain("1. Sprints run three weeks.");
   });
 
   it("goes on without the memories when the api can't say them", async () => {

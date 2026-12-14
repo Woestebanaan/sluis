@@ -335,8 +335,8 @@ function sentencesThatStay(was: readonly StoredMemoryEntry[], will: readonly Sto
   return stay;
 }
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-/** What the agent knows as the file can say it: on with nothing known is no memory at all. */
-const knowledgeAsKept = (memories: StoredMemories) => (memories.knowledge && (!memories.knowledge.on || memories.knowledge.entries.length > 0) ? memories.knowledge : null);
+/** The general knowledge as the file can say it: nothing known is no memory at all. */
+const knowledgeAsKept = (memories: StoredMemories) => (memories.knowledge && memories.knowledge.entries.length > 0 ? memories.knowledge : null);
 /** A field's memory as the file can say it: one that says nothing sluis doesn't come with is no memory at all. */
 const fieldAsKept = (stored: StoredFieldMemory | undefined) => (stored && !asSluisCameWithIt(stored) ? stored : undefined);
 
@@ -452,17 +452,8 @@ export function changeMemoriesText(text: string, before: StoredMemories, after: 
 
   const [knew, knows] = [knowledgeAsKept(before), knowledgeAsKept(after)];
   if (!skip.includes(KNOWLEDGE) && !same(knew, knows)) {
-    if (knows === null) {
-      // Nothing known, and on. The object stays, and the comment above it: its list is emptied.
-      if (at([KNOWLEDGE])) {
-        removeName([KNOWLEDGE], "on");
-        changeList([KNOWLEDGE], "knows", knew?.entries ?? [], [], "stays");
-      }
-    } else {
-      if (!knows.on) setName([KNOWLEDGE], "on", () => "false", false);
-      else if (knew?.on === false) removeName([KNOWLEDGE], "on");
-      changeList([KNOWLEDGE], "knows", knew?.entries ?? [], knows.entries, "stays");
-    }
+    // Nothing known: the object stays, and the comment above it, with its list emptied.
+    if (knows !== null || at([KNOWLEDGE])) changeList([KNOWLEDGE], "knows", knew?.entries ?? [], knows?.entries ?? [], "stays");
   }
 
   for (const field of FIELD_NAMES) {

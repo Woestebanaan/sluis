@@ -5,9 +5,8 @@ import { knowledgeOpening, openingMessage, openingOf, talkOf } from "./memory-ta
 
 const at = "2026-12-12T09:00:00.000Z";
 const stored: StoredFieldMemory = { field: "title", task: "Write a title.", on: false, mayAsk: false, entries: [{ text: "Titles are in Dutch.", by: "me", at }] };
-/** What the agent knows: one sentence of the agent's, and one I wrote in the file, which says no day. */
+/** The general knowledge: one sentence of the agent's, and one I wrote in the file, which says no day. */
 const known: StoredKnowledge = {
-  on: true,
   entries: [
     { text: "Sprints run two weeks.", by: "agent", at },
     { text: "The checkout team is called Kassa.", by: "me", at: null },
@@ -27,17 +26,17 @@ describe("a conversation about a memory", () => {
     expect(openingOf(openingMessage(fieldAgentOf("priority", null), "open-2"))).toEqual({ field: "priority", memory: null });
   });
 
-  it("about what the agent knows opens with the list as it was, and whether the agent reads it", () => {
-    const opening = knowledgeOpening(knowledgeOf(known), "open-3");
+  it("about the general knowledge opens with the list as it was, and whether the setting has the agent read it", () => {
+    const opening = knowledgeOpening(knowledgeOf(known), true, "open-3");
     expect(opening).toEqual({
       id: "open-3",
       role: "activity",
       parts: [{ type: "activity", activityType: "sluis.memory", content: { field: "knowledge", memory: { on: true, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } } }],
     });
     expect(openingOf(opening)).toEqual({ field: "knowledge", memory: { on: true, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } });
-    // Nothing known yet, or switched off: still a conversation about it.
-    expect(openingOf(knowledgeOpening(knowledgeOf(null), "open-4"))).toEqual({ field: "knowledge", memory: { on: true, entries: [] } });
-    expect(openingOf(knowledgeOpening(knowledgeOf({ ...known, on: false }), "open-5"))).toMatchObject({ field: "knowledge", memory: { on: false } });
+    // Nothing known yet, or the setting General knowledge off: still a conversation about it.
+    expect(openingOf(knowledgeOpening(knowledgeOf(null), true, "open-4"))).toEqual({ field: "knowledge", memory: { on: true, entries: [] } });
+    expect(openingOf(knowledgeOpening(knowledgeOf(known), false, "open-5"))).toEqual({ field: "knowledge", memory: { on: false, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } });
   });
 
   it("is told from any other conversation by that message, wherever it stands", () => {
@@ -47,7 +46,7 @@ describe("a conversation about a memory", () => {
     expect(talkOf([question])).toBeNull();
     expect(talkOf([])).toBeNull();
     // One about what the agent knows is told the same way, as the list was when it opened.
-    expect(talkOf([knowledgeOpening(knowledgeOf(known), "open-3"), question])).toEqual({ field: "knowledge", memory: { on: true, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } });
+    expect(talkOf([knowledgeOpening(knowledgeOf(known), true, "open-3"), question])).toEqual({ field: "knowledge", memory: { on: true, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } });
   });
 
   it("isn't made of a message in another shape: an answer, another kind of activity, or content this app didn't write", () => {
@@ -65,6 +64,6 @@ describe("a conversation about a memory", () => {
     expect(conversationTitle([opening, question])).toBe("Title's agent: titles in Dutch");
     expect(conversationTitle([question])).toBe("titles in Dutch");
     expect(conversationTitle([opening, { ...question, parts: [{ type: "text" as const, content: "x".repeat(200) }] }])).toHaveLength(80);
-    expect(conversationTitle([knowledgeOpening(knowledgeOf(known), "open-3"), { ...question, parts: [{ type: "text" as const, content: "sprints run three weeks" }] }])).toBe("What the agent knows: sprints run three weeks");
+    expect(conversationTitle([knowledgeOpening(knowledgeOf(known), true, "open-3"), { ...question, parts: [{ type: "text" as const, content: "sprints run three weeks" }] }])).toBe("General knowledge: sprints run three weeks");
   });
 });

@@ -201,7 +201,7 @@ function useAgentConversation() {
       if (field !== KNOWLEDGE && !agent) return;
       const next = fresh();
       const id = `opening-${next.threadId}`;
-      choose({ ...next, messages: [agent ? openingMessage(agent, id) : knowledgeOpening(view.knowledge, id)], focus: true });
+      choose({ ...next, messages: [agent ? openingMessage(agent, id) : knowledgeOpening(view.knowledge, view.knowledgeOn, id)], focus: true });
     } catch (error) {
       setProblem(`Couldn't open the conversation about that memory. ${errorText(error)}`);
     }
@@ -508,7 +508,7 @@ function ChatConversation({
   const { data: memories } = useMemories();
   const memory = useMemo((): MemoryTalk | null => {
     if (!talk) return null;
-    if (talk.field === KNOWLEDGE) return memories ? knowledgeTalkOf(memories.knowledge) : talk;
+    if (talk.field === KNOWLEDGE) return memories ? knowledgeTalkOf(memories.knowledge, memories.knowledgeOn) : talk;
     const agent = memories?.fields.find((one) => one.field === talk.field);
     return agent ? memoryTalkOf(agent) : talk;
   }, [talk, memories]);

@@ -140,17 +140,17 @@ function Proposed({ field }: { field: FieldName }) {
   );
 }
 
-/** The opening for what the agent knows: the list as it was when the conversation started. */
+/** The opening for the general knowledge: the list as it was when the conversation started. */
 function Known({ memory }: { memory: Extract<MemoryTalk, { field: typeof KNOWLEDGE }>["memory"] }) {
   return (
     <>
-      {!memory.on && <p>What the agent knows is switched off, so it isn't told any of this.</p>}
+      {!memory.on && <p>General knowledge is switched off in Settings, so the agent isn't told any of this.</p>}
       {memory.entries.length === 0 ? (
         <p>The agent knows nothing about you and your work yet.</p>
       ) : (
         <>
           <p>This is what the agent knows about you and your work:</p>
-          <ol className="flex list-decimal flex-col gap-1 pl-5" aria-label="What the agent knows">
+          <ol className="flex list-decimal flex-col gap-1 pl-5" aria-label="General knowledge">
             {memory.entries.map((text, index) => (
               <li key={index} className="wrap-anywhere">
                 {text}

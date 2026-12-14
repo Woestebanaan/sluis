@@ -686,3 +686,16 @@ failed was `knows-corrected`: it proposed the change rightly but answered "I've 
 knowledge: …", for a change that waited for Save. The prompt now says to say it proposed it,
 never that it updated, changed or added it; `knows-corrected`, `talk-knowledge-drop` and
 `knows-told-to-remember` then passed twice each (a third run was cut short).
+
+### Its switch became a setting (2026-12-14)
+
+"What the agent knows" is called **General knowledge** since, and whether the agent reads it is
+the setting `ai.memories.knowledge`, under AI in a part **Memories** with the fields' settings
+and memories.jsonc's Open ("remove the toggle and move this to the settingspage"). Its switch
+was a memory's before: `"on"` in the file, the page's switch, and `remember`'s `switch_on` and
+`switch_off` with `knowledge`. A setting is mine alone (only the app's window changes one), so
+the agent can't switch it any more: `remember` refuses that in words, and says where it is. The
+file refuses an `"on"` under `knowledge` with the same words, as a mistake in that memory: the
+sentences read before stay in use until the line is gone. Nobody had the switch off; the
+installed sluis's file has no `"on"`. The prompt's part is the same as before while it's on, so
+the measurements above still hold.

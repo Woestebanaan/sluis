@@ -71,6 +71,7 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.timeZone": "Europe/Amsterdam",
       "mapping.azureDevOps.boards": [],
       "ai.chat.effort": "low",
+      "ai.memories.knowledge": true,
       "ai.memories.enabled": true,
       "ai.memories.askBeforeSaving": true,
       "ai.fieldAgents.calls": 3,

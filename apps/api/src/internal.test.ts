@@ -83,6 +83,20 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
     }
   });
 
+  it("says whether the agent reads the general knowledge, as its own setting has it now, apart from field agents", async () => {
+    const all = async () => fieldAgentsResponseSchema.parse(await (await call("GET", "/internal/memories")).json());
+    expect(await all()).toMatchObject({ knowledgeOn: true, agentsOn: true });
+    settings.set({ "ai.memories.knowledge": false });
+    try {
+      expect(await all()).toMatchObject({ knowledgeOn: false, agentsOn: true });
+      settings.set({ "ai.memories.enabled": false });
+      expect(await all()).toMatchObject({ knowledgeOn: false, agentsOn: false });
+    } finally {
+      settings.set({ "ai.memories.knowledge": true, "ai.memories.enabled": true });
+    }
+    expect(await all()).toMatchObject({ knowledgeOn: true, agentsOn: true });
+  });
+
   it("can't be changed from here: the agent's port has no route for it", async () => {
     for (const method of ["PATCH", "PUT", "POST", "DELETE"]) expect([method, (await call(method, "/internal/memories/title", { on: false })).status]).toEqual([method, 404]);
     expect((await read("title")).memory).toMatchObject({ on: true, asCame: true });
@@ -95,7 +109,8 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
     try {
       expect(fieldAgentPressSchema.parse(await get("/internal/memories/title")).memory).toMatchObject({ task: FIELD_AGENTS.title.task, entries: [], asCame: true });
       const all = fieldAgentsResponseSchema.parse(await get("/internal/memories"));
-      expect(all.knowledge).toEqual({ on: true, entries: [] });
+      expect(all.knowledge).toEqual({ entries: [] });
+      expect(all.knowledgeOn).toBe(true);
       expect(all.fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description"]);
       // And it has nothing to keep a proposal in, with asking off: said, and nothing kept.
       settings.set({ "ai.memories.askBeforeSaving": false });
@@ -213,9 +228,10 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
       expect((await readFieldAgent(memories, "title")).memory).toMatchObject({ entries: [], asCame: true });
 
       // remember shows it among what waits, with what the agent knows itself.
-      const { fields, fromAgent, agentsOn, knowledge } = await all();
+      const { fields, fromAgent, agentsOn, knowledgeOn, knowledge } = await all();
       expect(agentsOn).toBe(true);
-      expect(knowledge).toEqual({ on: true, entries: [] });
+      expect(knowledgeOn).toBe(true);
+      expect(knowledge).toEqual({ entries: [] });
       expect(fields.map((one) => one.field)).toContain("priority");
       expect(fromAgent).toMatchObject([{ id: proposed.id, status: "waiting", seen: false, reason: "You said so.", threadId: "chat_1", becomes: "Titles are in Dutch." }]);
     } finally {
@@ -274,15 +290,18 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
     try {
       await saveKnowledge(memories, { entries: [{ text: "The checkout team is called Kassa." }] }, "me", new Date("2026-12-12T09:00:00Z"));
       // What it knows is read with the fields' memories, for its prompt and for remember.
-      expect((await all()).knowledge).toMatchObject({ on: true, entries: [{ text: "The checkout team is called Kassa.", by: "me" }] });
+      expect((await all()).knowledge).toEqual({ entries: [{ id: expect.any(String), text: "The checkout team is called Kassa.", by: "me", at: expect.any(String) }] });
 
       const proposed = memoryProposalResponseSchema.parse(await (await propose("knowledge", { action: "add", text: SPRINT, reason: "You said so.", threadId: "chat_2" })).json());
-      expect(proposed).toEqual({ id: expect.stringMatching(/^mch_/), field: "knowledge", label: "What the agent knows", words: `Know from now on: "${SPRINT}"`, waits: true });
+      expect(proposed).toEqual({ id: expect.stringMatching(/^mch_/), field: "knowledge", label: "General knowledge", words: `Know from now on: "${SPRINT}"`, waits: true });
       expect((await readKnowledge(memories)).entries.map((one) => one.text)).toEqual(["The checkout team is called Kassa."]);
       expect((await all()).fromAgent).toMatchObject([{ id: proposed.id, field: "knowledge", status: "waiting", becomes: SPRINT, threadId: "chat_2" }]);
 
-      // What it knows has no task and isn't removed whole: said in words, and nothing kept of it.
-      for (const action of ["set_task", "forget"]) expect([action, (await propose("knowledge", { action, text: "Know everything." })).status]).toEqual([action, 409]);
+      // What it knows has no task, isn't removed whole, and isn't switched by the agent: said in words, and nothing kept of it.
+      for (const action of ["set_task", "forget", "switch_on", "switch_off"]) expect([action, (await propose("knowledge", { action, text: "Know everything." })).status]).toEqual([action, 409]);
+      expect(await (await propose("knowledge", { action: "switch_off" })).json()).toEqual({
+        error: "Whether you read what you know is a setting, General knowledge, in Settings under AI, Memories: only the person changes it there. Say so if they ask.",
+      });
       expect((await all()).fromAgent).toHaveLength(1);
 
       settings.set({ "ai.memories.askBeforeSaving": false });

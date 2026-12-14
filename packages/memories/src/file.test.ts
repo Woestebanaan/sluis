@@ -10,7 +10,7 @@ import { changeMemoriesText, readMemoriesText } from "./file";
 const AT = "2026-12-14T09:30:00.000Z";
 const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: null });
 const agents = (text: string, at: string | null = AT): StoredMemoryEntry => ({ text, by: "agent", at });
-const knowing = (entries: StoredMemoryEntry[], on = true): StoredMemories => ({ knowledge: { on, entries }, fields: {} });
+const knowing = (entries: StoredMemoryEntry[]): StoredMemories => ({ knowledge: { entries }, fields: {} });
 const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, entries: [], ...rest });
 
 const of = (memories: StoredMemories, name: MemoryName) => (name === "knowledge" ? memories.knowledge : memories.fields[name]) ?? null;
@@ -63,10 +63,10 @@ const BY_HAND = `// My own notes for sluis.
 }
 `;
 const HAND = { a: mine("A."), b: mine("B."), c: agents("C."), dutch: mine("Titles are in Dutch.") };
-const byHand = (entries: StoredMemoryEntry[]): StoredMemories => ({ knowledge: { on: true, entries }, fields: { title: field("title", { entries: [HAND.dutch] }) } });
+const byHand = (entries: StoredMemoryEntry[]): StoredMemories => ({ knowledge: { entries }, fields: { title: field("title", { entries: [HAND.dutch] }) } });
 
 describe("reading a text", () => {
-  it("reads what the agent knows and each field's memory", () => {
+  it("reads the general knowledge and each field's memory", () => {
     const read = readMemoriesText(BY_HAND);
     expect(read).toMatchObject({ readable: true, problems: [] });
     expect(reads(BY_HAND)).toEqual(byHand([HAND.a, HAND.b, HAND.c]));
@@ -107,7 +107,20 @@ describe("reading a text", () => {
     expect(readMemoriesText('{\n  "knowledge": { "knows": [] },\n  "knowledge": {}\n}')).toMatchObject({ readable: false, problems: [{ line: 3 }] });
     expect(readMemoriesText('{ "knowledge": { "knows": [\n{ "text": "A.",\n"text": "B." }] } }')).toMatchObject({ readable: false, problems: [{ line: 3 }] });
     // The same name in two objects is two names.
-    expect(readMemoriesText('{ "knowledge": { "on": false }, "fields": { "title": { "on": false }, "description": { "on": false } } }').readable).toBe(true);
+    expect(readMemoriesText('{ "fields": { "title": { "on": false }, "description": { "on": false } } }').readable).toBe(true);
+  });
+
+  it("reads a switch left in the general knowledge as a mistake at its line, which says where it went, and the fields beside it", () => {
+    const text = '{\n  "knowledge": {\n    "on": false,\n    "knows": ["A."]\n  },\n  "fields": { "title": { "keepsInMind": ["Dutch."] } }\n}\n';
+    const read = readMemoriesText(text);
+    if (!read.readable) throw new Error("readable");
+    expect(read.reading.broken).toEqual(["knowledge"]);
+    expect(read.reading.memories).toEqual({ knowledge: null, fields: { title: field("title", { entries: [mine("Dutch.")] }) } });
+    expect(read.problems).toEqual([{ line: 3, memory: "knowledge", message: 'knowledge has "on", which it no longer takes: whether the agent reads it is General knowledge, in Settings, under AI, Memories. Take the line out.' }]);
+    // Its lines are left as I wrote them while the mistake is there, whatever else changes.
+    const next = changed(text, { knowledge: knowing([mine("B.")]).knowledge, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch.")] }) } }, ["knowledge"]);
+    expect(next.startsWith('{\n  "knowledge": {\n    "on": false,\n    "knows": ["A."]\n  },\n')).toBe(true);
+    expect(next).not.toContain("B.");
   });
 
   it("reads the other memories beside one with a mistake, and says each mistake's line and memory", () => {
@@ -174,22 +187,12 @@ describe("changing a file sluis made", () => {
 
   it("closes the list again when its last sentence goes: the file is as it was made", () => {
     expect(changed(ONE, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
-    const full = changed(ONE, { knowledge: { on: false, entries: [SPRINTS, agents("B.")] }, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch.")] }), priority: field("priority", { task: "Pick one.", on: false }) } });
+    const full = changed(ONE, { knowledge: { entries: [SPRINTS, agents("B.")] }, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch.")] }), priority: field("priority", { task: "Pick one.", on: false }) } });
     expect(changed(full, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
   });
 
-  it("switches what the agent knows off with a line above the list, and on by taking it out", () => {
-    const off = changed(ONE, knowing([SPRINTS], false));
-    expect(off).toBe(withPart(ONE, '    "knows": [', '    "on": false,\n    "knows": ['));
-    expect(changed(off, knowing([SPRINTS]))).toBe(ONE);
-    // Off with nothing known is something to keep; on with nothing known is not.
-    const empty = changed(NEW_MEMORIES_FILE, knowing([], false));
-    expect(empty).toBe(withPart(NEW_MEMORIES_FILE, '    "knows": []', '    "on": false,\n    "knows": []'));
-    expect(changed(empty, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
-  });
-
-  it("takes on with nothing known, and a field as sluis comes with it, as nothing to write", () => {
-    const nothing: StoredMemories = { knowledge: { on: true, entries: [] }, fields: { title: field("title") } };
+  it("takes nothing known, and a field as sluis comes with it, as nothing to write: the general knowledge has no switch in the file", () => {
+    const nothing: StoredMemories = { knowledge: { entries: [] }, fields: { title: field("title") } };
     expect(changeMemoriesText(NEW_MEMORIES_FILE, NO_MEMORIES, nothing)).toBe(NEW_MEMORIES_FILE);
     expect(changeMemoriesText(ONE, knowing([SPRINTS]), nothing)).toBe(NEW_MEMORIES_FILE);
   });
@@ -255,12 +258,12 @@ describe("changing a file sluis made", () => {
     const bare = '{\n  "$schema": "./memories.schema.json"\n}\n';
     const knows = changed(bare, knowing([SPRINTS]));
     expect(knows).toBe('{\n  "$schema": "./memories.schema.json",\n  "knowledge": {\n    "knows": [\n      "Sprints run two weeks."\n    ]\n  }\n}\n');
-    const both = changed(knows, { knowledge: { on: true, entries: [SPRINTS] }, fields: { labels: field("labels", { task: "Pick labels." }) } });
+    const both = changed(knows, { knowledge: { entries: [SPRINTS] }, fields: { labels: field("labels", { task: "Pick labels." }) } });
     expect(both).toBe(withPart(knows, "    ]\n  }\n}", '    ]\n  },\n  "fields": {\n    "labels": {\n      "task": "Pick labels."\n    }\n  }\n}'));
-    // What the agent knows goes above the fields, also when the fields were there first.
+    // The general knowledge goes above the fields, also when the fields were there first.
     const fieldsFirst = changed(bare, { knowledge: null, fields: { labels: field("labels", { task: "Pick labels." }) } });
-    expect(changed(fieldsFirst, { knowledge: { on: false, entries: [] }, fields: { labels: field("labels", { task: "Pick labels." }) } })).toBe(
-      withPart(fieldsFirst, '  "$schema": "./memories.schema.json",\n', '  "$schema": "./memories.schema.json",\n  "knowledge": {\n    "on": false\n  },\n'),
+    expect(changed(fieldsFirst, { knowledge: { entries: [SPRINTS] }, fields: { labels: field("labels", { task: "Pick labels." }) } })).toBe(
+      withPart(fieldsFirst, '  "$schema": "./memories.schema.json",\n', '  "$schema": "./memories.schema.json",\n  "knowledge": {\n    "knows": [\n      "Sprints run two weeks."\n    ]\n  },\n'),
     );
   });
 
@@ -305,7 +308,7 @@ describe("changing a file written by hand", () => {
 
   it("keeps every comment through a change of everything at once", () => {
     const after: StoredMemories = {
-      knowledge: { on: false, entries: [NEW, b, mine("Another."), agents("And one more.")] },
+      knowledge: { entries: [NEW, b, mine("Another."), agents("And one more.")] },
       fields: { title: field("title", { task: "Write it.", entries: [mine("First."), HAND.dutch, mine("Last.")] }), state: field("state", { task: "Pick a state." }) },
     };
     const next = changed(BY_HAND, after);
@@ -333,9 +336,8 @@ describe("changing a file written by hand", () => {
     expect(changed(five, knowing([b5, c5, d5, e5, a5]))).toBe(withPart(withPart(five, '      "A.", // a\n', ""), '      "E." // e\n', '      "E.", // e\n      "A."\n'));
   });
 
-  it("empties what the agent knows without taking its part out, or a comment in it", () => {
-    const off = withPart(BY_HAND, '    "knows": [', '    "on": false, // for now\n    "knows": [');
-    const nothing = changed(off, { knowledge: null, fields: reads(off).fields });
+  it("empties the general knowledge without taking its part out, or a comment in it", () => {
+    const nothing = changed(BY_HAND, { knowledge: null, fields: reads(BY_HAND).fields });
     expect(nothing).toBe(
       withPart(BY_HAND, `      "A.", // first\n      // about B\n      "B.",\n\n      /* the last */\n      { "text": "C.", "by": "agent", "at": "${AT}" }\n`, "      // about B\n\n      /* the last */\n"),
     );
@@ -357,18 +359,16 @@ describe("changing a file written by hand", () => {
     expect(more).toBe(withPart(trailing, '      "B.",\n', '      "B.",\n      "New.",\n'));
     expect(changed(more, knowing([mine("A."), mine("B.")]))).toBe(trailing);
     expect(changed(trailing, knowing([mine("A.")]))).toBe(withPart(trailing, '      "B.",\n', ""));
-    expect(changed(trailing, knowing([mine("A."), mine("B.")], false))).toBe(withPart(trailing, '    "knows": [', '    "on": false,\n    "knows": ['));
   });
 
   it("keeps tabs and Windows' line ends", () => {
     const windows = BY_HAND.replaceAll("  ", "\t").replaceAll("\n", "\r\n");
     const unixOnly = (text: string) => text.replaceAll("\r\n", "").includes("\n");
 
-    const added = changed(windows, { knowledge: { on: false, entries: [a, b, c, NEW] }, fields: { title: field("title", { entries: [HAND.dutch] }), points: field("points", { task: "Estimate.", entries: [mine("Fibonacci.")] }) } });
+    const added = changed(windows, { knowledge: { entries: [a, b, c, NEW] }, fields: { title: field("title", { entries: [HAND.dutch] }), points: field("points", { task: "Estimate.", entries: [mine("Fibonacci.")] }) } });
     expect(unixOnly(added)).toBe(false);
     expect(added).not.toMatch(/^ +\S/m);
     const expected = [
-      [`\t\t"knows": [`, `\t\t"on": false,\r\n\t\t"knows": [`],
       [`"at": "${AT}" }\r\n`, `"at": "${AT}" },\r\n\t\t\t"New."\r\n`],
       [`\t\t\t]\r\n\t\t}\r\n\t}`, `\t\t\t]\r\n\t\t},\r\n\t\t"points": {\r\n\t\t\t"task": "Estimate.",\r\n\t\t\t"keepsInMind": [\r\n\t\t\t\t"Fibonacci."\r\n\t\t\t]\r\n\t\t}\r\n\t}`],
     ].reduce((text, [part, instead]) => withPart(text, part ?? "", instead ?? ""), windows);
@@ -382,8 +382,8 @@ describe("changing a file written by hand", () => {
   it("changes a file that isn't written a line each, and it still reads as asked", () => {
     const oneLine = '{"knowledge":{"knows":["A.","B.",{"text":"C.","by":"agent"}]},"fields":{"title":{"keepsInMind":["Dutch."],"on":false}}} // all of it';
     const steps: StoredMemories[] = [
-      { knowledge: { on: true, entries: [mine("B."), agents("C.", null), NEW] }, fields: { title: field("title", { on: false, entries: [mine("Dutch.")] }) } },
-      { knowledge: { on: false, entries: [NEW] }, fields: { title: field("title", { task: "Write it.", mayAsk: true }), type: field("type", { task: "Pick a type." }) } },
+      { knowledge: { entries: [mine("B."), agents("C.", null), NEW] }, fields: { title: field("title", { on: false, entries: [mine("Dutch.")] }) } },
+      { knowledge: { entries: [NEW] }, fields: { title: field("title", { task: "Write it.", mayAsk: true }), type: field("type", { task: "Pick a type." }) } },
       { knowledge: null, fields: { type: field("type", { task: "Pick a type.", entries: [mine("Bugs are bugs.")] }) } },
       NO_MEMORIES,
     ];
@@ -395,7 +395,7 @@ describe("changing a file written by hand", () => {
     // Sentences side by side: one goes with its comma and nothing else, so the comment between them stays.
     const sideBySide = '{\n  "knowledge": { "knows": [ "A.", /* then */ "B." ] }\n}\n';
     expect(changed(sideBySide, knowing([mine("B.")]))).toBe('{\n  "knowledge": { "knows": [ /* then */ "B." ] }\n}\n');
-    for (const after of [knowing([mine("A.")]), NO_MEMORIES, knowing([NEW, mine("A."), mine("B."), mine("C.")]), knowing([mine("B, now."), NEW], false)]) {
+    for (const after of [knowing([mine("A.")]), NO_MEMORIES, knowing([NEW, mine("A."), mine("B."), mine("C.")]), knowing([mine("B, now."), NEW])]) {
       expect(comments(changed(sideBySide, after))).toEqual(["/* then */"]);
     }
     const names = '{ "fields": { "title": { "on": false, /* one */ "mayAsk": true, /* two */ "keepsInMind": ["Dutch."] } } }';
@@ -431,7 +431,7 @@ describe("leaving a memory alone", () => {
     expect(read.reading.broken).toEqual(["title"]);
     // What's in use for title is what was read of it before, which the file doesn't say.
     const before = field("title", { entries: [mine("An earlier rule.")] });
-    const after: StoredMemories = { knowledge: { on: true, entries: [mine("A."), mine("B.")] }, fields: { title: before, priority: field("priority", { task: "Pick one.", on: false }) } };
+    const after: StoredMemories = { knowledge: { entries: [mine("A."), mine("B.")] }, fields: { title: before, priority: field("priority", { task: "Pick one.", on: false }) } };
     const next = changed(BROKEN_TITLE, after, ["title"]);
     expect(next).toBe(withPart(withPart(BROKEN_TITLE, '      "A."\n', '      "A.",\n      "B."\n'), '      "task": "Pick one."\n', '      "task": "Pick one.",\n      "on": false\n'));
     // Nor when the others ask for it to go.
@@ -440,9 +440,9 @@ describe("leaving a memory alone", () => {
     expect(gone).not.toContain("priority");
   });
 
-  it("leaves what the agent knows as it's written while that has the mistake", () => {
+  it("leaves the general knowledge as it's written while that has the mistake", () => {
     const text = '{\n  "knowledge": {\n    "knows": "A." // a list, I know\n  },\n  "fields": {}\n}\n';
-    const next = changed(text, { knowledge: { on: false, entries: [mine("B.")] }, fields: { title: field("title", { mayAsk: true }) } }, ["knowledge"]);
+    const next = changed(text, { knowledge: { entries: [mine("B.")] }, fields: { title: field("title", { mayAsk: true }) } }, ["knowledge"]);
     expect(next).toBe(withPart(text, '"fields": {}', '"fields": {\n    "title": {\n      "mayAsk": true\n    }\n  }'));
   });
 
@@ -455,7 +455,7 @@ describe("leaving a memory alone", () => {
     const write = () => changeMemoriesText(text, NO_MEMORIES, { knowledge: null, fields: { title: field("title", { mayAsk: true }) } });
     expect(write).toThrow(MemoriesFileError);
     expect(write).toThrow('"fields" in memories.jsonc isn\'t an object, so there\'s nowhere to write this. Nothing was saved: make it one in the file first, between { and }.');
-    // What the agent knows doesn't go there, so it's written.
+    // The general knowledge doesn't go there, so it's written.
     expect(changed(text, knowing([mine("A.")]), ["title"])).toBe('{\n  "knowledge": {\n    "knows": [\n      "A."\n    ]\n  },\n  "fields": ["title"]\n}\n');
   });
 });
@@ -464,10 +464,10 @@ describe("from any memories to any other", () => {
   const STATES: StoredMemories[] = [
     NO_MEMORIES,
     knowing([mine("A.")]),
-    knowing([mine("A."), agents("B."), mine("C.")], false),
-    { knowledge: { on: true, entries: [agents("B."), mine("D."), mine("A.")] }, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch."), mine("Short.")] }) } },
+    knowing([mine("A."), agents("B."), mine("C.")]),
+    { knowledge: { entries: [agents("B."), mine("D."), mine("A.")] }, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch."), mine("Short.")] }) } },
     { knowledge: null, fields: { title: field("title", { on: false }), description: field("description", { task: "Describe it.", entries: [agents("With steps.", null)] }), endDate: field("endDate", { task: "Pick a date." }) } },
-    { knowledge: { on: false, entries: [] }, fields: { description: field("description", { task: "Describe it.", mayAsk: true, entries: [mine("First."), agents("With steps.", null)] }), points: field("points", { task: "Estimate.", on: false, entries: [mine("Fibonacci.")] }) } },
+    { knowledge: { entries: [agents("Without a moment.", null)] }, fields: { description: field("description", { task: "Describe it.", mayAsk: true, entries: [mine("First."), agents("With steps.", null)] }), points: field("points", { task: "Estimate.", on: false, entries: [mine("Fibonacci.")] }) } },
   ];
   const STARTS: Record<string, string> = {
     "a file sluis made": NEW_MEMORIES_FILE,

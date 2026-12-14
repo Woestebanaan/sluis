@@ -1,7 +1,8 @@
 /**
  * A change the agent proposes to a memory (memory-changes.ts): what its request comes to
  * against the memories as they are, the change in words, and making it at my click, for a
- * field's memory and for what the agent knows.
+ * field's memory and for the general knowledge, which has no switch of its own: whether the
+ * agent reads it is a setting.
  */
 import { describe, expect, it } from "vitest";
 import { FIELD_AGENTS, memoryEntryId, type MemoryAuthor, type StoredMemoryEntry } from "./field-agents";
@@ -34,8 +35,8 @@ const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: NOW.toI
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** The title's memory with these things kept in mind, by me. */
 const titleWith = (...texts: string[]): StoredMemories => ({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: texts.map(mine) } } });
-/** What the agent knows with these sentences, by me. */
-const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { on: true, entries: texts.map(mine) }, fields: {} });
+/** The general knowledge with these sentences, by me. */
+const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { entries: texts.map(mine) }, fields: {} });
 
 type Name = Parameters<typeof resolveMemoryProposal>[1];
 type Request = Parameters<typeof resolveMemoryProposal>[2];
@@ -61,27 +62,35 @@ describe("what the agent asks for", () => {
     expect(memoryProposalRequestSchema.safeParse({ action: "add", text: "x", by: "me" }).success).toBe(false);
   });
 
-  it("numbers as far as the longest list goes, which is what the agent knows", () => {
+  it("numbers as far as the longest list goes, which is the general knowledge", () => {
     expect(memoryProposalRequestSchema.safeParse({ action: "remove", entry: KNOWLEDGE_LIMITS.entryCount }).success).toBe(true);
     expect(memoryProposalRequestSchema.safeParse({ action: "remove", entry: KNOWLEDGE_LIMITS.entryCount + 1 }).success).toBe(false);
   });
 
-  it("is kept for a field or for what the agent knows, and for nothing else", () => {
-    const change = { id: "mc_1", label: "What the agent knows", op: { op: "add", text: TEAM }, words: `Know from now on: "${TEAM}"`, was: null, becomes: TEAM, reason: null, status: "waiting", seen: false, createdAt: NOW.toISOString(), decidedAt: null, threadId: null };
+  it("is kept for a field or for the general knowledge, and for nothing else", () => {
+    const change = { id: "mc_1", label: "General knowledge", op: { op: "add", text: TEAM }, words: `Know from now on: "${TEAM}"`, was: null, becomes: TEAM, reason: null, status: "waiting", seen: false, createdAt: NOW.toISOString(), decidedAt: null, threadId: null };
     expect(memoryChangeSchema.safeParse({ ...change, field: "knowledge" }).success).toBe(true);
     expect(memoryChangeSchema.safeParse({ ...change, field: "title" }).success).toBe(true);
     expect(memoryChangeSchema.safeParse({ ...change, field: "comment" }).success).toBe(false);
-    expect(memoryProposalResponseSchema.safeParse({ id: "mc_1", field: "knowledge", label: "What the agent knows", words: change.words, waits: true }).success).toBe(true);
+    expect(memoryProposalResponseSchema.safeParse({ id: "mc_1", field: "knowledge", label: "General knowledge", words: change.words, waits: true }).success).toBe(true);
   });
 });
 
 describe("what's read of the memories", () => {
-  const read = { agentsOn: true, knowledge: knowledgeIn(knowing(TEAM)), fields: fieldAgentsIn(titleWith(DUTCH)), fromAgent: [] };
+  const read = { agentsOn: true, knowledgeOn: true, knowledge: knowledgeIn(knowing(TEAM)), fields: fieldAgentsIn(titleWith(DUTCH)), fromAgent: [] };
 
-  it("is what the agent knows beside every field's agent, for the agent and for the page", () => {
+  it("is the general knowledge beside every field's agent, for the agent and for the page", () => {
     expect(fieldAgentsResponseSchema.parse(read)).toEqual(read);
-    expect(read.knowledge).toEqual({ on: true, entries: [{ id: memoryEntryId(TEAM), ...mine(TEAM) }] });
+    expect(read.knowledge).toEqual({ entries: [{ id: memoryEntryId(TEAM), ...mine(TEAM) }] });
     expect(fieldAgentsResponseSchema.safeParse({ ...read, knowledge: undefined }).success).toBe(false);
+  });
+
+  it("says beside the two whether the setting has the agent read the general knowledge, apart from field agents", () => {
+    expect(fieldAgentsResponseSchema.parse({ ...read, knowledgeOn: false })).toEqual({ ...read, knowledgeOn: false });
+    expect(fieldAgentsResponseSchema.parse({ ...read, agentsOn: false, knowledgeOn: true })).toMatchObject({ agentsOn: false, knowledgeOn: true });
+    expect(fieldAgentsResponseSchema.safeParse({ ...read, knowledgeOn: undefined }).success).toBe(false);
+    // The switch is the setting's, not the list's.
+    expect(fieldAgentsResponseSchema.parse({ ...read, knowledge: { on: false, entries: [] } }).knowledge).toEqual({ entries: [] });
   });
 
   it("says for the page alone which file they're in, and what's wrong in it", () => {
@@ -91,8 +100,8 @@ describe("what's read of the memories", () => {
     expect(memoriesViewSchema.safeParse({ ...read, file: { ...file, problems: [{ message: "x", memory: "comment" }] } }).success).toBe(false);
   });
 
-  it("answers a saved change with the memory it changed: the field's agent, or what the agent knows", () => {
-    const change = { id: "mc_1", field: "knowledge", label: "What the agent knows", op: { op: "add", text: TEAM }, words: "x", was: null, becomes: TEAM, reason: null, status: "saved", seen: true, createdAt: NOW.toISOString(), decidedAt: LATER.toISOString(), threadId: null };
+  it("answers a saved change with the memory it changed: the field's agent, or the general knowledge", () => {
+    const change = { id: "mc_1", field: "knowledge", label: "General knowledge", op: { op: "add", text: TEAM }, words: "x", was: null, becomes: TEAM, reason: null, status: "saved", seen: true, createdAt: NOW.toISOString(), decidedAt: LATER.toISOString(), threadId: null };
     expect(memoryChangeSavedSchema.safeParse({ change, agent: null, knowledge: read.knowledge }).success).toBe(true);
     expect(memoryChangeSavedSchema.safeParse({ change: { ...change, field: "title" }, agent: fieldAgentIn(titleWith(DUTCH), "title"), knowledge: null }).success).toBe(true);
     expect(memoryChangeSavedSchema.safeParse({ change }).success).toBe(false);
@@ -140,13 +149,13 @@ describe("the change a request comes to, for a field", () => {
     expect(resolveMemoryProposal(NO_MEMORIES, "priority", { action: "set_task", text: "Say how urgent." })).toEqual({ op: { op: "task", task: "Say how urgent." } });
   });
 
-  it("reads only the memory it names: what the agent knows doesn't count as a field's", () => {
+  it("reads only the memory it names: the general knowledge doesn't count as a field's", () => {
     expect(problemOf(knowing(TEAM), "title", { action: "remove", entry: 1 })).toMatch(/keeps in mind nothing/);
     expect(problemOf(titleWith(DUTCH), "knowledge", { action: "remove", entry: 1 })).toMatch(/^You know nothing/);
   });
 });
 
-describe("the change a request comes to, for what the agent knows", () => {
+describe("the change a request comes to, for the general knowledge", () => {
   it("adds a sentence, to nothing too, and names one by its number", () => {
     expect(resolveMemoryProposal(NO_MEMORIES, "knowledge", { action: "add", text: TEAM })).toEqual({ op: { op: "add", text: TEAM } });
     const memories = knowing(TEAM, SPRINT);
@@ -156,12 +165,12 @@ describe("the change a request comes to, for what the agent knows", () => {
     });
   });
 
-  it("switches it off and on, and says when it is that already", () => {
-    expect(resolveMemoryProposal(knowing(TEAM), "knowledge", { action: "switch_off" })).toEqual({ op: { op: "switch", on: false } });
-    expect(problemOf(NO_MEMORIES, "knowledge", { action: "switch_on" })).toBe("What you know is switched on already.");
-    const off: StoredMemories = { knowledge: { on: false, entries: [mine(TEAM)] }, fields: {} };
-    expect(problemOf(off, "knowledge", { action: "switch_off" })).toBe("What you know is switched off already.");
-    expect(resolveMemoryProposal(off, "knowledge", { action: "switch_on" })).toEqual({ op: { op: "switch", on: true } });
+  it("switches it neither off nor on: that's the person's setting, and the agent is told where it is", () => {
+    const setting = "Whether you read what you know is a setting, General knowledge, in Settings under AI, Memories: only the person changes it there. Say so if they ask.";
+    for (const memories of [NO_MEMORIES, knowing(TEAM)]) {
+      expect(problemOf(memories, "knowledge", { action: "switch_off" })).toBe(setting);
+      expect(problemOf(memories, "knowledge", { action: "switch_on" })).toBe(setting);
+    }
   });
 
   it("says what's missing or wrong in words the model can act on", () => {
@@ -181,7 +190,7 @@ describe("the change a request comes to, for what the agent knows", () => {
     expect(problemOf(knowing(TEAM), "knowledge", { action: "set_task", text: "Know things." })).toBe(
       "What you know has no task: it's a list of sentences. Add one with action add, or name a field whose agent's task you mean.",
     );
-    expect(problemOf(knowing(TEAM), "knowledge", { action: "forget" })).toBe("What you know isn't removed whole. Remove a sentence by its number with action remove, or switch it off with switch_off.");
+    expect(problemOf(knowing(TEAM), "knowledge", { action: "forget" })).toBe("What you know isn't removed whole. Remove a sentence by its number with action remove.");
   });
 });
 
@@ -220,20 +229,20 @@ describe("a change in words, and what it was and becomes", () => {
   const knownId = memoryEntryId(TEAM);
   it.each([
     [{ op: "add", text: SPRINT }, "Know from now on", `Know from now on: "${SPRINT}"`, null, SPRINT],
-    [{ op: "change", entryId: knownId, was: TEAM, text: "The Payments team works in PAYOPS." }, "Change what the agent knows", `Change what the agent knows: "${TEAM}" becomes "The Payments team works in PAYOPS."`, TEAM, "The Payments team works in PAYOPS."],
+    [{ op: "change", entryId: knownId, was: TEAM, text: "The Payments team works in PAYOPS." }, "Change the general knowledge", `Change the general knowledge: "${TEAM}" becomes "The Payments team works in PAYOPS."`, TEAM, "The Payments team works in PAYOPS."],
     [{ op: "remove", entryId: knownId, was: TEAM }, "No longer know", `No longer know: "${TEAM}"`, TEAM, null],
-    [{ op: "switch", on: false }, "Stop the agent reading what it knows", "Stop the agent reading what it knows", "On", "Off"],
-    [{ op: "switch", on: true }, "Have the agent read what it knows again", "Have the agent read what it knows again", "On", "On"],
-  ] as const)("for what the agent knows: %o", (op, title, words, was, becomes) => {
+  ] as const)("for the general knowledge: %o", (op, title, words, was, becomes) => {
     expect(memoryOpTitle("knowledge", op)).toBe(title);
     expect(memoryOpWords("knowledge", op)).toBe(words);
     expect(memoryOpPreview(known, "knowledge", op)).toEqual({ was, becomes });
   });
 
-  it("has a heading for a change what the agent knows can't take, and nothing to show for it", () => {
-    expect(memoryOpTitle("knowledge", { op: "forget" })).toBe("What the agent knows");
-    expect(memoryOpPreview(known, "knowledge", { op: "task", task: "Know things." })).toEqual({ was: null, becomes: null });
-    expect(memoryOpPreview({ knowledge: { on: false, entries: [mine(TEAM)] }, fields: {} }, "knowledge", { op: "switch", on: true })).toEqual({ was: "Off", becomes: "On" });
+  it("has a heading for a change the general knowledge can't take, a switch among them, and nothing to show for it", () => {
+    for (const op of [{ op: "forget" }, { op: "task", task: "Know things." }, { op: "switch", on: false }, { op: "switch", on: true }] as const) {
+      expect([op, memoryOpTitle("knowledge", op)]).toEqual([op, "General knowledge"]);
+      expect([op, memoryOpWords("knowledge", op)]).toEqual([op, "General knowledge"]);
+      expect([op, memoryOpPreview(known, "knowledge", op)]).toEqual([op, { was: null, becomes: null }]);
+    }
   });
 });
 
@@ -306,7 +315,7 @@ describe("a kept change to a field's memory, made at my click", () => {
   });
 
   it("leaves every other memory, and the memories it was given, as they were", () => {
-    const memories: StoredMemories = { knowledge: { on: true, entries: [mine(TEAM)] }, fields: { ...titleWith(DUTCH).fields, priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] } } };
+    const memories: StoredMemories = { knowledge: { entries: [mine(TEAM)] }, fields: { ...titleWith(DUTCH).fields, priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] } } };
     const before = copyOf(memories);
     const next = made(memories, "title", { op: "add", text: "No abbreviations." });
     expect(memories).toEqual(before);
@@ -317,36 +326,25 @@ describe("a kept change to a field's memory, made at my click", () => {
   });
 });
 
-describe("a kept change to what the agent knows, made at my click", () => {
+describe("a kept change to the general knowledge, made at my click", () => {
   it("adds as the agent's to nothing, and after what I wrote", () => {
-    expect(made(NO_MEMORIES, "knowledge", { op: "add", text: TEAM })).toEqual({ knowledge: { on: true, entries: [{ text: TEAM, by: "agent", at: LATER.toISOString() }] }, fields: {} });
+    expect(made(NO_MEMORIES, "knowledge", { op: "add", text: TEAM })).toEqual({ knowledge: { entries: [{ text: TEAM, by: "agent", at: LATER.toISOString() }] }, fields: {} });
     expect(made(knowing(TEAM), "knowledge", { op: "add", text: SPRINT }).knowledge?.entries).toEqual([mine(TEAM), { text: SPRINT, by: "agent", at: LATER.toISOString() }]);
   });
 
   it("changes and removes a sentence, and keeps nothing once the last one went", () => {
     const memories = knowing(TEAM, SPRINT);
     const changed = made(memories, "knowledge", opOf(resolveMemoryProposal(memories, "knowledge", { action: "change", entry: 2, text: "A sprint is three weeks." })));
-    expect(changed.knowledge).toEqual({ on: true, entries: [mine(TEAM), { text: "A sprint is three weeks.", by: "agent", at: LATER.toISOString() }] });
+    expect(changed.knowledge).toEqual({ entries: [mine(TEAM), { text: "A sprint is three weeks.", by: "agent", at: LATER.toISOString() }] });
     const removed = made(memories, "knowledge", opOf(resolveMemoryProposal(memories, "knowledge", { action: "remove", entry: 1 })));
-    expect(removed.knowledge).toEqual({ on: true, entries: [mine(SPRINT)] });
+    expect(removed.knowledge).toEqual({ entries: [mine(SPRINT)] });
     expect(made(removed, "knowledge", { op: "remove", entryId: memoryEntryId(SPRINT), was: SPRINT })).toEqual(NO_MEMORIES);
-  });
-
-  it("switches off with its list kept, and on again", () => {
-    const off = made(knowing(TEAM), "knowledge", { op: "switch", on: false });
-    expect(off.knowledge).toEqual({ on: false, entries: [mine(TEAM)] });
-    expect(made(off, "knowledge", { op: "switch", on: true }).knowledge).toEqual({ on: true, entries: [mine(TEAM)] });
-    // Off with nothing in it is still something to keep; on with nothing is not.
-    expect(made(NO_MEMORIES, "knowledge", { op: "switch", on: false }).knowledge).toEqual({ on: false, entries: [] });
-    expect(made({ knowledge: { on: false, entries: [] }, fields: {} }, "knowledge", { op: "switch", on: true })).toEqual(NO_MEMORIES);
-    // A sentence added while it's off is kept, and it stays off.
-    expect(made(off, "knowledge", { op: "add", text: SPRINT }).knowledge).toMatchObject({ on: false, entries: [{ text: TEAM }, { text: SPRINT }] });
   });
 
   it("refuses when it moved since the change was proposed", () => {
     const memories = knowing(TEAM, SPRINT);
     const remove = opOf(resolveMemoryProposal(memories, "knowledge", { action: "remove", entry: 1 }));
-    const moved = { problem: "What the agent knows changed since this was proposed, so it no longer fits. Ask the agent again." };
+    const moved = { problem: "General knowledge changed since this was proposed, so it no longer fits. Ask the agent again." };
     expect(applyMemoryOp(made(memories, "knowledge", remove, "me"), "knowledge", remove, "agent", LATER)).toEqual(moved);
     expect(applyMemoryOp(knowing("The Payments team works in PAYOPS.", SPRINT), "knowledge", remove, "agent", LATER)).toEqual(moved);
     expect(applyMemoryOp(NO_MEMORIES, "knowledge", remove, "agent", LATER)).toEqual(moved);
@@ -361,14 +359,17 @@ describe("a kept change to what the agent knows, made at my click", () => {
     const full = knowing(...letters.map((letter) => letter.repeat(290)));
     expect(made(knowing(...letters.slice(0, 4).map((letter) => letter.repeat(290))), "knowledge", { op: "add", text: "z".repeat(200) }).knowledge?.entries).toHaveLength(5);
     expect(applyMemoryOp(full, "knowledge", { op: "add", text: "z".repeat(200) }, "agent", NOW)).toEqual({
-      problem: "What the agent knows would be 3,100 characters, and 3,000 fit. Shorten or remove something first; nothing was changed.",
+      problem: "General knowledge would be 3,100 characters, and 3,000 fit. Shorten or remove something first; nothing was changed.",
     });
   });
 
-  it("refuses a task for it, and removing it whole, and leaves the fields alone", () => {
-    const refused = { problem: "What the agent knows has no task and isn't removed whole, so this change can't be made." };
+  it("refuses a task for it, removing it whole and a switch kept from before, and leaves the fields alone", () => {
+    const refused = { problem: "The general knowledge has no task, isn't removed whole, and is switched in Settings, so this change can't be made." };
     expect(applyMemoryOp(knowing(TEAM), "knowledge", { op: "task", task: "Know things." }, "agent", NOW)).toEqual(refused);
     expect(applyMemoryOp(knowing(TEAM), "knowledge", { op: "forget" }, "agent", NOW)).toEqual(refused);
+    // A switch proposed before it became a setting, still waiting, changes nothing at the click.
+    expect(applyMemoryOp(knowing(TEAM), "knowledge", { op: "switch", on: false }, "me", NOW)).toEqual(refused);
+    expect(applyMemoryOp(NO_MEMORIES, "knowledge", { op: "switch", on: true }, "me", NOW)).toEqual(refused);
     const memories: StoredMemories = { ...knowing(TEAM), fields: titleWith(DUTCH).fields };
     expect(made(memories, "knowledge", { op: "add", text: SPRINT }).fields).toEqual(memories.fields);
   });

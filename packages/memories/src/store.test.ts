@@ -36,9 +36,9 @@ const refusal = (work: Promise<unknown>) => work.then(() => "not refused", (erro
 
 const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: null });
 const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, entries: [], ...rest });
-const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { on: true, entries: texts.map(mine) }, fields: {} });
+const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { entries: texts.map(mine) }, fields: {} });
 /** A change that makes the agent know these sentences and no others, and answers with nothing. */
-const know = (store: MemoriesStore, ...texts: string[]) => store.update((stored) => ({ next: withKnowledge(stored, texts.length === 0 ? null : { on: true, entries: texts.map(mine) }), done: () => undefined }));
+const know = (store: MemoriesStore, ...texts: string[]) => store.update((stored) => ({ next: withKnowledge(stored, texts.length === 0 ? null : { entries: texts.map(mine) }), done: () => undefined }));
 const setField = (store: MemoriesStore, stored: StoredFieldMemory) => store.update((memories) => ({ next: withFieldMemory(memories, stored.field, stored), done: () => undefined }));
 
 function heard(store: MemoriesStore): () => number {
@@ -65,7 +65,7 @@ const TWO = `{
   }
 }
 `;
-const TWO_READ: StoredMemories = { knowledge: { on: true, entries: [mine("A."), mine("B.")] }, fields: { title: field("title", { entries: [mine("Titles are in Dutch.")] }) } };
+const TWO_READ: StoredMemories = { knowledge: { entries: [mine("A."), mine("B.")] }, fields: { title: field("title", { entries: [mine("Titles are in Dutch.")] }) } };
 
 describe("opening", () => {
   it("has every memory as sluis comes with it while there's no file, and makes none", async () => {
@@ -136,7 +136,7 @@ describe("a change", () => {
     expect(await fileText()).toBe(TWO.replace('      "B."\n', '      "B.",\n      "C."\n'));
     await setField(store, field("title", { on: false, entries: [mine("Titles are in Dutch.")] }));
     expect(await fileText()).toBe(TWO.replace('      "B."\n', '      "B.",\n      "C."\n').replace('    "title": {\n', '    "title": {\n      "on": false,\n'));
-    expect(store.state().memories).toEqual({ knowledge: { on: true, entries: ["A.", "B.", "C."].map(mine) }, fields: { title: field("title", { on: false, entries: [mine("Titles are in Dutch.")] }) } });
+    expect(store.state().memories).toEqual({ knowledge: { entries: ["A.", "B.", "C."].map(mine) }, fields: { title: field("title", { on: false, entries: [mine("Titles are in Dutch.")] }) } });
   });
 
   it("gives the work the memories as the file has them now, also after an edit nobody told it of", async () => {
@@ -155,7 +155,7 @@ describe("a change", () => {
       order.push("work");
       await Promise.resolve();
       return {
-        next: withKnowledge(stored, { on: true, entries: [mine("A.")] }),
+        next: withKnowledge(stored, { entries: [mine("A.")] }),
         done: async () => {
           order.push(`done: ${(await fileText()).includes('"A."') ? "written" : "not written"}`);
           return { kept: store.state().memories.knowledge?.entries.length };
@@ -172,7 +172,7 @@ describe("a change", () => {
     expect(await store.update(() => ({ done: () => "nothing asked" }))).toBe("nothing asked");
     expect(await store.update((stored) => ({ next: stored, done: () => "the same" }))).toBe("the same");
     // On with nothing known, and a field as sluis comes with it, are nothing to keep.
-    expect(await store.update(() => ({ next: { knowledge: { on: true, entries: [] }, fields: { title: field("title") } }, done: () => "as it comes" }))).toBe("as it comes");
+    expect(await store.update(() => ({ next: { knowledge: { entries: [] }, fields: { title: field("title") } }, done: () => "as it comes" }))).toBe("as it comes");
     expect(await readdir(folder)).toEqual([MEMORIES_SCHEMA_FILE]);
     expect([store.state().exists, times()]).toEqual([false, 0]);
 
@@ -202,7 +202,7 @@ describe("a change", () => {
     const store = await open();
     await expect(
       store.update((stored) => ({
-        next: withKnowledge(stored, { on: true, entries: [mine("A.")] }),
+        next: withKnowledge(stored, { entries: [mine("A.")] }),
         done: () => {
           throw new Error("afterwards");
         },
@@ -213,7 +213,7 @@ describe("a change", () => {
 
   it("takes them one at a time, so two at once keep each other's sentence", async () => {
     const store = await open();
-    const add = (text: string) => store.update((stored) => ({ next: withKnowledge(stored, { on: true, entries: [...(stored.knowledge?.entries ?? []), mine(text)] }), done: () => text }));
+    const add = (text: string) => store.update((stored) => ({ next: withKnowledge(stored, { entries: [...(stored.knowledge?.entries ?? []), mine(text)] }), done: () => text }));
     expect(await Promise.all([add("A."), add("B."), add("C.")])).toEqual(["A.", "B.", "C."]);
     expect(await fileText()).toBe(newFileKnowing("A.", "B.", "C."));
   });
@@ -275,7 +275,7 @@ describe("what the file wouldn't read", () => {
   it("is never written: a sentence that's too long, and a field without a task", async () => {
     const store = await open();
     let ran = false;
-    const long = store.update((stored) => ({ next: withKnowledge(stored, { on: true, entries: [mine("A."), mine("x".repeat(301))] }), done: () => void (ran = true) }));
+    const long = store.update((stored) => ({ next: withKnowledge(stored, { entries: [mine("A."), mine("x".repeat(301))] }), done: () => void (ran = true) }));
     expect(await refusal(long)).toBe("memories.jsonc can't keep that: knowledge.knows[2] is 301 characters, and one sentence is at most 300. Say it shorter. Nothing was saved.");
     expect(await refusal(setField(store, field("priority", { entries: [mine("Urgent is rare.")] })))).toMatch(/^memories\.jsonc can't keep that: fields\.priority needs a "task": .+ Nothing was saved\.$/);
     expect(ran).toBe(false);
@@ -450,7 +450,7 @@ describe("a memory with a mistake in the file", () => {
     await save(HALFWAY);
     await store.reload();
     expect(store.state()).toEqual({
-      memories: { knowledge: { on: true, entries: [mine("A."), mine("B, changed in the same save.")] }, fields: TWO_READ.fields },
+      memories: { knowledge: { entries: [mine("A."), mine("B, changed in the same save.")] }, fields: TWO_READ.fields },
       problems: [{ message: `${WRONG} Until that's fixed, sluis goes by what it read of this memory before.`, line: 11, memory: "title" }],
       exists: true,
     });
@@ -493,20 +493,39 @@ describe("a memory with a mistake in the file", () => {
       ),
     );
     // What's in use for it is still what was read before.
-    expect(store.state().memories).toEqual({ knowledge: { on: true, entries: [mine("A.")] }, fields: { title: TWO_READ.fields.title, priority: field("priority", { task: "Pick one." }) } });
+    expect(store.state().memories).toEqual({ knowledge: { entries: [mine("A.")] }, fields: { title: TWO_READ.fields.title, priority: field("priority", { task: "Pick one." }) } });
     expect(store.state().problems.map((problem) => problem.memory)).toEqual(["title"]);
   });
 
-  it("names what the agent knows when that's the one", async () => {
+  it("names the general knowledge when that's the one", async () => {
     await save(TWO.replace('"B."', '""'));
     const store = await open();
     expect(store.state().problems).toEqual([{ message: "knowledge.knows[2] is empty. Write a sentence there, or take the line out. Until that's fixed, nothing of this memory is read.", line: 6, memory: "knowledge" }]);
     expect(await refusal(know(store, "C."))).toBe(
-      "What the agent knows can't be changed while memories.jsonc has a mistake in it, on line 6: knowledge.knows[2] is empty. Write a sentence there, or take the line out. Nothing was saved: fix it in the file first.",
+      "General knowledge can't be changed while memories.jsonc has a mistake in it, on line 6: knowledge.knows[2] is empty. Write a sentence there, or take the line out. Nothing was saved: fix it in the file first.",
     );
     // A field's memory is still mine to change.
     await setField(store, field("title", { mayAsk: true, entries: [mine("Titles are in Dutch.")] }));
     expect(await fileText()).toBe(TWO.replace('"B."', '""').replace('    "title": {\n', '    "title": {\n      "mayAsk": true,\n'));
+  });
+
+  it("says where a switch left in the general knowledge went, and changes none of it until the line is out", async () => {
+    // A file from before whether the agent reads it became a setting.
+    await save(TWO.replace('    "knows": [', '    "on": false,\n    "knows": ['));
+    const store = await open();
+    expect(store.state().problems).toEqual([
+      {
+        message: 'knowledge has "on", which it no longer takes: whether the agent reads it is General knowledge, in Settings, under AI, Memories. Take the line out. Until that\'s fixed, nothing of this memory is read.',
+        line: 4,
+        memory: "knowledge",
+      },
+    ]);
+    expect(store.state().memories).toEqual({ knowledge: null, fields: TWO_READ.fields });
+    expect(await refusal(know(store, "C."))).toMatch(/^General knowledge can't be changed while memories\.jsonc has a mistake in it, on line 4: knowledge has "on"/);
+    // With the line out, the list is read again as it is.
+    await save(TWO);
+    await store.reload();
+    expect(store.state()).toMatchObject({ memories: TWO_READ, problems: [] });
   });
 
   it("passes over a line that means nothing, with its line and no memory", async () => {
@@ -567,7 +586,7 @@ describe("through the store", () => {
 
   it("a memory is changed by core's rules and kept in the file", async () => {
     const store = await open();
-    expect(await saveKnowledge(store, { entries: [{ text: "Sprints run two weeks." }] }, "agent", NOW)).toMatchObject({ knowledge: { on: true, entries: [{ text: "Sprints run two weeks.", by: "agent" }] } });
+    expect(await saveKnowledge(store, { entries: [{ text: "Sprints run two weeks." }] }, "agent", NOW)).toMatchObject({ knowledge: { entries: [{ text: "Sprints run two weeks.", by: "agent" }] } });
     expect(await saveFieldMemory(store, "title", { entries: [{ text: "Titles are in Dutch." }] }, "me", NOW)).toMatchObject({ agent: { field: "title" } });
     const text = await fileText();
     expect(text).toContain('      { "text": "Sprints run two weeks.", "by": "agent", "at": "2026-12-14T09:30:00.000Z" }\n');
@@ -594,7 +613,7 @@ describe("memories kept in memory", () => {
   it("take a change, tell who listens, and answer with what's done after it", async () => {
     const store = memoriesInMemory();
     const times = heard(store);
-    const answer = await store.update((stored) => ({ next: withKnowledge(stored, { on: true, entries: [mine("A.")] }), done: () => store.state().memories.knowledge?.entries.length }));
+    const answer = await store.update((stored) => ({ next: withKnowledge(stored, { entries: [mine("A.")] }), done: () => store.state().memories.knowledge?.entries.length }));
     expect(answer).toBe(1);
     expect(store.state()).toEqual({ memories: knowing("A."), problems: [], exists: true });
     expect(times()).toBe(1);

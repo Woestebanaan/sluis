@@ -24,7 +24,7 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
   chats: { label: "Chats", description: "Your conversations with the agent." },
   memories: {
     label: "Memories",
-    description: "What the agent knows, what each field's agent does and keeps in mind, and the changes to them the agent proposed: memories.jsonc is taken away. The title's and the description's go back to how sluis came with them.",
+    description: "The general knowledge, what each field's agent does and keeps in mind, and the changes to them the agent proposed: memories.jsonc is taken away. The title's and the description's go back to how sluis came with them.",
   },
   terminals: {
     label: "Terminals",
