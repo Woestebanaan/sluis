@@ -5382,8 +5382,9 @@ servers like search MCP servers and playwright mcp for example", and "can you st
 how you can integrate this?". What was read, tried and measured for it is in
 `docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and five boxes are built:
 the package with the settings, Settings › MCP servers, what else a config says, the chat's
-and the fields' agents' tools, and the panel's words. No terminal gets a server yet, and no
-model has used one: the eval waits for the model's key.**
+and the fields' agents' tools, the panel's words, earlier results, and the server's folder.
+No terminal gets a server yet, and no model has used one: the eval waits for the model's
+key.**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5651,10 +5652,15 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   `envFile`, `description` and any other field, is left out with a line that says so; `type`
   is kept when it's stdio or http, and `serverUrl` taken as `url`. With the chat's tools
   (2026-12-14): a server's `instructions` reach no model, nor anything else the pool reads.
-- [ ] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
+- [x] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
   without `--isolated`, a profile with my sign-ins. It's `<data folder>-mcp-servers/<name>`
   (2026-12-14), beside the data folder, so Reset doesn't reach it. Proposed: emptied when its server is
-  removed and from a button on its row, and Reset says what it leaves.
+  removed and from a button on its row, and Reset says what it leaves. Built as proposed
+  (2026-12-14): Remove empties it after the server stopped, and so does "Empty its folder" on
+  the row of a server that has a command (`DELETE /api/mcp-servers/:name/folder`, which stops
+  it first); each dialog names the folder and what goes with it, a browser's profile with my
+  sign-ins among it. A server removed from `settings.jsonc` by hand keeps its folder. Factory
+  reset says the servers' folders stay.
 - [x] **The chat's tools** (2026-12-14): the internal port's two routes (the tools that are on, and a
   call), the tools made from them at each turn after sluis's own in a fixed order, their own
   schemas on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's
@@ -5672,11 +5678,17 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   prompt's part (`prompt.ts`, `SERVER_TOOLS`) is there only while a tool is on. The turn holds
   a server under its batch id and gives it back when it ends; Stop ends a call that's running
   (the tool's abort signal, the request's, the pool's).
-- [ ] **Earlier results in a conversation.** Nothing shortens an earlier tool result today,
+- [x] **Earlier results in a conversation.** Nothing shortens an earlier tool result today,
   and one from a server is up to 20,000 characters, sent again with every later question:
   about eight fill the context. Proposed: once its turn has ended, a result from outside goes
   back to the model as its first lines and a line that says it was cut. Measured with the
-  eval cases.
+  eval cases. Built (2026-12-14): once a newer question is asked, the agent sends a server's
+  result as its first 2,000 characters (`MCP_EARLIER_RESULT_CHARS`) in its frame, with "[The
+  other N characters were left out once its question was answered. Call the tool again if
+  you need them.]" (`apps/agent/src/earlier-results.ts`, core's `mcpResultShortened`). The
+  same text each time, so llama.cpp's cached start still matches; the question being answered
+  keeps its results whole, and the panel keeps them all. The 2,000 is to measure with the eval
+  cases, in **How many model calls**.
 - [ ] **A tool's input the model server takes.** llama.cpp turns a tool's input into a
   grammar, and none of these servers' was tried against it: one it refuses could fail every
   question while that tool is on. The first box tries Playwright MCP's. For a server added

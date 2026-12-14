@@ -36,6 +36,7 @@ import type { AgentEnv } from "./env";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
+import { withEarlierResultsShortened } from "./earlier-results";
 import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, withQuestionNotes } from "./notes";
@@ -132,7 +133,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const stream = chat({
       adapter: model.adapter,
       // What I had on screen, and the memory the conversation is about, go in front of each question that carries them. The turn above reads the question without them.
-      messages: withQuestionNotes(params.messages),
+      // And a server's result from an earlier question goes back shortened (M32).
+      messages: withQuestionNotes(withEarlierResultsShortened(params.messages)),
       threadId: params.threadId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),

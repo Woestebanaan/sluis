@@ -6,8 +6,9 @@
  * GET /api/mcp-servers lists the servers, each with how it is now and its tools, and the calls
  * the agents made. POST /api/mcp-servers adds servers from a pasted config, with the values to
  * keep secret; PUT /api/mcp-servers/:name changes one's line; DELETE /api/mcp-servers/:name
- * removes one. POST /api/mcp-servers/:name/look starts one and lists its tools: a look is my
- * click. PUT /api/mcp-servers/:name/tools switches its tools for the agents.
+ * removes one and empties its folder. POST /api/mcp-servers/:name/look starts one and lists its
+ * tools: a look is my click. PUT /api/mcp-servers/:name/tools switches its tools for the agents.
+ * DELETE /api/mcp-servers/:name/folder stops one and empties its folder.
  *
  * A secret's value comes in with Add and is never sent back: the answers name secrets, as
  * settings.jsonc does (hard rule 7).
@@ -56,6 +57,7 @@ export function registerMcpServerRoutes(app: Hono, servers: McpServers): void {
   app.delete("/api/mcp-servers/:name", async (c) => answer(c, () => servers.remove(c.req.param("name"))));
 
   app.post("/api/mcp-servers/:name/look", async (c) => answer(c, () => servers.look(c.req.param("name"))));
+  app.delete("/api/mcp-servers/:name/folder", async (c) => answer(c, () => servers.emptyFolder(c.req.param("name"))));
 
   app.put("/api/mcp-servers/:name/tools", async (c) => {
     const sent = await body(c);

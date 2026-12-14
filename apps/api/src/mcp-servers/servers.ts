@@ -25,6 +25,7 @@
  * - **What follows the settings**: a server removed, or whose line changed, is stopped; after a
  *   secret changed, so is every server that names one (settings-follow.ts calls `follow`).
  */
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   agentToolNameOf,
@@ -93,8 +94,10 @@ export interface McpServers {
   add(body: unknown): Promise<McpServersView>;
   /** A server's line in place of the one it has, its tools left as they are. */
   change(name: string, body: unknown): Promise<McpServersView>;
-  /** Takes a server away, with its tools' switches and what was kept of them. Its secrets stay under Secrets. */
+  /** Takes a server away, with its tools' switches and what was kept of them, and empties its folder. Its secrets stay under Secrets. */
   remove(name: string): Promise<McpServersView>;
+  /** Stops a server that has a command and empties its folder: it starts with an empty one at its next call or look. */
+  emptyFolder(name: string): Promise<McpServersView>;
   /** The settings changed (settings-follow.ts). */
   follow(how?: { secretsChanged?: boolean }): Promise<void>;
   /** The tools that are on for the agents, each as I saw it when I switched it on, in a fixed order. */
@@ -139,6 +142,14 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     }
   };
   const iso = (ms: number) => new Date(ms).toISOString();
+  /** A server's folder, gone: its name was checked where it was written, so it's a folder of the servers' folder and no other. */
+  const emptied = async (name: string) => {
+    try {
+      await rm(path.join(deps.folder, name), { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      throw new McpServersError(`sluis couldn't empty ${path.join(deps.folder, name)}: ${safeErrorText(error)}. Close what has a file of it open, and try again.`, 409);
+    }
+  };
   /**
    * The names for the model that the tools of the other servers that are on have: server a_b's
    * tool c and server a's b_c would both be a_b_c. A second one can't be switched on.
@@ -185,6 +196,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       name,
       line,
       how: isCommandServer(line) ? "command" : "address",
+      ...(isCommandServer(line) ? { folder: path.join(deps.folder, name) } : {}),
       state:
         state.kind === "stopped"
           ? { kind: "stopped" }
@@ -349,6 +361,14 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       await saveMcpToolsSeen(db, name, {}, now());
       await saveMcpLook(db, name, undefined, now());
       await pool.follow(servers());
+      await emptied(name);
+      return view();
+    },
+
+    async emptyFolder(name) {
+      if (!isCommandServer(lineOf(name))) throw new McpServersError(`${name} runs where you started it, so sluis keeps no folder for it.`, 400);
+      await pool.stop(name);
+      await emptied(name);
       return view();
     },
 

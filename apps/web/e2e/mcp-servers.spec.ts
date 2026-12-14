@@ -121,6 +121,27 @@ test.describe("Settings, MCP servers", () => {
     await expect(panel.locator("[data-role=assistant]").last()).toContainText("I have no tool scripted_echo");
   });
 
+  test("empties the folder of a server that has a command, saying what goes, and stops it", async ({ page }) => {
+    await addScripted(page, JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT] }, remote: { url: "http://127.0.0.1:9/mcp" } } }));
+    await dialog(page).getByRole("button", { name: "Add 2 servers" }).click();
+    await expect(dialog(page)).toBeHidden();
+    // One at an address runs where I started it: sluis keeps no folder for it.
+    await expect(server(page, "remote").getByRole("button", { name: "Empty remote's folder" })).toHaveCount(0);
+    await server(page, "scripted").getByRole("button", { name: "Look at scripted's tools" }).click();
+    await expect(server(page, "scripted")).toContainText(/Running since/);
+
+    await server(page, "scripted").getByRole("button", { name: "Empty scripted's folder" }).click();
+    await expect(dialog(page)).toContainText(/sluis stops it and empties .*-mcp-servers[\\/]scripted: what it kept there goes, such as a browser's profile with your sign-ins/);
+    await dialog(page).getByRole("button", { name: "Empty it" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(server(page, "scripted")).toContainText("Not running");
+
+    // Remove says it empties it too.
+    await server(page, "scripted").getByRole("button", { name: "Remove scripted" }).click();
+    await expect(dialog(page)).toContainText(/sluis stops it and empties its folder, .*-mcp-servers[\\/]scripted: what it kept there goes/);
+    await dialog(page).getByRole("button", { name: "Keep it" }).click();
+  });
+
   test("says why a server couldn't start, with what it wrote", async ({ page }) => {
     await addScripted(page, JSON.stringify({ mcpServers: { broken: { command: process.execPath, args: [SCRIPT], env: { SCRIPT_FAIL_START: "on purpose" } } } }));
     await dialog(page).getByRole("listitem", { name: "broken" }).getByRole("checkbox", { name: "Keep SCRIPT_FAIL_START as a secret" }).uncheck();

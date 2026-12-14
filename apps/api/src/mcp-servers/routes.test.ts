@@ -4,7 +4,7 @@
  * here are words that open nothing, and none may come back in an answer.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -220,6 +220,28 @@ describe("changing and removing a server", () => {
     expect(store.state().values["mcp.tools"]).toEqual({});
     expect(await readMcpToolsSeen(db)).toEqual({});
     expect((await listSecrets(db)).map((secret) => secret.name)).toEqual(["scripted"]);
+  });
+
+  it("empties the folder of one that has a command, when it's removed and at my click, and stops it first", async () => {
+    const added = await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED, other: { url: "http://127.0.0.1:9/mcp" } } }));
+    const serverFolder = path.join(folder, "data-mcp-servers", "scripted");
+    expect(added.servers.map((server) => [server.name, server.folder])).toEqual([
+      ["scripted", serverFolder],
+      ["other", undefined],
+    ]);
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    // What a browser keeps there: a profile with sign-ins, screenshots, downloads.
+    writeFileSync(path.join(serverFolder, "profile.txt"), "signed in");
+    const emptied = await view(await send("DELETE", "/api/mcp-servers/scripted/folder"));
+    expect(emptied.servers[0]!.state.kind).toBe("stopped");
+    expect(existsSync(serverFolder)).toBe(false);
+    // It starts with an empty one again.
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    writeFileSync(path.join(serverFolder, "profile.txt"), "signed in again");
+    await view(await send("DELETE", "/api/mcp-servers/scripted"));
+    expect(existsSync(serverFolder)).toBe(false);
+    expect(await refusal(await send("DELETE", "/api/mcp-servers/other/folder"))).toEqual({ status: 400, error: "other runs where you started it, so sluis keeps no folder for it." });
+    expect((await send("DELETE", "/api/mcp-servers/gone/folder")).status).toBe(404);
   });
 });
 

@@ -191,7 +191,7 @@ function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void })
           <DialogTitle>{factory ? "Factory reset?" : "Reset these?"}</DialogTitle>
           <DialogDescription>
             {factory
-              ? "Everything sluis keeps on this computer goes: connections and tokens, AI and its models, work items, drafts and applied changes, duplicates, chats, the background jobs and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too."
+              ? "Everything sluis keeps on this computer goes: connections and tokens, AI and its models, work items, drafts and applied changes, duplicates, chats, the background jobs and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too. The folders the MCP servers worked in, beside it, stay: empty one from its server's row under MCP servers first."
               : "These go, and sluis starts again without them:"}
           </DialogDescription>
         </DialogHeader>

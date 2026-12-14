@@ -13,7 +13,7 @@
 import { aboutTokens, MCP_TOOLS_BUDGET_TOKENS, type McpCallView, type McpServerView, type McpServersView, type McpToolView } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronRight, CircleAlert, Loader2, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, FolderX, Loader2, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AddMcpServers, howText } from "@/components/mcp-servers/add-mcp-servers";
 import type { SettingControlProps } from "@/components/setting-row";
@@ -115,6 +115,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
   const [open, setOpen] = useState(false);
   const [changing, setChanging] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [emptying, setEmptying] = useState(false);
   const answered = useAnswered();
   const client = useQueryClient();
   const look = useMutation({
@@ -134,6 +135,15 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
       setRemoving(false);
     },
   });
+  const empty = useMutation({
+    mutationFn: () => api.emptyMcpServerFolder(server.name),
+    onSuccess: (view) => {
+      answered(view);
+      setEmptying(false);
+    },
+  });
+  /** What a server keeps in its folder, said where a click empties it. */
+  const kept = "what it kept there goes, such as a browser's profile with your sign-ins, screenshots and downloads";
   const count = server.tools.length;
   // While a switch is on its way, the ticks show what it asked for.
   const on = switchTools.isPending ? switchTools.variables : server.tools.filter((tool) => tool.on).map((tool) => tool.name);
@@ -199,10 +209,45 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
             <Button type="button" size="icon-sm" variant="ghost" className="size-7" aria-label={`Change ${server.name}`} title="Change" onClick={() => setChanging(true)}>
               <Pencil />
             </Button>
+            {server.folder && (
+              <Button type="button" size="icon-sm" variant="ghost" className="size-7" aria-label={`Empty ${server.name}'s folder`} title="Empty its folder" onClick={() => setEmptying(true)}>
+                <FolderX />
+              </Button>
+            )}
             <Button type="button" size="icon-sm" variant="ghost" className="size-7 text-destructive hover:text-destructive" aria-label={`Remove ${server.name}`} title="Remove" onClick={() => setRemoving(true)}>
               <Trash2 />
             </Button>
           </div>
+          <Dialog
+            open={emptying}
+            onOpenChange={(next) => {
+              setEmptying(next);
+              empty.reset();
+            }}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Empty {server.name}&apos;s folder?</DialogTitle>
+                <DialogDescription className="break-words">
+                  sluis stops it and empties {server.folder}: {kept}. It starts with an empty one at its next call.
+                </DialogDescription>
+              </DialogHeader>
+              {empty.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {errorMessage(empty.error)}
+                </p>
+              )}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEmptying(false)}>
+                  Keep it
+                </Button>
+                <Button type="button" variant="destructive" disabled={empty.isPending} onClick={() => empty.mutate()}>
+                  {empty.isPending && <Loader2 className="animate-spin" />}
+                  Empty it
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           {changing && <AddMcpServers open={changing} onOpenChange={setChanging} names={names} server={{ name: server.name, line: server.line }} />}
           <Dialog
             open={removing}
@@ -214,8 +259,9 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
             <DialogContent className="sm:max-w-md">
               <DialogHeader>
                 <DialogTitle>Remove {server.name}?</DialogTitle>
-                <DialogDescription>
-                  The agents lose its tools, and sluis stops it.{server.secrets.length > 0 ? ` Its secrets stay under Secrets: ${server.secrets.join(", ")}.` : ""}
+                <DialogDescription className="break-words">
+                  The agents lose its tools, and sluis stops it{server.folder ? ` and empties its folder, ${server.folder}: ${kept}` : ""}.
+                  {server.secrets.length > 0 ? ` Its secrets stay under Secrets: ${server.secrets.join(", ")}.` : ""}
                 </DialogDescription>
               </DialogHeader>
               {remove.isError && (
