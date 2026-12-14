@@ -87,7 +87,8 @@ test.describe("Settings, Terminals", () => {
     await expect(context(page, "pretend").locator("pre")).toHaveText(
       ["kubectl --context pretend apply -f sluis-namespace.yaml", "kubectl config set-context sluis-pretend --cluster=pretend --user=pretend --namespace=sluis"].join("\n"),
     );
-    await expect(context(page, "pretend")).toContainText("Save the file, run these beside it, then switch on sluis-pretend.");
+    // The pretend kubectl's file has sluis-pretend already.
+    await expect(context(page, "pretend")).toContainText("sluis-pretend is listed now: switch that one on.");
     expect(await fileLines(request)).not.toHaveProperty("terminals.contexts");
 
     // What the file does is behind More, and the file itself behind Save.
@@ -104,6 +105,26 @@ test.describe("Settings, Terminals", () => {
     // Make it ready closes and opens the lines.
     await context(page, "pretend").getByRole("button", { name: "Make it ready" }).click();
     await expect(context(page, "pretend").locator("pre")).toHaveCount(0);
+  });
+
+  test("lists the context Make it ready's second line adds as soon as kubectl's file has it, without a reload", async ({ page }) => {
+    // kubectl's file without sluis-pretend, until the second line is run.
+    let added = false;
+    await page.route("**/api/terminals/clusters", async (route) => {
+      const response = await route.fetch();
+      const view = (await response.json()) as { contexts: { name: string }[] };
+      await route.fulfill({ response, json: added ? view : { ...view, contexts: view.contexts.filter((one) => one.name !== "sluis-pretend") } });
+    });
+    await open(page);
+    await switchOn(page);
+    await contextSwitch(page, "pretend").click();
+    await expect(context(page, "pretend")).toContainText("Save the file and run these beside it. Then sluis-pretend shows in this list: switch that one on.");
+    await expect(context(page, "sluis-pretend")).toHaveCount(0);
+
+    added = true;
+    await expect(context(page, "sluis-pretend")).toBeVisible({ timeout: 8000 });
+    await expect(context(page, "pretend")).toContainText("sluis-pretend is listed now: switch that one on.");
+    await expect(contextSwitch(page, "sluis-pretend")).toBeEnabled();
   });
 
   test("lists a context that signs in through a program, which can't be switched on", async ({ page }) => {

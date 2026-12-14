@@ -9,7 +9,8 @@
  * go in with a colon between them; then a context's line says which file it's from. My click
  * on a context's switch has sluis look at its cluster: one whose namespace wasn't made ready
  * isn't switched on, and its line opens to the two lines of kubectl that make it ready, with
- * that context's own names in them.
+ * that context's own names in them. While they're open, kubectl's files are read again until
+ * they have the context the second line adds, which is then listed to switch on.
  *
  * A kind of terminal names a secret as it's saved under Secrets and as its program looks for
  * it. A value is never typed, shown or sent here. Each MCP server sluis passes through has a
@@ -119,10 +120,22 @@ function MakeReady({ row, namespace, file }: { row: ClusterRow; namespace: strin
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState(false);
   const { context, lines } = makeReadyLines(row);
+  const itself = context === row.name;
+  const listed = useTerminalClusters({ waitingFor: context }).data?.contexts.some((one) => one.name === context) ?? false;
   return (
     <div className="flex flex-col gap-2 border-t px-3 py-2.5">
       <p className="text-xs text-muted-foreground">
-        Save the file, run these beside it, then switch on <span className="font-mono">{context}</span>.{" "}
+        {itself ? (
+          <>Save the file and run this beside it, then switch this one on again.</>
+        ) : listed ? (
+          <>
+            <span className="font-mono">{context}</span> is listed now: switch that one on.
+          </>
+        ) : (
+          <>
+            Save the file and run these beside it. Then <span className="font-mono">{context}</span> shows in this list: switch that one on.
+          </>
+        )}{" "}
         <button type="button" className={linkClass} aria-expanded={more} aria-label={`${more ? "Less" : "More"} about making ${row.name} ready`} onClick={() => setMore(!more)}>
           {more ? "Less" : "More"}
         </button>

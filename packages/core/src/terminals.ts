@@ -373,8 +373,13 @@ export const clustersViewSchema = z.object({
 });
 export type ClustersView = z.infer<typeof clustersViewSchema>;
 
-/** The two lines of kubectl that make a context's cluster ready and add the context that points at the namespace. */
-export function makeReadyLines(row: Pick<ClusterRow, "name" | "cluster" | "user">): { context: string; lines: string[] } {
+/**
+ * The two lines of kubectl that make a context's cluster ready and add the context that points at
+ * the namespace. A context that points at it already needs only the first, and is itself the one
+ * to switch on.
+ */
+export function makeReadyLines(row: Pick<ClusterRow, "name" | "cluster" | "user" | "namespace">): { context: string; lines: string[] } {
+  if (row.namespace === TERMINALS_NAMESPACE) return { context: row.name, lines: [`kubectl --context ${row.name} apply -f ${NAMESPACE_FILE_NAME}`] };
   const context = `${TERMINALS_NAMESPACE}-${row.name}`;
   return {
     context,

@@ -916,8 +916,9 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two lines of kubectl and **Save
    sluis-namespace.yaml**: save the file, run the two lines beside it. The first makes the namespace `sluis` with
    a limit on what its terminals use together, root that stays inside a container, and no network but what a
-   kind lists; the second adds a context, `sluis-minikube`, that points at it. sluis runs neither. Then switch
-   `sluis-minikube` on: sluis looks first and says whether the namespace is ready.
+   kind lists; the second adds a context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
+   then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
+   first and says whether the namespace is ready.
 4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen Code: an
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
    or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks

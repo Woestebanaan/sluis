@@ -60,9 +60,16 @@ describe("a context I enabled", () => {
   });
 
   it("gets its two lines of kubectl with its own names in them", () => {
-    expect(makeReadyLines({ name: "minikube", cluster: "minikube", user: "minikube" })).toEqual({
+    expect(makeReadyLines({ name: "minikube", cluster: "minikube", user: "minikube", namespace: "default" })).toEqual({
       context: "sluis-minikube",
       lines: ["kubectl --context minikube apply -f sluis-namespace.yaml", "kubectl config set-context sluis-minikube --cluster=minikube --user=minikube --namespace=sluis"],
+    });
+  });
+
+  it("gets only the first line when it points at sluis's namespace already, and is the one to switch on", () => {
+    expect(makeReadyLines({ name: "sluis-minikube", cluster: "minikube", user: "minikube", namespace: "sluis" })).toEqual({
+      context: "sluis-minikube",
+      lines: ["kubectl --context sluis-minikube apply -f sluis-namespace.yaml"],
     });
   });
 });

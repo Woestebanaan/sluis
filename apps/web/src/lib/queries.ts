@@ -193,12 +193,21 @@ export function useConfirmSettings() {
   });
 }
 
+/** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
+const WAITING_FOR_A_CONTEXT_MS = 3000;
+
 /**
  * Settings, Terminals: the contexts of kubectl's files, each with where it is, how it signs in
  * and whether I switched it on, and for those whether its cluster answers. Never a sign-in.
+ * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
+ * until they do, since I add it in a terminal of my own and nothing tells sluis.
  */
-export function useTerminalClusters() {
-  return useQuery({ queryKey: queryKeys.terminalClusters, queryFn: api.terminalClusters });
+export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
+  return useQuery({
+    queryKey: queryKeys.terminalClusters,
+    queryFn: api.terminalClusters,
+    refetchInterval: (query) => (waitingFor !== undefined && !query.state.data?.contexts.some((one) => one.name === waitingFor) ? WAITING_FOR_A_CONTEXT_MS : false),
+  });
 }
 
 /**
