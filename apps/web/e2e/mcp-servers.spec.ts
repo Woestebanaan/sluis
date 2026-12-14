@@ -83,6 +83,44 @@ test.describe("Settings, MCP servers", () => {
     expect(await fileText(page)).not.toContain('"mcp.tools"');
   });
 
+  test("lets the chat call a tool that's on, with its step and what was sent, and lists the call", async ({ page }) => {
+    await addScripted(page);
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await server(page, "scripted").getByRole("button", { name: "Look at scripted's tools" }).click();
+    const tools = server(page, "scripted").getByRole("group", { name: "Tools of scripted" });
+    await tools.getByRole("checkbox", { name: "echo", exact: true }).click();
+    await expect(tools.getByRole("checkbox", { name: "echo", exact: true })).toBeChecked();
+
+    const panel = page.getByRole("complementary", { name: "Agent" });
+    const expand = panel.getByRole("button", { name: "Expand the agent" });
+    const box = panel.getByRole("textbox", { name: "Message the agent" });
+    await expect(expand.or(box)).toBeVisible();
+    if (await expand.isVisible()) await expand.click();
+    await box.fill("Echo hello from the page with scripted");
+    await box.press("Enter");
+    const steps = panel.getByRole("list", { name: "What the agent did" });
+    await expect(steps).toContainText("Used scripted's echo");
+    await expect(panel.locator("[data-role=assistant]").last()).toContainText("The server said: hello from the page");
+    // What was sent, on a click; what came back is the model's to read.
+    await expect(steps.getByText('"text": "hello from the page"')).toBeHidden();
+    await steps.getByText("What was sent").click();
+    await expect(steps.getByText('"text": "hello from the page"')).toBeVisible();
+
+    // The call is kept, by the chat, with what was sent and not what came back.
+    await page.reload();
+    const calls = page.getByRole("main").getByRole("region", { name: "The calls the agents made" });
+    await expect(calls).toContainText("echo");
+    await expect(calls).toContainText("hello from the page");
+
+    // Switched off, by the server's own tick, the next question has no such tool.
+    await server(page, "scripted").getByRole("checkbox", { name: "All tools of scripted" }).click();
+    await expect(server(page, "scripted")).toContainText("Off: none of 5 tools");
+    if (await expand.isVisible()) await expand.click();
+    await box.fill("Echo once more with scripted");
+    await box.press("Enter");
+    await expect(panel.locator("[data-role=assistant]").last()).toContainText("I have no tool scripted_echo");
+  });
+
   test("says why a server couldn't start, with what it wrote", async ({ page }) => {
     await addScripted(page, JSON.stringify({ mcpServers: { broken: { command: process.execPath, args: [SCRIPT], env: { SCRIPT_FAIL_START: "on purpose" } } } }));
     await dialog(page).getByRole("listitem", { name: "broken" }).getByRole("checkbox", { name: "Keep SCRIPT_FAIL_START as a secret" }).uncheck();

@@ -228,8 +228,9 @@ export function useSecrets() {
 }
 
 /** Settings › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
-export function useMcpServers() {
-  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers });
+/** The MCP servers I added (M32). `enabled`: the chat's panel asks only when a step is a server's call. */
+export function useMcpServers(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: options.enabled ?? true });
 }
 
 /**

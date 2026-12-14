@@ -11,7 +11,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
+import { FIELD_AGENTS, fieldPressPrompt, readMcpAnswer, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -238,6 +238,9 @@ export const defaultScript: FakeScript = (messages, request) => {
       return { text: `${run.label ?? "The field"}'s agent drafted ${run.drafted?.length ?? 0}. Review and apply them in the drafts.${asked}` };
     }
     if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
+    // A tool of an MCP server (PLAN.md M32): what it said, as the api framed it.
+    const server = typeof last.result === "string" ? readMcpAnswer(last.result) : undefined;
+    if (server) return { text: server.failed ? `That didn't work: ${server.said}` : `The server said: ${server.said}` };
     if (last.name === "remember") {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
@@ -286,6 +289,13 @@ export const defaultScript: FakeScript = (messages, request) => {
     if (!toolNames(request).includes("propose_terminal")) return { text: "I can't propose a terminal: terminals are switched off in Settings." };
     const item = itemIdIn(startOn[2]!);
     return { reasoning: "The person wants work started in a terminal.", toolCalls: [{ name: "propose_terminal", arguments: { task: `Work on ${startOn[2]!}: make it done, and say what you changed.`, kind: startOn[1], ...(item ? { itemId: item } : {}) } }] };
+  }
+  // A tool of an MCP server I switched on (PLAN.md M32): the scripted server's echo, by the server's name.
+  const echo = /^echo (.+) with (\S+?)\.?$/i.exec(question);
+  if (echo) {
+    const tool = `${echo[2]!}_echo`;
+    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under MCP servers.` };
+    return { reasoning: "The person wants it said back by that server.", toolCalls: [{ name: tool, arguments: { text: echo[1] } }] };
   }
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
   const keep = /^remember for (\w+): (.+)$/i.exec(question);

@@ -1,7 +1,8 @@
+import { mcpCallProblemText, mcpNotOnText, mcpResultText } from "@planner/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
-import { stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
+import { StepLine, stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
 
 /** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
 const runCall = (output?: unknown): ToolCall =>
@@ -83,5 +84,46 @@ describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
     const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
     expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
     expect(terminalProposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })])).toEqual(["tpr_1"]);
+  });
+});
+
+describe("the step of a call of an MCP server's tool (PLAN.md M32)", () => {
+  const serverCall = (output?: unknown, name = "web_search_query"): ToolCall =>
+    ({
+      type: "tool-call",
+      id: "call_3_0",
+      name,
+      arguments: JSON.stringify({ query: "release date" }),
+      state: output === undefined ? "input-complete" : "complete",
+      ...(output === undefined ? {} : { output }),
+    }) as ToolCall;
+
+  it("says whose tool it was, from the servers' names while it runs and from its answer after, with what was sent", () => {
+    // web_search's query, not web's search_query: the longest server's name it starts with.
+    expect(stepOf(serverCall(), undefined, undefined, ["web", "web_search"])).toMatchObject({ text: "Using web_search's query…", sent: '{\n  "query": "release date"\n}' });
+    expect(stepOf(serverCall()).text).toBe("Using web_search_query…");
+    const answered = mcpResultText("web_search", "query", { content: [{ type: "text", text: "Friday" }] }).text;
+    expect(stepOf(serverCall(answered))).toMatchObject({ text: "Used web_search's query", sent: '{\n  "query": "release date"\n}' });
+    expect(stepOf(serverCall(answered)).tone).toBeUndefined();
+  });
+
+  it("says that it failed, and why in a line, or that the tool isn't on", () => {
+    const failed = mcpResultText("web_search", "query", { content: [{ type: "text", text: "Rate limited.\nTry again in an hour." }], isError: true }).text;
+    expect(stepOf(serverCall(failed))).toMatchObject({ text: "web_search's query failed: Rate limited.", tone: "problem" });
+    expect(stepOf(serverCall(mcpCallProblemText("web_search", "query", "web_search took longer than 60 seconds.")))).toMatchObject({
+      text: "web_search's query failed: web_search took longer than 60 seconds.",
+      tone: "problem",
+    });
+    expect(stepOf(serverCall(mcpNotOnText("web_search", "query")))).toMatchObject({ text: "web_search's query isn't switched on", tone: "problem" });
+    expect(stepOf(serverCall({ error: "The planner's api didn't answer." }), undefined, undefined, ["web_search"])).toMatchObject({ text: "web_search's query failed: The planner's api didn't answer.", tone: "problem" });
+  });
+
+  it("shows what was sent behind a click, and sluis's own tools as before", () => {
+    const html = renderToStaticMarkup(<StepLine step={stepOf(serverCall(), undefined, undefined, ["web_search"])} />);
+    expect(html).toContain("<details");
+    expect(html).toContain("<summary");
+    expect(html).toContain("What was sent");
+    expect(html).toContain("release date");
+    expect(stepOf({ ...serverCall(), name: "search_work_items" } as ToolCall).text).toBe("Searching…");
   });
 });

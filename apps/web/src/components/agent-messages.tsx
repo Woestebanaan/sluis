@@ -10,7 +10,7 @@ import { screenContextSchema, type ScreenContext } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Eye, EyeOff, Loader2, Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { memoryChangeIdsOf, StepLine, stepOf, terminalProposalIdsOf, type Part, type ToolCall } from "@/components/agent-steps";
+import { isServerCall, memoryChangeIdsOf, StepLine, stepOf, terminalProposalIdsOf, type Part, type ToolCall } from "@/components/agent-steps";
 import { MemoryChangeCard } from "@/components/memory-change";
 import { TerminalProposalCard } from "@/components/terminals/terminal-proposal";
 import { Markdown } from "@/components/markdown";
@@ -21,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { questionText } from "@/lib/agent-conversations";
 import { useFieldRunProgress } from "@/lib/field-run-progress";
 import { itemRefContext } from "@/lib/item-refs";
-import { useMeta } from "@/lib/queries";
+import { useMcpServers, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
 import { screenLabel } from "@/lib/screen";
 
@@ -34,13 +34,16 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
   // How far a run of a field's agent at many items has got, while it runs.
   const runs = useFieldRunProgress();
   const steps = message.parts.filter((part): part is ToolCall => part.type === "tool-call");
+  // Whose a call of an MCP server's tool is, while it runs: the servers' names, asked for only when there's such a call (M32).
+  const { data: mcp } = useMcpServers({ enabled: steps.some(isServerCall) });
+  const servers = useMemo(() => mcp?.servers.map((server) => server.name), [mcp]);
   const texts = message.parts.filter((part): part is Extract<Part, { type: "text" }> => part.type === "text" && part.content.trim() !== "");
   return (
     <div className="flex flex-col gap-1.5" data-role="assistant">
       {steps.length > 0 && (
         <ul aria-label="What the agent did" className="flex flex-col gap-1">
           {steps.map((call) => (
-            <StepLine key={call.id} step={stepOf(call, names, runs.get(call.id))} />
+            <StepLine key={call.id} step={stepOf(call, names, runs.get(call.id), servers)} />
           ))}
         </ul>
       )}

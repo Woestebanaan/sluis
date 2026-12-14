@@ -5381,9 +5381,9 @@ Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support ex
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
 `docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and five boxes are built:
-the package with the settings, Settings › MCP servers, what else a config says, and the
-chat's and the fields' agents' tools. The panel shows a server's call by its name alone, and
-no terminal gets a server yet.**
+the package with the settings, Settings › MCP servers, what else a config says, the chat's
+and the fields' agents' tools, and the panel's words. No terminal gets a server yet, and no
+model has used one: the eval waits for the model's key.**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5620,7 +5620,8 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   a tool I choose. Built with the chat's tools (2026-12-14): a failed call is framed as "What
   went wrong in …" for the model; Stop, and a newer question in the conversation, which stops
   the turn the way Stop does, end the call, and the turn's end gives the hold back; a server
-  that ended isn't started again by a call for 60 seconds. Still open: the step, and Try it.
+  that ended isn't started again by a call for 60 seconds; the step says it failed and why
+  (**The panel's words**). Still open: Try it.
 - [x] **Settings › MCP servers** (2026-12-14): the section, Add from a pasted config, a
   server's row and its tree, and the calls under them; the public port's routes (add, look,
   switch, remove). A look is my click, and it starts the server. Seen as pictures on
@@ -5687,8 +5688,14 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   gives it back at its end, and each call is kept with its item and field. A press gives up
   after 60 seconds as before, which a first start of a server with `npx` can take on its own:
   to measure with **How many model calls**.
-- [ ] **The panel's words**: a call as a step ("Opened … with Playwright"), with what was
-  sent on a click.
+- [x] **The panel's words** (2026-12-14): a call as a step ("Opened … with Playwright"), with what was
+  sent on a click. As built: any call of a tool that isn't sluis's own is a server's. While it
+  runs, "Using playwright's browser_navigate…", whose it is from the servers' names (the
+  longest its name starts with; the panel asks for them only when there's such a call); after,
+  from its answer, "Used …", "… failed: " with the first line of why, or "… isn't switched
+  on". "What was sent" opens the input; what came back is the model's to read. The answer's
+  three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
+  `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
 - [ ] **How many model calls a question and a press get**: six and three today. Measured with
   the eval cases on a browser, then set, with M29's.
 - [ ] **In a terminal**: the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the

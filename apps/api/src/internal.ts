@@ -48,6 +48,7 @@ import {
   isSuggestedField,
   isTempId,
   memoryProposalRequestSchema,
+  mcpNotOnText,
   mcpReleaseSchema,
   queryOfAgent,
   QueryTextError,
@@ -178,7 +179,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.post("/internal/mcp-calls", async (c) => {
     const body = await jsonBody(c, agentMcpCallSchema, "call");
     if ("response" in body) return body.response;
-    if (!deps.mcp) return c.json({ text: `${body.value.server}'s ${body.value.tool} isn't on. Only the tools switched on in Settings, under MCP servers, can be called.`, failed: true });
+    if (!deps.mcp) return c.json({ text: mcpNotOnText(body.value.server, body.value.tool), failed: true });
     return c.json(await deps.mcp.agentCall(body.value, c.req.raw.signal));
   });
   // A turn or a press ended: the servers it held go to the next in line.

@@ -31,6 +31,8 @@ import {
   checkMcpServer,
   isCommandServer,
   mcpServersAddSchema,
+  mcpCallProblemText,
+  mcpNotOnText,
   mcpToolProblem,
   secretNameSchema,
   secretsOfMcpServer,
@@ -372,7 +374,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       const line = servers()[call.server];
       const seen = line ? (await readMcpToolsSeen(db))[call.server]?.[call.tool] : undefined;
       if (!line || !(toolsOn()[call.server] ?? []).includes(call.tool) || !seen) {
-        return { text: `${call.server}'s ${call.tool} isn't on. Only the tools switched on in Settings, under MCP servers, can be called.`, failed: true };
+        return { text: mcpNotOnText(call.server, call.tool), failed: true };
       }
       const answer = await pool.call(call.server, line, call.tool, call.input, { holder: call.holder, ...(signal ? { signal } : {}) });
       const said = answer.ok ? mcpResultText(call.server, call.tool, answer.result) : undefined;
@@ -392,7 +394,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
         now(),
       ).catch((error: unknown) => log.warn(`A call of ${call.server}'s ${call.tool} couldn't be kept in the list of calls: ${safeErrorText(error)}`));
       if (said) return { text: said.text, failed: said.failed };
-      return { text: answer.ok ? "" : answer.problem, failed: true };
+      return { text: mcpCallProblemText(call.server, call.tool, answer.ok ? "" : answer.problem), failed: true };
     },
 
     release: (holder) => pool.release(holder),
