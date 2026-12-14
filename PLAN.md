@@ -384,6 +384,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
 | `local_links` | cross-tool links | same shape as `relations` with `source_system = 'app'` |
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
+| `item_scans` | when each item was last scanned for duplicates, by its own scan or the scan of every open item (app data: the worker's `scanItem` writes it, before the judge; migration 0029) | `item_id` pk, `scanned_at`, `found` (the pairs it kept) |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
@@ -685,21 +686,25 @@ pg-boss on the same database: PGlite, in the desktop app's process (M25). Jobs:
 | `sync.full` | nightly at 02:00 in this machine's time zone (by default, since 2026-12-04; it was 03:17, and 03:17 UTC before the schedules were settings). Only while something runs to do it: a night's run that the app wasn't open for isn't made up | Read everything in the configured projects except work finished more than `SYNC_DONE_DAYS` ago; forget finished items the read left out (rows, history, places, vectors); mark other missing items `removed`; refresh boards, sprints, people, issue types and states |
 | `placements.rebuild` | after a sync that changed items | Jira: column from status and board config. Azure DevOps: column and done from the board's field names |
 | `embeddings.update` | after `placements.rebuild`, and when the worker starts | Drop the pairs of done and removed items; embed open items that are new or changed (text: kind, title, description trimmed to ~2,000 characters, parent title), found with one query on the revision and parent title stored with each vector; skip when `text_hash` is unchanged; drop vectors of done and removed items. 200 items a page, 16 texts a request |
-| `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | The only search and the only judging (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
+| `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | A scan (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
+| `duplicates.scan-all` | when I click **Run now** on "Scan every open item" under Settings, Background jobs | Every open item's scan in turn, in id order, the judge included, a step of about a minute at a time (section 13, "The scan of every open item"); waits while a scan of `duplicates.scan-item` runs. One run in `job_runs` over all its steps, with how far it got; **Stop** ends it after the item it's on |
 | `drafts.reconcile` | after a sync | Mark drafts applied or out of date (section 11) |
 | `notify` | after a sync that spotted something, after an unseen agent turn, on sync trouble, and Settings, Notifications' Send a test | One notification (M16, `docs/notes/notifications.md`): left out when Settings, Notifications has its kind off, otherwise handed to the desktop app, whose shell shows it as the system's own (M27, step 8). The run says its kind, never its words. Web Push sent them to the devices until M27 step 4 (2026-12-08) |
 | `notify.daily` | daily at 09:00 in this machine's time zone (by default) | Warn about tokens within a week of running out |
 
 The chat model has one slot (llama.cpp `parallel = 1`), shared by chat and a scan's judge: a judge
 call waits behind a chat answer in progress, and a scan's closest items show before it. Nothing
-judges in the background. Every job is idempotent and safe to retry.
+judges in the background: only a scan I asked for, of one item or of every open item. Every job is
+idempotent and safe to retry.
 
 **Settings, Background jobs** (`components/job-settings.tsx`, `apps/api/src/job-routes.ts`,
 `packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
 `sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
 it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
 1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
-`notify` (about something). The three on a clock can be changed and saved: how often the sync reads
+`notify` (about something). The scan of every open item says how far it got while it runs ("Running
+since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has **Stop** in Run
+now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
 what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
 the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.jsonc`
 (M28: `sync.changes.*`, `sync.full.*`, `dailyCheck.*`); a change is put in pg-boss as what follows it,
@@ -710,8 +715,8 @@ a sync stores keeps which job read it and who made the change in the tool, for t
 ## 13. Duplicate detection
 
 A **scan of one item on request**: when I click **Scan for
-duplicates** in an item's details, or the agent's `analyze_item` asks. Nothing searches or judges in
-the background; after each sync only the embeddings of changed items are brought up to date, so every
+duplicates** in an item's details, or the agent's `analyze_item` asks, and every open item's in turn
+when I start that under Settings (below). Nothing searches or judges in the background; after each sync only the embeddings of changed items are brought up to date, so every
 open item has a vector when I scan. The aim: the most accurate answer in about 10 seconds, for sets
 of about 20,000 open items. Measurements: `docs/notes/duplicate-scan.md`.
 
@@ -760,6 +765,25 @@ a chat model nobody judges.
 
 Without an embeddings model a scan compares words only; without a chat model the pairs show by how
 alike their titles are, and those 0.6 or more alike count as suggestions.
+
+**The scan of every open item** (added 2026-12-13, at my request: "an option to rescan all items";
+I chose the full scan, judge included, of every open item, from Settings): **Run now** on "Scan
+every open item" under Settings, Background jobs scans each open item in id order as Scan for
+duplicates does (`apps/worker/src/scan-all.ts`). The judge takes about 7 s an item where it was
+measured, so a big project takes hours; an item whose ten closest have the same texts as at their
+verdicts keeps them without a call, so a second run is quick where nothing changed. It goes in
+steps of about a minute, each a pg-boss job that carries where it got to and sends the next: pg-boss
+lets one job run 24 hours at most, and the app quits and the laptop sleeps in a run that long. A
+step that ended with the worker runs again from where it started (its heartbeat goes quiet), and
+`job_runs` keeps one run over all the steps, with how far it got (`noteJobRun`). A scan of one item
+I asked for, or the agent did, goes first: the steps wait while one runs. **Stop** cancels the step
+that runs and the one that waits; the running step learns it from its heartbeat within a few
+seconds, and ends after the item it's on. Three items in a row without the judge's answer end the
+run as failed, saying why; an item done or removed since is passed over. Each item's details say
+when it was last scanned, by either scan (`item_scans`; `latestScan` in `apps/api/src/jobs.ts` takes
+the newer of that and its own scan's job, whose judge count or failure it keeps). It ends by saying how many
+open items have possible duplicates, which the Filter menu's **Possible duplicates** finds (section
+15, "The filter bar").
 
 ## 14. Agent (`apps/agent`, `packages/tools`)
 
@@ -1289,10 +1313,23 @@ them, and took up to four rows). All of it is the query in the view's address.
 - **Drafts** is the last row of the Filter menu, with how many drafts wait and three buttons:
   Show, Only and Hide (a switch, Show drafts, from 2026-12-12, asked for as "make 'show drafts'
   part of the filter"; three ways since the same day, asked for as "I want be able to filter all
-  drafts so I just see the drafts"). Typing "drafts" there finds it, and with a mode's name ("only
+  drafts so I just see the drafts"). The three are icons, an eye, a frame round a dot and an eye
+  struck through, named and explained by their words when pointed at (since 2026-12-13, asked for
+  as "a more compact design … so the possible duplicates can fit in one line", the same for
+  Drafts; words as buttons left Possible duplicates on two lines in the menu's 288 px, and so did
+  smaller ones). Typing "drafts" there finds it, and with a mode's name ("only
   drafts"), Enter picks that mode; otherwise Enter on the row goes to the next. At Only, a chip
   says "Drafts only" while the query line is closed (open, it's the line's `drafted = yes`); at
   Hide, a chip says "Drafts hidden", beside the query line too. Either chip's × is Show.
+- **Possible duplicates** is the row under Drafts while duplicate detection is on (or while the
+  view filters by it), with the same three buttons (added 2026-12-13, at my request, with the scan
+  of every open item, section 13): Show is every item; Only the items a scan found a possible
+  duplicate for that I haven't decided on, as their details suggest it (`isSuggestion`: the judge
+  said duplicate or overlap, or before it looked the titles are 0.6 alike, and the other item is
+  still in its tool); Hide leaves the items without. It's the query's `duplicates` (`true` or `false`), the
+  line's `duplicates = yes` or `= no`, in SQL `duplicatesFilter` over the pairs, in memory through
+  `factsAmong` for an item a draft changed. At Only or Hide a chip says "Possible duplicates only"
+  or "hidden" while the query line is closed; its × is Show.
 - **No Clear button** (removed on 2026-12-12, at my request): Escape in the query line clears
   every filter, the words and the exceptions with them, and so does closing the line with
   "Query". Hide drafts stays as it is; Only drafts, which is in the line's text, goes with the
@@ -2493,8 +2530,16 @@ answer ("Which items are blocked?", "Which items are past their end date and not
 
 - [x] `blocked = yes` and `blocking = yes`: what an item's "blocks" links say, as the details'
   banner counts them (an open item blocks it; it's open and blocks an open item). In SQL
-  (`blockedFilter`, `blockingFilter`) and in memory for an item a draft changed (`blocksAmong`
-  reads the links, since an item doesn't hold them). Not measured at a million items yet.
+  (`blockedFilter`, `blockingFilter`) and in memory for an item a draft changed (`factsAmong`,
+  `blocksAmong` until 2026-12-13, reads the links, since an item doesn't hold them). Not measured
+  at a million items yet.
+- [x] `duplicates = yes` and `= no` (added 2026-12-13): a possible duplicate I haven't decided on,
+  as the details suggest it; the Filter menu's Possible duplicates, and the agent's flat
+  `duplicates`. A list of ids from the pairs in SQL (`duplicatesFilter`), read once a request
+  (`possibleDuplicateIds`) and handed to each of its queries as one array: as a subquery in each,
+  the board took 5 to 7 s at 20,000 items with 96,500 pairs. Measured on PGlite at 20,000 items
+  (`docs/notes/duplicate-scan.md`, "The filter"): every view under a second, the board 263 to
+  861 ms with the filter on, the others under 135 ms.
 - [x] `start` and `end` with `<`, `<=`, `=`, `>=`, `>` and a day, and `is empty`: the first and the
   last day of the item's bar on the plan chart. Also read as `startDate`, `endDate`, `due` and
   `dueDate`, which is what the model wrote before the field existed. Not measured at a million
@@ -5095,7 +5140,7 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   terminal's files from Files in Downloads, refusing any other download, with a notification
   that says where (`downloads.rs`; a web view saves nothing by itself, and a Mac's cancels it).
   Compiled, its tests and `pnpm license:rust` run; left is trying it in a built app.
-- [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0029, additive), and in
+- [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0030, additive), and in
   `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
   part Terminals for the table and the section's settings; what's still on a cluster stays
   there until the cluster removes it, which At a reset's box changes.
@@ -5158,7 +5203,7 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   within 15% of the real list by the agent's tests). `show_view` starts off: in a terminal it's
   only a link. The api's relay sends the ticked tools with each message, in a header only it
   sets, and the agent's endpoint offers those alone, so another is unknown to the program.
-  Migration 0032 gave the terminals there were all eleven, as they had.
+  Migration 0033 gave the terminals there were all eleven, as they had.
 - [x] **At a reset** (2026-12-13): a factory reset says which terminals still run and where, and
   removes them when I say so; the contexts I enabled go with the rest, and kubectl's file isn't
   touched. So does a reset of the part Terminals: its dialog has "Remove the 2 terminals still on

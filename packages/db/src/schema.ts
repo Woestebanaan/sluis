@@ -465,6 +465,17 @@ export const duplicateCandidates = pgTable(
   ],
 );
 
+/**
+ * When each item was last scanned for duplicates, by its own scan or the scan of every open item,
+ * and how many pairs that scan kept (PLAN.md section 13): the details say "Scanned 3 min ago"
+ * from it whichever scan it was, also when it found nothing. One row an item, each scan's own.
+ */
+export const itemScans = pgTable("item_scans", {
+  itemId: text("item_id").primaryKey(),
+  scannedAt: timestamptz("scanned_at").notNull(),
+  found: integer("found").notNull(),
+});
+
 export const embeddings = pgTable(
   "embeddings",
   {

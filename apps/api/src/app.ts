@@ -23,6 +23,7 @@ import {
   revealInList,
   readDraftItemDetail,
   readItemDetail,
+  readItemScan,
   listSecrets,
   readMeta,
   readTags,
@@ -51,7 +52,7 @@ import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
 import { jsonBody, problemsOf } from "./input";
 import { registerJobRoutes } from "./job-routes";
-import { SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
+import { latestScan, SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
 import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
@@ -232,10 +233,14 @@ export function createPublicApp(deps: AppDeps): Hono {
     }
   });
 
+  // Its last scan, whichever it was: its own, or the scan of every open item's (latestScan).
   app.get("/api/items/:id/duplicates/scan", async (c) => {
-    if (!deps.scans || !(await duplicatesOn())) return c.json({ state: "none" });
+    if (!(await duplicatesOn())) return c.json({ state: "none" });
+    const id = c.req.param("id");
+    const recorded = await readItemScan(deps.db, id);
+    if (!deps.scans) return c.json(latestScan({ state: "none" }, recorded));
     try {
-      return c.json(await deps.scans.scanStatus(c.req.param("id")));
+      return c.json(latestScan(await deps.scans.scanStatus(id), recorded));
     } catch (error) {
       if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
       throw error;

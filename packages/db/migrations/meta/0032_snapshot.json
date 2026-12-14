@@ -1,6 +1,6 @@
 {
-  "id": "21269c75-dcee-414d-b3cc-02ac7e6e4cd7",
-  "prevId": "e6fed893-cd04-42e1-8b44-11005d4db235",
+  "id": "e6fed893-cd04-42e1-8b44-11005d4db235",
+  "prevId": "24986af3-07f3-4fc0-887d-3033f145558b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -772,6 +772,37 @@
         "changed_at": {
           "name": "changed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.item_scans": {
+      "name": "item_scans",
+      "schema": "",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "scanned_at": {
+          "name": "scanned_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "found": {
+          "name": "found",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         }
@@ -1582,7 +1613,7 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": "'[]'::jsonb"
         },
         "context": {
           "name": "context",

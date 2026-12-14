@@ -47,7 +47,10 @@ export const showsDrafts = (query: Query): boolean => query.includeDrafts ?? tru
  * the query's `drafted`, which the query line writes as `drafted = yes`; Hide is
  * `includeDrafts: false`. Only wins when a URL holds both.
  */
-export type DraftsMode = "show" | "only" | "hide";
+export type DraftsMode = ShowMode;
+
+/** A row of the Filter menu with three buttons: Drafts, and Possible duplicates. */
+export type ShowMode = "show" | "only" | "hide";
 
 export const draftsModeOf = (query: Query): DraftsMode => (query.drafted ? "only" : query.includeDrafts === false ? "hide" : "show");
 
@@ -55,8 +58,19 @@ export const draftsModeOf = (query: Query): DraftsMode => (query.drafted ? "only
 export const draftsPatch = (mode: DraftsMode): Pick<Query, "drafted" | "includeDrafts"> =>
   mode === "only" ? { drafted: true, includeDrafts: undefined } : mode === "hide" ? { drafted: undefined, includeDrafts: false } : { drafted: undefined, includeDrafts: undefined };
 
-/** Enter on the row goes round: Show, Only, Hide. */
-export const nextDraftsMode = (mode: DraftsMode): DraftsMode => (mode === "show" ? "only" : mode === "only" ? "hide" : "show");
+/**
+ * What a view does with items that have possible duplicates, the row under Drafts (PLAN.md
+ * section 15, "The filter bar"): shows them with the rest, shows only them, or leaves them out.
+ * It's the query's `duplicates`, which the query line writes as `duplicates = yes` or `= no`.
+ */
+export type DuplicatesMode = ShowMode;
+
+export const duplicatesModeOf = (query: Query): DuplicatesMode => (query.duplicates === true ? "only" : query.duplicates === false ? "hide" : "show");
+
+export const duplicatesPatch = (mode: DuplicatesMode): Pick<Query, "duplicates"> => ({ duplicates: mode === "only" ? true : mode === "hide" ? false : undefined });
+
+/** Enter on a row goes round: Show, Only, Hide. */
+export const nextShowMode = (mode: ShowMode): ShowMode => (mode === "show" ? "only" : mode === "only" ? "hide" : "show");
 
 const LAST_VIEW_KEY = "planner.lastView";
 

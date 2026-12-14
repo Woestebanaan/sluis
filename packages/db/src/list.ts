@@ -53,7 +53,7 @@ import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { blocksAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, textQuery } from "./query";
+import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds, textQuery } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 
@@ -281,11 +281,11 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ma
           .select({ id: w.id, group: groupBy ? sql<string | null>`(${GROUP_KEYS[groupBy].expr})` : sql<string | null>`NULL` })
           .from(w)
           .where(and(inArray(w.id, ids), match));
-  // What a drafted item's links say, when the filters ask: the item checked in memory doesn't hold them.
-  const blocks = await blocksAmong(db, plan, ids);
+  // What a drafted item's links and pairs say, when the filters ask: the item checked in memory doesn't hold them.
+  const facts = await factsAmong(db, plan, ids);
   return {
     stored: new Map(stored.map((row) => [row.id, groupBy ? groupKeyOf(row.group) : ALL])),
-    shown: new Map(overlay.items.filter((item) => matchesQuery(item, plan, aroundIds, blocks)).map((item) => [item.id, withoutDescription(item)])),
+    shown: new Map(overlay.items.filter((item) => matchesQuery(item, plan, aroundIds, facts)).map((item) => [item.id, withoutDescription(item)])),
   };
 }
 
@@ -295,7 +295,7 @@ async function viewOf(db: Db, request: { query: unknown; sort: ListSort; groupBy
   const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
   const filtered = isFiltered(plan);
   // Without filters, "todo, in progress or done" is "not removed", which partial indexes answer.
-  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, aroundIds, draftedItemIds(open)) : undefined)!;
+  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) : undefined)!;
   let counted: Promise<number> | undefined;
   const count = () => (counted ??= rowsOf<{ n: number }>(db, sql`select count(*)::int as n from ${w} where ${match}`).then(([row]) => row?.n ?? 0));
   // Ranking many word matches is slow, so past LIST_RANK_LIMIT they come newest first. A later page keeps its first page's choice.

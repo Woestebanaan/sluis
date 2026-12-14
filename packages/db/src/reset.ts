@@ -20,6 +20,7 @@ import {
   drafts,
   duplicateCandidates,
   embeddings,
+  itemScans,
   fieldMemories,
   memoryChanges,
   jobRuns,
@@ -50,7 +51,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   // sync_state too, so a tool that's still connected is read in full again.
   items: [workItems, workItemVersions, workItemComments, workItemAttachments, relations, placements, embeddings, people, sprints, boards, workItemTypes, tags, syncState],
   drafts: [appliedChanges, drafts, draftBatches, attachmentFiles, localLinks],
-  duplicates: [duplicateCandidates],
+  duplicates: [duplicateCandidates, itemScans],
   chats: [chatThreads],
   // The title's and the description's are then as sluis comes with them: that's a field without a row (core's field-agents.ts).
   memories: [fieldMemories, memoryChanges],

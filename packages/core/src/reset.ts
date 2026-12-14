@@ -20,7 +20,7 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
     description: "Everything read from your tools: items, links, history, comments, boards and sprints. While a tool is still connected, they're read again when sluis starts.",
   },
   drafts: { label: "Drafts and changes", description: "Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis." },
-  duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them." },
+  duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them, and when each item was scanned." },
   chats: { label: "Chats", description: "Your conversations with the agent." },
   memories: { label: "Memories", description: "What each field's agent does and keeps in mind, and the changes to them the agent proposed. The title's and the description's go back to how sluis came with them." },
   terminals: {

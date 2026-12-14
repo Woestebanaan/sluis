@@ -169,14 +169,14 @@ describe("an item for its task's file", () => {
   });
 });
 
-describe("migration 0032 (PLAN.md M31)", () => {
+describe("migration 0033 (PLAN.md M31)", () => {
   it("turns a terminal's list of MCP servers into each with its tools: sluis's all eleven, as they were then, and none into none", async () => {
     await insertTerminal(db, fresh("with"));
     await insertTerminal(db, fresh("none"));
-    // As 0031 left them.
+    // As 0032 left them.
     await db.execute(sql`UPDATE terminals SET mcp = '["sluis"]'::jsonb WHERE id = 'with'`);
     await db.execute(sql`UPDATE terminals SET mcp = '[]'::jsonb WHERE id = 'none'`);
-    const file = readFileSync(new URL("../migrations/0032_terminal_mcp_tools.sql", import.meta.url), "utf8");
+    const file = readFileSync(new URL("../migrations/0033_terminal_mcp_tools.sql", import.meta.url), "utf8");
     for (const statement of file.split("--> statement-breakpoint")) await db.execute(sql.raw(statement));
     expect((await readTerminal(db, "with"))?.mcp).toEqual({ sluis: mcpToolsOf("sluis").map((tool) => tool.name) });
     expect((await readTerminal(db, "none"))?.mcp).toEqual({});

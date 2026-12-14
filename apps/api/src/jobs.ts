@@ -1,13 +1,14 @@
 /**
  * "Sync now" and "Scan for duplicates" queue the same read-only work the worker does on its
  * own. The worker runs it; the api only drops a row in the queue, and holds no tool token for this.
- * The settings page's jobs go through here too: Run now queues a job, the schedules I set go into
- * pg-boss, and it says what waits and when each scheduled job runs next.
+ * The settings page's jobs go through here too: Run now queues a job, Stop cancels the scan of
+ * every open item, the schedules I set go into pg-boss, and it says what waits and when each
+ * scheduled job runs next.
  *
  * jobsOn sends through a queue someone else runs: the desktop app's one process, where the
  * worker's queue is the only one there is (apps/desktop, PLAN.md milestone 25).
  */
-import { JOB_QUEUES, jobCrons, type ItemScan, type JobSchedules, type NotifyJob, type RunnableJob } from "@planner/core";
+import { JOB_QUEUES, jobCrons, type ItemScan, type JobSchedules, type JobStopStatus, type NotifyJob, type RunnableJob, type StoppableJob } from "@planner/core";
 import { safeErrorText, scheduleJobs } from "@planner/db";
 import { exceptionAttributes, log } from "@planner/telemetry";
 import { PgBoss, type JobWithMetadata } from "pg-boss";
@@ -35,6 +36,8 @@ export interface NotificationQueue {
 /** The settings page's jobs (PLAN.md section 12): start one now, put my schedules in place, and what waits. */
 export interface JobControl {
   runJob(key: RunnableJob): Promise<SyncRequest>;
+  /** Cancels what runs of it and what waits: the scan of every open item ends after the item it's on. */
+  stopJob(key: StoppableJob): Promise<JobStopStatus>;
   /** Puts the schedules in pg-boss, in the time zone. The worker reads them from the settings when it starts. */
   schedule(schedules: JobSchedules, timeZone: string): Promise<void>;
   /** How many runs of each queue wait for the worker. */
@@ -74,6 +77,18 @@ export function scanOf(job: Pick<JobWithMetadata, "state" | "output" | "complete
       };
     }
   }
+}
+
+/**
+ * An item's scan as its details show it: one that waits or runs, as pg-boss has it; otherwise the
+ * latest that ended, of its own scans (pg-boss, with the judge's count or why it failed) and of
+ * every scan recorded (item_scans, which the scan of every open item writes too).
+ */
+export function latestScan(job: ItemScan, recorded: { scannedAt: Date; found: number } | undefined): ItemScan {
+  if (!recorded || job.state === "queued" || job.state === "running") return job;
+  // Its own scan records itself before the judge answers, so it ends after the record.
+  if (job.finishedAt !== undefined && Date.parse(job.finishedAt) >= recorded.scannedAt.getTime()) return job;
+  return { state: "done", finishedAt: recorded.scannedAt.toISOString(), found: recorded.found };
 }
 
 /** The most runs of one queue counted as waiting. A stately queue holds one; notifications can pile up. */
@@ -117,6 +132,18 @@ export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown
   return {
     requestSync: () => send(JOB_QUEUES.poll, "a sync", {}),
     runJob: (key) => send(JOB_QUEUES[key], `a run of ${JOB_QUEUES[key]}`, {}),
+    stopJob: (key) =>
+      reading(`stop ${JOB_QUEUES[key]}`, async () => {
+        const queue = JOB_QUEUES[key];
+        // Its steps done are kept an hour (apps/worker), so these are few: the one running, the one waiting, and those.
+        const live = (await boss.findJobs(queue)).filter((job) => job.state === "created" || job.state === "retry" || job.state === "active");
+        if (live.length === 0) return "not-running";
+        await boss.cancel(
+          queue,
+          live.map((job) => job.id),
+        );
+        return "stopping";
+      }),
     schedule: (schedules, timeZone) => reading("change the jobs' schedules", () => scheduleJobs(boss, schedules, timeZone)),
     queued: (queues) =>
       reading("read which jobs wait", async () => {

@@ -89,6 +89,64 @@ pair couldn't; it took about 10 s a pair before (`duplicate-test-data.md`).
 The model has one slot, shared with chat. A scan's judge call waits behind a chat answer in progress,
 which is why the closest items show first.
 
+## The filter: Possible duplicates in every view, on PGlite (2026-12-13)
+
+The Filter menu's Possible duplicates (`PLAN.md` section 15) finds the items with a pair the
+details would suggest: a `duplicate` or `overlap` verdict, or before the judge an alike title,
+not decided, the other item still in its tool. Measured on the desktop app's backend over
+HTTP, JSON included, the median of five after a warm-up, on the dev machine (20 cores, warm
+cache):
+
+- **Data:** `pnpm --filter @planner/desktop seed:scale --items 20000` (19,795 items not removed,
+  9,662 open), and about 96,500 pairs as the scan of every open item leaves them: each open
+  item's ten closest, as random other open items, with a made-up mix of verdicts. Two mixes:
+  **stress**, 12% of pairs suggested, which marks 8,848 items (92% of the open ones); and
+  **typical**, 1% suggested, which marks 1,701 (18%). The script is the session's
+  (`seed-pairs.mts`); only the number of pairs and the share suggested matter to the cost.
+
+**First, the filter as built** (one SQL subquery over the pairs, in each query that filters):
+it took 43 to 51 ms each time, two passes over the pairs and one over `work_items` to check the
+other item. The board asks about a hundred queries for one look (per column and lane), so:
+
+| Stress mix | Show | Only | Hide |
+|---|---:|---:|---:|
+| The list, first page | 30 ms | 188 ms | 161 ms |
+| The board | 232 ms | **5,067 ms** | **7,246 ms** |
+| The graph, top level | 27 ms | 690 ms | 133 ms |
+| Planning, top level | 42 ms | **1,534 ms** | 166 ms |
+
+For comparison on the same board, "blocked = yes", the same shape over the links, took 317 ms:
+there are far fewer links than pairs.
+
+**What was tried**, for one count over every item, Only and Hide:
+
+| Shape | Time |
+|---|---:|
+| The subquery as built | 51 ms, 43 ms |
+| An anti-join to removed items instead of a join to all | 63 ms, 53 ms |
+| The same, with partial indexes on the suggested pairs and on removed items | 12 ms, 6 ms |
+| The ids read once (55 ms), then `id = ANY($1::text[])` with all 8,848 | 5 ms, 5 ms |
+
+**What's built:** the ids are read once a request (`possibleDuplicateIds` in
+`packages/db/src/query.ts`, the same subquery) and each query gets them as one array parameter
+(`FilterIds.duplicates`), as a request already reads `around`'s neighborhood once. No index, no
+migration. A query built without them still looks them up itself, as `factsAmong` does for the
+few items a draft changed.
+
+| | Show | Only, stress | Hide, stress | Only, typical | Hide, typical |
+|---|---:|---:|---:|---:|---:|
+| The list, first page | 31 ms | 109 ms | 102 ms | 50 ms | 51 ms |
+| The list, by assignee | 46 ms | 131 ms | 110 ms | 67 ms | 79 ms |
+| The board | 226 ms | 740 ms | 861 ms | 263 ms | 433 ms |
+| The graph, top level | 25 ms | 87 ms | 85 ms | 49 ms | 66 ms |
+| Planning, top level | 41 ms | 87 ms | 91 ms | 49 ms | 66 ms |
+
+Every view under a second at 20,000 items, the desktop app's budget, even when nine in ten open
+items are marked. What's left on the board is the array in each of its queries, which grows with
+how many items are marked; the partial indexes above would take the one read from 55 ms to 12 ms,
+not worth a migration now. Not measured: 100,000 items, and a million, where the board already
+misses its budget without this filter (`desktop.md`).
+
 ## Accuracy
 
 - **On the sample data, with the real judge and words only** (no embeddings model runs here):

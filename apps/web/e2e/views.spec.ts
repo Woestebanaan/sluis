@@ -1253,6 +1253,50 @@ test.describe("back and forward", () => {
     await expect(draftsOnly).toHaveCount(0);
   });
 
+  test("Possible duplicates is the row under Drafts: only the items a scan found them for, or the items without", async ({ page }) => {
+    await page.goto("/views/list");
+    const count = page.getByRole("status").filter({ hasText: /^\d+ items/ });
+    const number = async () => Number(/^(\d+)/.exec((await count.textContent()) ?? "")?.[1]);
+    await expect(count).toBeVisible();
+    const all = await number();
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    const modes = filterMenu(page).getByRole("radiogroup", { name: "Possible duplicates in this view" });
+    await expect(modes.getByRole("radio", { name: "Show" })).toHaveAttribute("aria-checked", "true");
+
+    // Only: the items whose details suggest a duplicate, and a chip that says so while the query line is closed.
+    await modes.getByRole("radio", { name: "Only" }).click();
+    await expect(page).toHaveURL(/duplicates%22%3Atrue/);
+    await page.keyboard.press("Escape");
+    const only = filters(page).getByRole("button", { name: "Only items with possible duplicates are shown: show everything again" });
+    await expect(only).toBeVisible();
+    await expect.poll(number).toBeLessThan(all);
+    const some = await number();
+    expect(some).toBeGreaterThan(0);
+
+    // In the query line it's the text: duplicates = yes, and = no is Hide.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(queryLine(page)).toHaveValue("duplicates = yes");
+    await expect(only).toHaveCount(0);
+    await queryLine(page).fill("duplicates = no");
+    await queryLine(page).press("Enter");
+    await expect(page).toHaveURL(/duplicates%22%3Afalse/);
+    await expect.poll(number).toBe(all - some);
+    // Closing the line clears it, as it clears the rest.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(page).not.toHaveURL(/duplicates/);
+
+    // Hide from the keyboard: typed, then Enter. Its chip's × shows everything again.
+    await page.keyboard.press("f");
+    await filterMenu(page).getByPlaceholder("Filter by…").fill("hide possible");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/duplicates%22%3Afalse/);
+    await page.keyboard.press("Escape");
+    const hidden = filters(page).getByRole("button", { name: "Items with possible duplicates are hidden: show them again" });
+    await hidden.click();
+    await expect(page).not.toHaveURL(/duplicates/);
+    await expect.poll(number).toBe(all);
+  });
+
   test("a view's own tools are at the end of the filter bar's line, and on a line of their own when they don't fit", async ({ page }) => {
     const filter = filters(page).getByRole("button", { name: "Filter", exact: true });
     const middle = async (locator: Locator) => {

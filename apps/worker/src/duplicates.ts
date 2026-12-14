@@ -28,6 +28,7 @@ import {
   readJudgeSides,
   readPairHashes,
   readScanFacts,
+  recordItemScan,
   saveItemPairs,
   saveVerdict,
   titleSimilarities,
@@ -114,6 +115,8 @@ export async function scanItem(deps: {
   const confirmed = allowed.filter((candidate) => candidate.status === "confirmed");
   const closest = allowed.filter((candidate) => candidate.status === "candidate").slice(0, SCAN.judged);
   await saveItemPairs(deps.db, item.id, [...confirmed, ...closest], now());
+  // Scanned, whatever the judge does next: the details say when, also when it found nothing.
+  await recordItemScan(deps.db, item.id, { found: confirmed.length + closest.length, at: now() });
   const searchMs = Date.now() - started;
   await deps.onFound?.();
 

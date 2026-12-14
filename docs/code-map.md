@@ -139,6 +139,18 @@ tool, drafts the tool's Duplicate link (`duplicateOf` in `packages/core/src/dupl
 which is the duplicate); its toast is in `apps/web/src/lib/changes.tsx`. A link only this app
 keeps between items of one tool is marked, and drafted into the tool, in `item-links.tsx`.
 
+**The scan of every open item** (Run now on "Scan every open item" under Settings, Background jobs
+→ `POST /api/jobs/scanAll/run` → `duplicates.scan-all`): its steps in
+`apps/worker/src/scan-all.ts` (`scanAllStep` scans, `runScanAllStep` keeps the one run in
+`job_runs` and sends the next step), wired in `worker.ts` (`scanOne`, shared with
+`duplicates.scan-item`, and `ahead`, which waits while one of those runs); the open items and the
+count it ends with in `packages/db/src/duplicate-store.ts` (`readOpenItemIds`,
+`countItemsWithPossibleDuplicates`); how far it got is `noteJobRun` in `packages/db/src/jobs.ts`. Every scan records when it looked at
+an item (`recordItemScan`, `item_scans`), and `GET /api/items/:id/duplicates/scan` gives the newer
+of that and the item's own scan job (`latestScan` in `apps/api/src/jobs.ts`).
+Stop is `POST /api/jobs/scanAll/stop` → `stopJob` in `apps/api/src/jobs.ts`, which cancels its
+steps; the row's Stop button is `StopNow` in `job-settings.tsx`.
+
 **A notification** (a sync, `SyncTrouble`, the daily check, an agent turn or Settings' Send a
 test queues `notify` → `showNotification` in `apps/worker/src/notify.ts` leaves out a kind that's
 off and puts the words together → the outbox in `apps/desktop/src/notifications.ts` → the shell's
@@ -168,7 +180,7 @@ step 8). What gets one and its words: `packages/core/src/notifications.ts` (`not
 | Planning dates (M20): an item's start and end as days | `packages/core/src/dates.ts` (a moment to the day it is in a time zone and back, day arithmetic, `planSpan`, the tools' words); read in each connector's `map.ts` and written in its `writer.ts` with `startDateField`, `endDateFields` and `timeZone` from `mapping.yaml`; changed in place by `DateField` in `apps/web/src/components/item-fields.tsx`, a calendar from `components/date-picker.tsx` (shadcn's Popover and `ui/calendar.tsx`, on react-day-picker); the list's Start and End columns; `docs/notes/dates.md` |
 | The Planning view's critical path, and how its days are counted | `packages/core/src/plan.ts` (`criticalPath`), `packages/db/src/plan.ts` (which items and links), `apps/web/src/lib/plan-settings.ts` and the Planning card in `components/settings-page.tsx` (calendar or working days) |
 | Dragging a bar on the Planning view into a draft | `startDrag` and `dropBar` in `apps/web/src/components/plan/plan-view.tsx`, `draggedDates` in `plan-layout.ts`; the bar's old place is `was` on a tree card (`withDrafts` in `packages/db/src/graph.ts`) |
-| The filter bar: Filter and its fields with Drafts (Show, Only, Hide; the modes in `apps/web/src/lib/view-spec.ts`), a chip for each field that's filtering, Query beside Filter | `apps/web/src/components/filter-bar.tsx` (the bar, the F key, which chip is open, the line in the chips' place, clearing with Escape or Query, the Drafts hidden chip), `filter-fields.tsx` (`useFilterFields`: the seven fields, their choices and what a tick changes in the query; `FilterMenu`, which also finds a choice of any field and ends with Show drafts; `FieldChip`); `query-line.tsx` (the field, its Show and its ? with the warning); the Planning view's own switches are in its chart's toolbar (`plan/plan-switches.tsx`) |
+| The filter bar: Filter and its fields with Drafts and Possible duplicates (Show, Only, Hide; the modes in `apps/web/src/lib/view-spec.ts`), a chip for each field that's filtering, Query beside Filter | `apps/web/src/components/filter-bar.tsx` (the bar, the F key, which chip is open, the line in the chips' place, clearing with Escape or Query, the chips of those two rows), `filter-fields.tsx` (`useFilterFields`: the seven fields, their choices and what a tick changes in the query; `FilterMenu`, which also finds a choice of any field and ends with the two rows, each a `ModeRow`; `FieldChip`); the query's `duplicates` in SQL is `duplicatesFilter` in `packages/db/src/query.ts`, its ids read once a request by `possibleDuplicateIds` and handed to every query as `FilterIds.duplicates`, for an item a draft changed `factsAmong`; `query-line.tsx` (the field, its Show and its ? with the warning); the Planning view's own switches are in its chart's toolbar (`plan/plan-switches.tsx`) |
 | A view's own tools on the filter bar's line: the list's Group by and Columns (grouped, collapse and expand all groups), the board's Lanes and Options, the chart's and the graph's toolbar, Go to the selected item last | `apps/web/src/components/view-tools.tsx` (`ViewToolsContext`: the place, held by `routes/_site/views.$type.tsx` and drawn by `filter-bar.tsx`; `ViewTools`: a view draws into it; `ViewCount`, `ViewOptions`, `OptionSwitch`); each view's tools are in its own file (`list/list-view.tsx`, `board/board-view.tsx`, `plan/plan-view.tsx` with `plan-switches.tsx`, `work-item-graph/graph-toolbar.tsx`) |
 | Tags: each tool's rules, merging a draft's tags at apply, colors across boards | `packages/core/src/labels.ts`; the tags in use `packages/db/src/tags.ts` (`GET /api/tags`, the agent's `list_tags`); chips and editor `apps/web/src/components/tag-chips.tsx`, `tag-editor.tsx`, `lib/tags.ts`; the filter is the Tags field of `filter-fields.tsx` |
 | The graph's tree and each tool's hierarchy | `packages/core/src/tree.ts` |

@@ -43,7 +43,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openSettingsStore, readSettingsText } from "@planner/settings";
-import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
+import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, noteJobRun, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -235,6 +235,34 @@ const JOB_START_MS = 300;
 /** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
+/**
+ * The scan of every open item, as the worker's steps record it: one run that says how far it got,
+ * an item a second, until Stop or the last item. The run's id, its timer, and how far it got.
+ */
+const SCAN_ALL_TOTAL = 21;
+let scanningAll: { run: string; timer: ReturnType<typeof setInterval>; scanned: number } | undefined;
+const endScanAll = async (summary: string) => {
+  if (!scanningAll) return;
+  clearInterval(scanningAll.timer);
+  const { run } = scanningAll;
+  scanningAll = undefined;
+  await finishJobRun(db, run, { outcome: "succeeded", summary, now: new Date() });
+};
+const scanAll = async () => {
+  const run = await startJobRun(db, JOB_QUEUES.scanAll, new Date());
+  const progress = (scanned: number) => `${scanned} of ${SCAN_ALL_TOTAL} open items scanned.`;
+  await noteJobRun(db, run, progress(0));
+  scanningAll = {
+    run,
+    scanned: 0,
+    timer: setInterval(() => {
+      if (!scanningAll) return;
+      scanningAll.scanned += 1;
+      if (scanningAll.scanned >= SCAN_ALL_TOTAL) void endScanAll(`Scanned ${SCAN_ALL_TOTAL} open items. 13 open items have possible duplicates.`);
+      else void noteJobRun(db, run, progress(scanningAll.scanned));
+    }, 1_000),
+  };
+};
 /** The embeddings model's name whose run of the embeddings job fails here, for the browser tests. */
 const NOT_FOR_EMBEDDINGS = "listed-but-not-for-embeddings";
 let schedulesTaken = 0;
@@ -243,8 +271,15 @@ let preparing = false;
 const jobs: JobControl = {
   runJob: async (key) => {
     if (preparing) return "queued";
-    if (waitingJobs.has(key)) return "already-queued";
+    if (waitingJobs.has(key) || (key === "scanAll" && scanningAll)) return "already-queued";
     waitingJobs.add(key);
+    if (key === "scanAll") {
+      setTimeout(() => {
+        waitingJobs.delete(key);
+        void scanAll();
+      }, JOB_START_MS);
+      return "queued";
+    }
     setTimeout(() => {
       waitingJobs.delete(key);
       void (async () => {
@@ -263,6 +298,14 @@ const jobs: JobControl = {
       })();
     }, JOB_START_MS);
     return "queued";
+  },
+  // The step it's on ends a moment later, as the worker's would.
+  stopJob: async (key) => {
+    if (waitingJobs.delete(key)) return "stopping";
+    if (!scanningAll) return "not-running";
+    const { scanned } = scanningAll;
+    setTimeout(() => void endScanAll(`Stopped after ${scanned} of ${SCAN_ALL_TOTAL} open items. 13 open items have possible duplicates.`), 500);
+    return "stopping";
   },
   schedule: async () => {
     if (!preparing) schedulesTaken += 1;
@@ -321,6 +364,8 @@ app.post("/__test/reset", async (c) => {
   await prepare(db);
   scanStates.clear();
   waitingJobs.clear();
+  if (scanningAll) clearInterval(scanningAll.timer);
+  scanningAll = undefined;
   Object.assign(writers, createFakeWriters(db));
   return c.json({ ok: true });
 });

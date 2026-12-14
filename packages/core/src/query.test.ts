@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileQuery, DEFAULT_QUERY_LIMIT, fullTextSearch, isException, matchesQuery, passesFilters, titleSearchTerms, UNASSIGNED } from "./query";
 import { sampleItems } from "./sample";
-import type { Where, WorkItem } from "./schemas";
+import type { Query, Where, WorkItem } from "./schemas";
 
 const item = (id: string): WorkItem => sampleItems.find((item) => item.id === id)!;
 
@@ -248,16 +248,38 @@ describe("where: conditions with and, or and not", () => {
   });
 
   it("takes blocked and blocking from what the links say, since an item doesn't hold its links", () => {
-    const blocks = { blocked: new Set([story.id]), blocking: new Set([orphan.id]) };
-    const holds = (where: Where, target: WorkItem) => matchesQuery(target, compileQuery({ where }), undefined, blocks);
+    const facts = { blocked: new Set([story.id]), blocking: new Set([orphan.id]), duplicates: new Set<string>() };
+    const holds = (where: Where, target: WorkItem) => matchesQuery(target, compileQuery({ where }), undefined, facts);
     expect(holds({ field: "blocked", is: true }, story)).toBe(true);
     expect(holds({ field: "blocked", is: true }, orphan)).toBe(false);
     expect(holds({ field: "blocking", is: true }, orphan)).toBe(true);
     expect(holds({ not: { field: "blocking", is: true } }, story)).toBe(true);
     // Nobody read the links: nothing is blocked.
     expect(passes({ field: "blocked", is: true })).toBe(false);
-    expect(compileQuery({ where: { or: [{ field: "kind", in: ["bug"] }, { not: { field: "blocking", is: true } }] } }).usesBlocks).toBe(true);
-    expect(compileQuery({ where: { field: "kind", in: ["bug"] } }).usesBlocks).toBe(false);
+    expect(compileQuery({ where: { or: [{ field: "kind", in: ["bug"] }, { not: { field: "blocking", is: true } }] } }).usesFacts).toBe(true);
+    expect(compileQuery({ where: { field: "kind", in: ["bug"] } }).usesFacts).toBe(false);
+  });
+
+  it("takes possible duplicates from the pairs scans found, as a field and as a condition", () => {
+    const facts = { blocked: new Set<string>(), blocking: new Set<string>(), duplicates: new Set([story.id]) };
+    const shows = (query: Query, target: WorkItem) => matchesQuery(target, compileQuery(query), undefined, facts);
+    expect(shows({ duplicates: true }, story)).toBe(true);
+    expect(shows({ duplicates: true }, orphan)).toBe(false);
+    // False is "only the items without", not "no filter".
+    expect(shows({ duplicates: false }, story)).toBe(false);
+    expect(shows({ duplicates: false }, orphan)).toBe(true);
+    expect(shows({ where: { field: "duplicates", is: true } }, story)).toBe(true);
+    expect(shows({ where: { not: { field: "duplicates", is: true } } }, story)).toBe(false);
+    // Nobody read the pairs: nothing has a possible duplicate.
+    expect(matchesQuery(story, compileQuery({ duplicates: true }))).toBe(false);
+    expect(compileQuery({ duplicates: false }).usesFacts).toBe(true);
+    expect(compileQuery({ where: { field: "duplicates", is: true } }).usesFacts).toBe(true);
+    // Only these read the ids of the items with possible duplicates, once a request.
+    expect(compileQuery({ duplicates: false }).usesDuplicates).toBe(true);
+    expect(compileQuery({ where: { not: { field: "duplicates", is: true } } }).usesDuplicates).toBe(true);
+    expect(compileQuery({ where: { field: "blocked", is: true } }).usesDuplicates).toBe(false);
+    expect(compileQuery({}).usesDuplicates).toBe(false);
+    expect(compileQuery({}).duplicates).toBeUndefined();
   });
 
   it("knows a field without a value", () => {

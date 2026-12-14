@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { activityPageSchema, createDraftsResponseSchema, metaSchema, resolvedViewSchema, itemDetailSchema } from "@planner/core";
-import { saveBoards, saveDetectedMe, saveNamedSecret, saveSprintsAndTypes, saveSyncState, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
+import { recordItemScan, saveBoards, saveDetectedMe, saveNamedSecret, saveSprintsAndTypes, saveSyncState, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import type { ApiEnv } from "./env";
 import { createEventHub, type EventHub } from "./events";
-import { scanOf, SyncUnavailableError, type ScanRequester, type SyncRequester } from "./jobs";
+import { latestScan, scanOf, SyncUnavailableError, type ScanRequester, type SyncRequester } from "./jobs";
 
 const env: ApiEnv = {};
 
@@ -298,6 +298,28 @@ describe("scanning one item for duplicates", () => {
     }
     expect((await post(off, "jira:SHOP-14")).status).toBe(202);
     expect(asked).toEqual(["jira:SHOP-14"]);
+  });
+});
+
+describe("an item's last scan", () => {
+  it("is the latest that ended, its own or the scan of every open item's, and one that waits or runs comes first", async () => {
+    const at = (time: string) => new Date(`2026-11-10T${time}:00.000Z`);
+    const own = (state: "none" | "done" | "failed" | "running", finishedAt?: string) =>
+      ({ state, ...(finishedAt ? { finishedAt: at(finishedAt).toISOString() } : {}), ...(state === "done" ? { found: 4, judged: 4 } : {}), ...(state === "failed" ? { problem: "The AI judge didn't answer." } : {}) }) as const;
+    const recorded = { scannedAt: at("09:00"), found: 2 };
+    expect(latestScan(own("none"), undefined)).toEqual({ state: "none" });
+    // Only the scan of every open item looked at it.
+    expect(latestScan(own("none"), recorded)).toEqual({ state: "done", finishedAt: at("09:00").toISOString(), found: 2 });
+    expect(latestScan(own("done", "08:00"), recorded)).toEqual({ state: "done", finishedAt: at("09:00").toISOString(), found: 2 });
+    // Its own scan after it, judged or failed at the judge, says so.
+    expect(latestScan(own("done", "09:05"), recorded)).toMatchObject({ judged: 4 });
+    expect(latestScan(own("failed", "09:05"), recorded)).toMatchObject({ state: "failed" });
+    expect(latestScan(own("running"), recorded)).toEqual({ state: "running" });
+
+    // Through the route: recorded in item_scans by any scan.
+    await recordItemScan(db, "jira:SHOP-14", { found: 3, at: at("09:00") });
+    const route = createPublicApp({ ...deps(), scans: { requestScan: async () => "queued", scanStatus: async () => ({ state: "none" }) } });
+    expect(await (await route.request(`/api/items/${encodeURIComponent("jira:SHOP-14")}/duplicates/scan`, {})).json()).toEqual({ state: "done", finishedAt: at("09:00").toISOString(), found: 3 });
   });
 });
 

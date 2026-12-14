@@ -388,9 +388,10 @@ const conditionSchema = z.union([
   /**
    * `blocked`: an item that isn't done blocks it, as the details say ("Blocked by 1 open item").
    * `blocking`: it isn't done itself and blocks an item that isn't done. By the links the tools
-   * and this app hold: a link that's only drafted doesn't count yet.
+   * and this app hold: a link that's only drafted doesn't count yet. `duplicates`: a scan found
+   * it a possible duplicate I haven't decided on, as its details suggest (PLAN.md section 13).
    */
-  z.strictObject({ field: z.enum(["drafted", "planned", "blocked", "blocking"]), is: z.literal(true) }),
+  z.strictObject({ field: z.enum(["drafted", "planned", "blocked", "blocking", "duplicates"]), is: z.literal(true) }),
 ]);
 export type Condition = z.infer<typeof conditionSchema>;
 
@@ -458,6 +459,14 @@ export const flatQuerySchema = z.strictObject({
   drafted: z.boolean().optional(),
   /** Only planned items: a start or end date of their own, or a sprint that has dates. */
   planned: z.boolean().optional().describe("Only items with a start or end date, or in a sprint that has dates."),
+  /**
+   * True: only items a duplicate scan found possible duplicates for that I haven't decided on, as
+   * their details suggest. False: only the items without. The Filter menu's Possible duplicates.
+   */
+  duplicates: z
+    .boolean()
+    .optional()
+    .describe("True for only the items that a duplicate scan found possible duplicates for, not decided yet; false for only the items without. Leave it out for both."),
   /** Default 500. */
   limit: z.number().int().min(1).max(10_000).optional(),
   /** Exceptions: items that show whatever the filters above say (PLAN.md M21). */

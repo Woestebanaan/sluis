@@ -45,7 +45,7 @@ import type { Db } from "./client";
 import { listDrafts } from "./draft-store";
 import { readDraftItemDetail, readItemDetail } from "./items";
 import { rowToItem } from "./mapping";
-import { filtersOf, loadOpenDrafts, neighborhood, runQuery, selectItems } from "./query";
+import { filtersOf, loadOpenDrafts, neighborhood, possibleDuplicateIds, runQuery, selectItems } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems } from "./schema";
 import { readMeta } from "./meta";
@@ -297,7 +297,7 @@ export async function agentCount(db: Db, options: CountOptions): Promise<CountRe
   const plan = compileQuery(options.query);
   const open = plan.usesDrafted ? await loadOpenDrafts(db) : [];
   const aroundIds = plan.around ? await neighborhood(db, plan.around) : undefined;
-  const where = filtersOf(plan, aroundIds, draftedItemIds(open)) ?? sql`true`;
+  const where = filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) ?? sql`true`;
 
   const column = measure === "points" ? workItems.points : workItems.remainingHours;
   const sum = measure === "items" ? sql`count(*)::int` : sql`coalesce(sum(${column}), 0)::float8`;
