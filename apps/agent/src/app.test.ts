@@ -1,5 +1,25 @@
 import { readFileSync } from "node:fs";
-import { AGENT_TOKEN_HEADER, changeFieldMemory, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpToolsOf, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
+import {
+  AGENT_TOKEN_HEADER,
+  changeFieldMemory,
+  changeKnowledge,
+  MCP_TERMINAL_HEADER,
+  MCP_TOOLS_HEADER,
+  mcpToolsOf,
+  FIELD_AGENTS,
+  fieldAgentOf,
+  fieldAgentsOf,
+  knowledgeOf,
+  memoryLabel,
+  type AgentDraftsRequest,
+  type FieldMemoryChange,
+  type FieldName,
+  type Knowledge,
+  type MemoryName,
+  type MemoryProposalRequest,
+  type TerminalProposalRequest,
+  type ReasoningEffort,
+} from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
@@ -40,18 +60,26 @@ function createAgentApp(deps: AgentDeps) {
   };
 }
 
-function fakeApi(options: { terminals?: boolean } = {}) {
+/** What the agent knows, with these sentences as mine. */
+function knowing(texts: string[], on = true): Knowledge {
+  const made = changeKnowledge(null, { on, entries: texts.map((text) => ({ text })) }, "me", new Date("2026-12-12T09:00:00Z"));
+  if ("problem" in made) throw new Error(made.problem);
+  return knowledgeOf(made.stored);
+}
+
+function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
   const proposed: AgentDraftsRequest[] = [];
   /** The terminals propose_terminal proposed. */
   const terminals: TerminalProposalRequest[] = [];
   const unseen: { batchId: string; threadId: string }[] = [];
   /** The changes to a memory that `remember` proposed. */
-  const remembered: { field: FieldName; request: MemoryProposalRequest }[] = [];
+  const remembered: { field: MemoryName; request: MemoryProposalRequest }[] = [];
   const api: InternalApi = {
     model: async () => ({ chat: null }),
     // Every field's memory as sluis comes with it: the title's and the description's, and no other.
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
-    memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
+    // And what the agent knows: nothing yet, unless the test says.
+    memories: async () => ({ agentsOn: true, knowledge: options.knowledge ?? knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
     // Two items with a description, and one without.
     fieldText: async (_field, itemId) => {
@@ -71,7 +99,7 @@ function fakeApi(options: { terminals?: boolean } = {}) {
     },
     proposeMemoryChange: async (field, request) => {
       remembered.push({ field, request });
-      return { id: "mch_1", field, label: FIELD_AGENTS[field].label, words: `Keep in mind for ${FIELD_AGENTS[field].label}: "${request.text ?? ""}"`, waits: true };
+      return { id: "mch_1", field, label: memoryLabel(field), words: `Keep in mind for ${memoryLabel(field)}: "${request.text ?? ""}"`, waits: true };
     },
     meta: async () => ({
       projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
@@ -198,6 +226,72 @@ describe("POST /agent/chat", () => {
     expect(said).toMatch(/waits\W+true/);
     // A memory is no draft.
     expect(proposed).toEqual([]);
+  });
+
+  it("proposes a change to what it knows itself, through the internal api, as a field's", async () => {
+    const { api, remembered, proposed } = fakeApi({ knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]) });
+    const say = async (text: string) => events(await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput(text)) }));
+    const stream = await say("Know from now on: The demo is on the last Wednesday of a sprint.");
+    expect(stream.find((event) => event.type === "TOOL_CALL_START")).toMatchObject({ toolCallName: "remember" });
+    expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I proposed it. It waits for your click on Save.");
+    await say("Change what you know, number 1: Sprints run three weeks.");
+    await say("Forget what you know, number 2.");
+    expect(remembered).toEqual([
+      { field: "knowledge", request: { action: "add", text: "The demo is on the last Wednesday of a sprint.", reason: "You told me in the chat.", threadId: "thread-1" } },
+      { field: "knowledge", request: { action: "change", text: "Sprints run three weeks.", entry: 1, reason: "You told me in the chat.", threadId: "thread-1" } },
+      { field: "knowledge", request: { action: "remove", entry: 2, reason: "You told me in the chat.", threadId: "thread-1" } },
+    ]);
+    // What the agent knows is no draft either.
+    expect(proposed).toEqual([]);
+  });
+
+  it("tells the model what it knows, numbered, after the catalog and before today's date", async () => {
+    const { api } = fakeApi({ knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]) });
+    llm.requests.length = 0;
+    await (await app(api, { now: () => Date.parse("2026-11-24T09:30:00Z") }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) })).text();
+    const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
+    const prompt = request?.messages[0]?.content ?? "";
+    expect(prompt).toContain('The person asking ("me") is: sanne@example.com.\n\nWhat you know about the person and their work');
+    expect(prompt.endsWith("say so:\n1. Sprints run two weeks.\n2. The checkout team is called Kassa.\n\nToday is 2026-11-24.")).toBe(true);
+    // One system message, as before.
+    expect(request?.messages.map((message) => message.role)).toEqual(["system", "user"]);
+  });
+
+  it("asks the api for the memories at each turn, so a sentence I saved counts at the next question", async () => {
+    const { api } = fakeApi();
+    let asked = 0;
+    let knowledge = knowing(["Sprints run two weeks."]);
+    api.memories = async () => {
+      asked += 1;
+      return { agentsOn: true, knowledge, fields: fieldAgentsOf([]), fromAgent: [] };
+    };
+    const target = app(api);
+    const promptOf = async () => {
+      llm.requests.length = 0;
+      await (await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) })).text();
+      return (llm.requests as { messages: { content: string }[] }[])[0]?.messages[0]?.content ?? "";
+    };
+    expect(await promptOf()).toContain("1. Sprints run two weeks.");
+    knowledge = knowing(["Sprints run three weeks."]);
+    const next = await promptOf();
+    expect(next).toContain("1. Sprints run three weeks.");
+    expect(next).not.toContain("Sprints run two weeks.");
+    expect(asked).toBe(2);
+    // Switched off, the agent isn't told any of it.
+    knowledge = knowing(["Sprints run three weeks."], false);
+    expect(await promptOf()).not.toContain("What you know about the person");
+  });
+
+  it("goes on without the memories when the api can't say them", async () => {
+    const { api } = fakeApi({ knowledge: knowing(["Sprints run two weeks."]) });
+    api.memories = async () => ({ error: "The planner's api didn't answer. Say so, and don't guess what it would have said." });
+    llm.requests.length = 0;
+    const response = await app(api, { now: () => Date.parse("2026-11-24T09:30:00Z") }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) });
+    expect(response.status).toBe(200);
+    await response.text();
+    const prompt = (llm.requests as { messages: { content: string }[] }[])[0]?.messages[0]?.content ?? "";
+    expect(prompt).not.toContain("What you know about the person");
+    expect(prompt.endsWith('The person asking ("me") is: sanne@example.com.\nToday is 2026-11-24.')).toBe(true);
   });
 
   it("proposes a terminal while terminals are on, in this conversation, and says that it waits; and has no such tool while they're off", async () => {
@@ -405,6 +499,26 @@ describe("POST /agent/chat", () => {
     expect(request?.messages[0]?.content).toContain("[About …'s agent (field …): …], written by the app");
     // The scripted model goes by the note's field; the turn is named after the question alone.
     expect(remembered).toEqual([{ field: "title", request: expect.objectContaining({ action: "remove", entry: 2, threadId: "thread-1" }) }]);
+  });
+
+  it("puts what the agent knows in front of a question in a conversation about it, and proposes what's said there for it", async () => {
+    const { api, remembered } = fakeApi();
+    llm.requests.length = 0;
+    const memory = { field: "knowledge", memory: { on: true, entries: ["Sprints run two weeks.", "The checkout team is called Kassa."] } };
+    const input = {
+      ...runInput("drop the second one"),
+      messages: [
+        { id: "open-1", role: "activity", activityType: "sluis.memory", content: memory },
+        { id: "u1", role: "user", content: "drop the second one", metadata: { memory } },
+      ],
+    };
+    await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })).text();
+    const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
+    expect(request?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+      `[About what you know (field knowledge): it is switched on. You know: 1. "Sprints run two weeks." 2. "The checkout team is called Kassa."]\n\ndrop the second one`,
+    ]);
+    expect(request?.messages[0]?.content).toContain("[About what you know (field knowledge): …]");
+    expect(remembered).toEqual([{ field: "knowledge", request: expect.objectContaining({ action: "remove", entry: 2, threadId: "thread-1" }) }]);
   });
 
   describe("a conversation a field's agent started with a question (PLAN.md M30)", () => {
@@ -651,7 +765,7 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     api.fieldAgent = async (field) => {
       const change = changes[field];
       if (!change) return { ...fieldAgentOf(field, null), agentsOn: true };
-      const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"), () => `e${Math.random()}`);
+      const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"));
       if ("problem" in changed) throw new Error(changed.problem);
       return { ...fieldAgentOf(field, changed.stored), agentsOn: true };
     };
@@ -760,7 +874,7 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const before = llm.requests.length;
     const response = await press(app(api), "title");
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "Title's agent is switched off, so its button has nothing to do. Switch it on in Settings, under Memories." });
+    expect(await response.json()).toEqual({ error: "Title's agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left." });
     expect(llm.requests).toHaveLength(before);
     expect((await press(app(api), "description")).status).toBe(200);
   });

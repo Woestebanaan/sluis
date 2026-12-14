@@ -28,7 +28,7 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
-| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind (step 12). Still to come: a memory for the chat itself, for you, and for the duplicate judge |
+| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
 | M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
@@ -513,19 +513,45 @@ Its drafts wait for you in each item's details, where you apply or discard them.
      "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
    - In any conversation, say how a field should be written from now on ("from now on, titles are in Dutch"). The
      agent proposes the rule, and it waits for your **Save** the same way.
-   - **Settings**, **Memories** has a row for each field with a memory. Open one to change its task, add, change or
-     remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or the
-     description's to how sluis came with it, or **Remove** another field's. **New memory** gives a field one
-     without the sidebar. **May ask first**, for the title and the description, lets their agent ask one question
-     in place of writing when the description gives it too little.
+   - **Memories**, in the menu on the left, lists every memory: select a field there to change its task, add, change
+     or remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or
+     the description's to how sluis came with it, or **Remove** another field's. A field under **No agent yet**
+     shows the task proposed for it: **Add its agent** gives it one without the sidebar. **May ask first**, for the
+     title and the description, lets their agent ask one question in place of writing when the description gives
+     it too little.
 
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
    agent may propose a change to a memory and can never change a setting. Three settings under **Settings**, **AI**
    go with it: **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
-   it off in the file wants your yes in the app first, as step 5 says), and **Model calls at a field** (how often
+   it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
    a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
+
+5. **Tell the agent what it should know.** The agent in the sidebar has a memory of its own: short sentences about
+   you and your work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the epic
+   Checkout redesign"). It reads them with every question.
+   - Just say it in a conversation. When you tell the agent something that will matter later, it proposes to keep
+     it, and the sentence shows under its answer with **Save** and **Don't save**. Correct it the same way: "no,
+     sprints start on Monday".
+   - **Memories**, **What the agent knows** has the list. Add a sentence, change one in place with the pencil,
+     remove one, or switch the whole list off. **Talk about it** opens a conversation about it.
+   - At most 3,000 characters together and 300 a sentence: it's said to the model every time.
+6. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
+   Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name on the Memories page:
+   the file opens in your editor, with comments that say what each part takes. sluis follows the file while it
+   runs, and keeps your comments when it writes in it. A sentence is a text between double quotes:
+
+   ```jsonc
+   {
+     "knowledge": { "knows": ["Sprints run two weeks, from Thursday to Wednesday."] },
+     "fields": { "title": { "keepsInMind": ["Titles are in Dutch."] } }
+   }
+   ```
+
+   When the file has a mistake, the Memories page says which line. Until it's fixed, sluis goes on with what it
+   read before and writes nothing in that part of the file. No token or key belongs in it: sluis refuses a sentence
+   that reads like one.
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and

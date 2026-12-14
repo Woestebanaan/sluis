@@ -15,6 +15,7 @@
     "@planner/connectors": "workspace:*",
     "@planner/core": "workspace:*",
     "@planner/db": "workspace:*",
+    "@planner/memories": "workspace:*",
     "@planner/tools": "workspace:*",
     "@tanstack/ai": "catalog:",
     "drizzle-orm": "catalog:",

@@ -101,9 +101,10 @@ export function createAgentApp(deps: AgentDeps): Hono {
     let terminals: boolean;
     try {
       // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
-      const [known, kinds] = await Promise.all([meta(), deps.api.terminalKinds()]);
-      // The day in UTC: around midnight it can be a day off from the person's own.
-      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds);
+      // The memories too, read at each turn: what the agent knows and the fields' rules, so a sentence I saved counts at the next question (PLAN.md M30).
+      const [known, kinds, memories] = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.memories()]);
+      // The day in UTC: around midnight it can be a day off from the person's own. Without the memories when the api couldn't say: the turn goes on.
+      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds, "error" in memories ? null : memories);
       terminals = kinds !== null;
     } catch {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
@@ -228,7 +229,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (!("value" in press)) throw new FieldPressError(press.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : press.error, press.status === undefined ? 503 : 409);
       const { agent } = press.value;
       if (!agent.agentsOn) throw new FieldPressError(FIELD_AGENTS_OFF, 409);
-      if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or in Settings, under Memories.`, 409);
+      if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left.`, 409);
       if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
       // The day in UTC, as the chat's prompt has it.
       return c.json(await pressField(model, deps.api, field, item, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...tracing }));

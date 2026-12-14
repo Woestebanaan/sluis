@@ -26,8 +26,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, QueryTextError, fieldNameSchema, fieldSuggestionSchema, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
+import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, KNOWLEDGE, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
+import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
@@ -98,14 +99,15 @@ const withTerminals = resolveSettings(SETTINGS, {
   },
 }).values;
 let terminalsOn = false;
-const internal = createInternalApp({ db, token: TOKEN, values: () => (terminalsOn ? withTerminals : settings), log: () => {} });
+// The memories of a run, in memory: no file is made.
+const memories = memoriesInMemory();
+const internal = createInternalApp({ db, token: TOKEN, values: () => (terminalsOn ? withTerminals : settings), memories, log: () => {} });
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
   fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
 });
 const meta = await api.meta();
-const prompt = systemPrompt(meta, new Date().toISOString().slice(0, 10));
 const names = await agentNames(db, myIdsOf(settings));
 const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
@@ -116,7 +118,7 @@ const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eva
 async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
   const item = await api.item(asked.item);
   if ("error" in item) throw new Error(`Case ${caseId}: its question is asked at an item that isn't in the sample data. ${item.error}`);
-  const agent = await readFieldAgent(db, asked.field);
+  const agent = await readFieldAgent(memories, asked.field);
   return {
     field: asked.field,
     itemId: asked.item,
@@ -131,15 +133,19 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
-  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes, terminal_proposals"));
+  await db.execute(sql.raw("TRUNCATE memory_changes, terminal_proposals"));
+  await memories.clear();
   // As the chat route asks at each turn: the kinds of terminal while they're on, and with them the prompt's part and the tool.
   terminalsOn = given?.terminals === true;
   const kinds = await api.terminalKinds();
-  const turnPrompt = kinds ? systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds) : prompt;
-  for (const [field, texts] of Object.entries(given?.memories ?? {})) {
-    const kept = await saveFieldMemory(db, fieldNameSchema.parse(field), { entries: texts.map((text) => ({ text })) }, "me", clock.now());
-    if ("problem" in kept) throw new Error(`Case ${id}: its given memory for ${field} can't be kept. ${kept.problem}`);
+  for (const [name, texts] of Object.entries(given?.memories ?? {})) {
+    const entries = texts.map((text) => ({ text }));
+    const kept = name === KNOWLEDGE ? await saveKnowledge(memories, { entries }, "me", clock.now()) : await saveFieldMemory(memories, fieldNameSchema.parse(name), { entries }, "me", clock.now());
+    if ("problem" in kept) throw new Error(`Case ${id}: its given memory for ${name} can't be kept. ${kept.problem}`);
   }
+  // As the chat route builds it at each turn: with what the agent knows and the fields' rules as they are then.
+  const known = await api.memories();
+  const turnPrompt = systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds, "error" in known ? null : known);
   // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
   ids = 0;
   if (given?.drafts.length) {
@@ -150,7 +156,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
   // In one a field's agent started with a question, the note on that question, and the question is my answer.
   const fieldQuestion = given?.asked ? await fieldQuestionOf(id, given.asked) : null;
-  const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, memoryTalkOf(await readFieldAgent(db, given.about))) : question;
+  const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, given.about === KNOWLEDGE ? knowledgeTalkOf(await readKnowledge(memories)) : memoryTalkOf(await readFieldAgent(memories, given.about))) : question;
   const suggestions: unknown[] = [];
   const views: unknown[] = [];
   const tools: string[] = [];

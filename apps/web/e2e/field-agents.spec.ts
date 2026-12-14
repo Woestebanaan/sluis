@@ -5,7 +5,7 @@
  * choosing it myself does, and nothing is drafted before that click. For next time adds what I
  * type to what the field's agent keeps in mind, and the next press goes by it.
  *
- * With it: New memory and Remove on the Memories page, and "Model calls at a field" under AI.
+ * With it: Add its agent and Remove on the Memories page, and "Model calls at a field" under AI.
  *
  * The buttons in their other places: the title's in the details, whose title opens in the
  * title's field; the description's in the New item dialog, with a way back to what I wrote;
@@ -35,7 +35,10 @@ test.afterAll(async ({ request }) => {
 });
 
 const memories = (page: Page) => page.getByRole("region", { name: "Memories", exact: true });
-const rows = (page: Page, field: string) => memories(page).getByRole("rowgroup", { name: field, exact: true });
+/** A field in the Memories page's own menu, and the memory picked there beside it. */
+const pageMenu = (page: Page) => memories(page).getByRole("navigation", { name: "Memories", exact: true });
+const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", { name: label, exact: true });
+const side = (page: Page, name: string) => memories(page).getByRole("region", { name, exact: true });
 const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
@@ -51,7 +54,7 @@ type Waiting = { author: string; reason: string; op: { fields: Record<string, un
 const waiting = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/drafts`)).json()) as { drafts: Waiting }).drafts;
 const memoryOf = async (request: APIRequestContext, name: string) =>
   ((await (await request.get(`${API}/api/memories/${name}`)).json()) as { memory: { task: string; on: boolean; entries: { text: string; by: string }[] } | null }).memory;
-/** A memory for a field, as the + or New memory makes one. */
+/** A memory for a field, as the + or Add its agent makes one. */
 const give = async (request: APIRequestContext, name: string, change: Record<string, unknown> = { task: "Suggest what fits the item." }) =>
   expect((await request.patch(`${API}/api/memories/${name}`, { data: change })).ok()).toBe(true);
 const openNewItem = async (page: Page) => {
@@ -63,21 +66,22 @@ const openNewItem = async (page: Page) => {
 const stored = async (request: APIRequestContext) =>
   ((await (await request.get(`${API}/api/drafts`)).json()) as { drafts: { id: string; op: { kind: string; target?: { system: string; project: string; type: string }; fields: Record<string, unknown> } }[] }).drafts;
 
-test("New memory gives Priority its agent: its button suggests a value with a reason, and only Use drafts it", async ({ page, request }) => {
+test("Add its agent, at Priority under No agent yet, gives Priority its agent: its button suggests a value with a reason, and only Use drafts it", async ({ page, request }) => {
   await page.goto("/memories");
-  await page.getByRole("button", { name: "New memory" }).click();
-  const dialog = page.getByRole("dialog", { name: "A new memory" });
-  // It starts at the first field that has none, with the task proposed for it.
-  await expect(dialog.getByRole("combobox", { name: "Field" })).toHaveText("Type");
-  await dialog.getByRole("combobox", { name: "Field" }).click();
-  // The two that came with a memory aren't there to choose.
-  await expect(page.getByRole("option")).toHaveText(["Type", "Status", "Assignee", "Priority", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"]);
-  await page.getByRole("option", { name: "Priority", exact: true }).click();
-  await expect(dialog.getByLabel("Its task")).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
-  await expect(dialog).toContainText("Its agent suggests one for you to use");
-  await dialog.getByRole("button", { name: "Add memory" }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(rows(page, "Priority")).toContainText("Say how urgent the item is");
+  // Every field that has none is under No agent yet; the two that came with a memory aren't.
+  const without = ["Type", "Status", "Assignee", "Priority", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"];
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["What the agent knows", "Field agents", "Title", "Description", "No agent yet", ...without]);
+  await entry(page, "Priority").click();
+  const proposed = side(page, "Priority has no agent yet");
+  // Its task is the one proposed for it, to change before it's added.
+  await expect(proposed.getByRole("textbox", { name: "Its task, as proposed" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
+  await expect(proposed).toContainText("Suggests one at its button, from the item and others like it.");
+  await proposed.getByRole("button", { name: "Add its agent" }).click();
+  // It's among the fields with an agent now, and stays picked.
+  await expect(proposed).toHaveCount(0);
+  await expect(side(page, "Priority's agent").getByRole("textbox", { name: "Its task" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
+  await expect(entry(page, "Priority")).toHaveAttribute("aria-current", "true");
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["What the agent knows", "Field agents", "Title", "Description", "Priority", "No agent yet", ...without.filter((one) => one !== "Priority")]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent the item is, from what the description says is at stake.", on: true, entries: [] });
 
   // In an item's details Priority has its agent's button now, and Points, without a memory, hasn't.
@@ -131,9 +135,9 @@ test("For next time adds to what the field's agent keeps in mind at once, and th
   await expect(suggestion).toHaveCount(0);
   expect((await memoryOf(request, "priority"))?.entries).toHaveLength(1);
 
-  // On Memories it's in the field's form, as mine.
-  await page.goto("/memories");
-  await expect(rows(page, "Priority")).toContainText("1 thing");
+  // On Memories it's in the field's memory, as mine.
+  await page.goto("/memories?memory=priority");
+  await expect(side(page, "Priority's agent").getByRole("listitem")).toHaveText([/Always suggest Low\.\s*me, today/]);
 });
 
 test("a question, nothing to suggest, and a value the field has already are said under the field, with For next time", async ({ page, request }) => {
@@ -210,23 +214,30 @@ test("Model calls at a field, under AI: with two, a field's agent answers withou
   await expect(answer(page, "parentId")).toContainText("Nothing to suggest. No item was found to put it under.");
 });
 
-test("Remove, in a memory's form, takes the field's memory and its agent's button away", async ({ page, request }) => {
+test("Remove, on a field's side of Memories, takes the field's memory and its agent's button away", async ({ page, request }) => {
   await give(request, "priority", { task: "Say how urgent it is.", entries: [{ text: "A security bug is at least High." }] });
   await openItem(page, "jira:SHOP-14");
   await field(page, "priority").hover();
   await expect(field(page, "priority").getByRole("button", { name: "Ask Priority's agent" })).toBeVisible();
 
   await page.goto("/memories");
-  await rows(page, "Priority").getByRole("button", { name: "Priority", exact: true }).click();
-  const form = memories(page).getByRole("group", { name: "Priority's memory", exact: true });
-  await form.getByRole("button", { name: "Remove", exact: true }).click();
-  const sure = form.getByRole("group", { name: "Remove Priority's memory?" });
-  await expect(sure).toContainText("Remove Priority's memory? Its agent's button goes with it.");
+  await entry(page, "Priority").click();
+  const its = side(page, "Priority's agent");
+  await its.getByRole("button", { name: "Remove", exact: true }).click();
+  const sure = its.getByRole("group", { name: "Remove Priority's memory?" });
+  await expect(sure).toContainText("Remove it, and its button?");
+  // Keep leaves it.
+  await sure.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sure).toHaveCount(0);
+  expect(await memoryOf(request, "priority")).not.toBeNull();
+  await its.getByRole("button", { name: "Remove", exact: true }).click();
   await sure.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(rows(page, "Priority")).toHaveCount(0);
+  // Back under No agent yet, with the task proposed for it.
+  await expect(side(page, "Priority has no agent yet")).toBeVisible();
+  await expect(its).toHaveCount(0);
   expect(await memoryOf(request, "priority")).toBeNull();
 
-  // The field has the + again, and no agent's button. New memory offers it again.
+  // The field has the + again, and no agent's button.
   await openItem(page, "jira:SHOP-14");
   await field(page, "priority").hover();
   await expect(field(page, "priority").getByRole("button", { name: "Give Priority an agent" })).toBeVisible();

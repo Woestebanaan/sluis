@@ -1,4 +1,21 @@
-import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest, type TerminalProposalRequest } from "@planner/core";
+import {
+  changeFieldMemory,
+  changeKnowledge,
+  fieldAgentOf,
+  fieldAgentsOf,
+  knowledgeOf,
+  memoryLabel,
+  querySchema,
+  type AgentDraftsRequest,
+  type AgentQuery,
+  type CountRequest,
+  type DraftEdit,
+  type Knowledge,
+  type MemoryChange,
+  type MemoryName,
+  type MemoryProposalRequest,
+  type TerminalProposalRequest,
+} from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
 import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
@@ -18,11 +35,11 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     draftsAsked,
     model: async () => ({ chat: null }),
     fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
-    memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([]), fromAgent: [] }),
+    memories: async () => ({ agentsOn: true, knowledge: knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
     fieldText: async () => ({ error: "No text in this test." }),
     checkFieldValue: async () => ({ error: "No press in this test." }),
-    proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: fieldAgentOf(field, null).label, words: `${request.action} at ${field}`, waits: true }),
+    proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: memoryLabel(field), words: `${request.action} at ${field}`, waits: true }),
     proposeTerminal: async (request) => ({ id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) }),
     terminalKinds: async () => null,
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
@@ -383,16 +400,21 @@ describe("suggest_field", () => {
 
 describe("remember", () => {
   const NOW = new Date("2026-12-12T09:00:00.000Z");
-  let ids = 0;
   const titleWith = (...texts: string[]) => {
-    const made = changeFieldMemory("title", null, { entries: texts.map((text) => ({ text })) }, "me", NOW, () => `mem_${(ids += 1)}`);
-    if ("problem" in made) throw new Error(made.problem);
+    const made = changeFieldMemory("title", null, { entries: texts.map((text) => ({ text })) }, "me", NOW);
+    if ("problem" in made || !made.stored) throw new Error("problem" in made ? made.problem : "Nothing to keep.");
     return made.stored;
   };
-  const waitingChange = (field: FieldName, words: string): MemoryChange => ({
+  /** What the agent knows, with these sentences as mine. */
+  const knowing = (texts: string[], on = true): Knowledge => {
+    const made = changeKnowledge(null, { on, entries: texts.map((text) => ({ text })) }, "me", NOW);
+    if ("problem" in made) throw new Error(made.problem);
+    return knowledgeOf(made.stored);
+  };
+  const waitingChange = (field: MemoryName, words: string): MemoryChange => ({
     id: "mch_9",
     field,
-    label: fieldAgentOf(field, null).label,
+    label: memoryLabel(field),
     op: { op: "add", text: "No abbreviations." },
     words,
     was: null,
@@ -406,11 +428,11 @@ describe("remember", () => {
   });
   /** An api that records what was proposed. */
   function memoryApi(overrides: Partial<InternalApi> = {}) {
-    const proposals: { field: FieldName; request: MemoryProposalRequest }[] = [];
+    const proposals: { field: MemoryName; request: MemoryProposalRequest }[] = [];
     const api = fakeApi({
       proposeMemoryChange: async (field, request) => {
         proposals.push({ field, request });
-        return { id: "mch_1", field, label: fieldAgentOf(field, null).label, words: 'Keep in mind for Title: "Titles are in Dutch."', waits: true };
+        return { id: "mch_1", field, label: memoryLabel(field), words: 'Keep in mind for Title: "Titles are in Dutch."', waits: true };
       },
       ...overrides,
     });
@@ -424,8 +446,18 @@ describe("remember", () => {
   });
 
   it("shows every memory, what it keeps in mind numbered, and which fields have none", async () => {
-    const { remember } = memoryApi({ memories: async () => ({ agentsOn: true, fields: fieldAgentsOf([titleWith("Titles are in Dutch.", "No abbreviations.")]), fromAgent: [] }) });
-    const shown = (await remember({ action: "show" })) as { memories: { field: string; keepsInMind: unknown[]; task: string; on: boolean }[]; fieldsWithoutAgent: string[] };
+    const { remember } = memoryApi({
+      memories: async () => ({ agentsOn: true, knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]), fields: fieldAgentsOf([titleWith("Titles are in Dutch.", "No abbreviations.")]), fromAgent: [] }),
+    });
+    const shown = (await remember({ action: "show" })) as { whatYouKnow: unknown; memories: { field: string; keepsInMind: unknown[]; task: string; on: boolean }[]; fieldsWithoutAgent: string[] };
+    // What the agent knows itself comes first, numbered as its prompt numbers it.
+    expect(shown.whatYouKnow).toEqual({
+      on: true,
+      knows: [
+        { number: 1, text: "Sprints run two weeks." },
+        { number: 2, text: "The checkout team is called Kassa." },
+      ],
+    });
     expect(shown.memories.map((memory) => memory.field)).toEqual(["title", "description"]);
     expect(shown.memories[0]).toMatchObject({
       label: "Title",
@@ -443,13 +475,45 @@ describe("remember", () => {
 
   it("shows one field's, with what waits for my click and whether field agents are off", async () => {
     const { remember } = memoryApi({
-      memories: async () => ({ agentsOn: false, fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]), fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("description", "Switch Description's agent off")] }),
+      memories: async () => ({
+        agentsOn: false,
+        knowledge: knowing(["Sprints run two weeks."]),
+        fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]),
+        fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("description", "Switch Description's agent off"), waitingChange("knowledge", 'Know from now on: "No abbreviations."')],
+      }),
     });
     expect(await remember({ action: "show", field: "title", text: "", entry: 0, reason: "" })).toEqual({
       memories: [{ field: "title", label: "Title", on: true, task: expect.any(String), keepsInMind: [{ number: 1, text: "Titles are in Dutch." }] }],
       waitingForThePerson: ['Keep in mind for Title: "No abbreviations."'],
       note: expect.stringMatching(/^Field agents are switched off in Settings, under AI/),
     });
+  });
+
+  it("shows what the agent knows alone when that's asked, with what waits for it and no word on the fields", async () => {
+    const { remember } = memoryApi({
+      memories: async () => ({
+        agentsOn: false,
+        knowledge: knowing(["Sprints run two weeks."]),
+        fields: fieldAgentsOf([titleWith("Titles are in Dutch.")]),
+        fromAgent: [waitingChange("title", 'Keep in mind for Title: "No abbreviations."'), waitingChange("knowledge", 'Know from now on: "No abbreviations."')],
+      }),
+    });
+    // Field agents being off says nothing about what the agent knows.
+    expect(await remember({ action: "show", field: "knowledge" })).toEqual({
+      whatYouKnow: { on: true, knows: [{ number: 1, text: "Sprints run two weeks." }] },
+      memories: [],
+      waitingForThePerson: ['Know from now on: "No abbreviations."'],
+    });
+  });
+
+  it("says that what the agent knows is switched off, and that it knows nothing yet as an empty list", async () => {
+    const off = memoryApi({ memories: async () => ({ agentsOn: true, knowledge: knowing(["Sprints run two weeks."], false), fields: fieldAgentsOf([]), fromAgent: [] }) });
+    expect(await off.remember({ action: "show", field: "knowledge" })).toEqual({
+      whatYouKnow: { on: false, knows: [{ number: 1, text: "Sprints run two weeks." }] },
+      memories: [],
+      note: "What you know is switched off: you aren't told it until the person switches it on, under Memories.",
+    });
+    expect(await memoryApi().remember({ action: "show", field: "knowledge" })).toEqual({ whatYouKnow: { on: true, knows: [] }, memories: [] });
   });
 
   it("says that a field has no agent yet, with the task proposed for it", async () => {
@@ -465,6 +529,43 @@ describe("remember", () => {
     const result = await remember({ action: "add", field: "title", text: " Titles are in Dutch. ", reason: "You said so." }, "chat_7");
     expect(proposals).toEqual([{ field: "title", request: { action: "add", text: "Titles are in Dutch.", reason: "You said so.", threadId: "chat_7" } }]);
     expect(result).toEqual({ id: "mch_1", field: "title", label: "Title", change: 'Keep in mind for Title: "Titles are in Dutch."', waits: true, note: expect.stringMatching(/^Proposed, not saved: it waits for the person's click on Save/) });
+  });
+
+  it("proposes a change to what the agent knows, by the name it has or one a model gives it", async () => {
+    const { remember, proposals } = memoryApi({
+      proposeMemoryChange: async (field, request) => {
+        proposals.push({ field, request });
+        return { id: "mch_3", field, label: memoryLabel(field), words: 'Know from now on: "Sprints run two weeks."', waits: true };
+      },
+    });
+    const result = await remember({ action: "add", field: "knowledge", text: "Sprints run two weeks.", reason: "You said how sprints run." }, "chat_7");
+    expect(result).toEqual({ id: "mch_3", field: "knowledge", label: "What the agent knows", change: 'Know from now on: "Sprints run two weeks."', waits: true, note: expect.stringMatching(/^Proposed, not saved/) });
+    await remember({ action: "remove", field: "me", entry: 2 });
+    await remember({ action: "change", field: "General", entry: 1, text: "Sprints run three weeks." });
+    await remember({ action: "switch_off", field: "What you know" });
+    expect(proposals).toEqual([
+      { field: "knowledge", request: { action: "add", text: "Sprints run two weeks.", reason: "You said how sprints run.", threadId: "chat_7" } },
+      { field: "knowledge", request: { action: "remove", entry: 2 } },
+      { field: "knowledge", request: { action: "change", entry: 1, text: "Sprints run three weeks." } },
+      { field: "knowledge", request: { action: "switch_off" } },
+    ]);
+  });
+
+  it("passes on that what the agent knows has no task and isn't removed whole", async () => {
+    const asked: { field: MemoryName; action: string }[] = [];
+    const { remember } = memoryApi({
+      // As the api answers these two for what the agent knows (core's resolveMemoryProposal).
+      proposeMemoryChange: async (field, request) => {
+        asked.push({ field, action: request.action });
+        return { error: request.action === "set_task" ? "What you know has no task: it's a list of sentences." : "What you know isn't removed whole." };
+      },
+    });
+    expect(await remember({ action: "set_task", field: "knowledge", text: "Know everything." })).toEqual({ error: expect.stringMatching(/has no task/) });
+    expect(await remember({ action: "forget", field: "knowledge" })).toEqual({ error: expect.stringMatching(/isn't removed whole/) });
+    expect(asked).toEqual([
+      { field: "knowledge", action: "set_task" },
+      { field: "knowledge", action: "forget" },
+    ]);
   });
 
   it("says so when it was saved at once, because I switched asking off", async () => {
@@ -488,8 +589,8 @@ describe("remember", () => {
 
   it("asks for the field, and for a task that fits, in words", async () => {
     const { remember, proposals } = memoryApi();
-    expect(await remember({ action: "add", text: "Titles are in Dutch." })).toEqual({ error: expect.stringMatching(/^Say which field's memory to change: field is one of title, description, /) });
-    expect(await remember({ action: "add", field: "", text: "Titles are in Dutch." })).toMatchObject({ error: expect.stringMatching(/Say which field/) });
+    expect(await remember({ action: "add", text: "Titles are in Dutch." })).toEqual({ error: expect.stringMatching(/^Say which memory to change: field is knowledge for what you know yourself, or one of title, description, /) });
+    expect(await remember({ action: "add", field: "", text: "Titles are in Dutch." })).toMatchObject({ error: expect.stringMatching(/Say which memory/) });
     expect(await remember({ action: "set_task", field: "title", text: "a".repeat(2_001) })).toEqual({ error: "A task is at most 2,000 characters; this is 2,001. Say it shorter." });
     expect(proposals).toEqual([]);
     // A field there isn't is refused by the check, which names the ones there are.

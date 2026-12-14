@@ -21,6 +21,7 @@ import {
   fieldCheckSchema,
   fieldPressSchema,
   type FieldPressSubject,
+  type MemoryName,
   fieldTextSchema,
   type FieldText,
   memoryProposalResponseSchema,
@@ -96,13 +97,13 @@ export interface InternalApi {
   fieldText(field: "title" | "description", itemId: string): Promise<{ value: FieldText } | ApiRefusal>;
   /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
   checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
-  /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
+  /** What the agent knows, every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30: the chat's prompt, and `remember`). */
   memories(): Promise<FieldAgentsResponse | ApiProblem>;
   /**
-   * Proposes a change to a field's memory. It waits for the person's click in the app, unless
+   * Proposes a change to a memory: a field's, or what the agent knows (`knowledge`). It waits for the person's click in the app, unless
    * they switched asking off: the answer says which. What can't be kept comes back as the problem.
    */
-  proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  proposeMemoryChange(memory: MemoryName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
   /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
   terminalKinds(): Promise<TerminalKinds["kinds"]>;
   /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */

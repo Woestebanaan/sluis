@@ -1,0 +1,793 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sluis's memories",
+  "type": "object",
+  "allowComments": true,
+  "allowTrailingCommas": true,
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "knowledge": {
+      "type": "object",
+      "description": "What the agent in the sidebar knows about your work and about you. It's said to it with every question.",
+      "additionalProperties": false,
+      "properties": {
+        "knows": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "by": {
+                    "enum": [
+                      "me",
+                      "agent"
+                    ],
+                    "description": "Who wrote it. Left out: you."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was written."
+                  }
+                }
+              }
+            ]
+          },
+          "description": "Short sentences. At most 3,000 characters together."
+        },
+        "on": {
+          "type": "boolean",
+          "description": "false: the agent isn't told any of it, and the list waits. Left out: on."
+        }
+      }
+    },
+    "fields": {
+      "type": "object",
+      "description": "What you changed about a field's agent, by field.",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "object",
+          "description": "Title's agent.",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. Left out: the task sluis comes with."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            },
+            "mayAsk": {
+              "type": "boolean",
+              "description": "true lets its agent ask one question in place of writing, when it has too little to go on."
+            }
+          }
+        },
+        "description": {
+          "type": "object",
+          "description": "Description's agent.",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. Left out: the task sluis comes with."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            },
+            "mayAsk": {
+              "type": "boolean",
+              "description": "true lets its agent ask one question in place of writing, when it has too little to go on."
+            }
+          }
+        },
+        "type": {
+          "type": "object",
+          "description": "Type's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say which type fits what the item describes."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "state": {
+          "type": "object",
+          "description": "Status's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say which status fits, from its children, its links and what it says is done."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "assigneeId": {
+          "type": "object",
+          "description": "Assignee's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say who should take the item, from who finished items like it."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "priority": {
+          "type": "object",
+          "description": "Priority's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say how urgent the item is, from what the description says is at stake."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "sprintId": {
+          "type": "object",
+          "description": "Sprint's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say which sprint it belongs in, from its parent's and its siblings', else the one that runs now."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "labels": {
+          "type": "object",
+          "description": "Labels's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say which of the tags in use fit."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "points": {
+          "type": "object",
+          "description": "Points's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Estimate it from finished items like it."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "parentId": {
+          "type": "object",
+          "description": "Parent's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Find the item it belongs under."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "startDate": {
+          "type": "object",
+          "description": "Start date's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say when it should start, from its sprint's days and what blocks it."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "endDate": {
+          "type": "object",
+          "description": "End date's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Say when it should be finished, from its sprint's days and what blocks it."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent"
+                        ],
+                        "description": "Who wrote it. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        }
+      }
+    }
+  }
+}

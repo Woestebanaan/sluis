@@ -10,7 +10,7 @@ const NOW = new Date("2026-02-04T09:12:00.000Z");
 /** The field's agent with a memory that has this change made to it; no change is none, or as sluis comes with it. */
 function agentOf(field: FieldName, change: FieldMemoryChange | null, agentsOn = true): FieldAgentPress {
   if (!change) return { ...fieldAgentOf(field, null), agentsOn };
-  const changed = changeFieldMemory(field, null, change, "me", NOW, () => `mem_${Math.random()}`);
+  const changed = changeFieldMemory(field, null, change, "me", NOW);
   if ("problem" in changed) throw new Error(changed.problem);
   return { ...fieldAgentOf(field, changed.stored), agentsOn };
 }

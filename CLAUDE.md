@@ -139,6 +139,7 @@ packages/db          Drizzle schema, migrations, typed queries (on PGlite: the a
 packages/connectors  Jira and Azure DevOps: readers (sync) and writers (apply), field mapping
 packages/tools       agent tool definitions (TanStack AI toolDefinition + zod). Read and propose only.
 packages/settings    settings.jsonc in the data folder (PLAN.md M28): the store that reads, watches and writes it. No secret is in that file. Never imported by the agent, the worker's jobs or the agent's port: only the app's own window changes a setting.
+packages/memories    memories.jsonc in the data folder (PLAN.md M30): the store that reads, watches and writes it: what the agent knows and the fields' memories. No token is in that file. Never imported by the agent, its tools, the worker's jobs or the agent's port: they read memories through the api.
 packages/clusters    Kubernetes clusters for terminals (PLAN.md M31): kubectl's files read by hand, the client, a terminal as a Job, the namespace's file, and a pretend cluster for sample data. Imported only by apps/api/src/terminals (hard rule 9).
 packages/telemetry   OpenTelemetry setup shared by the api, the agent and the worker
 apps/web             Vite + React + TanStack Router/Query/Table/Form/Virtual + TanStack AI React + shadcn/ui

@@ -139,7 +139,7 @@ first, with the word typed, since nothing of it comes back.
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
 | Chats | Your conversations with the agent |
-| Memories | What each field's agent does and keeps in mind, and the changes to them the agent proposed; the title's and the description's go back to how sluis came with them |
+| Memories | `memories.jsonc` in the data folder: what the agent knows, and what each field's agent does and keeps in mind. Also the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
 | Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
 | New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
 

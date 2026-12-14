@@ -22,7 +22,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENT_TOKEN_HEADER, FIELD_AGENTS, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
-import { editItemFields, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { editItemFields, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi } from "@planner/tools";
 import { sql } from "drizzle-orm";
@@ -75,7 +76,9 @@ await saveSprintsAndTypes(db, {
 const TOKEN = "eval-agent-token-not-a-secret";
 let calls: number | undefined;
 const settings = () => resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.fieldAgents.calls": calls } : {}) } }).values;
-const internal = createInternalApp({ db, token: TOKEN, values: settings, log: () => {} });
+// The memories of a run, in memory: no file is made.
+const memories = memoriesInMemory();
+const internal = createInternalApp({ db, token: TOKEN, values: settings, memories, log: () => {} });
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
@@ -102,10 +105,11 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
   const item: FieldPressSubject = one.newItem ? { newItem: one.newItem } : { itemId: one.item ?? "" };
   if (!isSuggestedField(field)) throw new Error(`Case ${id}: ${field} is a field its agent writes; pnpm eval:memories measures those.`);
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
-  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes"));
+  await db.execute(sql.raw("TRUNCATE memory_changes"));
+  await memories.clear();
   ids = 0;
   calls = one.calls ?? callsForAll;
-  const kept = await saveFieldMemory(db, field, { task: one.task ?? FIELD_AGENTS[field].task, entries: one.keeps.map((text) => ({ text })) }, "me", clock.now());
+  const kept = await saveFieldMemory(memories, field, { task: one.task ?? FIELD_AGENTS[field].task, entries: one.keeps.map((text) => ({ text })) }, "me", clock.now());
   if ("problem" in kept) throw new Error(`Case ${id}: its memory can't be kept. ${kept.problem}`);
   if (one.drafted && "itemId" in item) {
     const drafted = await editItemFields(db, item.itemId, { fields: one.drafted }, clock);

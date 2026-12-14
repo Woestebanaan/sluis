@@ -239,6 +239,13 @@
       "when": 1797221007182,
       "tag": "0033_terminal_mcp_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797277343092,
+      "tag": "0034_memories_to_file",
+      "breakpoints": true
     }
   ]
 }

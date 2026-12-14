@@ -1,7 +1,31 @@
-import { DEFAULT_SETTINGS, FIELD_AGENTS, FIELD_NAMES, fieldAgentSchema, fieldAgentsResponseSchema, memoryChangeSavedSchema, memoryChangeSchema, type FieldName, type MemoryProposalRequest, type PlannerEvent } from "@planner/core";
+/**
+ * The memories on the public port (memories-routes.ts; PLAN.md M30): the fields' memories and
+ * what the agent knows, changed as me; the file they're kept in, opened in an editor and read
+ * with its mistakes; and my click on a change the chat agent proposed. The memories are kept in
+ * memory here, and in a real memories.jsonc in a folder of the test's own where the file counts.
+ */
+import {
+  DEFAULT_SETTINGS,
+  FIELD_AGENTS,
+  FIELD_NAMES,
+  fieldAgentSchema,
+  knowledgeSchema,
+  MemoriesFileError,
+  memoriesViewSchema,
+  memoryChangeSavedSchema,
+  memoryChangeSchema,
+  withKnowledge,
+  type MemoryName,
+  type MemoryProposalRequest,
+  type PlannerEvent,
+} from "@planner/core";
 import { proposeMemoryChange, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
+import { memoriesInMemory, openMemoriesStore, type MemoriesStore } from "@planner/memories";
 import { Hono } from "hono";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
@@ -15,11 +39,14 @@ const env: ApiEnv = {};
 let db: Db;
 let close: () => Promise<void>;
 let app: ReturnType<typeof createPublicApp>;
+/** The memories the app has, kept in memory: a test reaches them as the agent's port would. */
+let memories: MemoriesStore;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  memories = memoriesInMemory();
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier, memories: { memories } });
 });
 
 afterEach(async () => {
@@ -29,24 +56,37 @@ afterEach(async () => {
 const send = (method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 const agentOf = async (response: Response) => fieldAgentSchema.parse(await response.json());
+const knowledgeOf = async (response: Response) => knowledgeSchema.parse(await response.json());
+const viewOf = async (response: Response) => memoriesViewSchema.parse(await response.json());
+const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
+/** The routes on a Hono of the test's own, with what it gives them. */
+const routes = (deps: Omit<Parameters<typeof registerMemoryRoutes>[1], "db">) => {
+  const own = new Hono();
+  registerMemoryRoutes(own, { db, ...deps });
+  return (method: string, at: string, body?: unknown) => own.request(at, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+};
 
 describe("the fields' memories on the public port", () => {
   it("lists every field with its agent: the title's and the description's memory from the start", async () => {
     const response = await send("GET", "/api/memories");
     expect(response.status).toBe(200);
-    const { fields, agentsOn } = fieldAgentsResponseSchema.parse(await response.json());
+    const { fields, agentsOn, knowledge, file } = await viewOf(response);
     // Fields have their agents unless the setting says otherwise.
     expect(agentsOn).toBe(true);
+    // The agent knows nothing yet, and reads the list once there is one.
+    expect(knowledge).toEqual({ on: true, entries: [] });
+    // Where they're kept, and that this api has nothing to open a file with.
+    expect(file).toEqual({ path: memories.file, canOpen: false, problems: [] });
     expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES]);
     expect(fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description"]);
-    expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], changedBy: null } });
+    expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], asCame: true } });
     expect(fields.find((one) => one.field === "priority")).toMatchObject({ label: "Priority", kind: "choose", proposedTask: FIELD_AGENTS.priority.task, memory: null });
   });
 
   it("defines a memory from its task, changes it as mine, and reads it back", async () => {
     const defined = await send("PATCH", "/api/memories/priority", { task: " Say how urgent. " });
     expect(defined.status).toBe(200);
-    expect((await agentOf(defined)).memory).toMatchObject({ task: "Say how urgent.", ownTask: true, on: true, changedBy: "me" });
+    expect((await agentOf(defined)).memory).toMatchObject({ task: "Say how urgent.", ownTask: true, on: true, asCame: false });
 
     const kept = await agentOf(await send("PATCH", "/api/memories/priority", { entries: [{ text: "A security bug is at least High." }] }));
     expect(kept.memory?.entries).toEqual([{ id: expect.any(String), text: "A security bug is at least High.", by: "me", at: expect.any(String) }]);
@@ -76,8 +116,8 @@ describe("the fields' memories on the public port", () => {
     await refused("mood", { task: "Say something." }, 404, /There's no field "mood" to have a memory\. The fields are: title, description/);
     expect((await send("PATCH", "/api/memories/title", "{")).status).toBe(400);
 
-    const { fields } = fieldAgentsResponseSchema.parse(await (await send("GET", "/api/memories")).json());
-    expect(fields.filter((one) => one.memory?.changedBy)).toEqual([]);
+    const { fields } = await viewOf(await send("GET", "/api/memories"));
+    expect(fields.filter((one) => one.memory && !one.memory.asCame)).toEqual([]);
   });
 
   it("takes a memory away: gone where I defined it, back to how sluis came with it for the title", async () => {
@@ -88,7 +128,7 @@ describe("the fields' memories on the public port", () => {
     expect(gone.status).toBe(200);
     expect((await agentOf(gone)).memory).toBeNull();
 
-    expect((await agentOf(await send("DELETE", "/api/memories/title"))).memory).toMatchObject({ task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], changedBy: null });
+    expect((await agentOf(await send("DELETE", "/api/memories/title"))).memory).toMatchObject({ task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], asCame: true });
     // Nothing to take away is no problem.
     expect((await send("DELETE", "/api/memories/title")).status).toBe(200);
     expect((await send("DELETE", "/api/memories/mood")).status).toBe(404);
@@ -96,23 +136,39 @@ describe("the fields' memories on the public port", () => {
 
   it("tells open pages about each change, and about nothing when nothing changed", async () => {
     const events: PlannerEvent[] = [];
-    const told = new Hono();
-    registerMemoryRoutes(told, { db, announce: async (event) => void events.push(event), now: () => new Date("2026-12-12T09:00:00Z") });
-    const call = (method: string, path: string, body?: unknown) => told.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const call = routes({ memories: memoriesInMemory(), announce: async (event) => void events.push(event), now: () => new Date("2026-12-12T09:00:00Z") });
+    /** How often open pages were told while this ran: a change is told by its route and by the store, which a page takes in its stride. */
+    const told = async (work: () => unknown) => {
+      const before = events.length;
+      await work();
+      return events.length - before;
+    };
 
-    expect((await agentOf(await call("PATCH", "/api/memories/title", { on: false }))).memory).toMatchObject({ on: false, changedAt: "2026-12-12T09:00:00.000Z" });
-    await call("PATCH", "/api/memories/points", { on: true });
-    await call("GET", "/api/memories");
-    await call("DELETE", "/api/memories/title");
-    await call("DELETE", "/api/memories/title");
-    expect(events).toEqual([{ type: "memories.changed" }, { type: "memories.changed" }]);
+    expect(await told(async () => expect((await agentOf(await call("PATCH", "/api/memories/title", { on: false, entries: [{ text: "In Dutch." }] }))).memory).toMatchObject({ on: false, entries: [{ at: "2026-12-12T09:00:00.000Z" }] }))).toBeGreaterThan(0);
+    expect(await told(() => call("PATCH", "/api/memories/points", { on: true }))).toBe(0);
+    expect(await told(() => call("GET", "/api/memories"))).toBe(0);
+    expect(await told(() => call("PATCH", "/api/memories/knowledge", { entries: [{ text: "Sprints run two weeks." }] }))).toBeGreaterThan(0);
+    expect(await told(() => call("DELETE", "/api/memories/title"))).toBeGreaterThan(0);
+    expect(await told(() => call("DELETE", "/api/memories/title"))).toBe(0);
+    expect(new Set(events.map((event) => event.type))).toEqual(new Set(["memories.changed"]));
+  });
+
+  it("tells open pages when the memories change by themselves: a save of the file in my editor", async () => {
+    const events: PlannerEvent[] = [];
+    const own = memoriesInMemory();
+    routes({ memories: own, announce: async (event) => void events.push(event) });
+    // As the store does when the file was saved elsewhere: no route was called.
+    await own.update((stored) => ({ next: withKnowledge(stored, { on: true, entries: [{ text: "Sprints run two weeks.", by: "me", at: null }] }), done: () => undefined }));
+    expect(events).toEqual([{ type: "memories.changed" }]);
+    // The same again changes nothing, and says nothing.
+    await own.update((stored) => ({ next: stored, done: () => undefined }));
+    expect(events).toHaveLength(1);
   });
 
   it("says whether fields have their agents at all, as the setting has it now", async () => {
     let on = false;
-    const set = new Hono();
-    registerMemoryRoutes(set, { db, values: () => ({ ...DEFAULT_SETTINGS, "ai.memories.enabled": on }) });
-    const read = async () => fieldAgentsResponseSchema.parse(await (await set.request("/api/memories")).json());
+    const call = routes({ memories: memoriesInMemory(), values: () => ({ ...DEFAULT_SETTINGS, "ai.memories.enabled": on }) });
+    const read = async () => viewOf(await call("GET", "/api/memories"));
     expect((await read()).agentsOn).toBe(false);
     // The memories are there all the same, to look at and to change.
     expect((await read()).fields.filter((one) => one.memory?.on).map((one) => one.field)).toEqual(["title", "description"]);
@@ -121,22 +177,181 @@ describe("the fields' memories on the public port", () => {
   });
 
   it("still answers when open pages can't be told", async () => {
-    const quiet = new Hono();
-    registerMemoryRoutes(quiet, { db, announce: async () => Promise.reject(new Error("no listeners")) });
-    const response = await quiet.request("/api/memories/title", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false }) });
-    expect(response.status).toBe(200);
+    const quiet = routes({ memories: memoriesInMemory(), announce: async () => Promise.reject(new Error("no listeners")) });
+    expect((await quiet("PATCH", "/api/memories/title", { on: false })).status).toBe(200);
+  });
+});
+
+describe("what the agent knows, on the public port", () => {
+  const SPRINT = "Sprints run two weeks, from Thursday to Wednesday.";
+  const TEAM = "The checkout team is called Kassa.";
+  const change = (body: unknown) => send("PATCH", "/api/memories/knowledge", body);
+
+  it("is added to, changed and taken from as mine, and a sentence that stays keeps who wrote it and when", async () => {
+    expect(await knowledgeOf(await send("GET", "/api/memories/knowledge"))).toEqual({ on: true, entries: [] });
+
+    const added = await change({ entries: [{ text: ` ${SPRINT} ` }] });
+    expect(added.status).toBe(200);
+    const [first] = (await knowledgeOf(added)).entries;
+    expect(first).toEqual({ id: expect.any(String), text: SPRINT, by: "me", at: expect.any(String) });
+
+    // One the agent wrote, as its change does when I save it.
+    const proposed = await proposeMemoryChange(db, memories, "knowledge", { action: "add", text: TEAM }, false, new Date("2026-12-12T09:00:00Z"));
+    expect(proposed).toMatchObject({ change: { status: "saved" } });
+    const both = (await knowledgeOf(await send("GET", "/api/memories/knowledge"))).entries;
+    expect(both.map((one) => [one.text, one.by])).toEqual([[SPRINT, "me"], [TEAM, "agent"]]);
+
+    // The whole list as it should be: the first reworded is mine now, the agent's stays the agent's.
+    const reworded = await knowledgeOf(await change({ entries: [{ id: both[0]!.id, text: "Sprints run three weeks." }, { id: both[1]!.id, text: TEAM }] }));
+    expect(reworded.entries).toEqual([{ id: expect.any(String), text: "Sprints run three weeks.", by: "me", at: expect.any(String) }, both[1]]);
+    expect(reworded.entries[0]!.id).not.toBe(both[0]!.id);
+
+    // Taken out, and the list itself is in the list of every memory.
+    expect((await knowledgeOf(await change({ entries: [{ id: both[1]!.id, text: TEAM }] }))).entries).toEqual([both[1]]);
+    expect((await viewOf(await send("GET", "/api/memories"))).knowledge.entries).toEqual([both[1]]);
+  });
+
+  it("is switched off and on again, and keeps its sentences meanwhile", async () => {
+    await change({ entries: [{ text: SPRINT }] });
+    expect(await knowledgeOf(await change({ on: false }))).toMatchObject({ on: false, entries: [{ text: SPRINT }] });
+    expect(await knowledgeOf(await change({ on: true }))).toMatchObject({ on: true, entries: [{ text: SPRINT }] });
+    // Off with nothing in it is kept too: the agent isn't told a list that comes later.
+    await change({ entries: [] });
+    expect(await knowledgeOf(await change({ on: false }))).toEqual({ on: false, entries: [] });
+  });
+
+  it("says in words why a change isn't kept, and keeps what was there", async () => {
+    await change({ entries: [{ text: SPRINT }] });
+    const refused = async (body: unknown, status: number, words: RegExp) => {
+      const response = await change(body);
+      expect([body, response.status]).toEqual([body, status]);
+      expect(await errorOf(response)).toMatch(words);
+    };
+    // Eleven sentences of 300 characters: each fits, together they don't.
+    const long = (index: number) => `Sentence ${index} ${"goes on and on ".repeat(20)}`.slice(0, 299) + ".";
+    await refused({ entries: Array.from({ length: 11 }, (_, index) => ({ text: long(index) })) }, 409, /What the agent knows would be 3,300 characters, and 3,000 fit/);
+    await refused({ entries: [{ text: TEAM }, { text: TEAM.toUpperCase() }] }, 409, /is there twice/);
+    // Made up for this test: it opens nothing.
+    await refused({ entries: [{ text: `The Jira token is ghp_${"a1B2".repeat(9)}.` }] }, 409, /belong in Settings, under Secrets/);
+    await refused({ entries: [{ id: "m_gone", text: TEAM }] }, 409, /has nothing with the id m_gone any more/);
+    await refused({}, 400, /Send what should change: on or entries/);
+    await refused({ entries: [{ text: "a".repeat(301) }] }, 400, /at most 300 characters/);
+    await refused({ entries: [{ text: "  " }] }, 400, /can't be empty/);
+    await refused({ task: "Know things." }, 400, /isn't valid/);
+    expect((await send("PATCH", "/api/memories/knowledge", "{")).status).toBe(400);
+    // What the agent knows is no field: it isn't taken away whole.
+    expect((await send("DELETE", "/api/memories/knowledge")).status).toBe(404);
+
+    expect((await knowledgeOf(await send("GET", "/api/memories/knowledge"))).entries.map((one) => one.text)).toEqual([SPRINT]);
+  });
+});
+
+describe("memories.jsonc, opened in my editor", () => {
+  it("says where the file is when this sluis can't open one", async () => {
+    const response = await send("POST", "/api/memories/open");
+    expect([response.status, await response.json()]).toEqual([404, { error: `This sluis can't open a file for you. memories.jsonc is at ${memories.file}.` }]);
+    expect((await viewOf(await send("GET", "/api/memories"))).file.canOpen).toBe(false);
+  });
+
+  it("makes the file when there's none, then hands it to the editor", async () => {
+    const done: string[] = [];
+    const own: MemoriesStore = { ...memoriesInMemory(), create: async () => void done.push("create") };
+    const call = routes({ memories: own, open: async (file) => void done.push(`open ${file}`) });
+    const response = await call("POST", "/api/memories/open");
+    expect([response.status, await response.json()]).toEqual([200, { file: own.file }]);
+    expect(done).toEqual(["create", `open ${own.file}`]);
+    expect((await viewOf(await call("GET", "/api/memories"))).file).toEqual({ path: own.file, canOpen: true, problems: [] });
+  });
+
+  it("says in words when the file didn't open, with where it is", async () => {
+    const own = memoriesInMemory();
+    const call = routes({ memories: own, open: async () => Promise.reject(new Error("No application knows how to open it.")) });
+    const response = await call("POST", "/api/memories/open");
+    expect([response.status, await response.json()]).toEqual([500, { error: `memories.jsonc couldn't be opened: No application knows how to open it. It's at ${own.file}.` }]);
+  });
+});
+
+describe("the memories in a real memories.jsonc", () => {
+  let folder: string;
+  let store: MemoriesStore;
+  let call: ReturnType<typeof routes>;
+  const text = () => readFileSync(store.file, "utf8");
+
+  beforeEach(async () => {
+    folder = mkdtempSync(path.join(tmpdir(), "sluis-memories-routes-"));
+    // Not followed: a test that writes the file reads it again itself, as the watch would.
+    store = await openMemoriesStore({ folder, watch: false });
+    call = routes({ memories: store });
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("writes what I change into the file, and reads what I wrote there", async () => {
+    expect((await viewOf(await call("GET", "/api/memories"))).file).toEqual({ path: path.join(folder, "memories.jsonc"), canOpen: false, problems: [] });
+
+    expect((await call("PATCH", "/api/memories/title", { entries: [{ text: "Titles are in Dutch." }] })).status).toBe(200);
+    expect((await call("PATCH", "/api/memories/knowledge", { entries: [{ text: "Sprints run two weeks." }] })).status).toBe(200);
+    expect(text()).toContain('"Titles are in Dutch."');
+    expect(text()).toContain('"Sprints run two weeks."');
+
+    // A sentence I type into the file is mine, with no day.
+    writeFileSync(store.file, '{\n  // Mine.\n  "knowledge": { "knows": ["The release is the epic Checkout redesign."] }\n}\n');
+    await store.reload();
+    const view = await viewOf(await call("GET", "/api/memories"));
+    expect(view.knowledge.entries).toEqual([{ id: expect.any(String), text: "The release is the epic Checkout redesign.", by: "me", at: null }]);
+    expect(view.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: [], asCame: true });
+  });
+
+  it("writes nothing in a file it can't read: the change is refused in the store's words, and the list says where the mistake is", async () => {
+    await call("PATCH", "/api/memories/knowledge", { entries: [{ text: "Sprints run two weeks." }] });
+    // A comma is missing between the two sentences, on the file's third line.
+    const broken = '{\n  "knowledge": {\n    "knows": ["Sprints run two weeks." "Kassa is the checkout team."]\n  }\n}\n';
+    writeFileSync(store.file, broken);
+    await store.reload();
+
+    const refused = await call("PATCH", "/api/memories/title", { entries: [{ text: "Titles are in Dutch." }] });
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toMatch(/memories\.jsonc can't be read: near line 3,.*sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away\./s);
+    expect(text()).toBe(broken);
+    expect((await call("DELETE", "/api/memories/title")).status).toBe(200);
+    expect(text()).toBe(broken);
+
+    const view = await viewOf(await call("GET", "/api/memories"));
+    expect(view.file.problems).toEqual([{ line: 3, message: expect.stringMatching(/^memories\.jsonc can't be read: near line 3,/) }]);
+    // What was read before stays in use meanwhile.
+    expect(view.knowledge.entries.map((one) => one.text)).toEqual(["Sprints run two weeks."]);
+  });
+
+  it("refuses a change to the one memory that has a mistake in the file, and goes on changing the others", async () => {
+    const withMistake = `{\n  "knowledge": { "knows": ["${"a".repeat(301)}"] },\n  "fields": {}\n}\n`;
+    writeFileSync(store.file, withMistake);
+    await store.reload();
+    const { file } = await viewOf(await call("GET", "/api/memories"));
+    expect(file.problems).toMatchObject([{ line: 2, memory: "knowledge" }]);
+
+    const refused = await call("PATCH", "/api/memories/knowledge", { entries: [{ text: "Sprints run two weeks." }] });
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toMatch(/^What the agent knows can't be changed while memories\.jsonc has a mistake in it, on line 2: .*Nothing was saved: fix it in the file first\.$/s);
+
+    expect((await call("PATCH", "/api/memories/title", { entries: [{ text: "Titles are in Dutch." }] })).status).toBe(200);
+    // The line with the mistake is as I wrote it.
+    expect(text()).toContain(`"knows": ["${"a".repeat(301)}"]`);
+    expect(text()).toContain('"Titles are in Dutch."');
   });
 });
 
 describe("a change the chat agent proposed, and my click (remember)", () => {
   const NOW = new Date("2026-12-12T09:00:00Z");
   /** As the agent's port keeps one: waiting, or saved at once while asking is off. */
-  const proposed = async (field: FieldName, request: MemoryProposalRequest, ask = true) => {
-    const result = await proposeMemoryChange(db, field, request, ask, NOW);
+  const proposed = async (name: MemoryName, request: MemoryProposalRequest, ask = true) => {
+    const result = await proposeMemoryChange(db, memories, name, request, ask, NOW);
     if ("problem" in result) throw new Error(result.problem);
     return result.change;
   };
-  const list = async () => fieldAgentsResponseSchema.parse(await (await send("GET", "/api/memories")).json());
+  const list = async () => viewOf(await send("GET", "/api/memories"));
 
   it("shows with the memories while it waits, and by itself for its conversation", async () => {
     expect((await list()).fromAgent).toEqual([]);
@@ -154,12 +369,38 @@ describe("a change the chat agent proposed, and my click (remember)", () => {
     expect(response.status).toBe(200);
     const saved = memoryChangeSavedSchema.parse(await response.json());
     expect(saved.change).toMatchObject({ id: change.id, status: "saved", seen: true });
-    expect(saved.agent.memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], changedBy: "agent" });
+    expect(saved.agent?.memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], asCame: false });
+    // A field's change answers with the field's agent, and not with what the agent knows.
+    expect(saved.knowledge).toBeNull();
     expect((await list()).fromAgent).toEqual([]);
 
     expect((await send("POST", `/api/memories/changes/${change.id}/save`)).status).toBe(200);
     expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.entries).toHaveLength(1);
     expect((await send("POST", "/api/memories/changes/mch_none/save")).status).toBe(404);
+  });
+
+  it("is saved to what the agent knows at my click, and answers with the list and no field's agent", async () => {
+    const change = await proposed("knowledge", { action: "add", text: "Sprints run two weeks.", reason: "You said so." });
+    expect(change).toMatchObject({ field: "knowledge", label: "What the agent knows", status: "waiting", becomes: "Sprints run two weeks." });
+    // Nothing is known until the click.
+    expect((await list()).knowledge.entries).toEqual([]);
+
+    const response = await send("POST", `/api/memories/changes/${change.id}/save`);
+    expect(response.status).toBe(200);
+    const saved = memoryChangeSavedSchema.parse(await response.json());
+    expect(saved.change).toMatchObject({ id: change.id, field: "knowledge", status: "saved", seen: true });
+    expect(saved.agent).toBeNull();
+    expect(saved.knowledge).toEqual({ on: true, entries: [{ id: expect.any(String), text: "Sprints run two weeks.", by: "agent", at: expect.any(String) }] });
+    expect((await list()).knowledge).toEqual(saved.knowledge);
+  });
+
+  it("stays waiting when the file won't take it, and says so in the store's words", async () => {
+    const change = await proposed("title", { action: "add", text: "Titles are in Dutch." });
+    const closed: MemoriesStore = { ...memories, update: () => Promise.reject(new MemoriesFileError("memories.jsonc can't be read: near line 3, a comma is missing. Nothing was saved.")) };
+    const call = routes({ memories: closed });
+    const response = await call("POST", `/api/memories/changes/${change.id}/save`);
+    expect([response.status, await response.json()]).toEqual([409, { error: "memories.jsonc can't be read: near line 3, a comma is missing. Nothing was saved." }]);
+    expect((await list()).fromAgent).toMatchObject([{ id: change.id, status: "waiting" }]);
   });
 
   it("is dropped at my click, and can't be saved after that", async () => {
@@ -198,9 +439,9 @@ describe("a change the chat agent proposed, and my click (remember)", () => {
 
   it("tells open pages about a click that changed something", async () => {
     const events: PlannerEvent[] = [];
-    const told = new Hono();
-    registerMemoryRoutes(told, { db, announce: async (event) => void events.push(event), now: () => NOW });
-    const post = (path: string) => told.request(path, { method: "POST" });
+    // On the memories the changes were proposed on. Told by the route alone: a memory that changes is told by the store too.
+    const call = routes({ memories: { ...memories, onChange: () => () => undefined }, announce: async (event) => void events.push(event), now: () => NOW });
+    const post = (at: string) => call("POST", at);
     const first = await proposed("title", { action: "add", text: "Titles are in Dutch." });
     const second = await proposed("title", { action: "switch_off" });
 

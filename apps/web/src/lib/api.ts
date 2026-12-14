@@ -26,12 +26,16 @@ import {
   applyResponseSchema,
   chatListSchema,
   fieldAgentSchema,
-  fieldAgentsResponseSchema,
+  KNOWLEDGE,
+  knowledgeSchema,
+  memoriesViewSchema,
   memoryChangeSavedSchema,
   memoryChangeSchema,
   type FieldAgent,
-  type FieldAgentsResponse,
   type FieldMemoryChange,
+  type Knowledge,
+  type KnowledgeChange,
+  type MemoriesView,
   type MemoryChange,
   type MemoryChangeSaved,
   type FieldName,
@@ -301,8 +305,12 @@ export const api = {
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
 
-  /** Every field of a work item with its agent, and its memory where it has one, and whether fields have their agents at all (PLAN.md M30). */
-  memories: (): Promise<FieldAgentsResponse> => request("/api/memories", fieldAgentsResponseSchema),
+  /** What the agent knows, every field of a work item with its agent and its memory where it has one, whether fields have their agents at all, and the file they're kept in (PLAN.md M30). */
+  memories: (): Promise<MemoriesView> => request("/api/memories", memoriesViewSchema),
+  /** Changes what the agent knows: on or off, and the whole list. Changes nothing in a tool. */
+  changeKnowledge: (change: KnowledgeChange): Promise<Knowledge> => request(`/api/memories/${KNOWLEDGE}`, knowledgeSchema, postJson(change, "PATCH")),
+  /** Opens memories.jsonc in this computer's editor, made first when there's none yet. Only where sluis can open a file: `file.canOpen` of the memories says so. */
+  openMemoriesFile: (): Promise<{ file: string }> => request("/api/memories/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Defines a field's memory or changes it: its task, on or off, what it keeps in mind as the whole list. Changes nothing in a tool. */
   changeMemory: ({ field, change }: { field: FieldName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
   /** One change the chat agent proposed to a memory, as it is now: waiting, saved or not (PLAN.md M30, `remember`). */

@@ -11,6 +11,7 @@ const COMMANDS = [
   command("sync", "Sync now", "Run", ["refresh"]),
   command("go-back", "Go back", "History", ["previous page"]),
   command("settings-secrets", "Settings: Secrets", "Settings", ["preferences"]),
+  command("open-memories-file", "Open memories.jsonc", "Memories", ["memory", "memories", "knowledge", "remember", "file", "json", "editor", "edit", "text"]),
   command("whats-new", "What's new", "Updates", ["release notes"]),
   command("report-bug", "Report a bug", "Help", ["problem"]),
 ];
@@ -28,6 +29,10 @@ describe("the command menu's commands", () => {
     expect(found("bug")).toEqual(["report-bug"]);
     expect(found("what's")).toEqual(["whats-new"]);
     expect(found("secrets")).toEqual(["settings-secrets"]);
+    // The memories' file, by its name or by what it's for.
+    expect(found("memories.jsonc")).toEqual(["open-memories-file"]);
+    expect(found("open memories")).toEqual(["open-memories-file"]);
+    expect(found("knowledge editor")).toEqual(["open-memories-file"]);
     // Every command can be reached: each is found by its own name.
     for (const one of COMMANDS) expect(found(one.label), one.label).toContain(one.id);
   });

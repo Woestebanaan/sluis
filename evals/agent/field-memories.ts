@@ -93,9 +93,8 @@ const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY |
 
 /** What the field's button says to the model with these entries kept in mind: none is the prompt it had before M30. `mayAsk`: with May ask first switched on. */
 function promptOf(field: Field, entries: readonly string[], mayAsk = false): string {
-  let ids = 0;
   const change = { ...(entries.length > 0 ? { entries: entries.map((text) => ({ text })) } : {}), ...(mayAsk ? { mayAsk } : {}) };
-  const changed = Object.keys(change).length === 0 ? { stored: null } : changeFieldMemory(field, null, change, "me", new Date(), () => `mem_eval${(ids += 1)}`);
+  const changed = Object.keys(change).length === 0 ? { stored: null } : changeFieldMemory(field, null, change, "me", new Date());
   if ("problem" in changed) throw new Error(`The memory's entries aren't kept as they are: ${changed.problem}`);
   const memory = fieldAgentOf(field, changed.stored).memory;
   if (!memory) throw new Error(`${field} has no memory to write from.`);

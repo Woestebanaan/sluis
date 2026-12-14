@@ -36,7 +36,7 @@ const TAKES: FieldPress["takes"] = { kind: "choice", options: PRIORITIES.map((wo
 /** The field's agent with a memory that has this change made to it; no change is no memory. */
 function agentOf(field: SuggestedField, change: FieldMemoryChange | null, agentsOn = true): FieldPress["agent"] {
   if (!change) return { ...fieldAgentOf(field, null), agentsOn };
-  const changed = changeFieldMemory(field, null, change, "me", new Date(NOW), () => `mem_${Math.random()}`);
+  const changed = changeFieldMemory(field, null, change, "me", new Date(NOW));
   if ("problem" in changed) throw new Error(changed.problem);
   return { ...fieldAgentOf(field, changed.stored), agentsOn };
 }
@@ -273,8 +273,8 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
 
   it("calls no model for a field without an agent that's on, and says why", async () => {
     const cases: [Given["press"], string][] = [
-      [{ agent: agentOf("priority", null) }, "Priority has no agent yet. Give it one with the + at the field, or in Settings, under Memories."],
-      [{ agent: agentOf("priority", { task: "Say how urgent it is.", on: false }) }, "Priority's agent is switched off, so its button has nothing to do. Switch it on in Settings, under Memories."],
+      [{ agent: agentOf("priority", null) }, "Priority has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left."],
+      [{ agent: agentOf("priority", { task: "Say how urgent it is.", on: false }) }, "Priority's agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left."],
       [{ agent: agentOf("priority", { task: "Say how urgent it is." }, false) }, "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI."],
       [{ error: "There's no item jira:SHOP-25, so Priority's agent has nothing to look at. Open the item again.", status: 404 }, "There's no item jira:SHOP-25, so Priority's agent has nothing to look at. Open the item again."],
     ];

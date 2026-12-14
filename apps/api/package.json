@@ -13,6 +13,7 @@
     "@planner/connectors": "workspace:*",
     "@planner/core": "workspace:*",
     "@planner/db": "workspace:*",
+    "@planner/memories": "workspace:*",
     "@planner/settings": "workspace:*",
     "@planner/telemetry": "workspace:*",
     "@xterm/addon-serialize": "catalog:",

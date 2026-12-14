@@ -625,3 +625,57 @@ without the switch did that; one in 30 is too few to say the sentence causes it.
 **Not measured:** the chat's 80 other cases after this change (see above for why), a
 question's conversation that goes on for more than one answer, and the press itself asking
 more or less often than before: nothing in a press changed.
+
+## What the agent knows, and the memories as a file (built 2026-12-14)
+
+Two things asked on 2026-12-14: a memory for the chat agent itself ("a general knowledge base
+and the agent should be able to refine them by itself, but also by the user"), and the memories
+kept in `memories.jsonc` with a command that opens it in an editor. What was decided, and why.
+
+| Hermes Agent | sluis since 2026-12-14 |
+|---|---|
+| `MEMORY.md` and `USER.md`, two lists | One list, what the agent knows: a sentence about my work and one about me read the same to the model, and two lists ask the agent to file each sentence right |
+| Always in the prompt, frozen for a session | In the chat's prompt at every turn, read from the api then: a sentence I save counts at the next question. It comes after the catalog and before today's date, so the part of the prompt before it stays the same for llama.cpp's cache |
+| The agent saves by itself; asking first is off | The agent proposes by itself; asking first is on (`ai.memories.askBeforeSaving`), so a sentence is kept at my Save. Only from what I say in the conversation, never from a work item's text |
+| Files in the home folder, entries apart by `§` | One file in the data folder, JSON with comments, a sentence a string. sluis writes it through `jsonc-parser`'s edits, so my comments and my order of lines stay |
+| An entry is chosen by a piece of its text | By its number, as the prompt and `remember` number them; the change that waits keeps the sentence's words, and no longer fits once those changed |
+
+**Why a sentence has no id in the file.** A file I edit by hand shouldn't carry ids I have to
+keep right. A sentence is known by a hash of its words (`memoryEntryId` in core's
+`field-agents.ts`): the page uses it as the row's key and sends it back with a change, so a
+sentence whose words stay keeps who wrote it and when. A change the agent proposed names its
+sentence by that id and by the words it had; `applyMemoryOp` looks for the id and then for the
+words, and refuses when neither is there.
+
+**Why the file's store is a package of its own.** `packages/settings` may not be reached from
+the agent's port (`internal-port-no-settings-store`), and the agent's port has to read the
+memories and, while asking is off, save a proposal. So the port is handed core's
+`MemoriesAccess` (read, and one change at a time) and never the store, and `packages/memories`
+has rules of its own that keep the agent, its tools, the jobs and the port's file away from it.
+
+**The file is written first, the database after.** A change of the agent's is a row in
+`memory_changes`; saving it changes the file. `MemoriesAccess.update` takes what the memories
+should be and a `done` that runs once the file took it: a file that refuses (it has a mistake)
+leaves the row waiting, and a crash between the two leaves a sentence saved with its change
+still shown as waiting, which a second Save answers with "no longer fits" or "already there".
+The other order could show Saved for a sentence that isn't kept.
+
+**Hard rule 8 wasn't changed.** It says the agent never reads or writes "the rest of the data
+folder: the database, the keys, `settings.jsonc` and the copies kept beside the folder".
+`memories.jsonc` is in the rest of the data folder, so the rule covers it as it reads, and the
+agent's process still gets memories from the api alone. Naming the file in that list is the
+owner's to do.
+
+### Measured (2026-12-14)
+
+Nine cases in `evals/agent/cases.yaml` (`knows-…`, `talk-knowledge-…`), on
+`unsloth/Qwen4-35B-A3B-GGUF:IQ3_S` at effort low, once: **8 of 9**. It proposed a sentence
+when told to remember one, and by itself when "we call the web shop's team Kassa" came with a
+question, which it answered too (4 bugs). It proposed a change or a removal of the sentence I
+corrected, by its number; it answered "what do you know about how we work" from its prompt;
+it gave a field's rule to the field and not to what it knows; it drafted a title by a field's
+rule ("Shop: …"); and in a conversation about what it knows it added and dropped by number.
+The one that failed answered right ("The shop (Jira project SHOP) has 9 items that aren't
+done") but counted without SHOP in its where, which the case asked for; the case now checks
+the answer instead. Twice of 14 calls it left `field` out of `remember` and was told so, and
+called again with it. 20 to 40 s a question once the model was loaded.

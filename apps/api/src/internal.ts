@@ -7,8 +7,10 @@
  * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
  * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
  * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
- * api decides from that turn's drafts (milestone 16). It reads the fields' memories, for a field's
- * button and for `remember`, and proposes a change to one, which waits for my click on the public
+ * api decides from that turn's drafts (milestone 16). It reads the memories, what the agent knows
+ * for its prompt and the fields' for a field's button and for `remember`, through what the api
+ * hands it and never the file itself (hard rule 8: memories.jsonc is in the data folder), and
+ * proposes a change to one, which waits for my click on the public
  * port as a draft waits for Apply: no route here saves, drops or removes one (M30). Only while I've
  * switched "Ask before saving a memory" off in the app's own window is a proposal saved as it
  * comes in, as the agent's. The security test in internal.test.ts lists the route table to keep
@@ -34,13 +36,22 @@ import {
   countRequestSchema,
   draftEditSchema,
   FIELD_AGENTS,
+  fieldAgentIn,
+  fieldAgentsIn,
   fieldCheckRequestSchema,
   fieldNameSchema,
   fieldPressSubjectSchema,
   fieldTextRequestSchema,
   isSuggestedField,
   isTempId,
+  KNOWLEDGE,
+  knowledgeIn,
+  MemoriesFileError,
+  memoryNameSchema,
   memoryProposalRequestSchema,
+  NO_MEMORIES,
+  type FieldName,
+  type MemoriesAccess,
   queryOfAgent,
   QueryTextError,
   targetItemId,
@@ -65,12 +76,10 @@ import {
   checkFieldValue,
   draftEntries,
   editDraftWith,
-  listFieldAgents,
   listMemoryChangesToSee,
   notifyEvent,
   proposeMemoryChange,
   readAgentModel,
-  readFieldAgent,
   readFieldPress,
   readWrittenFieldText,
   readTags,
@@ -106,6 +115,12 @@ export interface InternalDeps {
    * here changes a setting. Without it, every setting is at its default.
    */
   values?: () => SettingsValues;
+  /**
+   * The memories, which are a file in the data folder (packages/memories): read here, and
+   * changed only by a proposal that comes in while I've switched asking off. Without it, every
+   * memory is as sluis comes with it and a proposal is refused.
+   */
+  memories?: MemoriesAccess;
   /** Queues the scan analyze_item asks for, and reads how it's going. Without it, analyze_item says the worker isn't there. */
   scans?: ScanRequester;
   /** How long analyze_item waits for its scan. */
@@ -138,6 +153,12 @@ export function createInternalApp(deps: InternalDeps): Hono {
   if (deps.token.length < 16) throw new Error("AGENT_INTERNAL_TOKEN is too short to be safe. Use a random value of 32 bytes or more.");
 
   const values = deps.values ?? (() => DEFAULT_SETTINGS);
+  const memories: MemoriesAccess = deps.memories ?? {
+    read: () => Promise.resolve(NO_MEMORIES),
+    update: () => Promise.reject(new MemoriesFileError("This api has no memories to change.")),
+  };
+  /** A field's agent as the model is told of it: with whether fields have their agents at all. */
+  const fieldAgent = async (field: FieldName) => ({ ...fieldAgentIn(await memories.read(), field), agentsOn: values()["ai.memories.enabled"] });
 
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
@@ -174,12 +195,15 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.get("/internal/memories/:field", async (c) => {
     const named = memoryFieldOf(c);
     if ("response" in named) return named.response;
-    return c.json({ ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] });
+    return c.json(await fieldAgent(named.field));
   });
 
-  // Every field with its agent, and the agent's changes that want looking at, for `remember`
-  // to show. Read only.
-  app.get("/internal/memories", async (c) => c.json({ agentsOn: values()["ai.memories.enabled"], fields: await listFieldAgents(db), fromAgent: await listMemoryChangesToSee(db) }));
+  // What the agent knows, every field with its agent, and the agent's changes that want looking
+  // at: for the chat's prompt and for `remember` to show. Read only.
+  app.get("/internal/memories", async (c) => {
+    const stored = await memories.read();
+    return c.json({ agentsOn: values()["ai.memories.enabled"], knowledge: knowledgeIn(stored), fields: fieldAgentsIn(stored), fromAgent: await listMemoryChangesToSee(db) });
+  });
 
   // A press of a field's agent at a field I choose or set (PLAN.md M30): the field's agent, the
   // item as the details show it with what's drafted, what the field takes for it, and how many
@@ -192,7 +216,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
-    return c.json({ agent: { ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] }, ...press.value, calls: values()["ai.fieldAgents.calls"] });
+    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: values()["ai.fieldAgents.calls"] });
   });
 
   // What the title's or the description's agent writes from, for an item by its id: its title and
@@ -207,7 +231,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const text = await readWrittenFieldText(db, named.field, body.value.itemId);
     if (!text.ok) return c.json({ error: text.error }, text.status);
-    return c.json({ agent: { ...(await readFieldAgent(db, named.field)), agentsOn: values()["ai.memories.enabled"] }, ...text.value });
+    return c.json({ agent: await fieldAgent(named.field), ...text.value });
   });
 
   // Whether the field takes the value its agent answered with: the field's own check, then the
@@ -223,9 +247,6 @@ export function createInternalApp(deps: InternalDeps): Hono {
     return c.json(checked.value);
   });
 
-  // A change the chat agent proposes to a field's memory. It's kept as it's shown and waits for
-  // my click on the public port; what can't be kept comes back as the problem in words, for the
-  // model to fix, and nothing is kept of it. Saved here only while I've switched asking off.
   // A terminal the agent proposes (PLAN.md M31): kept, waiting for my Start on the public port.
   app.post("/internal/terminal-proposals", async (c) => {
     const body = await jsonBody(c, terminalProposalRequestSchema, "proposed terminal");
@@ -246,12 +267,25 @@ export function createInternalApp(deps: InternalDeps): Hono {
     return c.json({ id, kind: kind.name, ...(itemId ? { item: itemId } : {}) });
   });
 
+  // A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge`
+  // in the field's place). It's kept as it's shown and waits for my click on the public port;
+  // what can't be kept comes back as the problem in words, for the model to fix, and nothing is
+  // kept of it. Saved here only while I've switched asking off.
   app.post("/internal/memories/:field/proposals", async (c) => {
-    const named = memoryFieldOf(c);
-    if ("response" in named) return named.response;
+    const named = memoryNameSchema.safeParse(c.req.param("field"));
+    if (!named.success) {
+      return c.json({ error: `There's no memory "${c.req.param("field")}". It's ${KNOWLEDGE} for what you know yourself, or a field: ${fieldNameSchema.options.join(", ")}.` }, 404);
+    }
     const body = await jsonBody(c, memoryProposalRequestSchema, "change to a memory");
     if ("response" in body) return body.response;
-    const proposed = await proposeMemoryChange(db, named.field, body.value, values()["ai.memories.askBeforeSaving"], clock.now());
+    let proposed: Awaited<ReturnType<typeof proposeMemoryChange>>;
+    try {
+      proposed = await proposeMemoryChange(db, memories, named.data, body.value, values()["ai.memories.askBeforeSaving"], clock.now());
+    } catch (error) {
+      // The file wouldn't take it (it has a mistake in it): said as it is, for the model to pass on.
+      if (error instanceof MemoriesFileError) return c.json({ error: `${error.message} Tell the person: it's theirs to fix, under Memories.` }, 409);
+      throw error;
+    }
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     try {
       await notifyEvent(db, { type: "memories.changed" });

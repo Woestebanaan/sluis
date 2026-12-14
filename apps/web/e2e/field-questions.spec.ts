@@ -5,7 +5,7 @@
  * answer there, and what the chat agent hands the field (suggest_field) shows at the field with
  * Use, or opens where a field I write is edited. Nothing is drafted before my click.
  *
- * And May ask first, the switch in the form of the two fields I write on the Memories page:
+ * And May ask first, the switch on the side of the two fields I write on the Memories page:
  * with it on, the title's and the description's agents ask one question in place of writing
  * when they have too little to go on: in the sidebar from the details, and under the field in
  * the New item dialog, which lies over the sidebar.
@@ -119,14 +119,13 @@ test("a value the field doesn't take goes back to the chat agent, and nothing sh
   await expect(answer(page, "points")).toContainText("8");
 });
 
-test("May ask first is a switch in the form of a field I write, and off as sluis comes", async ({ page, request }) => {
-  await page.goto("/memories");
+test("May ask first is a switch on the side of a field I write, and off as sluis comes", async ({ page, request }) => {
+  await page.goto("/memories?memory=title");
   const memories = page.getByRole("region", { name: "Memories", exact: true });
-  await memories.getByRole("rowgroup", { name: "Title", exact: true }).getByRole("button", { name: "Title", exact: true }).click();
-  const form = memories.getByRole("group", { name: "Title's memory" });
+  const form = memories.getByRole("region", { name: "Title's agent", exact: true });
   const may = form.getByRole("switch", { name: "May ask first" });
   await expect(may).not.toBeChecked();
-  await expect(form).toContainText("Title's agent asks one question in place of writing");
+  await expect(may).toHaveAccessibleDescription("With too little to go on, it asks one question in place of writing.");
   await may.click();
   await expect(may).toBeChecked();
   await expect.poll(() => mayAsk(request, "title")).toBe(true);
@@ -136,9 +135,10 @@ test("May ask first is a switch in the form of a field I write, and off as sluis
   // A field I choose or set has no such switch: it can always ask.
   await give(request, "priority");
   await page.reload();
-  await memories.getByRole("rowgroup", { name: "Priority", exact: true }).getByRole("button", { name: "Priority", exact: true }).click();
-  await expect(memories.getByRole("group", { name: "Priority's memory" })).toBeVisible();
-  await expect(memories.getByRole("group", { name: "Priority's memory" }).getByRole("switch", { name: "May ask first" })).toHaveCount(0);
+  await memories.getByRole("navigation", { name: "Memories", exact: true }).getByRole("button", { name: "Priority", exact: true }).click();
+  const priority = memories.getByRole("region", { name: "Priority's agent", exact: true });
+  await expect(priority.getByRole("switch", { name: "On" })).toBeVisible();
+  await expect(priority.getByRole("switch", { name: "May ask first" })).toHaveCount(0);
 });
 
 test("the title's agent, when it may ask first, asks in the sidebar, and the title the chat agent writes opens in the title's field", async ({ page, request }) => {

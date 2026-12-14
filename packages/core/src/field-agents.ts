@@ -4,14 +4,18 @@
  * what it keeps in mind, which is said after the task every time that field's button is pressed.
  *
  * The title and the description have a memory from the start, with the prompts their two
- * buttons had in the code before (they live here now, and nowhere else). The database keeps
- * only what I changed (packages/db/src/field-memories.ts): a field sluis comes with a memory
- * for and that has no row is as sluis came with it, and a task I never changed follows a later
- * version's. Those two can be switched off or reset, not removed. They ask only when their
- * memory says they may (May ask first): one sentence after the task, said only then.
+ * buttons had in the code before (they live here now, and nowhere else). memories.jsonc in the
+ * data folder keeps only what I changed (packages/memories; its shape is memories-file.ts): a
+ * field sluis comes with a memory for and that isn't in the file is as sluis came with it, and a
+ * task I never changed follows a later version's. Those two can be switched off or reset, not
+ * removed. They ask only when their memory says they may (May ask first): one sentence after
+ * the task, said only then.
  *
- * Pure: who changed it, when, and a new entry's id are given. A memory holds no token
- * (CLAUDE.md, hard rule 7): text that reads like one is refused.
+ * A sentence it keeps in mind is known by its words: its id is worked out from them
+ * (`memoryEntryId`), so the file holds none, and one I typed there by hand is like any other.
+ *
+ * Pure: who changed it and when are given. A memory holds no token (CLAUDE.md, hard rule 7):
+ * text that reads like one is refused.
  */
 import { z } from "zod";
 import { FIELD_NAMES, type FieldName } from "./drafts/field-edit";
@@ -94,26 +98,51 @@ export const fieldNameSchema = z.enum(FIELD_NAMES);
 const memoryAuthorSchema = z.enum(["me", "agent"]);
 export type MemoryAuthor = z.infer<typeof memoryAuthorSchema>;
 
-const memoryEntrySchema = z.object({
+/** A sentence as it's kept: its words, who wrote it, and when. No time: I typed it into memories.jsonc by hand. */
+export interface StoredMemoryEntry {
+  text: string;
+  by: MemoryAuthor;
+  at: string | null;
+}
+
+export const memoryEntrySchema = z.object({
+  /** Worked out from its words (`memoryEntryId`): the same sentence has the same id, and a changed one another. */
   id: z.string().min(1),
   /** One thing to keep in mind, a sentence. */
   text: z.string().min(1),
   by: memoryAuthorSchema,
-  at: z.iso.datetime(),
+  at: z.iso.datetime().nullable(),
 });
 export type FieldMemoryEntry = z.infer<typeof memoryEntrySchema>;
 
-/** What the database keeps for a field: only what I changed. */
+/**
+ * A sentence's id, from its words alone (cyrb53, which no two sentences of one memory share in
+ * practice): what the page and a change of the agent's name it by, so memories.jsonc needs no ids.
+ */
+export function memoryEntryId(text: string): string {
+  let high = 0xdeadbeef;
+  let low = 0x41c6ce57;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    high = Math.imul(high ^ code, 2654435761);
+    low = Math.imul(low ^ code, 1597334677);
+  }
+  high = Math.imul(high ^ (high >>> 16), 2246822507) ^ Math.imul(low ^ (low >>> 13), 3266489909);
+  low = Math.imul(low ^ (low >>> 16), 2246822507) ^ Math.imul(high ^ (high >>> 13), 3266489909);
+  return `m${(4294967296 * (2097151 & low) + (high >>> 0)).toString(36)}`;
+}
+
+/** Kept sentences as the page and the agent read them: each with its id. */
+export const shownEntries = (entries: readonly StoredMemoryEntry[]): FieldMemoryEntry[] => entries.map((entry) => ({ id: memoryEntryId(entry.text), ...entry }));
+
+/** What memories.jsonc keeps for a field: only what I changed. */
 export interface StoredFieldMemory {
   field: FieldName;
   /** Null: the task sluis comes with, for the title and the description. */
   task: string | null;
   on: boolean;
   mayAsk: boolean;
-  entries: FieldMemoryEntry[];
-  changedBy: MemoryAuthor;
-  /** When, as an ISO moment. */
-  changedAt: string;
+  entries: StoredMemoryEntry[];
 }
 
 /** A field's memory as the page and the agent see it. */
@@ -126,9 +155,8 @@ const fieldMemorySchema = z.object({
   /** For a field I write: whether its agent may ask in the sidebar before it writes. */
   mayAsk: z.boolean(),
   entries: z.array(memoryEntrySchema),
-  /** Null with `changedAt`: as sluis came with it, never changed. */
-  changedBy: memoryAuthorSchema.nullable(),
-  changedAt: z.iso.datetime().nullable(),
+  /** As sluis came with it: memories.jsonc has nothing for the field. Only the title's and the description's can be. */
+  asCame: z.boolean(),
 });
 export type FieldMemory = z.infer<typeof fieldMemorySchema>;
 
@@ -184,16 +212,8 @@ export type FieldMemoryChange = z.infer<typeof fieldMemoryChangeSchema>;
 /** The memory a field has: what's stored over what sluis comes with, or none. */
 export function fieldMemoryOf(field: FieldName, stored: StoredFieldMemory | null | undefined): FieldMemory | null {
   const spec = FIELD_AGENTS[field];
-  if (!stored) return spec.fromStart ? { task: spec.task, ownTask: false, on: true, mayAsk: false, entries: [], changedBy: null, changedAt: null } : null;
-  return {
-    task: stored.task ?? spec.task,
-    ownTask: stored.task !== null,
-    on: stored.on,
-    mayAsk: stored.mayAsk,
-    entries: stored.entries,
-    changedBy: stored.changedBy,
-    changedAt: stored.changedAt,
-  };
+  if (!stored) return spec.fromStart ? { task: spec.task, ownTask: false, on: true, mayAsk: false, entries: [], asCame: true } : null;
+  return { task: stored.task ?? spec.task, ownTask: stored.task !== null, on: stored.on, mayAsk: stored.mayAsk, entries: shownEntries(stored.entries), asCame: false };
 }
 
 export function fieldAgentOf(field: FieldName, stored: StoredFieldMemory | null | undefined): FieldAgent {
@@ -208,7 +228,7 @@ export function fieldAgentsOf(stored: readonly StoredFieldMemory[]): FieldAgent[
 }
 
 /** What a field's button answers when its agent is switched off: the page shows no button then, so this is for whoever asks anyway. */
-export const fieldAgentOff = (label: string) => `${label}'s agent is switched off, so its button has nothing to do. Switch it on in Settings, under Memories.`;
+export const fieldAgentOff = (label: string) => `${label}'s agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left.`;
 /** The same when every field's is, by the setting. */
 export const FIELD_AGENTS_OFF = "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI.";
 
@@ -243,7 +263,7 @@ export function fieldMemoryPrompt(memory: Pick<FieldMemory, "task" | "entries"> 
 }
 
 /** Where a token belongs instead. */
-const TOKEN_REFUSED = "That reads like a token or a key. A memory is said to the model every time its button is pressed, so it can't hold one: tokens and keys belong in Settings, under Secrets.";
+const TOKEN_REFUSED = "That reads like a token or a key. A memory is said to the model every time it's used, so it can't hold one: tokens and keys belong in Settings, under Secrets.";
 
 const KNOWN_TOKEN = /\b(?:gh[pousr]_|github_pat_|sk-|xox[abprs]-|ATATT|AKIA|eyJ)[A-Za-z0-9_\-=.]{12,}/;
 const BEARER = /\bbearer\s+[A-Za-z0-9_\-+/=.]{16,}/i;
@@ -254,59 +274,75 @@ export function readsLikeToken(text: string): boolean {
   return text.split(/\s+/).some((word) => /^[A-Za-z0-9_\-+=]{32,}$/.test(word) && /[0-9]/.test(word) && /[A-Za-z]/.test(word));
 }
 
+/** A sentence as a change wants it: one named by the id it has keeps who wrote it and when while its words stay. */
+export interface WantedEntry {
+  id?: string | undefined;
+  text: string;
+}
+
 /**
- * A memory with a change made to it, as the database should keep it, or why not in words.
- * Nothing is dropped to make room: what doesn't fit is refused whole, with how full it is.
+ * A list of sentences as a change wants it, from the list there is: the rules every memory's
+ * list has. Nothing twice, no token, nothing dropped to make room. `whose` names the list in a
+ * refusal ("What Title's agent keeps in mind"), `memory` the memory ("Title's memory").
  */
-export function changeFieldMemory(
-  field: FieldName,
-  stored: StoredFieldMemory | null | undefined,
-  change: FieldMemoryChange,
+export function changeEntries(
+  before: readonly StoredMemoryEntry[],
+  wanted: readonly WantedEntry[],
   by: MemoryAuthor,
-  now: Date,
-  newId: () => string,
-): { stored: StoredFieldMemory } | { problem: string } {
+  at: string,
+  rules: { room: number; whose: string; memory: string },
+): { entries: StoredMemoryEntry[] } | { problem: string } {
+  const known = new Map(before.map((entry) => [memoryEntryId(entry.text), entry]));
+  const seen = new Set<string>();
+  const next: StoredMemoryEntry[] = [];
+  for (const one of wanted) {
+    if (readsLikeToken(one.text)) return { problem: TOKEN_REFUSED };
+    const same = one.text.toLowerCase();
+    if (seen.has(same)) return { problem: `"${one.text}" is there twice. Once is enough: it's said every time.` };
+    seen.add(same);
+    const was = one.id ? known.get(one.id) : before.find((entry) => entry.text === one.text);
+    if (one.id && !was) return { problem: `${rules.memory} has nothing with the id ${one.id} any more. Read the memory again, then change it.` };
+    next.push(was && was.text === one.text ? was : { text: one.text, by, at });
+  }
+  const size = next.reduce((sum, entry) => sum + entry.text.length, 0);
+  if (size > rules.room) {
+    return { problem: `${rules.whose} would be ${size.toLocaleString("en")} characters, and ${rules.room.toLocaleString("en")} fit. Shorten or remove something first; nothing was changed.` };
+  }
+  return { entries: next };
+}
+
+/**
+ * A memory with a change made to it, as memories.jsonc should keep it, or why not in words.
+ * Nothing is dropped to make room: what doesn't fit is refused whole, with how full it is.
+ * `stored` comes back null when nothing differs from how sluis came with the field's memory:
+ * the file then has nothing for it.
+ */
+export function changeFieldMemory(field: FieldName, stored: StoredFieldMemory | null | undefined, change: FieldMemoryChange, by: MemoryAuthor, now: Date): { stored: StoredFieldMemory | null } | { problem: string } {
   const spec = FIELD_AGENTS[field];
-  const at = now.toISOString();
   if (!stored && !spec.fromStart && typeof change.task !== "string") return { problem: `${spec.label} has no agent yet. Give it a task first: say what its agent should do.` };
   if (change.task === null && !spec.fromStart) return { problem: `${spec.label} has no task that sluis came with to go back to. Give it a task, or remove its memory.` };
   if (change.mayAsk !== undefined && spec.kind !== "write") return { problem: `${spec.label}'s agent can always ask when it has nothing to go on. Only the fields it writes, the title and the description, have this switch.` };
   if (typeof change.task === "string" && readsLikeToken(change.task)) return { problem: TOKEN_REFUSED };
 
-  const before = stored?.entries ?? [];
-  let entries = before;
+  let entries = stored?.entries ?? [];
   if (change.entries) {
-    const known = new Map(before.map((entry) => [entry.id, entry]));
-    const seen = new Set<string>();
-    const next: FieldMemoryEntry[] = [];
-    for (const wanted of change.entries) {
-      if (readsLikeToken(wanted.text)) return { problem: TOKEN_REFUSED };
-      const same = wanted.text.toLowerCase();
-      if (seen.has(same)) return { problem: `"${wanted.text}" is there twice. Once is enough: it's said every time.` };
-      seen.add(same);
-      const was = wanted.id ? known.get(wanted.id) : undefined;
-      if (wanted.id && !was) return { problem: `${spec.label}'s memory has nothing with the id ${wanted.id} any more. Read the memory again, then change it.` };
-      next.push(was && was.text === wanted.text ? was : { id: was?.id ?? newId(), text: wanted.text, by, at });
-    }
-    const size = next.reduce((sum, entry) => sum + entry.text.length, 0);
-    if (size > FIELD_MEMORY_LIMITS.entries) {
-      return {
-        problem: `What ${spec.label}'s agent keeps in mind would be ${size.toLocaleString("en")} characters, and ${FIELD_MEMORY_LIMITS.entries.toLocaleString("en")} fit. Shorten or remove something first; nothing was changed.`,
-      };
-    }
-    entries = next;
+    const changed = changeEntries(entries, change.entries, by, now.toISOString(), { room: FIELD_MEMORY_LIMITS.entries, whose: `What ${spec.label}'s agent keeps in mind`, memory: `${spec.label}'s memory` });
+    if ("problem" in changed) return changed;
+    entries = changed.entries;
   }
 
-  return {
-    stored: {
-      field,
-      // A task as sluis has it for the field is kept as "the task sluis comes with", so it follows a later version's.
-      task: change.task === undefined ? (stored?.task ?? null) : change.task === null || (spec.fromStart && change.task === spec.task) ? null : change.task,
-      on: change.on ?? stored?.on ?? true,
-      mayAsk: change.mayAsk ?? stored?.mayAsk ?? false,
-      entries,
-      changedBy: by,
-      changedAt: at,
-    },
+  const next: StoredFieldMemory = {
+    field,
+    // A task as sluis has it for the field is kept as "the task sluis comes with", so it follows a later version's.
+    task: change.task === undefined ? (stored?.task ?? null) : change.task === null || (spec.fromStart && change.task === spec.task) ? null : change.task,
+    on: change.on ?? stored?.on ?? true,
+    mayAsk: change.mayAsk ?? stored?.mayAsk ?? false,
+    entries,
   };
+  return { stored: asSluisCameWithIt(next) ? null : next };
+}
+
+/** Whether what's kept for a field says nothing sluis doesn't come with: then the file needs no line for it. */
+export function asSluisCameWithIt(stored: StoredFieldMemory): boolean {
+  return FIELD_AGENTS[stored.field].fromStart && stored.task === null && stored.on && !stored.mayAsk && stored.entries.length === 0;
 }

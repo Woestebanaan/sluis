@@ -11,7 +11,8 @@
  *   Settings' sections (Settings: Secrets); Open settings.jsonc, which hands the file to this
  *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
  *   place it's started from, and a row's gear opens it at that setting's line
- *   (setting-row.tsx); What's new, and in the app's own window Check for updates and, once a
+ *   (setting-row.tsx); Open memories.jsonc, the same for the memories' file, which the
+ *   Memories page opens too; What's new, and in the app's own window Check for updates and, once a
  *   new version is downloaded, Restart to update (lib/updates.ts); Report a bug
  *   (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
@@ -46,7 +47,7 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMeta, useSetting, useSettings } from "@/lib/queries";
+import { useAiOn, useMemories, useMeta, useSetting, useSettings } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
@@ -56,7 +57,7 @@ import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
-const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Updates", "Help"] as const;
+const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
 
 /** How many settings the words find at most. The Settings page's own search shows them all. */
 const SETTING_RESULTS = 5;
@@ -80,6 +81,7 @@ export function CommandMenu() {
   const report = updates?.report;
   // Whether this sluis can hand a file to the computer's editor: the desktop app can.
   const canOpenFile = useSettings().data?.canOpen ?? false;
+  const canOpenMemories = useMemories().data?.file.canOpen ?? false;
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
@@ -195,6 +197,19 @@ export function CommandMenu() {
             icon: FileJson,
             keywords: ["preferences", "file", "json", "editor", "edit", "text"],
             run: () => void api.openSettingsFile().catch((error: unknown) => toast.add({ type: "error", title: "settings.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
+          } satisfies MenuCommand,
+        ]
+      : []),
+    // The memories' file, the same way: what the agent knows and the fields' memories, to edit as text.
+    ...(canOpenMemories
+      ? [
+          {
+            id: "open-memories-file",
+            label: "Open memories.jsonc",
+            group: "Memories",
+            icon: FileJson,
+            keywords: ["memory", "memories", "knowledge", "remember", "file", "json", "editor", "edit", "text"],
+            run: () => void api.openMemoriesFile().catch((error: unknown) => toast.add({ type: "error", title: "memories.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
           } satisfies MenuCommand,
         ]
       : []),

@@ -1,7 +1,8 @@
 /**
- * A conversation about a field's memory, in the agent's sidebar (PLAN.md M30, "The balloon
- * and the + start a conversation about the memory"): the line that says what it's about, and
- * the words it opens with.
+ * A conversation about a memory, in the agent's sidebar (PLAN.md M30, "The balloon and the +
+ * start a conversation about the memory"): the line that says what it's about, and the words
+ * it opens with. About a field's memory, or about what the agent itself knows (Talk about it
+ * on the Memories page), which opens with the list, numbered, and "What should it know?".
  *
  * The opening words are the page's, made from the memory without a model call and kept in the
  * conversation as it was then (lib/memory-talk.ts). For a field with a memory: whether its
@@ -14,7 +15,7 @@
  * What I answer goes to the chat agent with a note on what the memory holds, and each change
  * it proposes shows under its answer with Save and Don't save (memory-change.tsx).
  */
-import { FIELD_AGENTS, memoryTalkTitle, type FieldAgentsResponse, type FieldName, type MemoryTalk } from "@planner/core";
+import { FIELD_AGENTS, KNOWLEDGE, memoryTalkTitle, type FieldMemoryTalk, type FieldName, type MemoriesView, type MemoryName, type MemoryTalk } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -30,13 +31,14 @@ import { queryKeys, useMemories } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** Under the sidebar's header: the pair of icons, and whose agent the conversation is about. */
-export function MemoryTalkLine({ field }: { field: FieldName }) {
+export function MemoryTalkLine({ field }: { field: MemoryName }) {
   return (
     <div className="flex items-center gap-1.5 border-b px-3 py-1.5 text-xs" data-memory-talk={field}>
       <AgentPair className="text-muted-foreground" />
       <h3 className="font-medium">{memoryTalkTitle(field)}</h3>
       <Link
         to="/memories"
+        search={{ memory: field }}
         className="ml-auto rounded-sm text-muted-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         Memories
@@ -68,7 +70,7 @@ function Task({ text }: { text: string }) {
 }
 
 /** The opening for a field that has a memory: what it held when the conversation started. */
-function Held({ label, memory }: { label: string; memory: NonNullable<MemoryTalk["memory"]> }) {
+function Held({ label, memory }: { label: string; memory: NonNullable<FieldMemoryTalk["memory"]> }) {
   return (
     <>
       <p>{memory.on ? `${label}'s agent is on.` : `${label}'s agent is switched off, so the field has no button for it.`} Its task:</p>
@@ -102,7 +104,7 @@ function Proposed({ field }: { field: FieldName }) {
   const task = agent?.proposedTask ?? FIELD_AGENTS[field].task;
   const save = useMutation({
     mutationFn: () => api.changeMemory({ field, change: { task } }),
-    onSuccess: (saved) => client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === saved.field ? saved : one)) }),
+    onSuccess: (saved) => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === saved.field ? saved : one)) }),
   });
   const title = `Give ${label} an agent`;
   return (
@@ -138,13 +140,38 @@ function Proposed({ field }: { field: FieldName }) {
   );
 }
 
+/** The opening for what the agent knows: the list as it was when the conversation started. */
+function Known({ memory }: { memory: Extract<MemoryTalk, { field: typeof KNOWLEDGE }>["memory"] }) {
+  return (
+    <>
+      {!memory.on && <p>What the agent knows is switched off, so it isn't told any of this.</p>}
+      {memory.entries.length === 0 ? (
+        <p>The agent knows nothing about you and your work yet.</p>
+      ) : (
+        <>
+          <p>This is what the agent knows about you and your work:</p>
+          <ol className="flex list-decimal flex-col gap-1 pl-5" aria-label="What the agent knows">
+            {memory.entries.map((text, index) => (
+              <li key={index} className="wrap-anywhere">
+                {text}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      <p className="font-medium">What should it know, or what should change?</p>
+      <p className="text-xs text-muted-foreground">Say it in your own words: “sprints run two weeks”, “drop the second one”. Each change shows here first, to save or not.</p>
+    </>
+  );
+}
+
 /** The words a conversation about a memory opens with: nothing for a message that isn't one. */
 export function MemoryOpeningMessage({ message }: { message: Pick<UIMessage, "role" | "parts"> }) {
   const talk = openingOf(message);
   if (!talk) return null;
   return (
     <div className="flex flex-col gap-2 text-sm" data-role="assistant" data-memory-opening={talk.field}>
-      {talk.memory ? <Held label={FIELD_AGENTS[talk.field].label} memory={talk.memory} /> : <Proposed field={talk.field} />}
+      {talk.field === KNOWLEDGE ? <Known memory={talk.memory} /> : talk.memory ? <Held label={FIELD_AGENTS[talk.field].label} memory={talk.memory} /> : <Proposed field={talk.field} />}
     </div>
   );
 }

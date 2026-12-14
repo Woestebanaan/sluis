@@ -1,23 +1,40 @@
 /**
- * The Memories page (/memories; PLAN.md M30), from the menu on the left, under Terminals.
+ * The Memories page (/memories; PLAN.md M30), from the menu on the left, under Terminals: a
+ * menu of the memories on the left and the one picked on the right, as Settings has its
+ * sections.
  *
- * PROTOTYPE (2026-12-14, "rethink the ui to use the space more efficient", and "memories also to
- * be used by the main agent … a general knowledge base"): a menu of the memories on the left and
- * the one picked on the right, as Settings has its sections. First in the menu is what the agent
- * in the sidebar knows, which isn't built: what it shows here is made up and kept in this window
- * only (`useKnownStub`). The fields' memories are the real ones.
+ * The menu lists what the agent in the sidebar knows, every field that has an agent, and under
+ * "No agent yet" every field that hasn't, so a new memory needs no dialog: picking one shows the
+ * task proposed for it, to add. A memory's side has its sentences, each changed in place, and
+ * for a field its task beside that. What the agent proposed for a memory shows on top of that
+ * memory, with a count at it in the menu. Which memory is picked is in the address
+ * (`?memory=title`), so a conversation's link opens the memory it was about.
  *
- * The menu lists what the agent knows, every field that has an agent, and under "No agent yet"
- * every field that hasn't, so a new memory needs no dialog: picking one shows the task proposed
- * for it, to add. A memory's side has what it keeps in mind, where a sentence is changed in
- * place, and for a field its task beside that. What the agent proposed for a memory shows on top
- * of that memory, with a count at it in the menu.
+ * They're kept in memories.jsonc in the data folder, which is mine to edit as text too: Open
+ * memories.jsonc hands it to this computer's editor (the command menu has it as well), and a
+ * mistake in the file is said on top of the page, with its line, while what was read before
+ * stays in use.
  */
-import { FIELD_MEMORY_LIMITS, type FieldAgent, type FieldAgentsResponse, type FieldMemory, type FieldMemoryChange, type FieldMemoryEntry, type FieldName, type MemoryAuthor, type MemoryChange } from "@planner/core";
+import {
+  FIELD_MEMORY_LIMITS,
+  KNOWLEDGE,
+  KNOWLEDGE_LABEL,
+  KNOWLEDGE_LIMITS,
+  type FieldAgent,
+  type FieldMemory,
+  type FieldMemoryChange,
+  type FieldMemoryEntry,
+  type Knowledge,
+  type KnowledgeChange,
+  type MemoriesView,
+  type MemoryAuthor,
+  type MemoryChange,
+  type MemoryName,
+} from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { BookOpenText, Bot, Check, MessageSquareMore, NotebookPen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { BookOpenText, Bot, Check, FileJson, MessageSquareMore, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { MemoryChangeView } from "@/components/memory-change";
@@ -36,68 +53,8 @@ const LINK = "rounded-sm text-foreground underline decoration-muted-foreground/4
 
 const count = (number: number) => number.toLocaleString("en");
 const who = (by: MemoryAuthor) => (by === "me" ? "me" : "the agent");
-/** "me, 4 Dec", or "today" for today's. */
-const whoAndWhen = (by: MemoryAuthor, at: string, now: number) => `${who(by)}, ${dayKey(at) === dayKey(now) ? "today" : shortDay(dayKey(at), now)}`;
-
-/** What the menu and the page call the agent's own memory. */
-const KNOWN = "What the agent knows";
-type Picked = "known" | FieldName;
-
-// ---------------------------------------------------------------------------
-// PROTOTYPE: what the agent knows, made up, in this window only
-// ---------------------------------------------------------------------------
-
-const KNOWN_LIMITS = { entries: 3_000, entry: 300 } as const;
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
-const KNOWN_START: FieldMemoryEntry[] = [
-  { id: "k1", text: "SHOP is the web shop's project in Jira; the platform team's work is in Azure DevOps.", by: "me", at: daysAgo(9) },
-  { id: "k2", text: "Sprints run two weeks, from Thursday to Wednesday.", by: "me", at: daysAgo(9) },
-  { id: "k3", text: 'I\'m the product owner of the web shop: "my team" means the people on the Shop board.', by: "agent", at: daysAgo(6) },
-  { id: "k4", text: "A story isn't ready for a sprint without acceptance criteria.", by: "me", at: daysAgo(4) },
-  { id: "k5", text: "Answer in Dutch when I ask in Dutch.", by: "agent", at: daysAgo(2) },
-  { id: "k6", text: 'When I say "the release", I mean the epic Checkout redesign.', by: "agent", at: daysAgo(0) },
-];
-const KNOWN_PROPOSED = { text: "The web shop's demo is on the last Wednesday of a sprint.", reason: 'You said "the demo is on the last Wednesday" when you asked what should be done by then.' };
-
-function useKnownStub() {
-  const [entries, setEntries] = useState(KNOWN_START);
-  const [on, setOn] = useState(true);
-  const [proposed, setProposed] = useState<typeof KNOWN_PROPOSED | null>(KNOWN_PROPOSED);
-  const save = (wanted: Wanted[], done: () => void) => {
-    setEntries((before) => wanted.map((one, index) => before.find((entry) => entry.id === one.id && entry.text === one.text) ?? { id: one.id ?? `k-new-${index}-${wanted.length}`, text: one.text, by: "me", at: new Date().toISOString() }));
-    done();
-  };
-  const takeProposed = (keep: boolean) => {
-    if (keep && proposed) setEntries((before) => [...before, { id: "k7", text: proposed.text, by: "agent", at: new Date().toISOString() }]);
-    setProposed(null);
-  };
-  return { entries, on, setOn, save, proposed, takeProposed };
-}
-type Known = ReturnType<typeof useKnownStub>;
-
-/** The agent's change to what it knows, as its change to a field's memory shows (memory-change.tsx). */
-function KnownProposal({ known }: { known: Known }) {
-  if (!known.proposed) return null;
-  return (
-    <section aria-label="Know from now on" className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <h4 className="flex items-start gap-1.5 font-medium">
-        <NotebookPen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        The agent wants to know this from now on
-      </h4>
-      <p className="rounded-md bg-muted/60 px-2 py-1.5">{known.proposed.text}</p>
-      <p className="text-xs text-muted-foreground">The agent's reason: {known.proposed.reason}</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button type="button" size="sm" onClick={() => known.takeProposed(true)}>
-          Save
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => known.takeProposed(false)}>
-          Don't save
-        </Button>
-        <span className="text-xs text-muted-foreground">Nothing changes until you save it.</span>
-      </div>
-    </section>
-  );
-}
+/** "me, 4 Dec", or "today" for today's. A sentence I wrote in the file says no day. */
+const whoAndWhen = (by: MemoryAuthor, at: string | null, now: number) => (at === null ? who(by) : `${who(by)}, ${dayKey(at) === dayKey(now) ? "today" : shortDay(dayKey(at), now)}`);
 
 // ---------------------------------------------------------------------------
 // The pieces every memory's side has
@@ -144,7 +101,7 @@ interface Wanted {
  */
 function Sentences({
   title,
-  name,
+  adds,
   entries,
   room,
   busy,
@@ -154,8 +111,8 @@ function Sentences({
   onTyping,
 }: {
   title: string;
-  /** Whose they are, for the names of the controls: "Title's agent". */
-  name: string;
+  /** What the field that adds one is called: "Something for Title's agent to keep in mind". */
+  adds: string;
   entries: FieldMemoryEntry[];
   room: number;
   busy: boolean;
@@ -222,7 +179,7 @@ function Sentences({
             ) : (
               <li key={entry.id} className="flex items-center gap-3 py-0.5 pr-1 pl-3">
                 <span className="min-w-0 flex-1 py-1">{entry.text}</span>
-                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={dateTime(entry.at)}>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={entry.at ? dateTime(entry.at) : "Written in memories.jsonc"}>
                   {entry.by === "agent" && <Bot className="size-3.5" aria-hidden />}
                   {whoAndWhen(entry.by, entry.at, now)}
                 </span>
@@ -252,7 +209,7 @@ function Sentences({
       )}
       <div className="flex items-center gap-2">
         <label htmlFor={addId} className="sr-only">
-          {`Something for ${name} to keep in mind`}
+          {adds}
         </label>
         <Input
           id={addId}
@@ -284,7 +241,7 @@ function FromTheAgent({ changes }: { changes: MemoryChange[] }) {
   const client = useQueryClient();
   const seen = useMutation({
     mutationFn: api.memoryChangesSeen,
-    onSuccess: () => client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fromAgent: view.fromAgent.filter((one) => one.status === "waiting") }),
+    onSuccess: () => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fromAgent: view.fromAgent.filter((one) => one.status === "waiting") }),
   });
   const saved = changes.filter((change) => change.status === "saved");
   if (changes.length === 0) return null;
@@ -313,38 +270,47 @@ function FromTheAgent({ changes }: { changes: MemoryChange[] }) {
 // What the agent knows
 // ---------------------------------------------------------------------------
 
-function KnownSide({ known }: { known: Known }) {
+function KnownSide({ knowledge, changes }: { knowledge: Knowledge; changes: MemoryChange[] }) {
   const ai = useAiOn();
+  const client = useQueryClient();
+  const { talkAbout } = useAskAgent();
   const switchId = useId();
+  const change = useMutation({
+    mutationFn: (next: KnowledgeChange) => api.changeKnowledge(next),
+    onSuccess: (saved) => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, knowledge: saved }),
+  });
+  const busy = change.isPending;
   return (
     <Side
       icon={<BookOpenText aria-hidden />}
-      title={KNOWN}
-      about="The agent in the sidebar reads this with every question, and adds to it as you talk."
+      title={KNOWLEDGE_LABEL}
+      about="The agent in the sidebar reads this with every question, and proposes what to add as you talk."
       actions={
         <>
-          <label htmlFor={switchId} className="flex items-center gap-2 pr-1 text-sm">
+          <label htmlFor={switchId} className="flex items-center gap-2 pr-1 text-sm" title={knowledge.on ? "On: the agent is told what's here" : "Off: the agent isn't told any of it, and the list waits"}>
             On
-            <Switch id={switchId} checked={known.on} onCheckedChange={known.setOn} />
+            <Switch id={switchId} checked={knowledge.on} disabled={busy} onCheckedChange={(on) => change.mutate({ on })} />
           </label>
           {ai && (
-            <Button type="button" size="sm" variant="outline">
+            <Button type="button" size="sm" variant="outline" title="Talk with the agent about what it knows" onClick={() => talkAbout(KNOWLEDGE)}>
               <MessageSquareMore /> Talk about it
             </Button>
           )}
         </>
       }
     >
-      <KnownProposal known={known} />
+      <FromTheAgent changes={changes} />
+      <Problem text={change.isError ? errorMessage(change.error) : null} />
       <Sentences
         title="It knows"
-        name="the agent"
-        entries={known.entries}
-        room={KNOWN_LIMITS.entries}
-        busy={false}
+        adds="Something for the agent to know"
+        entries={knowledge.entries}
+        room={KNOWLEDGE_LIMITS.entries}
+        busy={busy}
         placeholder="Such as: Sprints run from Thursday to Wednesday."
-        empty="Nothing yet. Tell the agent how your team works, or add a sentence here."
-        save={known.save}
+        empty="Nothing yet. Tell the agent how you and your team work, or add a sentence here."
+        save={(wanted, done) => change.mutate({ entries: wanted }, { onSuccess: done })}
+        onTyping={() => change.reset()}
       />
     </Side>
   );
@@ -364,7 +330,7 @@ const KIND_WORDS = {
 /** Shows a field's agent as the api answered with it, in the list every part of the app reads. */
 function useShowMemory(): (agent: FieldAgent) => void {
   const client = useQueryClient();
-  return (agent) => client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === agent.field ? agent : one)) });
+  return (agent) => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === agent.field ? agent : one)) });
 }
 
 function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: FieldMemory; changes: MemoryChange[] }) {
@@ -425,7 +391,7 @@ function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: Fiel
               </Button>
             )}
             {agent.fromStart ? (
-              <Button type="button" size="sm" variant="ghost" disabled={busy || memory.changedBy === null} title={memory.changedBy === null ? "It's as sluis came with it" : undefined} onClick={() => setAsking(true)}>
+              <Button type="button" size="sm" variant="ghost" disabled={busy || memory.asCame} title={memory.asCame ? "It's as sluis came with it" : undefined} onClick={() => setAsking(true)}>
                 <RotateCcw /> Reset
               </Button>
             ) : (
@@ -444,7 +410,7 @@ function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: Fiel
         <div className="flex flex-col gap-4">
           <Sentences
             title="Keeps in mind"
-            name={`${label}'s agent`}
+            adds={`Something for ${label}'s agent to keep in mind`}
             entries={memory.entries}
             room={FIELD_MEMORY_LIMITS.entries}
             busy={busy}
@@ -591,16 +557,58 @@ function MenuEntry({ picked, icon, label, holds, waiting, dim, onPick }: { picke
 
 const Heading = ({ children }: { children: ReactNode }) => <li className="px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase">{children}</li>;
 
+/** Opens memories.jsonc in this computer's editor. Where sluis can't open a file, where the file is. */
+function TheFile({ file }: { file: MemoriesView["file"] }) {
+  const open = useMutation({ mutationFn: api.openMemoriesFile });
+  if (!file.canOpen) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Kept in <span className="font-mono wrap-anywhere">{file.path}</span>
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button type="button" size="sm" variant="outline" disabled={open.isPending} title={`Edit the memories as text, in your editor: ${file.path}`} onClick={() => open.mutate()}>
+        <FileJson /> Open memories.jsonc
+      </Button>
+      <Problem text={open.isError ? errorMessage(open.error) : null} />
+    </div>
+  );
+}
+
+/** What's wrong in the file, with its line: sluis goes on with what it read before, and writes nothing there meanwhile. */
+function FileProblems({ problems }: { problems: MemoriesView["file"]["problems"] }) {
+  if (problems.length === 0) return null;
+  return (
+    <div role="alert" className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+      <p className="font-medium">memories.jsonc has {problems.length === 1 ? "a mistake" : `${problems.length} mistakes`}. What sluis read before stays in use until it's fixed.</p>
+      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-muted-foreground">
+        {problems.map((problem, index) => (
+          <li key={index} className="wrap-anywhere">
+            {problem.line !== undefined && <span className="font-medium text-foreground">Line {problem.line}: </span>}
+            {problem.message}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function MemoriesPage() {
   const titleId = useId();
+  const file = useMemories().data?.file;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={titleId} className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
-        <header className="flex flex-col gap-1">
-          <h1 id={titleId} className="text-xl font-semibold">
-            Memories
-          </h1>
-          <p className="text-sm text-muted-foreground">What the agent knows, and what each field's agent does and keeps in mind.</p>
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-col gap-1">
+            <h1 id={titleId} className="text-xl font-semibold">
+              Memories
+            </h1>
+            <p className="text-sm text-muted-foreground">What the agent knows, and what each field's agent does and keeps in mind.</p>
+          </div>
+          {file && <TheFile file={file} />}
         </header>
         <Memories />
       </section>
@@ -611,18 +619,25 @@ export function MemoriesPage() {
 function Memories() {
   const query = useMemories();
   const ai = useAiOn();
-  const known = useKnownStub();
-  // The memory I picked; until then the first one the agent has something for, else what it knows.
-  const [mine, setMine] = useState<Picked | null>(null);
+  // The memory I picked is in the address (?memory=title), so a link opens one and Back goes to the one before;
+  // until I pick, the first one the agent has something for, else what it knows.
+  const mine = useSearch({ from: "/_site/memories" }).memory ?? null;
+  const navigate = useNavigate({ from: "/memories" });
+  const setMine = (memory: MemoryName) => void navigate({ search: (before) => ({ ...before, memory }) });
+  // The page's own pick, made once as the memories come: it stays while I look, so saving the last of the agent's
+  // changes there, or a new one coming in elsewhere, doesn't move the page to another memory.
+  const [first, setFirst] = useState<MemoryName | null>(null);
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
-  const { agentsOn, fields, fromAgent } = query.data;
+  const { agentsOn, knowledge, fields, fromAgent, file } = query.data;
   const withAgent = fields.filter((agent) => agent.memory);
   const without = fields.filter((agent) => !agent.memory);
-  const waitingAt = (field: FieldName) => fromAgent.filter((change) => change.field === field).length;
-  const picked: Picked = mine ?? (known.proposed ? "known" : (fromAgent[0]?.field ?? "known"));
+  const changesAt = (name: MemoryName) => fromAgent.filter((change) => change.field === name);
+  const opening = fromAgent[0]?.field ?? KNOWLEDGE;
+  if (first === null) setFirst(opening);
+  const picked: MemoryName = mine ?? first ?? opening;
   const agent = fields.find((one) => one.field === picked);
-  // Why no field shows its button, whatever its memory says.
+  // Why the agent reads nothing here, or no field shows its button, whatever its memory says.
   // AI has no switch: it's on while the chat model has its address and its name (PLAN.md M28).
   const off = !ai
     ? { why: "AI is off, so the agent reads none of this and no field shows its agent's button.", to: "ai.chat.address" as const, link: "Name a chat model under AI" }
@@ -632,6 +647,7 @@ function Memories() {
 
   return (
     <div className="flex flex-col gap-4">
+      <FileProblems problems={file.problems} />
       {off && (
         <p role="status" className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
           {off.why} The memories wait as they are.{" "}
@@ -643,7 +659,15 @@ function Memories() {
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
         <nav aria-label="Memories" className="shrink-0 md:sticky md:top-4 md:w-64">
           <ul className="flex flex-col gap-0.5">
-            <MenuEntry picked={picked === "known"} icon={<BookOpenText aria-hidden />} label={KNOWN} holds={String(known.entries.length)} waiting={known.proposed ? 1 : 0} onPick={() => setMine("known")} />
+            <MenuEntry
+              picked={picked === KNOWLEDGE}
+              icon={<BookOpenText aria-hidden />}
+              label={KNOWLEDGE_LABEL}
+              holds={!knowledge.on ? "off" : knowledge.entries.length > 0 ? String(knowledge.entries.length) : undefined}
+              waiting={changesAt(KNOWLEDGE).length}
+              dim={!knowledge.on}
+              onPick={() => setMine(KNOWLEDGE)}
+            />
             <Heading>Field agents</Heading>
             {withAgent.map((one) => (
               <MenuEntry
@@ -652,24 +676,24 @@ function Memories() {
                 icon={<Bot aria-hidden />}
                 label={one.label}
                 holds={!one.memory?.on ? "off" : one.memory.entries.length > 0 ? String(one.memory.entries.length) : undefined}
-                waiting={waitingAt(one.field)}
+                waiting={changesAt(one.field).length}
                 dim={!one.memory?.on}
                 onPick={() => setMine(one.field)}
               />
             ))}
             {without.length > 0 && <Heading>No agent yet</Heading>}
             {without.map((one) => (
-              <MenuEntry key={one.field} picked={picked === one.field} icon={<Plus aria-hidden />} label={one.label} waiting={waitingAt(one.field)} dim onPick={() => setMine(one.field)} />
+              <MenuEntry key={one.field} picked={picked === one.field} icon={<Plus aria-hidden />} label={one.label} waiting={changesAt(one.field).length} dim onPick={() => setMine(one.field)} />
             ))}
           </ul>
         </nav>
         {/* Made anew for each memory, so what I was typing at one doesn't show at the next. */}
         {!agent ? (
-          <KnownSide known={known} />
+          <KnownSide knowledge={knowledge} changes={changesAt(KNOWLEDGE)} />
         ) : agent.memory ? (
-          <FieldSide key={agent.field} agent={agent} memory={agent.memory} changes={fromAgent.filter((change) => change.field === agent.field)} />
+          <FieldSide key={agent.field} agent={agent} memory={agent.memory} changes={changesAt(agent.field)} />
         ) : (
-          <NoAgentSide key={agent.field} agent={agent} changes={fromAgent.filter((change) => change.field === agent.field)} />
+          <NoAgentSide key={agent.field} agent={agent} changes={changesAt(agent.field)} />
         )}
       </div>
     </div>

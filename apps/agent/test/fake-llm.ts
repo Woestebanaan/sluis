@@ -179,15 +179,19 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
- * title" proposes taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
+ * title" proposes taking it out, "Know from now on: Sprints run two weeks." proposes that for
+ * what the agent knows itself, "Change what you know, number 1: Sprints run three weeks."
+ * proposes those words for its first sentence and "Forget what you know, number 1" proposes
+ * taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
  * that item while it has propose_terminal (and says terminals are off otherwise), anything else
  * answers in words. After a tool result, it says what happened in one sentence.
  *
- * In a conversation about a field's memory (the question has the app's [About …] note) it goes
- * by the note's field: "What is this about?" repeats the note and says which messages it was
- * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
- * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
- * or, for a field that has no agent yet, as its task.
+ * In a conversation about a memory (the question has the app's [About …] note) it goes by the
+ * note's field, which is `knowledge` for what the agent knows: "What is this about?" repeats
+ * the note and says which messages it was sent, "switch it off" and "switch it on" propose
+ * that, "drop the second one" or "drop number 2" proposes taking that sentence out, and
+ * anything else is proposed as a sentence to keep in mind or to know, or, for a field that has
+ * no agent yet, as its task.
  *
  * A press of a field's agent at a field I choose or set answers as fieldPressReply says. In a
  * conversation such an agent started with a question, what I answer is handed to the field with
@@ -292,6 +296,13 @@ export const defaultScript: FakeScript = (messages, request) => {
   if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };
   const forget = /^forget number (\d+) of (\w+)\.?$/i.exec(question);
   if (forget) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: forget[2], text: "", entry: Number(forget[1]), reason: "Asked for in the chat." } }] };
+  // What the agent knows itself (PLAN.md M30): a sentence to know, one to say another way, or one to take out, by its number.
+  const know = /^know from now on: (.+)$/i.exec(question);
+  if (know) return { reasoning: "Something to know in later conversations.", toolCalls: [{ name: "remember", arguments: { action: "add", field: "knowledge", text: know[1], entry: 0, reason: "You told me in the chat." } }] };
+  const changeKnown = /^change what you know, number (\d+): (.+)$/i.exec(question);
+  if (changeKnown) return { toolCalls: [{ name: "remember", arguments: { action: "change", field: "knowledge", text: changeKnown[2], entry: Number(changeKnown[1]), reason: "You told me in the chat." } }] };
+  const forgetKnown = /^forget what you know, number (\d+)\.?$/i.exec(question);
+  if (forgetKnown) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: "knowledge", text: "", entry: Number(forgetKnown[1]), reason: "You told me in the chat." } }] };
   if (/^what am i looking at\b/i.test(question)) {
     const note = lastScreenNote(messages);
     return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };

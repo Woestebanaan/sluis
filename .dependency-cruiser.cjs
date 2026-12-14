@@ -59,6 +59,44 @@ module.exports = {
       to: { path: "^@planner/settings($|/)" },
     },
     {
+      name: "agent-no-memories-file",
+      comment:
+        "Hard rules 3 and 8, and PLAN.md M30: memories.jsonc is in the data folder, which the agent never reads or writes. apps/agent and packages/tools may not depend on packages/memories, where the file's store is, directly or through anything else they import: they read the memories from the api's internal port, and propose a change there.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^packages/memories/", reachable: true },
+    },
+    {
+      name: "agent-no-memories-file-by-name",
+      comment: "The same, for a package name that doesn't resolve because the agent doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^@planner/memories($|/)" },
+    },
+    {
+      name: "jobs-no-memories-file",
+      comment:
+        "PLAN.md M30: a memory changes at my click in the app's own window, or by the chat agent's proposal while I've switched asking off. The worker's jobs have no use for the memories and may not depend on packages/memories, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^packages/memories/", reachable: true },
+    },
+    {
+      name: "jobs-no-memories-file-by-name",
+      comment: "The same, for a package name that doesn't resolve because the worker doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^@planner/memories($|/)" },
+    },
+    {
+      name: "internal-port-no-memories-store",
+      comment:
+        "Hard rule 8 and PLAN.md M30: the agent's port is handed the memories to read and to propose a change to (core's MemoriesAccess), never the store, so nothing the agent calls can open, make or remove memories.jsonc or learn where it is. apps/api/src/internal.ts may not reach packages/memories or the public port's memory routes.",
+      severity: "error",
+      from: { path: "^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/memories/|apps/api/src/memories-routes\\.ts$)", reachable: true },
+    },
+    {
       name: "internal-port-no-settings-store",
       comment:
         "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.jsonc or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
