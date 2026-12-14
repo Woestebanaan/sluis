@@ -1,9 +1,9 @@
 /**
  * The menu on the left of every page, under the top bar: the graph, board, list and planning,
- * the terminals (with how many rang their bell; PLAN.md M31), the memories (with how many of the
- * chat agent's changes to one want looking at; memories-page.tsx), and the activity (with how
- * many drafts wait for me), as icons with their names in a tooltip; at its bottom, Settings
- * (settings-page.tsx). Filters carry over from view to view, and the selected item to every page,
+ * with the activity under them (with how many drafts wait for me), then the terminals (with how
+ * many rang their bell; PLAN.md M31) and the memories (with how many of the chat agent's
+ * changes to one want looking at; memories-page.tsx), as icons with their names in a tooltip;
+ * at its bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected item to every page,
  * so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
@@ -82,11 +82,11 @@ export function NavMenu() {
           />
         );
       })}
+      {/* Under planning, with the views: what changed in the work, and what waits for me. */}
+      <ActivityItem focus={focus} current={pathname === "/activity"} />
       <Separator className="my-1 w-6!" />
       <TerminalsItem focus={focus} current={pathname === "/terminals"} />
       <MemoriesItem focus={focus} current={pathname === "/memories"} />
-      <Separator className="my-1 w-6!" />
-      <ActivityItem focus={focus} current={pathname === "/activity"} />
       {/* At the bottom. Install only while the browser offers it. */}
       <div className="mt-auto flex flex-col items-center gap-1">
         <MenuItem
