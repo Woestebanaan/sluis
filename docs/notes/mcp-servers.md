@@ -9,6 +9,11 @@ how you can integrate this?". Read and tried that day, with `@modelcontextprotoc
 and `@tanstack/ai` 1.13.1. Nothing of this is built: it's the research for a decision, and
 `PLAN.md` M32 is what it proposes.
 
+The section "After my answers" holds what changed the same day, once I'd read it: servers with
+a command, which sluis starts, the fields' agents as well as the chat, and nothing asked before
+a call. "What it means for sluis" and "Where it meets the rules" are the first proposal, kept
+as it was written; what was measured stands.
+
 ## What sluis has today
 
 - **sluis is an MCP server, and not yet a client.** `/agent/mcp` (`apps/agent/src/mcp.ts`)
@@ -236,6 +241,55 @@ With the headless Chromium already on the dev machine (`--headless --isolated --
 - **Rule 5.** A server is not a dependency, as an image and a harness aren't: sluis ships
   none and calls what I run. If the package came in: `@tanstack/ai-mcp` is MIT and the SDK's
   second generation Apache-2.0, both on the list.
+
+## After my answers (2026-12-14)
+
+I answered the first proposal the same day (`PLAN.md` M32 has each answer in my words): the
+servers are for the chat agent and the fields' agents, and can be forwarded to a terminal; a
+tool is on or off, in Settings or at a terminal's start, and nothing asks before a call;
+Playwright MCP first, added as other clients take it, `{ "mcpServers": { "playwright": {
+"command": "npx", "args": ["@playwright/mcp@latest"] } } }`; and a call that names my Jira site
+isn't refused, since what I switch on is mine to answer for. So sluis starts a server that has
+a command, which the first proposal left out. What that takes, checked in the code and on the
+dev machine:
+
+- **The SDK starts a server without a shell and with a small environment.**
+  `StdioClientTransport` in the 1.32.2 sluis has spawns with `shell: false` and hands over only
+  `getDefaultEnvironment()`, the home folder, `PATH`, the user and a few more, plus the entry's
+  own `env`. The backend's `SLUIS_KEY` and the agent's token aren't among them. This is how the
+  three tool lists above were read, with `node` and the package's file as the command.
+- **`npx` has to be found.** The shell starts the backend with the environment the app got
+  (`apps/desktop/shell/src-tauri/src/main.rs`), and an app opened from the Dock has the
+  system's short `PATH`: the same thing that kept `KUBECONFIG` from being read
+  (`docs/notes/terminals.md`). Homebrew's and nvm's folders aren't on it, so a command that
+  works in my shell isn't found. The app has a Node of its own inside and no `npm` or `npx`.
+  Not tried on a Mac.
+- **The Mac's two shapes differ.** The cask's isn't sandboxed and can start a program. The Mac
+  App Store's is (`Entitlements.plist`: `com.apple.security.app-sandbox`), and a program it
+  starts inherits that; whether `npx` and a browser run there wasn't tried, and I don't expect
+  them to.
+- **`@latest` is a new program whenever npm has one.** Keeping each tool's text as I saw it
+  holds what the model reads; it can't hold what the program does. A version in its place
+  does (`@playwright/mcp@0.0.87`).
+- **Where it's started is what it may read.** Playwright MCP keeps file access to its
+  "workspace roots", and to the folder it was started in when the client names none; its
+  snapshot files and screenshots go there too. So a folder of its own, outside the data
+  folder.
+- **One browser at a time.** "A persistent profile can only be used by one browser instance at
+  a time", so one process for a server, shared by every conversation, or `--isolated`.
+- **Without asking, the ticks are the whole bound.** With `browser_run_code_unsafe` on, a page
+  the agent reads can get a script run on this machine with my rights; the description of the
+  tool says as much. With it and `browser_file_upload` off, what's left is a browser: it can
+  open any address this machine can reach, signed in wherever its profile is.
+- **In a terminal, a command can run in the container instead.** `/sluis/mcp.json` is the
+  `mcpServers` shape already, so an entry with a command can be written there as it reads and
+  the harness starts it; the image then needs Node and a browser
+  (`mcr.microsoft.com/playwright/mcp` has both). Passed through from my machine instead, a
+  program in a container would drive a browser, and with one tool a script, on the machine
+  rule 9 keeps it away from.
+- **A field's agent has few calls.** A press makes 2 to 8 model calls, 3 to start with
+  (`ai.fieldAgents.calls`), and Playwright MCP's tools are 5,700 tokens on each. Whether a
+  press does anything useful with a browser in three calls is for the eval.
 
 ## Sources
 

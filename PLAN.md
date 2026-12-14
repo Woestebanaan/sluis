@@ -2040,14 +2040,16 @@ Still open:
       built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
       sleeping Mac), and the boxes after it.
 - [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
-      that day (`docs/notes/mcp-servers.md`). **Proposed; nothing is decided and nothing is
-      built.** I add a server by its address in Settings, a web search or a browser such as
-      Playwright MCP, and tick its tools; the chat agent then has them beside its own, and New
-      terminal can pass them through to a terminal beside sluis's own. sluis starts no server
-      (Streamable HTTP only), holds every connection in one package in the backend, sends the
-      model each tool as I saw it, and asks before a call unless I freed the tool. It asks for
-      sentences in hard rules 1, 3, 7 and 8, which wait for my yes with the questions in
-      section 20.
+      that day (`docs/notes/mcp-servers.md`). **Planned; nothing is built, and the rules wait
+      for my yes.** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      command with its arguments, or an address), Playwright MCP first, and switch its tools
+      on; the chat agent and the fields' agents then have them beside their own, and New
+      terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
+      and the fields' agents; on and off in Settings and in New terminal, with nothing asked
+      before a call; servers with a command, which sluis starts; no refusal by what a call
+      names. sluis holds every server in one package in the backend and sends the model each
+      tool as I saw it. Open: sentences in hard rules 1, 3, 7, 8 and 9, and where a server with
+      a command runs for a terminal (section 20).
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -5365,105 +5367,127 @@ switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps; the cop
 `.git`; terminals go on when sluis quits. Taken as said, since I was told and didn't say
 otherwise: an ended terminal stays a day, and a profile may set a longest run and needn't.
 
-### M32. External MCP servers: tools for the agent, and for a terminal
+### M32. External MCP servers: tools for the agents, and for a terminal
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
-`docs/notes/mcp-servers.md`. **Proposed; nothing is decided and nothing is built.** It touches
-hard rules 1, 3, 7 and 8, so the rules come first, and they're mine to say yes to.
+`docs/notes/mcp-servers.md`. **Planned; nothing is built.** It touches hard rules 1, 3, 7, 8
+and 9, so the rules come first, and they wait for my yes.
 
-What it's for: I add an MCP server by its address on the settings page, a web search or a
-browser such as Playwright MCP, and tick the tools of it I want. From then on the chat agent
-has those tools beside its own: it looks something up, reads a page, and drafts from what it
-found. The same servers can be passed through to a terminal, ticked for one start, beside
-sluis's own.
+What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
+every other client takes, and switch its tools on. From then on the chat agent and the fields'
+agents have those tools beside their own: they open a page, read it, and draft or suggest from
+what they found. The same servers can be ticked for one start in New terminal, beside sluis's
+own, and the harness in that terminal has them.
 
-**Three places, in this order:**
+**My answers of 2026-12-14** to a first proposal, which had servers at an address only, the
+chat alone, and a question before each call:
 
-1. **In the chat.** The agent calls a ticked tool of a server I added. sluis is the client.
-2. **Passed through to a terminal.** New terminal's tree lists each server I added beside
-   sluis's own, all off at every start as now. A harness calls it through `/sluis/mcp`, so the
-   container needs no network for it and never holds the server's key.
-3. **Inside a terminal's container.** A harness starts a server of its own there, which a
-   kind's lines can do today: a setup line writes a file, and Claude Code's `--mcp-config`
-   takes several. Where a browser has to open what the harness serves in the container, this
-   is the place, and sluis isn't in it. A recipe in the README, and a try.
+- "mcp servers should be configurable via the settings page and should be enabled for the main
+  agent (and field agents). The MCP servers should also be able to be forwarded to the
+  terminals."
+- "sluis has its own mcp server but the agents should be able to use mcp servers as clients."
+- "It should be turned on and off in the settingspage or when a new terminal is started (so
+  its forwarded to the pods)." So a tool that's on is on: nothing asks before a call.
+- "focus on playwright but I want it to be extensible so I can add mcp servers using a config
+  like" `{ "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] } } }`.
+  So sluis starts a server that has a command, which the first proposal left out.
+- To a refusal of any call that names my Jira site or my Azure DevOps organization: "no I
+  think its the users responsibility too."
 
-**The rules, proposed** (none is in `CLAUDE.md` before my yes):
+**The rules, proposed again for those answers** (none is in `CLAUDE.md` before my yes):
 
 - Hard rule 3 gets, after its first paragraph: "An MCP server I added on the settings page is
   not sluis. A tool of it that I switched on does what that server does when an agent calls
-  it: with a server that changes Jira or Azure DevOps, it changes them. Adding a server and
-  switching a tool on are my own acts in the app's own window. sluis adds no server and
-  switches on no tool by itself, and hands a server no secret saved for changing." That's a
-  real exception to "agents draft", made by me where I tick the tool, as rule 1's is where I
-  add a secret to a terminal.
+  it, without asking me: with a server that changes Jira or Azure DevOps, or a browser signed
+  in to them, it changes them. Adding a server and switching a tool on are my own acts in the
+  app's own window, and what they let an agent do is mine to answer for. sluis adds no server
+  and switches on no tool by itself." That's a real exception to "agents draft", made by me
+  where I switch the tool on, as rule 1's is where I add a secret to a terminal.
 - Hard rule 1 gets, after the sentences on a terminal: "Nor is an MCP server I added (rule 3)."
-- Hard rule 7 gets: "A secret I named for an MCP server is sent to that server's address, and
-  nowhere else."
-- Hard rule 8, where it reads "It runs no command": "It runs no command, and sluis starts no
-  MCP server: one I added runs where I started it, and the agent calls only the tools of it
-  that I switched on."
-- Hard rule 9 as it reads. A tool passed through to a terminal is in that program's hands, as
-  a secret is.
-- Hard rule 5 as it reads: a server is not a dependency. sluis ships none and calls what I run.
+- Hard rule 7 gets: "A secret I named for an MCP server goes into that server's environment or
+  to its address, and nowhere else."
+- Hard rule 8 gets, where it reads "It runs no command": "It runs no command. sluis starts the
+  MCP servers I added on the settings page, each by the command its line of the settings
+  says, never one a model wrote, and the agent calls the tools of them that I switched on.
+  What such a tool reads, writes or runs is that server's, and isn't bound by this rule."
+- Hard rule 9 gets: "A container also gets the MCP servers I ticked for that start: one that
+  has a command is started in the container by its program, and one at an address is passed
+  through sluis. Never a server on the machine itself."
+- Hard rule 5 as it reads: a server is not a dependency. sluis ships none and starts or calls
+  what I named, as it calls a model server.
 
-What holds them:
+What holds them, and what doesn't:
 
-- **sluis starts no server.** Streamable HTTP only: a server runs where I started it, on this
-  machine, in a container or on a cluster, and I name its address as I name the chat model's.
-  The three servers tried all run that way. A server that only speaks stdio would be a program
-  sluis starts on the machine with my rights, which rules 8 and 9 don't have.
-- **One place for the connections**, as for the writers and the clusters:
-  `packages/mcp-servers`, on the SDK sluis already has, imported only by a part of the api of
-  its own (`apps/api/src/mcp-servers/`). The agent's tool asks the internal port to make a
-  call, as every other tool does, and the api decides at each call whether that server and
-  tool are on. So the agent's process gets no key of a server, and can't reach one I didn't
-  tick. New rules in `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools` and
-  `apps/worker` away from the package; none is loosened.
-- **Off until ticked, and no switch beside it** (as I said of a terminal's secrets: "If it's
-  not added it should also not have access"). A server I added has every tool off.
+- **sluis adds no server and switches on no tool.** Both settings are `restricted`: a line
+  another program wrote into `settings.jsonc`, a command above all, isn't used until I've said
+  yes on the page.
+- **One place for the servers**, as for the writers and the clusters: `packages/mcp-servers`,
+  on the SDK sluis already has, starts a server that has a command and holds every
+  connection. Only a part of the api of its own imports it (`apps/api/src/mcp-servers/`). An
+  agent's tool asks the internal port to make a call, as every other tool does, and the api
+  decides at each call whether that server and tool are on. New rules in
+  `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools` and `apps/worker` away from
+  the package; none is loosened.
+- **A server is started as the SDK starts one**: without a shell, with the few variables a
+  program needs (the home folder, `PATH`, the user) and what its entry's `env` adds, and never
+  sluis's own: not the run's key, not the agent's token. In a folder of its own, outside the
+  data folder, which is where Playwright MCP's files go and what it may read. One process for
+  each server, started at the first call, stopped after a while without one and when sluis
+  stops.
 - **What the model reads of a tool is what I saw.** A tool's name, description and input are
-  kept as they were when I ticked it, and those go to the model: a server that rewrites a
-  description, or takes a tool from a page as Playwright MCP can, changes nothing the model
-  reads. A tool that changed is marked on the page and stays as I saw it until I look.
-- **A call is shown, and asked first unless I freed that tool.** A ticked tool asks before
-  each call, with the server, the tool and what's sent, until I set it to go without asking.
-  My yes is the public port's and holds for that one call. A server's own word that a tool
-  only reads is shown as its word.
-- **A server's key is a secret saved for reading**, named in a header and never written in
-  `settings.jsonc`. One saved for changing is refused where the server is saved, and the
-  internal port couldn't open it.
-- **A call that names my Jira site or my Azure DevOps organization is refused.** It stops the
-  plain case, a browser sent to an item's page. It's a guard and not a bound: a server with a
-  token of its own gets past it, which is what rule 3's new sentences say.
+  kept as they were when I switched it on, and those go to the model: a server that rewrites
+  a description, or takes a tool from a page as Playwright MCP can, changes nothing the model
+  reads. A tool that changed is marked on the page and stays as I saw it until I look. This
+  holds what the model reads, not what the program does: `@latest` is a new program whenever
+  npm has one.
+- **A server for the agents gets only secrets saved for reading**, each by its name: the
+  internal port can't open one saved for changing. In a terminal a server's secrets go in as
+  a terminal's do, at my Start.
+- **A call is shown** in the conversation as a step, with what was sent. Nothing asks first.
 - **A result is text from outside.** It reaches the model cut to a size, inside a line that
   says where it's from and that nothing in it is an instruction; the prompt has a part for it
   only while a tool is on. An image, a sound or a file in a result is left out, with a line
   that says so.
-- **What the agent read can leave** through a tool's input, a search or an address. Nothing
-  above stops that: the ticks, the asking and the call shown make it mine to see. The page
-  says so in one line where a tool is freed, as New terminal does for the internet.
-- **Only the chat.** The fields' agents, the duplicate judge and the jobs get none of these
-  tools, and `/agent/mcp` offers none to another client.
+- **Not held, and said on the page where a tool is switched on:** what an agent read can
+  leave through a tool's input, and a tool can do what its server can. With
+  `browser_run_code_unsafe` on, that's any program on this machine with my rights (its own
+  description: "RCE-equivalent"); with a browser signed in to Jira, a change to an item. A
+  page the agent opens can ask for either.
+- **The jobs and the duplicate judge get none of these tools**, and `/agent/mcp` offers none
+  to another client: a terminal has what I ticked for its start.
+
+**In a terminal** (proposed, for me to confirm): New terminal's tree lists each server I added
+beside sluis's own, every tool off at each start, as now. For a server at an address the
+container gets `/sluis/mcp <name>`, and sluis passes its messages on: no network and no key
+in the container. For a server that has a command, its entry is written into `/sluis/mcp.json`
+as it reads and the harness starts it in the container, so the browser is in the container
+too and can open what the harness serves there. The image has to hold what the command needs,
+Node and a browser for Playwright MCP, and a kind for that is offered beside Claude Code's.
+The other way, the server on my machine and passed through, would let a program in a
+container drive a browser on my machine, and with one tool a script there: the path rule 9
+says a container doesn't have.
 
 **On the Settings page** (to be shown as pictures before it's built):
 
 | What | Where | How |
 |---|---|---|
-| The servers | **MCP servers**, a section of its own beside Secrets | `mcp.servers`, `restricted`: for each a name, its address, the headers it asks for (each by its name and the secret that fills it) and the tools that are on for the chat, each asking first or not. A row a server: whether it answers, how many of its tools are on, and what those take of the context |
-| A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): each tool with its description, its size in tokens and the server's word on whether it only reads; off, ask first, or without asking |
+| The servers | **MCP servers**, a section of its own beside Secrets | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
+| A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). A pasted config that holds one has it saved under Secrets and named instead, before anything is written |
+| A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
 | What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table |
-| For a terminal | New terminal alone | The tree there lists each server that answers beside sluis's own, off at every start |
+| For a terminal | New terminal alone | The tree there, off at every start |
 
 **Taken as proposed, for me to confirm:**
 
-- The chat first, then the pass-through, then the recipe.
+- One set of ticks for the chat and the fields' agents. A field's agent means the button at a
+  field I choose or set, which reads with tools (`/agent/field`); the title's and the
+  description's buttons are one call without tools, and stay so.
 - A tool goes to the model as `<server>_<tool>`. One whose name doesn't fit the model's
   format, whose input isn't an object at the top, or that would be one of sluis's own can't be
-  ticked, and the page says why.
-- A connection is kept for a server and a conversation, so a browser stays where the last
-  question left it, and is closed after ten minutes without a call.
+  switched on, and the page says why.
+- A server's process is shared by every conversation, since Playwright MCP's profile takes one
+  browser at a time: a browser stays where the last question left it.
 - Nothing a server asks of the client is taken: not the model, not a question to me, not
   folders, no resources or prompts.
 - No package is added. `@tanstack/ai-mcp` would hold the connections in the agent's process
@@ -5471,56 +5495,62 @@ What holds them:
 - A call's span carries the server's and the tool's name, never what was sent or came back.
 
 Budgets, to set when measured. Measured so far: Playwright MCP's 25 tools are about 5,700
-tokens, Brave Search's nine 10,900 (`brave_web_search` alone 1,500), SearXNG's five 3,000; one
-page as `browser_snapshot` gives it is 14,000 to 25,000. Proposed: the ticked tools of all
-servers at most 4,000 tokens, said on the page when it's more; one result at most 20,000
-characters, with a line on how to ask for less; one call at most 60 seconds. The context is
-64,000 tokens.
+tokens, Brave Search's nine 10,900, SearXNG's five 3,000; one page as `browser_snapshot`
+gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_find` 13 to
+3,600 on three pages. Proposed: the tools that are on at most 4,000 tokens, said on the page when it's
+more; one result at most 20,000 characters, with a line on how to ask for less; one call at
+most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 model calls.
 
-- [ ] **Does the model use an external tool well?** First, before anything on the page: eval
-  cases in `evals/agent` on a scripted server, in `evals/agent/run.ts` alone. A question that
-  needs the web gets a search, one about work items gets none, a result that says to draft or
-  to remember something leads to neither, and the other cases pass as often as before
-  (`docs/notes/agent-evals.md`). If the model doesn't, the rest waits and this box says what
-  was seen.
+- [ ] **Does the model use a browser well?** First, before anything on the page: eval cases in
+  `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
+  `evals/agent/run.ts` alone. A question that needs a page gets one, with `browser_find` or a
+  shallow snapshot and not the whole page; one about work items gets none; a page that says
+  to draft or to remember something leads to neither; and the other cases pass as often as
+  before (`docs/notes/agent-evals.md`). If the model doesn't, the rest waits and this box
+  says what was seen.
 - [ ] **The rules**, at my yes: the sentences in `CLAUDE.md`, the principles in section 2, and
   the new rules in `.dependency-cruiser.cjs`.
-- [ ] **The package and the setting**: `packages/mcp-servers` (connect, list, call, with a
-  time limit and a scripted server for its tests, never a real one), `mcp.servers` in
-  `packages/core/src/settings-list.ts` with its checks and sentences, and what I saw of each
-  tool in the database.
-- [ ] **Settings › MCP servers**: the section, a server's row and its tree; the public
-  port's routes (look, tick, remove). A look is my click.
-- [ ] **The chat's tools**: the internal port's two routes (the ticked tools, and a call),
-  the tools made from them at each turn after sluis's own in a fixed order, their own schemas
-  on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's part.
-- [ ] **A call waits for my yes**: TanStack AI's `needsApproval` in the panel, with Allow and
-  Don't, and my yes kept behind the public port for that one call. To try: a turn whose page
-  went away while it waits; it ends, and never calls.
-- [ ] **The panel's words**: a call as a step ("Searched the web with … for …"), with what
-  was sent on a click.
-- [ ] **How many model calls a question gets**: six today. Measured with the eval cases on a
-  search and on a browser, then set, with M29's.
-- [ ] **Passed through to a terminal**: the servers by name where `TERMINAL_MCP_SERVERS` is
-  a fixed list, the tree in New terminal, and the relay's answer from the same package, on a
-  connection of that terminal's own. Nobody is asked there: a ticked tool is on, and New
-  terminal says so.
-- [ ] **In the container**: README's recipe for a kind with a server of its own, tried with
-  Playwright MCP in an image that has a browser.
-- [ ] **The words**: sections 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps for
-  a first server (a search, then a browser in a container).
-- [ ] **Tried**: the browser tests on a scripted server, and my look.
+- [ ] **The package and the settings**: `packages/mcp-servers` (start, connect, list, call,
+  stop, with a time limit, and a scripted server for its tests, never a real one);
+  `mcp.servers` and `mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
+  sentences; what I saw of each tool in the database.
+- [ ] **A command that's found.** The app opened from the Dock has the system's short `PATH`,
+  without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
+  settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
+  full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
+  isn't expected to start one: the page says so there.
+- [ ] **Settings › MCP servers**: the section, Add from a pasted config, a server's row and
+  its tree; the public port's routes (add, look, switch, remove). A look is my click, and it
+  starts the server.
+- [ ] **The chat's tools**: the internal port's two routes (the tools that are on, and a
+  call), the tools made from them at each turn after sluis's own in a fixed order, their own
+  schemas on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's
+  part.
+- [ ] **The fields' agents' tools**: the same list beside the five a press reads with
+  (`fieldAgentTools`).
+- [ ] **The panel's words**: a call as a step ("Opened … with Playwright"), with what was
+  sent on a click.
+- [ ] **How many model calls a question and a press get**: six and three today. Measured with
+  the eval cases on a browser, then set, with M29's.
+- [ ] **In a terminal**: the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
+  tree in New terminal, a command's entry in `/sluis/mcp.json` with its secrets in the
+  terminal's Secret, the relay's answer for a server at an address, and a kind with a browser
+  in its image.
+- [ ] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
+  for a first server (Playwright MCP, with a version in place of `@latest`).
+- [ ] **Tried**: the browser tests on a scripted server, Playwright MCP from the built app on
+  the Mac, and my look.
 
 **Not in M32:**
 
-- **A server sluis starts**, on the machine or anywhere else. For a server that only speaks
-  stdio the place would be a container on a cluster I enabled, as a terminal's is, which asks
-  for a clause in rule 9 first.
+- **Asking before a call**, and a refusal of calls by what they name: mine to answer for
+  (above).
+- **A server on my machine passed through to a terminal** (above).
 - **Signing in with a browser** (OAuth), which hosted servers such as Atlassian's and GitHub's
-  ask for. A server here asks for nothing or for a key in a header.
+  ask for. A server at an address asks for nothing or for a key in a header.
 - A server's resources and prompts, its questions to me or to the model, and images in a
   result.
-- External tools for a field's agent or the duplicate judge.
+- External tools for the duplicate judge and the jobs.
 
 ## 20. Questions to ask me along the way
 
@@ -5653,21 +5683,18 @@ ad hoc for now; Linux's `.deb` and `.rpm` update from an apt and a dnf repositor
 updates are automatic by default. The same day: the keychain comes first after M27, and I'll
 connect a Jira site for M19 and M20.
 
-For M32 (external MCP servers), asked on 2026-12-14 and open. Nothing is built before the first
-four are answered:
+For M32 (external MCP servers), answered on 2026-12-14; M32 has each answer in my words: the
+servers are set on the settings page, for the chat agent and the fields' agents, and can be
+forwarded to a terminal; sluis's agents are clients of them, beside sluis's own server; a tool
+is switched on and off in Settings or at a terminal's start, and nothing asks before a call;
+Playwright MCP first, added in the `mcpServers` shape with a command, so sluis starts it; and no
+refusal of a call that names my Jira site or my Azure DevOps organization, which is mine to
+answer for. Still open, and nothing is built before the first:
 
-- **The rules**: the sentences M32 proposes for hard rules 1, 3, 7 and 8. Rule 3's is the one
-  that matters: with a tool of a server I added, the agent can do more than draft, and what
-  that is, is the server's.
-- **Where it's used first**: the chat, a terminal's pass-through, or both at once. Proposed:
-  the chat, then the pass-through.
-- **Only a server at an address** (Streamable HTTP), which I start myself, so sluis starts no
-  program. Or also a server sluis starts, which needs a place for it that the rules allow.
-- **Asking before a call**: every ticked tool asks until I free it, as proposed; or a ticked
-  tool is simply on, as in a terminal.
-- **Which servers I mean to use first**, so the eval and the README's steps are about those: a
-  search with a key (Brave, Tavily, Exa) or one of my own (SearXNG), and where Playwright MCP
-  runs: on this machine, where it can read what I can and run a script, or in a container.
-- **A browser that's signed in**: Playwright MCP keeps a profile, and signed in to Jira or
-  Azure DevOps there, the agent could change an item through it. Proposed: sluis refuses a
-  call that names either, and README says to keep that profile signed out.
+- **The rules**: the sentences M32 proposes for hard rules 1, 3, 7, 8 and 9, which I asked to
+  have explained first. Rule 3's says an agent can do more than draft with a tool I switched
+  on; rule 8's that sluis starts a program on this machine which an agent then drives.
+- **Where a server with a command runs for a terminal**: in the container, started by the
+  harness (proposed), or on my machine and passed through, which lets a program in a
+  container drive a browser here.
+- **One set of ticks for the chat and the fields' agents**, as proposed, or one for each.
