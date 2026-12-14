@@ -1,20 +1,25 @@
-/** The namespace's file (namespace-file.ts): that it's YAML Kubernetes takes, and that it holds what the plan says a namespace is made ready with. */
+/** The namespace's YAML (namespace-yaml.ts): that it's YAML Kubernetes takes, that a shell carries it as it is, and that it holds what the plan says a namespace is made ready with. */
 import { NOTHING_BY_ITSELF, TERMINALS_NAMESPACE } from "@planner/core";
 import { parseAllDocuments } from "yaml";
 import { describe, expect, it } from "vitest";
-import { namespaceFile } from "./namespace-file";
+import { namespaceYaml } from "./namespace-yaml";
 
 interface Thing {
   kind: string;
   metadata: { name: string; namespace?: string; labels?: Record<string, string> };
   [key: string]: unknown;
 }
-const things = parseAllDocuments(namespaceFile()).map((document) => document.toJS() as Thing);
+const things = parseAllDocuments(namespaceYaml()).map((document) => document.toJS() as Thing);
 const one = (kind: string) => things.find((thing) => thing.kind === kind);
 
-describe("the namespace's file", () => {
+describe("the namespace's YAML", () => {
+  it("goes inside a here-document and a here-string as it is: plain ASCII, and no line where either would end", () => {
+    expect(namespaceYaml()).toMatch(/^[\x20-\x7e\n]*$/);
+    expect(namespaceYaml().split("\n").filter((line) => line === "EOF" || line.startsWith("'@"))).toEqual([]);
+  });
+
   it("is YAML without a mistake, of these things in this order", () => {
-    expect(parseAllDocuments(namespaceFile()).flatMap((document) => document.errors)).toEqual([]);
+    expect(parseAllDocuments(namespaceYaml()).flatMap((document) => document.errors)).toEqual([]);
     expect(things.map((thing) => thing.kind)).toEqual(["Namespace", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "ResourceQuota", "LimitRange", "NetworkPolicy", "ServiceAccount", "Role", "RoleBinding"]);
   });
 

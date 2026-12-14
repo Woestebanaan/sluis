@@ -913,10 +913,11 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 2. **Switch terminals on**: **Settings**, **Terminals**, the switch at the top. **kubectl's files** is
    `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them. The
    clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
-3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two lines of kubectl and **Save
-   sluis-namespace.yaml**: save the file, run the two lines beside it. The first makes the namespace `sluis` with
-   a limit on what its terminals use together, root that stays inside a container, and no network but what a
-   kind lists; the second adds a context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
+3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two commands of kubectl: copy
+   them with the button in their corner and run them in a terminal on this computer (PowerShell on Windows). The
+   first makes the namespace `sluis`, from the YAML written inside it, with a limit on what its terminals use
+   together, root that stays inside a container, and no network but what a kind lists; the second adds a
+   context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
    first and says whether the namespace is ready.
 4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen Code: an
@@ -973,7 +974,7 @@ opens New terminal filled in, and **Don't start**. It starts nothing itself.
 | `the account behind ... has no permission for this` | The token is fine, but the account lacks a project permission. Step 11a shows how to see which |
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
 | Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
-| Settings, Terminals: "isn't made ready for terminals" | The namespace's file wasn't applied to that cluster, or to another one: step 19, part 3 |
+| Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
 | A terminal says its cluster "doesn't hold it to its network" | The cluster accepts a NetworkPolicy and does nothing with it: the container reached the cluster's own API, which no kind's network allows, the internet included. On Minikube, make it again with `--cni=calico` (that removes what's on it) |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |

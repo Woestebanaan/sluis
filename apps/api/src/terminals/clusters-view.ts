@@ -3,10 +3,11 @@
  * them, and their contexts, each with where it is, how it signs in and whether I enabled it.
  * Only an enabled context's cluster is asked whether it answers and whether its namespace was
  * made ready, and only at the address it was enabled with. Nothing here is a sign-in: the rows
- * are what `packages/clusters` describes, which holds none (CLAUDE.md, hard rules 7 and 9).
+ * are what `packages/clusters` describes, which holds none (CLAUDE.md, hard rules 7 and 9). The
+ * namespace's YAML goes with them, for the kubectl that makes a cluster ready.
  */
-import { NAMESPACE_FILE_NAME, TERMINALS_NAMESPACE, type ClusterLook, type ClusterRow, type ClustersView, type EnabledContext, type KubeconfigSeparator } from "@planner/core";
-import { ClusterError, KubeconfigError, sameAddress, type Clusters } from "@planner/clusters";
+import { TERMINALS_NAMESPACE, type ClusterLook, type ClusterRow, type ClustersView, type EnabledContext, type KubeconfigSeparator } from "@planner/core";
+import { ClusterError, KubeconfigError, namespaceYaml, sameAddress, type Clusters } from "@planner/clusters";
 
 const UNEXPECTED = "sluis couldn't look at this cluster. Try again, and look at this app's log if it stays this way.";
 
@@ -50,5 +51,5 @@ export async function clustersView(clusters: Clusters, options: ClustersViewOpti
   const gone = enabled
     .filter((mine) => !read.contexts.some((context) => context.name === mine.name))
     .map((mine): ClusterRow => ({ name: mine.name, cluster: "", user: "", server: mine.server, namespace: "", file: "", signIn: [], cant: "kubectl's file no longer has this context.", enabled: true, moved: false }));
-  return { files: read.files, separator: options.separator, contexts: [...rows, ...gone], namespace: TERMINALS_NAMESPACE, namespaceFile: NAMESPACE_FILE_NAME };
+  return { files: read.files, separator: options.separator, contexts: [...rows, ...gone], namespace: TERMINALS_NAMESPACE, namespaceYaml: namespaceYaml() };
 }

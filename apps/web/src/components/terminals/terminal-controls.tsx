@@ -8,9 +8,10 @@
  * thing set: ~/.kube/config unless changed, written as the variable KUBECONFIG is, so several
  * go in with a colon between them; then a context's line says which file it's from. My click
  * on a context's switch has sluis look at its cluster: one whose namespace wasn't made ready
- * isn't switched on, and its line opens to the two lines of kubectl that make it ready, with
- * that context's own names in them. While they're open, kubectl's files are read again until
- * they have the context the second line adds, which is then listed to switch on.
+ * isn't switched on, and its line opens to the kubectl that makes it ready, to copy and run: the
+ * namespace's YAML inside the first command, with that context's own names in them, written for
+ * PowerShell on Windows. While it's open, kubectl's files are read again until they have the
+ * context the second command adds, which is then listed to switch on.
  *
  * A kind of terminal names a secret as it's saved under Secrets and as its program looks for
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
@@ -24,7 +25,7 @@ import {
   freeProfileName,
   kubeconfigFiles,
   kubeconfigText,
-  makeReadyLines,
+  makeReadyCommands,
   sameValue,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
@@ -36,8 +37,9 @@ import {
 } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronDown, Copy, Download, Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { Code } from "@/components/code";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
+import { isWindows } from "@/lib/keys";
 import { useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
 
 const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -108,27 +111,27 @@ export function KubeconfigControl({ value, changed, controlId, describedBy, inva
 // ---------------------------------------------------------------------------
 
 /**
- * How a context's namespace is made ready: two lines of kubectl with its own names in them, and
- * the file they apply. What the file does is behind More.
+ * How a context's namespace is made ready: kubectl with its own names in it, the namespace's YAML
+ * inside the first command, to copy and run. What it makes is behind More.
  */
-function MakeReady({ row, namespace, file }: { row: ClusterRow; namespace: string; file: string }) {
+function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: string; yaml: string }) {
   const [more, setMore] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const { context, lines } = makeReadyLines(row);
+  const shell = isWindows() ? "powershell" : "posix";
+  const { context, commands } = makeReadyCommands(row, yaml, shell);
   const itself = context === row.name;
   const listed = useTerminalClusters({ waitingFor: context }).data?.contexts.some((one) => one.name === context) ?? false;
   return (
     <div className="flex flex-col gap-2 border-t px-3 py-2.5">
       <p className="text-xs text-muted-foreground">
         {itself ? (
-          <>Save the file and run this beside it, then switch this one on again.</>
+          <>Run this on this computer, then switch this one on again.</>
         ) : listed ? (
           <>
             <span className="font-mono">{context}</span> is listed now: switch that one on.
           </>
         ) : (
           <>
-            Save the file and run these beside it. Then <span className="font-mono">{context}</span> shows in this list: switch that one on.
+            Run these on this computer. Then <span className="font-mono">{context}</span> shows in this list: switch that one on.
           </>
         )}{" "}
         <button type="button" className={linkClass} aria-expanded={more} aria-label={`${more ? "Less" : "More"} about making ${row.name} ready`} onClick={() => setMore(!more)}>
@@ -137,33 +140,11 @@ function MakeReady({ row, namespace, file }: { row: ClusterRow; namespace: strin
       </p>
       {more && (
         <p className="text-xs text-muted-foreground">
-          The file makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network but
-          what a kind of terminal lists. The second line adds a context to kubectl&apos;s file that points at it, with the sign-in you have. sluis runs neither: you do, once.
+          The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network
+          but what a kind of terminal lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
         </p>
       )}
-      <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5">{lines.join("\n")}</pre>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          onClick={() =>
-            void navigator.clipboard.writeText(lines.join("\n")).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            })
-          }
-        >
-          <Copy />
-          {copied ? "Copied" : "Copy"}
-        </Button>
-        <Button asChild size="xs" variant="outline">
-          <a href="/api/terminals/namespace-file" download={file}>
-            <Download />
-            Save {file}
-          </a>
-        </Button>
-      </div>
+      <Code code={commands.join("\n")} language={shell === "powershell" ? "powershell" : "bash"} label={`The kubectl that makes ${row.name} ready`} className="max-h-72" />
     </div>
   );
 }
@@ -176,7 +157,7 @@ const STATE_BADGE: Record<NonNullable<ClusterRow["state"]>, { label: string; amb
 };
 
 /** A context of kubectl's files: switched on, terminals may run there. One whose namespace isn't ready opens to how it's made so. */
-function Context({ row, several, namespace, file, off, busy, onSwitch }: { row: ClusterRow; several: boolean; namespace: string; file: string; off: boolean; busy: boolean; onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void }) {
+function Context({ row, several, namespace, yaml, off, busy, onSwitch }: { row: ClusterRow; several: boolean; namespace: string; yaml: string; off: boolean; busy: boolean; onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void }) {
   // What my last click on its switch found, when that kept it off.
   const [looked, setLooked] = useState<ClusterLook | Error>();
   const [looking, setLooking] = useState(false);
@@ -247,7 +228,7 @@ function Context({ row, several, namespace, file, off, busy, onSwitch }: { row: 
           }}
         />
       </div>
-      {notReady && how && <MakeReady row={row} namespace={namespace} file={file} />}
+      {notReady && how && <MakeReady row={row} namespace={namespace} yaml={yaml} />}
     </li>
   );
 }
@@ -288,7 +269,7 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
       ) : (
         <ul aria-label="Clusters" className="flex flex-col gap-2">
           {view.contexts.map((row) => (
-            <Context key={row.name} row={row} several={view.files.length > 1} namespace={view.namespace} file={view.namespaceFile} off={!on} busy={pending !== undefined} onSwitch={(to, done) => flip(row, to, done)} />
+            <Context key={row.name} row={row} several={view.files.length > 1} namespace={view.namespace} yaml={view.namespaceYaml} off={!on} busy={pending !== undefined} onSwitch={(to, done) => flip(row, to, done)} />
           ))}
         </ul>
       )}

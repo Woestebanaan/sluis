@@ -571,7 +571,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PUT /api/chats/:id` | Save a conversation whole (title and messages, at most 2 MB) |
 | `DELETE /api/chats/:id` | Delete a conversation |
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
-| `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look`, `GET /api/terminals/namespace-file` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, a look at one before I switch it on, and the file that makes a namespace ready. No sign-in in any answer, and no cluster asked while terminals are off |
+| `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
@@ -1678,8 +1678,8 @@ terminal the chat agent proposed, whose card under the agent's answer shows it w
 and Don't start.
 
 **Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
-with the look before one is switched on and the two lines of kubectl that make its namespace
-ready, the kinds of terminal with their secrets by name, and how long an ended one stays.
+with the look before one is switched on and the kubectl that makes its namespace ready, to
+copy, the kinds of terminal with their secrets by name, and how long an ended one stays.
 Switched off while terminals are still on their clusters, it says how many, where, and when each
 goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
 while I wasn't looking (Settings › Notifications, "Terminals").
@@ -1782,11 +1782,15 @@ the title (the summary, or else the first line of what happened) and the body in
 someone who may not use it, `docs/notes/bug-reports.md`), and copies the screenshot, boxes burnt
 in, with a note in the body where to paste it. It can't go into the form by itself: an address
 carries only text, and GitHub has no way for another program to attach an image to an issue
-(`docs/notes/bug-reports.md`). Then the report is GitHub's: the dialog closes and the next one
-starts empty. When the screenshot couldn't be copied, or the body was too long for the address and
-was cut, the dialog stays open and says what to do. **Copy report** puts the whole report on the
-clipboard as text, to send later. Closing the dialog keeps what's written and the screenshot until
-**Discard**. Reports are public, and the dialog says so, above all about the screenshot, which shows
+(`docs/notes/bug-reports.md`). The dialog stays open with the report as it was, and the button
+says "Screenshot copied" for a moment, or "Form opened" without one, where a toast said so before
+and the dialog closed (asked for on 2026-12-14, issue #13: "That the open GitHub issue forms keeps
+filled when clicking on the github issue form and is not closing"). When the screenshot couldn't
+be copied, or the body was too long for the address and was cut, it says what to do under the
+buttons. **Copy report** puts the whole report on the clipboard as text, to send later. Closing
+the dialog keeps what's written and the screenshot until **Discard**, the only way a report is
+emptied, and while one is kept the top bar's bug has a yellow dot and says so to a screen reader
+("the icon changes with a yellow badge to indicate that the bug is being filled"). Reports are public, and the dialog says so, above all about the screenshot, which shows
 the work items on screen.
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
@@ -4846,9 +4850,9 @@ context's, `sluis` on my own cluster. One file of YAML makes it ready: the names
 Kubernetes' `baseline` level, which refuses a privileged container and one that asks for the
 machine's own files, network or processes; a rule that refuses a pod without a user namespace of
 its own (below); a quota; a NetworkPolicy that lets nothing through by itself; and a service
-account with what sluis needs there and no more, for a sign-in made for sluis. sluis hands me
-the file and the two lines of kubectl that use it, in Settings › Terminals, and starts nothing
-in a namespace where the file's NetworkPolicy isn't found. sluis makes one Job per terminal
+account with what sluis needs there and no more, for a sign-in made for sluis. sluis shows me
+the kubectl that applies it, the YAML inside the command rather than in a file to save first,
+in Settings › Terminals, and starts nothing in a namespace where its NetworkPolicy isn't found. sluis makes one Job per terminal
 there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
 Nothing runs in the cluster for sluis.
 
@@ -5026,9 +5030,13 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   whole; Clusters, which is kubectl's file by its path, or several as `KUBECONFIG` writes them,
   and then its contexts, each with a switch, its address and namespace, how it signs in, the day
   its token runs out and whether it answers; one whose namespace isn't made ready says so in a
-  word and opens to the two lines of kubectl that do it, with that context's own names in them,
-  Copy, Save for the file, and what the file does behind More ("provide kubectl example how to
-  configure you k8s cluster", "try to keep the UI compact"); Kinds of terminal, each opening to
+  word and opens to the kubectl that does it, with that context's own names in them, in a Code
+  Block with its copy button, and what it makes behind More ("provide kubectl example how to
+  configure you k8s cluster", "try to keep the UI compact"). The first command carries the YAML
+  inside it, a here-document, or PowerShell's here-string in Windows' window, since kubectl has
+  no command of its own for most of what's in it; there's no file to save (2026-12-14: "can the
+  sluis-namespace.yaml under the button Save sluis-namespace.yaml can it be rewritten as kubectl
+  commands?"); Kinds of terminal, each opening to
   its image, setup, command, the secrets I added to it, its network and its longest run, where
   Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
   since a first kind is otherwise an image, a setup and a command to know by heart; and how long
@@ -5108,7 +5116,10 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   `packages/clusters/src/namespace-file.ts`, with the right to read events added to the
   account's and applied to Minikube again; README's is step 19. Save is a download: a browser
   takes it, and the app's window since the shell saves downloads (`downloads.rs`, which lets
-  this file through beside a terminal's), to try in a built app with the copies' box.
+  this file through beside a terminal's), to try in a built app with the copies' box. Since
+  2026-12-14 there's no file and no Save: the YAML is
+  `packages/clusters/src/namespace-yaml.ts`, written inside the kubectl Settings shows to copy
+  (above, "Clusters"), and tried on Minikube with a dry run from bash and zsh.
 - [x] **Adding a secret** (2026-12-13): to a profile in Settings and to one start in New
   terminal, the list New terminal shows with a way to leave one out, and the line for a secret
   that changes. In the cluster, a Secret that belongs to the Job, and an ended terminal's line
@@ -5331,7 +5342,7 @@ start with; through the cluster's API into the context's namespace, made ready o
 goes in because I added it, with no switch, and is a Secret in the cluster that goes with its
 terminal; what comes home is files of any kind; the network is Kubernetes' NetworkPolicies for
 now; a program may be root in its container and is nobody outside it, held by Kubernetes; a
-namespace is made ready with two lines of kubectl that Settings shows, and nothing starts in one
+namespace is made ready with the kubectl that Settings shows to copy, and nothing starts in one
 that isn't; sluis watches the terminals I started and does nothing else to a cluster by itself;
 folders are picked at each start, and Settings lists none; terminals as a whole are off until I
 switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps; the copies with their

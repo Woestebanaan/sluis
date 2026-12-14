@@ -23,6 +23,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Code } from "@/components/code";
 import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -61,9 +62,7 @@ function TaskText({ itemId }: { itemId: string }) {
           {line}
         </p>
       ))}
-      <pre aria-label="The task's file" tabIndex={0} className="max-h-56 overflow-auto rounded-md border bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        {task.data.text}
-      </pre>
+      <Code code={task.data.text} language="markdown" label="The task's file" wrap className="max-h-56" />
     </>
   );
 }

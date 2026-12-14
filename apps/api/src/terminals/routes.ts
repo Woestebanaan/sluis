@@ -6,9 +6,9 @@
  *
  * The settings page's part: GET /api/terminals/clusters lists the contexts of kubectl's files
  * and asks the enabled ones whether they answer; POST /api/terminals/clusters/look asks one I'm
- * about to enable, on my click on its switch; GET /api/terminals/namespace-file hands out the
- * file that makes a namespace ready. None of them changes a setting or a cluster, and no answer
- * holds a sign-in. While terminals are switched off, no cluster is asked anything but to remove
+ * about to enable, on my click on its switch. The list carries the YAML that makes a namespace
+ * ready, which the page writes into the kubectl to copy. Neither changes a setting or a cluster,
+ * and no answer holds a sign-in. While terminals are switched off, no cluster is asked anything but to remove
  * a terminal, on my click in Settings, where the section offers it for those still there.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
@@ -37,8 +37,8 @@
  * the log, and not in an answer's error.
  */
 import path from "node:path";
-import { enabledContextSchema, NAMESPACE_FILE_NAME, startFolderSchema, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
-import { clustersOfKubectl, namespaceFile, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
+import { enabledContextSchema, startFolderSchema, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -106,14 +106,6 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     return c.json((await lookAt(clusters, files, context.value)) satisfies ClusterLook);
   });
 
-  app.get("/api/terminals/namespace-file", (c) =>
-    c.body(namespaceFile(), 200, {
-      "content-type": "application/yaml; charset=utf-8",
-      "content-disposition": `attachment; filename="${NAMESPACE_FILE_NAME}"`,
-      "x-content-type-options": "nosniff",
-      "cache-control": "no-store",
-    }),
-  );
   const { life } = deps;
   if (!life) return;
 

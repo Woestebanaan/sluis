@@ -42,7 +42,9 @@ describe("GET /api/terminals/clusters", () => {
   it("lists the contexts of kubectl's files, each with where it is and how it signs in", async () => {
     const view = await appWith(ON).view();
     expect(view.files).toEqual([{ path: "~/.kube/config" }]);
-    expect(view).toMatchObject({ namespace: "sluis", namespaceFile: "sluis-namespace.yaml" });
+    expect(view).toMatchObject({ namespace: "sluis" });
+    expect(view.namespaceYaml).toContain("kind: Namespace");
+    expect(view.namespaceYaml).toContain("name: sluis-nothing-by-itself");
     expect(view.contexts.map((row) => row.name)).toEqual(["sluis-pretend", "pretend", "work"]);
     expect(view.contexts[0]).toEqual({
       name: "sluis-pretend",
@@ -134,14 +136,3 @@ describe("POST /api/terminals/clusters/look, on my click on a context's switch",
   });
 });
 
-describe("GET /api/terminals/namespace-file", () => {
-  it("hands out the file as a download, also while terminals are off", async () => {
-    const answer = await appWith({}).app.request("/api/terminals/namespace-file");
-    expect(answer.status).toBe(200);
-    expect(answer.headers.get("content-disposition")).toBe('attachment; filename="sluis-namespace.yaml"');
-    expect(answer.headers.get("content-type")).toBe("application/yaml; charset=utf-8");
-    const text = await answer.text();
-    expect(text).toContain("kind: Namespace");
-    expect(text).toContain("name: sluis-nothing-by-itself");
-  });
-});

@@ -1,19 +1,19 @@
 /**
- * The file that makes a cluster ready for terminals (PLAN.md M31, "How sluis and the cluster
+ * What makes a cluster ready for terminals, as YAML (PLAN.md M31, "How sluis and the cluster
  * meet"; docs/notes/terminals.md, "The first box, on Minikube", where it was tried). Settings ›
- * Terminals hands it out with Save, beside the two lines of kubectl that use it. sluis never
- * applies it: whoever may make a namespace on the cluster does, once.
+ * Terminals writes it inside the kubectl that applies it (`makeReadyCommands` in
+ * packages/core/src/terminals.ts), to copy and run: no file to save first. sluis never applies
+ * it: whoever may make a namespace on the cluster does, once.
  *
- * sluis starts nothing in a namespace where this file's NetworkPolicy isn't found
- * (`lookAtCluster` in terminal.ts). Its Role is all sluis asks of a cluster: a change here is a
- * change of what sluis may do there.
+ * sluis starts nothing in a namespace where its NetworkPolicy isn't found (`lookAtCluster` in
+ * terminal.ts). Its Role is all sluis asks of a cluster: a change here is a change of what sluis
+ * may do there. Plain ASCII and no line that is only EOF, so a here-document, PowerShell's
+ * here-string and Windows PowerShell's pipe into kubectl all carry it as it is.
  */
 import { NOTHING_BY_ITSELF, TERMINALS_NAMESPACE } from "@planner/core";
 
-/** The file's text, as YAML. */
-export const namespaceFile = (): string => `# Makes a cluster ready for sluis's terminals. Apply it once, signed in as someone who may:
-#   kubectl apply -f sluis-namespace.yaml
-#
+/** The YAML, as Settings shows it inside the kubectl that applies it. */
+export const namespaceYaml = (): string => `# Makes a cluster ready for sluis's terminals. Apply it once, signed in as someone who may.
 # What it makes:
 # - the namespace sluis, at Kubernetes' baseline level: no privileged container, and none that
 #   asks for the machine's own files, network or processes;

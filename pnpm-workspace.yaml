@@ -88,6 +88,8 @@ catalog:
   react-dom: 19.3.1
   react-markdown: 10.1.0
   remark-gfm: 4.0.1
+  # MIT. Colours the code in shadcn's Code Block (apps/web/src/lib/highlighter.tsx, as the shadcn CLI installed it), with its JavaScript engine; each language loads when it's first used.
+  shiki: 4.6.1
   tailwindcss: 4.3.4
   tsx: 4.23.15
   turndown: 7.2.5

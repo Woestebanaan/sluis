@@ -9,17 +9,36 @@
  *
  * The agent's answers (`items`) also link the items they name: each id (#1207, SHOP-14) opens
  * the item (lib/item-refs.ts), and the links it writes into the app work (ItemAnchor).
+ *
+ * Fenced code, in both, is shadcn's Code Block (code.tsx), coloured when the fence names a
+ * language and with its copy button.
  */
 import { isStoredFilePath } from "@planner/core";
 import { useRouter } from "@tanstack/react-router";
 import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Code } from "@/components/code";
 import { FocusLink } from "@/lib/details";
 import { safeUrl } from "@/lib/format";
 import { findItemRefs, isAppPath, type ItemRefContext } from "@/lib/item-refs";
 
+type HastNode = NonNullable<ExtraProps["node"]>["children"][number];
+
+/** A node's text, as it was written. */
+const textOf = (node: HastNode): string => (node.type === "text" ? node.value : "children" in node ? node.children.map(textOf).join("") : "");
+
+/** A fenced block of code: its text and the language its fence names (```ts), in the Code Block. */
+function FencedCode({ node }: ExtraProps) {
+  const code = node?.children.find((child) => child.type === "element" && child.tagName === "code");
+  if (!code || code.type !== "element") return null;
+  const classes = code.properties.className;
+  const language = Array.isArray(classes) ? classes.map(String).find((name) => name.startsWith("language-"))?.slice("language-".length) : undefined;
+  return <Code code={textOf(code)} language={language} wrap />;
+}
+
 const components: Components = {
+  pre: FencedCode,
   // urlTransform below empties a link it won't allow, and that leaves its words as plain text.
   a: ({ node: _node, href, children, ...props }) =>
     href ? (
@@ -129,6 +148,7 @@ function ItemAnchor({ href, item, children }: { href: string | undefined; item: 
 }
 
 const agentComponents: Components = {
+  pre: FencedCode,
   a: ({ href, children, ...props }) => {
     const item = (props as Record<string, unknown>)["data-item"];
     return (

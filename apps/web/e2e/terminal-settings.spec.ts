@@ -2,12 +2,11 @@
  * Settings › Terminals (PLAN.md M31), on the pretend cluster of the e2e api
  * (packages/clusters/src/pretend.ts): terminals off to start with, kubectl's file as the
  * variable KUBECONFIG writes it, a context switched on only once its cluster was looked at and
- * its namespace is made ready, the two lines of kubectl and the file for one that isn't, a
+ * its namespace is made ready, the kubectl to copy for one that isn't (the YAML inside it), a
  * context sluis can't use, the kinds of terminal with their secrets by name, and how long an
  * ended terminal stays. Each is a line of settings.jsonc, which the tests read as it is on disk.
  * No sign-in and no secret's value is anywhere on the page.
  */
-import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
@@ -84,31 +83,38 @@ test.describe("Settings, Terminals", () => {
     await contextSwitch(page, "pretend").click();
     await expect(context(page, "pretend")).toContainText("Not made ready");
     await expect(contextSwitch(page, "pretend")).not.toBeChecked();
-    await expect(context(page, "pretend").locator("pre")).toHaveText(
-      ["kubectl --context pretend apply -f sluis-namespace.yaml", "kubectl config set-context sluis-pretend --cluster=pretend --user=pretend --namespace=sluis"].join("\n"),
-    );
+    // The kubectl to copy: the namespace's YAML inside the first command, no file to save. This
+    // Chrome says it's on Windows, so the YAML is in PowerShell's here-string; a Mac's and Linux's
+    // shell get a here-document (makeReadyCommands' test in packages/core).
+    const commands = context(page, "pretend").getByLabel("The kubectl that makes pretend ready");
+    await expect(commands).toContainText("@'# Makes a cluster ready for sluis's terminals.");
+    await expect(commands).toContainText("name: sluis-nothing-by-itself");
+    await expect(commands).toContainText("'@ | kubectl --context pretend apply -f -");
+    await expect(commands).toContainText("kubectl config set-context sluis-pretend --cluster=pretend --user=pretend --namespace=sluis");
+    await expect(context(page, "pretend").getByRole("link", { name: /^Save/ })).toHaveCount(0);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await commands.hover();
+    await context(page, "pretend").getByRole("button", { name: "Copy" }).click();
+    await expect(context(page, "pretend").getByRole("button", { name: "Copied" })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied.startsWith("@'\n# Makes a cluster ready for sluis's terminals.")).toBe(true);
+    expect(copied).toContain("\nkind: Namespace\n");
+    expect(copied.endsWith("\n'@ | kubectl --context pretend apply -f -\nkubectl config set-context sluis-pretend --cluster=pretend --user=pretend --namespace=sluis")).toBe(true);
     // The pretend kubectl's file has sluis-pretend already.
     await expect(context(page, "pretend")).toContainText("sluis-pretend is listed now: switch that one on.");
     expect(await fileLines(request)).not.toHaveProperty("terminals.contexts");
 
-    // What the file does is behind More, and the file itself behind Save.
+    // What it makes is behind More.
     await context(page, "pretend").getByRole("button", { name: "More about making pretend ready" }).click();
-    await expect(context(page, "pretend")).toContainText("sluis runs neither: you do, once.");
-    const download = page.waitForEvent("download");
-    await context(page, "pretend").getByRole("link", { name: "Save sluis-namespace.yaml" }).click();
-    const file = await download;
-    expect(file.suggestedFilename()).toBe("sluis-namespace.yaml");
-    const text = readFileSync(await file.path(), "utf8");
-    expect(text).toContain("kind: Namespace");
-    expect(text).toContain("name: sluis-nothing-by-itself");
+    await expect(context(page, "pretend")).toContainText("sluis runs none of it: you do, once.");
 
-    // Make it ready closes and opens the lines.
+    // Make it ready closes and opens the commands.
     await context(page, "pretend").getByRole("button", { name: "Make it ready" }).click();
-    await expect(context(page, "pretend").locator("pre")).toHaveCount(0);
+    await expect(commands).toHaveCount(0);
   });
 
-  test("lists the context Make it ready's second line adds as soon as kubectl's file has it, without a reload", async ({ page }) => {
-    // kubectl's file without sluis-pretend, until the second line is run.
+  test("lists the context Make it ready's second command adds as soon as kubectl's file has it, without a reload", async ({ page }) => {
+    // kubectl's file without sluis-pretend, until the second command is run.
     let added = false;
     await page.route("**/api/terminals/clusters", async (route) => {
       const response = await route.fetch();
@@ -118,7 +124,7 @@ test.describe("Settings, Terminals", () => {
     await open(page);
     await switchOn(page);
     await contextSwitch(page, "pretend").click();
-    await expect(context(page, "pretend")).toContainText("Save the file and run these beside it. Then sluis-pretend shows in this list: switch that one on.");
+    await expect(context(page, "pretend")).toContainText("Run these on this computer. Then sluis-pretend shows in this list: switch that one on.");
     await expect(context(page, "sluis-pretend")).toHaveCount(0);
 
     added = true;

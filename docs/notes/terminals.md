@@ -612,7 +612,9 @@ v1.37.0, containerd 2.3.4, kernel 6.6.152 on arm64, started without `--cni calic
 Kubernetes' API and never through kubectl, except applying the namespace's file and asking for
 the account's token. My own cluster, which is in kubectl's second file, wasn't called. The
 namespace's file as it was tried was kept beside this note; it's
-`packages/clusters/src/namespace-file.ts` since the client was written (below).
+`packages/clusters/src/namespace-yaml.ts` since the client was written (below), and since
+2026-12-14 Settings writes it inside the kubectl that applies it rather than handing it out as a
+file.
 
 **It holds.** What was seen, in the order of the plan's box:
 

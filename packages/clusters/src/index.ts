@@ -5,7 +5,7 @@
 export { ClusterError, type ContainerStream } from "./client";
 export { clustersOfKubectl, sameAddress, type Clusters } from "./clusters";
 export { KubeconfigError } from "./kubeconfig";
-export { namespaceFile } from "./namespace-file";
+export { namespaceYaml } from "./namespace-yaml";
 export { pretendClusters } from "./pretend";
 export { linkStaysInside, pathInside, readTar, TarError, tarEnd, tarHeader, tarPadding, type TarEntry } from "./tar";
 export { SESSION_END, type McpOpening } from "./mcp";

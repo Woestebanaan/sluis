@@ -9,7 +9,7 @@ import {
   kubeconfigFiles,
   kubeconfigFilesSchema,
   kubeconfigText,
-  makeReadyLines,
+  makeReadyCommands,
   mcpInUse,
   mcpServersOn,
   mcpToolsOf,
@@ -60,18 +60,30 @@ describe("a context I enabled", () => {
     expect(signInSentence([])).toBe("Has no sign-in in kubectl's file.");
   });
 
-  it("gets its two lines of kubectl with its own names in them", () => {
-    expect(makeReadyLines({ name: "minikube", cluster: "minikube", user: "minikube", namespace: "default" })).toEqual({
+  const yaml = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: sluis\n";
+
+  it("gets its two commands of kubectl with its own names in them, the YAML inside the first", () => {
+    expect(makeReadyCommands({ name: "minikube", cluster: "minikube", user: "minikube", namespace: "default" }, yaml, "posix")).toEqual({
       context: "sluis-minikube",
-      lines: ["kubectl --context minikube apply -f sluis-namespace.yaml", "kubectl config set-context sluis-minikube --cluster=minikube --user=minikube --namespace=sluis"],
+      commands: [`kubectl --context minikube apply -f - <<'EOF'\n${yaml}EOF`, "kubectl config set-context sluis-minikube --cluster=minikube --user=minikube --namespace=sluis"],
     });
   });
 
-  it("gets only the first line when it points at sluis's namespace already, and is the one to switch on", () => {
-    expect(makeReadyLines({ name: "sluis-minikube", cluster: "minikube", user: "minikube", namespace: "sluis" })).toEqual({
+  it("writes the first as PowerShell's here-string on Windows", () => {
+    expect(makeReadyCommands({ name: "minikube", cluster: "minikube", user: "minikube", namespace: "default" }, yaml, "powershell").commands[0]).toBe(`@'\n${yaml}'@ | kubectl --context minikube apply -f -`);
+  });
+
+  it("gets only the first when it points at sluis's namespace already, and is the one to switch on", () => {
+    expect(makeReadyCommands({ name: "sluis-minikube", cluster: "minikube", user: "minikube", namespace: "sluis" }, yaml.trimEnd(), "posix")).toEqual({
       context: "sluis-minikube",
-      lines: ["kubectl --context sluis-minikube apply -f sluis-namespace.yaml"],
+      commands: [`kubectl --context sluis-minikube apply -f - <<'EOF'\n${yaml}EOF`],
     });
+  });
+
+  it("quotes a name the shell would take apart", () => {
+    const row = { name: "arn:aws:eks:eu-west-1:1234:cluster/shop", cluster: "shop's cluster", user: "me@shop", namespace: "default" };
+    expect(makeReadyCommands(row, yaml, "posix").commands[1]).toBe(`kubectl config set-context sluis-arn:aws:eks:eu-west-1:1234:cluster/shop --cluster='shop'\\''s cluster' --user='me@shop' --namespace=sluis`);
+    expect(makeReadyCommands(row, yaml, "powershell").commands[1]).toBe(`kubectl config set-context sluis-arn:aws:eks:eu-west-1:1234:cluster/shop --cluster='shop''s cluster' --user='me@shop' --namespace=sluis`);
   });
 });
 

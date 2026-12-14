@@ -1,7 +1,8 @@
 /**
  * Report a bug (PLAN.md section 15, "Reporting a bug"): the top bar's bug takes a screenshot of
  * the window and opens the report, Open GitHub issue form opens sluis's new-issue form with the
- * report in its address and copies the screenshot, and closing keeps the report until Discard.
+ * report in its address and copies the screenshot, with the report left open as it was, and
+ * closing keeps the report, with a dot on the bug, until Discard.
  * In a browser the page draws itself; in the app's window the shell takes the window's own
  * pixels, and a stand-in takes the shell's place here (`__TAURI_INTERNALS__`, as in
  * updates.spec.ts), answering with a plain white image. Hide and Mark boxes are drawn on that, in the report, and
@@ -190,7 +191,7 @@ test("Hide and Mark boxes are drawn on the screenshot, can be undone, and are in
   expect(copied.row.some(([red, green, blue]) => red! > 200 && green! < 120 && blue! < 120)).toBe(true);
 });
 
-test("Open GitHub issue form opens sluis's form with the report, copies the screenshot, and starts a new report", async ({ page }) => {
+test("Open GitHub issue form opens sluis's form with the report, copies the screenshot, and keeps the report open", async ({ page }) => {
   await openList(page);
   await bugButton(page).click();
   await expect(dialog(page).getByRole("button", { name: "Copy screenshot" })).toBeVisible({ timeout: 15_000 });
@@ -211,15 +212,26 @@ test("Open GitHub issue form opens sluis's form with the report, copies the scre
   expect(body).toContain("### Screenshot\n\n<!-- Paste the screenshot here");
   expect(body).toContain("### Technical details\n\n- sluis ");
 
-  await expect(page.getByText("GitHub's issue form is open in your browser")).toBeVisible();
-  await expect(dialog(page)).toBeHidden();
+  // The button says the screenshot is copied, for a moment, and the report stays as it was.
+  await expect(dialog(page).getByRole("link", { name: "Screenshot copied" })).toBeVisible();
+  await expect(dialog(page).getByRole("link", { name: "Open GitHub issue form" })).toBeVisible({ timeout: 10_000 });
   const copied = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((item) => item.types));
   expect(copied).toContain("image/png");
+  await expect(dialog(page).getByLabel("Summary")).toHaveValue("The list stays empty");
+  await expect(happened(page)).toHaveValue("No rows after a sync.");
+  await expect(dialog(page).getByRole("button", { name: "Copy screenshot" })).toBeVisible();
 
-  // It's GitHub's now: the next report starts empty.
+  // Closed, the bug has a dot while the report is kept; Discard takes both away.
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByTestId("bug-report-kept")).toBeVisible();
+  await expect(bugButton(page)).toHaveAccessibleName("Report a bug: yours is kept");
   await bugButton(page).click();
-  await expect(happened(page)).toHaveValue("", { timeout: 15_000 });
-  await expect(dialog(page).getByLabel("Summary")).toHaveValue("");
+  await expect(happened(page)).toHaveValue("No rows after a sync.");
+  await dialog(page).getByRole("button", { name: "Discard" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByTestId("bug-report-kept")).toHaveCount(0);
+  await expect(bugButton(page)).toHaveAccessibleName("Report a bug");
 });
 
 test("closing keeps the report, Discard empties it, and the shortcut opens the form", async ({ page }) => {
@@ -246,10 +258,10 @@ test("closing keeps the report, Discard empties it, and the shortcut opens the f
   const body = new URL((await popup).url()).searchParams.get("body") ?? "";
   expect(body).toContain("The board's columns overlap.");
   expect(body).not.toContain("### Screenshot");
-  await expect(dialog(page)).toBeHidden();
+  // Without a screenshot, the button says only that the form is open.
+  await expect(dialog(page).getByRole("link", { name: "Form opened" })).toBeVisible();
+  await expect(happened(page)).toHaveValue("The board's columns overlap.");
 
-  await bugButton(page).click();
-  await expect(happened(page)).toBeVisible({ timeout: 15_000 });
   await happened(page).fill("Something else");
   await dialog(page).getByRole("button", { name: "Discard" }).click();
   await expect(dialog(page)).toBeHidden();

@@ -4,6 +4,7 @@
   "ignoreBinaries": ["dpkg-query"],
   "ignoreIssues": {
     "apps/web/src/components/ui/**": ["exports", "types"],
+    "apps/web/src/lib/highlighter.tsx": ["exports"],
     "apps/api/src/terminals/screen-writer.d.ts": ["exports"]
   },
   "workspaces": {

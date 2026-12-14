@@ -13,6 +13,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, FileText, FolderOpen, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Code } from "@/components/code";
 import { FilesPanel } from "@/components/terminals/files-panel";
 import { NewTerminalDialog } from "@/components/terminals/new-terminal-dialog";
 import { TerminalScreen } from "@/components/terminals/terminal-screen";
@@ -173,9 +174,7 @@ function TaskDialog({ terminal, open, onOpenChange }: { terminal: Terminal; open
                 {line}
               </p>
             ))}
-            <pre aria-label="The task's file" tabIndex={0} className="max-h-[60vh] overflow-auto rounded-md border bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              {task.data.text}
-            </pre>
+            <Code code={task.data.text} language="markdown" label="The task's file" wrap className="max-h-[60vh]" />
           </>
         )}
       </DialogContent>

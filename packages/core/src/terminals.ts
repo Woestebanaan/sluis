@@ -12,9 +12,8 @@ import { secretNameSchema } from "./secrets";
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
 
-/** The namespace the file makes ready, and the name Save gives that file. */
+/** The namespace Settings › Terminals' kubectl makes ready (`makeReadyCommands`). */
 export const TERMINALS_NAMESPACE = "sluis";
-export const NAMESPACE_FILE_NAME = "sluis-namespace.yaml";
 
 const kubeconfigPathSchema = z
   .string()
@@ -368,23 +367,37 @@ export const clustersViewSchema = z.object({
   separator: z.enum([":", ";"]),
   contexts: z.array(clusterRowSchema),
   namespace: z.string(),
-  namespaceFile: z.string(),
+  /** What makes the namespace ready, as YAML Kubernetes takes (packages/clusters/src/namespace-yaml.ts), to go inside the kubectl that applies it. */
+  namespaceYaml: z.string(),
 });
 export type ClustersView = z.infer<typeof clustersViewSchema>;
 
+/** Which shell the kubectl is written for: a Mac's and Linux's, or PowerShell, Windows' own. */
+export type CommandShell = "posix" | "powershell";
+
+/** A word as it goes to the shell: as it is when nothing in it means something there, else in single quotes. */
+function shellWord(word: string, shell: CommandShell): string {
+  if (/^[\w.:/=+-]+$/.test(word)) return word;
+  return shell === "powershell" ? `'${word.replaceAll("'", "''")}'` : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
 /**
- * The two lines of kubectl that make a context's cluster ready and add the context that points at
- * the namespace. A context that points at it already needs only the first, and is itself the one
- * to switch on.
+ * The kubectl that makes a context's cluster ready, with its own names in it. The first command
+ * applies the namespace's YAML, written inside it (a here-document, or PowerShell's here-string)
+ * rather than saved as a file first: kubectl has no command of its own for most of what's in it
+ * (the admission policy, the limits, the network, a Role whose rules differ). The second adds the
+ * context that points at the namespace. A context that points at it already needs only the
+ * first, and is itself the one to switch on.
  */
-export function makeReadyLines(row: Pick<ClusterRow, "name" | "cluster" | "user" | "namespace">): { context: string; lines: string[] } {
-  if (row.namespace === TERMINALS_NAMESPACE) return { context: row.name, lines: [`kubectl --context ${row.name} apply -f ${NAMESPACE_FILE_NAME}`] };
+export function makeReadyCommands(row: Pick<ClusterRow, "name" | "cluster" | "user" | "namespace">, yaml: string, shell: CommandShell): { context: string; commands: string[] } {
+  const word = (value: string) => shellWord(value, shell);
+  const text = yaml.endsWith("\n") ? yaml : `${yaml}\n`;
+  const apply = `kubectl --context ${word(row.name)} apply -f -`;
+  const first = shell === "powershell" ? `@'\n${text}'@ | ${apply}` : `${apply} <<'EOF'\n${text}EOF`;
+  if (row.namespace === TERMINALS_NAMESPACE) return { context: row.name, commands: [first] };
   const context = `${TERMINALS_NAMESPACE}-${row.name}`;
   return {
     context,
-    lines: [
-      `kubectl --context ${row.name} apply -f ${NAMESPACE_FILE_NAME}`,
-      `kubectl config set-context ${context} --cluster=${row.cluster} --user=${row.user} --namespace=${TERMINALS_NAMESPACE}`,
-    ],
+    commands: [first, `kubectl config set-context ${word(context)} --cluster=${word(row.cluster)} --user=${word(row.user)} --namespace=${TERMINALS_NAMESPACE}`],
   };
 }
