@@ -5592,7 +5592,7 @@ gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_f
 more; one result at most 20,000 characters, with a line on how to ask for less; one call at
 most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 model calls.
 
-- [ ] **Does the model use a browser well?** First, before anything on the page: eval cases in
+- [ ] **Does the model use a browser well?** (issue #14) First, before anything on the page: eval cases in
   `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
   `evals/agent/run.ts` alone. A question that needs a page gets one, with `browser_find` or a
   shallow snapshot and not the whole page; one about work items gets none; a page that says
@@ -5623,16 +5623,16 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   two as plain rows changed in `settings.jsonc` until the section's own page is built; a reset
   of Chats empties `mcp_calls` too. Nothing imports the package yet: the api's part for it
   comes with the Settings box.
-- [ ] **A command that's found.** The app opened from the Dock has the system's short `PATH`,
+- [ ] **A command that's found.** (issue #17) The app opened from the Dock has the system's short `PATH`,
   without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
   settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
   full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
   isn't expected to start one: the page says so there.
-- [ ] **What a server is started with.** The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
+- [ ] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
   settings: the entry's `env` adds them, and a start that failed for the lack of one says so.
-- [ ] **What fails.** "Running" says the server answered, not that its browser opens: here it
+- [ ] **What fails.** (Try it: issue #19) "Running" says the server answered, not that its browser opens: here it
   failed at the first call, not at the start. A call that failed or ran out of time is an
   answer the model reads and a step that says so. A server that ended is started again at the
   next call, and not again and again. Stop in the chat, and a newer question, end the call
@@ -5708,7 +5708,7 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   same text each time, so llama.cpp's cached start still matches; the question being answered
   keeps its results whole, and the panel keeps them all. The 2,000 is to measure with the eval
   cases, in **How many model calls**.
-- [ ] **A tool's input the model server takes.** llama.cpp turns a tool's input into a
+- [ ] **A tool's input the model server takes.** (issue #16) llama.cpp turns a tool's input into a
   grammar, and none of these servers' was tried against it: one it refuses could fail every
   question while that tool is on. The first box tries Playwright MCP's. For a server added
   later, to settle: one request that offers the tool when it's switched on, and a tool the
@@ -5727,9 +5727,9 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   on". "What was sent" opens the input; what came back is the model's to read. The answer's
   three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
   `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
-- [ ] **How many model calls a question and a press get**: six and three today. Measured with
+- [ ] **How many model calls a question and a press get** (issue #15): six and three today. Measured with
   the eval cases on a browser, then set, with M29's.
-- [ ] **In a terminal**: the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
+- [ ] **In a terminal** (issue #20): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer
   for a server at an address, a command started in the container by sluis with its secrets
   from the terminal's Secret, the tools I didn't tick left out both ways, and a kind with a
@@ -5739,7 +5739,7 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   agents (2026-12-14): README step 20 (Playwright MCP 0.0.87 with `--headless --isolated`),
   principle 8, the diagram, the internal routes, the tools and the sidebar's steps. Left: a
   terminal's servers, with **In a terminal**.
-- [ ] **Tried**: the browser tests on a scripted server, Playwright MCP from the built app on
+- [ ] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
   the Mac, and my look.
 
 **Not in M32:**
