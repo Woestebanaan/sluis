@@ -4,7 +4,7 @@
  * Kubernetes cluster, started for a task. The selected one is in the address.
  *
  * Every button here is my own click: New terminal's Start, and the list's Stop and Remove, which
- * show on a row the pointer is on; Remove takes its container off the cluster with the files in
+ * show on the selected row and on a row the pointer or the focus is on; Remove takes its container off the cluster with the files in
  * it (CLAUDE.md, hard rule 9). While terminals are switched off the page says so and asks the api
  * nothing.
  */
@@ -97,11 +97,12 @@ function underName(terminal: Terminal, now: number): string {
 }
 
 /**
- * The button a row shows while the pointer is on it, or while it has the keyboard's focus: Stop
- * while its program runs, and Remove otherwise (a start that hasn't come up has no program to
- * stop, so Remove is what ends it). Beside the row's link, not in it: a button can't sit in a link.
+ * The button a row shows while it's the selected one, the pointer is on it, or the focus is in
+ * it: Stop while its program runs, and Remove otherwise (a start that hasn't come up has no
+ * program to stop, so Remove is what ends it). Beside the row's link, not in it: a button can't
+ * sit in a link.
  */
-function RowButton({ terminal, onRemove }: { terminal: Terminal; onRemove: () => void }) {
+function RowButton({ terminal, selected, onRemove }: { terminal: Terminal; selected: boolean; onRemove: () => void }) {
   const client = useQueryClient();
   const stop = useMutation({ mutationFn: () => api.stopTerminal(terminal.id), onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.terminals }) });
   const stops = terminal.state === "running" && !terminal.stopped;
@@ -118,7 +119,8 @@ function RowButton({ terminal, onRemove }: { terminal: Terminal; onRemove: () =>
             disabled={stop.isPending}
             onClick={() => (stops ? stop.mutate() : onRemove())}
             className={cn(
-              "absolute top-1 right-1 bg-accent text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100 disabled:opacity-0 group-hover/row:disabled:opacity-50",
+              "absolute top-1 right-1 text-muted-foreground hover:bg-foreground/10",
+              !selected && "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100",
               stops ? "hover:text-foreground" : "hover:text-destructive",
             )}
           >
@@ -151,7 +153,7 @@ function TerminalRow({ terminal, selected, now, onRemove }: { terminal: Terminal
         )}
       >
         {/* Room for the row's button while it shows, so the name ends before it. */}
-        <span className="flex items-center gap-2 group-focus-within/row:pr-6 group-hover/row:pr-6">
+        <span className={cn("flex items-center gap-2", selected ? "pr-6" : "group-focus-within/row:pr-6 group-hover/row:pr-6")}>
           <StateDot terminal={terminal} />
           <span className="min-w-0 flex-1">
             <TerminalName terminal={terminal} />
@@ -160,7 +162,7 @@ function TerminalRow({ terminal, selected, now, onRemove }: { terminal: Terminal
         </span>
         <span className="truncate pl-4 text-xs text-muted-foreground">{underName(terminal, now)}</span>
       </Link>
-      <RowButton terminal={terminal} onRemove={onRemove} />
+      <RowButton terminal={terminal} selected={selected} onRemove={onRemove} />
     </li>
   );
 }

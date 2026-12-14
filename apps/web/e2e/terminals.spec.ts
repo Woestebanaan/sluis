@@ -445,13 +445,21 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(0);
 
     await start(page);
-    // The row's own button, shown while the pointer is on it; the bar over the terminal has none.
+    // The row's own button: the selected row shows it, and the bar over the terminal has none.
     const running = list(page).getByRole("listitem").filter({ has: page.getByRole("img", { name: "Running" }) });
     const stop = running.getByRole("button", { name: "Stop its program" });
-    await expect(stop).toHaveCSS("opacity", "0");
-    await running.hover();
     await expect(stop).toHaveCSS("opacity", "1");
     await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(1);
+    // Another row shows its own while the pointer is on it, or the focus is in it.
+    const ended = list(page).getByRole("listitem").filter({ has: page.getByRole("img", { name: "Ended" }) });
+    const remove = ended.getByRole("button", { name: "Remove, with its container and its files" });
+    await expect(remove).toHaveCSS("opacity", "0");
+    await ended.hover();
+    await expect(remove).toHaveCSS("opacity", "1");
+    await page.mouse.move(800, 600);
+    await expect(remove).toHaveCSS("opacity", "0");
+    await ended.getByRole("link").focus();
+    await expect(remove).toHaveCSS("opacity", "1");
     await stop.click();
     await expect(page.getByRole("status").filter({ hasText: "Stopped." })).toBeVisible();
     await expect(list(page).getByRole("heading", { name: "Ended 2" })).toBeVisible();
@@ -467,10 +475,9 @@ test.describe("Terminals", () => {
     await type(page, "exit 0");
     await expect(list(page).getByRole("heading", { name: "Ended 1" })).toBeVisible();
 
+    // It's the selected one, so its row shows Remove.
     const row = list(page).getByRole("listitem");
     const remove = row.getByRole("button", { name: "Remove, with its container and its files" });
-    await expect(remove).toHaveCSS("opacity", "0");
-    await row.hover();
     await expect(remove).toHaveCSS("opacity", "1");
     await expect(page.getByRole("button", { name: "Remove, with its container and its files" })).toHaveCount(1);
     await remove.click();
@@ -480,7 +487,6 @@ test.describe("Terminals", () => {
     await expect(sure).toBeHidden();
     expect(await terminals(request)).toHaveLength(1);
 
-    await row.hover();
     await remove.click();
     await sure.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No terminals yet.")).toBeVisible();

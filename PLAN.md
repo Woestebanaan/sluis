@@ -1688,8 +1688,8 @@ computer's editor, as the command menu does.
 M31 has the whole of it; this is what the window shows. A **Terminals** button in the menu on
 the left, with a count of the terminals that rang their bell or ended while I wasn't looking at
 them, and the page it opens (`components/terminals/terminals-page.tsx`): on the left the
-terminals, running and ended, and the cluster each is on, where a row the pointer is on shows Stop
-while its program runs and Remove behind a yes otherwise; on the right the selected one's screen
+terminals, running and ended, and the cluster each is on, where the selected row, and a row the pointer
+or the focus is on, shows Stop while its program runs and Remove behind a yes otherwise; on the right the selected one's screen
 (xterm.js on the stream the api holds), with a bar that has Show the task and Its files, and
 above the screen a line or two on how it started or ended. Its files
 open beside the screen, each marked new or changed since the start, with a link that downloads
