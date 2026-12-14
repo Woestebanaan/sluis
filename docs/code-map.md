@@ -36,6 +36,9 @@ Who may import what is enforced by `.dependency-cruiser.cjs` (part of `pnpm lint
 - `apps/worker` and `apps/api/src/internal.ts` never reach `packages/settings` either: the jobs and
   the agent's port are handed the settings' values to read, and only the public port gets the store.
 - The writers (`packages/connectors/src/*/writer.ts`) are imported only from `apps/api/src/apply/`.
+- `packages/mcp-servers`, which will start and call the MCP servers I added (`PLAN.md` M32; the rules
+  are there before the package is), may be imported only from `apps/api/src/mcp-servers/`. `apps/agent`,
+  `packages/tools`, `apps/worker` and `apps/api/src/internal.ts` reach neither.
 - `apps/api/src/internal.ts` never reaches `apps/api/src/apply/` or the connectors.
 - `apps/worker` never reaches `apps/api/src/apply/` or a writer: nothing writes in the background,
   also where the jobs run in the api's process (the desktop app).

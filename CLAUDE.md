@@ -34,7 +34,7 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    is not sluis. A secret I added for its container is in that program's hands, and it does what
    the secret allows without asking me: with a token that changes Jira or Azure DevOps, it
    changes them. Adding one is my own act in the app's own window, and sluis adds none by
-   itself.
+   itself. Nor is an MCP server I added (rule 3).
 2. **Write code lives in exactly one place**: `packages/connectors/src/*/writer.ts`. Only
    `apps/api/src/apply` imports the writers, and they're reached only from the apply routes on
    the public port, which answers only the app's own window: what carries the key made at each
@@ -49,6 +49,12 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    token, or call a route that applies changes. There is no apply tool, and none may be added.
    The dependency rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never
    loosen them.
+   An MCP server I added on the settings page is not sluis (decided 2026-12-14; `PLAN.md` M32,
+   not built yet). A tool of it that I switched on does what that server does when an agent
+   calls it, without asking me: with a server that changes Jira or Azure DevOps, or a browser
+   signed in to them, it changes them. Adding a server and switching a tool on are my own acts
+   in the app's own window, and what they let an agent do is mine to answer for. sluis adds no
+   server and switches on no tool by itself.
 4. **Synced data is never edited in place.** Snapshot tables (`work_items`, `relations`,
    `work_item_versions`) are written only by the worker's sync jobs and by the re-sync that runs
    after an apply. Every change starts as a row in `drafts`. One exception: a reset I start from
@@ -84,13 +90,17 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    `~/.kube/config` unless the settings page names others, each time it calls the cluster, for a
    context I enabled on the settings page, keeps no copy of it and never writes those files. A
    secret I added for a terminal is sent to the cluster that runs its container, and nowhere
-   else: not to the browser, not to the log, not into the task's file.
+   else: not to the browser, not to the log, not into the task's file. A secret I named for an
+   MCP server goes into that server's environment or to its address, and nowhere else.
 8. **The agent reads and writes files only in its skills folder and where I gave it access on
    the settings page, in the app's own window** (decided 2026-12-11; `PLAN.md` M29, not built
    yet). Its skills folder is `skills/` in the data folder. Never the rest of the data folder:
    the database, the keys, `settings.jsonc` and the copies kept beside the folder. It runs no
-   command, and it can't change what it may reach. It may propose a terminal (rule 9); it starts
-   none, types in none and reads none.
+   command, and it can't change what it may reach. sluis starts the MCP servers I added on the
+   settings page, each by the command its line of the settings says, never one a model wrote,
+   and the agent calls the tools of them that I switched on. What such a tool reads, writes or
+   runs is that server's, and isn't bound by this rule (decided 2026-12-14; `PLAN.md` M32, not
+   built yet). It may propose a terminal (rule 9); it starts none, types in none and reads none.
 9. **A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled on the
    settings page, and only I start one, in the app's own window** (decided 2026-12-13; `PLAN.md`
    M31, being built). Terminals are off until I switch them on on the settings page, and while
@@ -101,6 +111,9 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    starts and come out as downloads when I ask. A container gets the task, the copies, and the
    secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
    to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
+   A container also gets the MCP servers I ticked for that start: one that has a command is
+   started in the container by its program, and one at an address is passed through sluis.
+   Never a server on the machine itself.
    Never the data folder or a copy of it, its keys, the run's key, or the cluster's own sign-in.
    The code that talks to a cluster lives in one place, `packages/clusters`, and only the
    terminals' part of the api uses it: it starts, stops, removes and copies on my click on the

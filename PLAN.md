@@ -57,6 +57,13 @@ Jira Server/Data Center, writing anything without a human click.
 7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
    I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
    and nothing else of sluis (decided 2026-12-13; M31, being built).
+8. An MCP server I added isn't sluis either. sluis starts it by the command I gave or calls it
+   at its address, and an agent calls the tools of it that I switched on, without asking me.
+   What those tools do is the server's, and mine to answer for: it's the one place where an
+   agent can do more than draft (principles 3 and 4) and more than read where I gave it
+   access (principle 6). sluis adds no server and switches on no tool by itself. In a
+   terminal, a server that has a command runs in the container (decided 2026-12-14; M32, not
+   built yet).
 
 ## 3. Architecture
 
@@ -2040,16 +2047,17 @@ Still open:
       built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
       sleeping Mac), and the boxes after it.
 - [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
-      that day (`docs/notes/mcp-servers.md`). **Planned; nothing is built, and the rules wait
-      for my yes.** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      that day (`docs/notes/mcp-servers.md`). **Planned, and the rules are agreed; nothing of
+      the app is built.** I add a server in Settings in the shape other clients take (`mcpServers`: a
       command with its arguments, or an address), Playwright MCP first, and switch its tools
       on; the chat agent and the fields' agents then have them beside their own, and New
       terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
       and the fields' agents; on and off in Settings and in New terminal, with nothing asked
       before a call; servers with a command, which sluis starts; no refusal by what a call
       names. sluis holds every server in one package in the backend and sends the model each
-      tool as I saw it. Open: sentences in hard rules 1, 3, 7, 8 and 9, and where a server with
-      a command runs for a terminal (section 20).
+      tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
+      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
+      but the rules', the first being whether the model uses a browser well.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -5371,8 +5379,8 @@ otherwise: an ended terminal stays a day, and a profile may set a longest run an
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
-`docs/notes/mcp-servers.md`. **Planned; nothing is built.** It touches hard rules 1, 3, 7, 8
-and 9, so the rules come first, and they wait for my yes.
+`docs/notes/mcp-servers.md`. **Planned, and the rules are agreed (2026-12-14); nothing of the
+app is built.** It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
 every other client takes, and switch its tools on. From then on the chat agent and the fields'
@@ -5395,9 +5403,14 @@ chat alone, and a question before each call:
 - To a refusal of any call that names my Jira site or my Azure DevOps organization: "no I
   think its the users responsibility too."
 
-**The rules, proposed again for those answers** (none is in `CLAUDE.md` before my yes):
+**The rules, agreed 2026-12-14.** Proposed again for those answers, and explained at my
+asking ("can you explain your reasoning?"): each rule is true today because the code makes it
+so, a tool of someone else's acts at once with no draft and no Apply, and sluis can't tell
+what it does, so the rules either say where the exception is and whose, or this isn't built. I
+said "yes" to the five sentences and to a server with a command running in a terminal's
+container, and they're in `CLAUDE.md` as they read here:
 
-- Hard rule 3 gets, after its first paragraph: "An MCP server I added on the settings page is
+- Hard rule 3 gets, at its end: "An MCP server I added on the settings page is
   not sluis. A tool of it that I switched on does what that server does when an agent calls
   it, without asking me: with a server that changes Jira or Azure DevOps, or a browser signed
   in to them, it changes them. Adding a server and switching a tool on are my own acts in the
@@ -5407,10 +5420,11 @@ chat alone, and a question before each call:
 - Hard rule 1 gets, after the sentences on a terminal: "Nor is an MCP server I added (rule 3)."
 - Hard rule 7 gets: "A secret I named for an MCP server goes into that server's environment or
   to its address, and nowhere else."
-- Hard rule 8 gets, where it reads "It runs no command": "It runs no command. sluis starts the
-  MCP servers I added on the settings page, each by the command its line of the settings
-  says, never one a model wrote, and the agent calls the tools of them that I switched on.
-  What such a tool reads, writes or runs is that server's, and isn't bound by this rule."
+- Hard rule 8 gets, after "It runs no command, and it can't change what it may reach": "sluis
+  starts the MCP servers I added on the settings page, each by the command its line of the
+  settings says, never one a model wrote, and the agent calls the tools of them that I
+  switched on. What such a tool reads, writes or runs is that server's, and isn't bound by
+  this rule."
 - Hard rule 9 gets: "A container also gets the MCP servers I ticked for that start: one that
   has a command is started in the container by its program, and one at an address is passed
   through sluis. Never a server on the machine itself."
@@ -5457,7 +5471,7 @@ What holds them, and what doesn't:
 - **The jobs and the duplicate judge get none of these tools**, and `/agent/mcp` offers none
   to another client: a terminal has what I ticked for its start.
 
-**In a terminal** (proposed, for me to confirm): New terminal's tree lists each server I added
+**In a terminal** (my yes, 2026-12-14): New terminal's tree lists each server I added
 beside sluis's own, every tool off at each start, as now. For a server at an address the
 container gets `/sluis/mcp <name>`, and sluis passes its messages on: no network and no key
 in the container. For a server that has a command, its entry is written into `/sluis/mcp.json`
@@ -5466,7 +5480,11 @@ too and can open what the harness serves there. The image has to hold what the c
 Node and a browser for Playwright MCP, and a kind for that is offered beside Claude Code's.
 The other way, the server on my machine and passed through, would let a program in a
 container drive a browser on my machine, and with one tool a script there: the path rule 9
-says a container doesn't have.
+says a container doesn't have. Rule 9's "Never a server on the machine itself" is read as:
+sluis starts no server on my machine for a terminal. A server at an address runs where I
+started it, and when that address is this machine's, New terminal says in one line that a
+program in the container can then use what runs here. Read this way without my saying, and
+mine to change.
 
 **On the Settings page** (to be shown as pictures before it's built):
 
@@ -5508,8 +5526,13 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   to draft or to remember something leads to neither; and the other cases pass as often as
   before (`docs/notes/agent-evals.md`). If the model doesn't, the rest waits and this box
   says what was seen.
-- [ ] **The rules**, at my yes: the sentences in `CLAUDE.md`, the principles in section 2, and
-  the new rules in `.dependency-cruiser.cjs`.
+- [x] **The rules** (2026-12-14, at my yes): the sentences in `CLAUDE.md` for hard rules 1, 3,
+  7, 8 and 9; principle 8 in section 2; and three rules in `.dependency-cruiser.cjs`, for a
+  package and a part of the api that aren't there yet: only `apps/api/src/mcp-servers/` may
+  import `packages/mcp-servers`, by path and by name, and `apps/agent`, `packages/tools`,
+  `apps/worker` and `apps/api/src/internal.ts` reach neither. So the agent's port is handed
+  the two things it may do, listing the tools that are on and making a call, as it's handed
+  the settings' values.
 - [ ] **The package and the settings**: `packages/mcp-servers` (start, connect, list, call,
   stop, with a time limit, and a scripted server for its tests, never a real one);
   `mcp.servers` and `mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
@@ -5689,12 +5712,10 @@ forwarded to a terminal; sluis's agents are clients of them, beside sluis's own 
 is switched on and off in Settings or at a terminal's start, and nothing asks before a call;
 Playwright MCP first, added in the `mcpServers` shape with a command, so sluis starts it; and no
 refusal of a call that names my Jira site or my Azure DevOps organization, which is mine to
-answer for. Still open, and nothing is built before the first:
-
-- **The rules**: the sentences M32 proposes for hard rules 1, 3, 7, 8 and 9, which I asked to
-  have explained first. Rule 3's says an agent can do more than draft with a tool I switched
-  on; rule 8's that sluis starts a program on this machine which an agent then drives.
-- **Where a server with a command runs for a terminal**: in the container, started by the
-  harness (proposed), or on my machine and passed through, which lets a program in a
-  container drive a browser here.
-- **One set of ticks for the chat and the fields' agents**, as proposed, or one for each.
+answer for. Then, the same day, "yes" to the five sentences for hard rules 1, 3, 7, 8 and 9,
+after I'd asked for the reasoning, and to a server with a command running in a terminal's
+container. Taken as said, since I was told and didn't say otherwise: one set of ticks for the
+chat and the fields' agents. Read this way without my saying, and mine to change: rule 9's
+"Never a server on the machine itself" is about a server sluis starts, and a server at an
+address on this machine can still be ticked for a terminal, with a line in New terminal that
+says what that lets its program use.

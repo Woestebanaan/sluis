@@ -127,6 +127,29 @@ module.exports = {
       to: { path: "^(packages/clusters/|apps/api/src/terminals/)", reachable: true },
     },
     {
+      name: "mcp-servers-only-from-the-apis-own-part",
+      comment:
+        "Hard rules 3 and 8 (PLAN.md milestone 32): the code that starts an MCP server I added, or talks to one, lives in packages/mcp-servers, and only apps/api/src/mcp-servers/** may import it. Its own tests sit inside it.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/mcp-servers/", "^packages/mcp-servers/"] },
+      to: { path: "^packages/mcp-servers/" },
+    },
+    {
+      name: "mcp-servers-only-from-the-apis-own-part-by-name",
+      comment: "The same, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/mcp-servers/", "^packages/mcp-servers/"] },
+      to: { path: "^@planner/mcp-servers($|/)" },
+    },
+    {
+      name: "agent-jobs-and-agents-port-no-mcp-servers",
+      comment:
+        "Hard rules 3 and 8: an agent calls a tool of an MCP server only by asking the api, which decides at each call whether I switched that tool on, and no job calls one at all. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts, which is handed the two things it may do) may not reach packages/mcp-servers or that part of the api, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/mcp-servers/|apps/api/src/mcp-servers/)", reachable: true },
+    },
+    {
       name: "desktop-apply-only-where-the-app-is-built",
       comment:
         "Hard rule 2 in the desktop app (PLAN.md milestone 26): it gets its writers from the api's apply path, like the api itself, and only desktop.ts may import that path: the file that puts the public port together behind this run's key. No other file of apps/desktop can build a writer or an applier, and none may import a writer itself (writers-only-from-apply-routes).",

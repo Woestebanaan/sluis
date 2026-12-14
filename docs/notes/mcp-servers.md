@@ -250,8 +250,9 @@ tool is on or off, in Settings or at a terminal's start, and nothing asks before
 Playwright MCP first, added as other clients take it, `{ "mcpServers": { "playwright": {
 "command": "npx", "args": ["@playwright/mcp@latest"] } } }`; and a call that names my Jira site
 isn't refused, since what I switch on is mine to answer for. So sluis starts a server that has
-a command, which the first proposal left out. What that takes, checked in the code and on the
-dev machine:
+a command, which the first proposal left out. The sentences that puts in hard rules 1, 3, 7, 8
+and 9 I said yes to that day, with a server that has a command running in a terminal's
+container; they're in `CLAUDE.md`. What it takes, checked in the code and on the dev machine:
 
 - **The SDK starts a server without a shell and with a small environment.**
   `StdioClientTransport` in the 1.32.2 sluis has spawns with `shell: false` and hands over only
