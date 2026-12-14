@@ -202,7 +202,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // at: for the chat's prompt and for `remember` to show. Read only.
   app.get("/internal/memories", async (c) => {
     const stored = await memories.read();
-    return c.json({ agentsOn: values()["ai.memories.enabled"], knowledge: knowledgeIn(stored), fields: fieldAgentsIn(stored), fromAgent: await listMemoryChangesToSee(db) });
+    return c.json({ agentsOn: values()["ai.memories.enabled"], knowledgeOn: values()["ai.memories.knowledge"], knowledge: knowledgeIn(stored), fields: fieldAgentsIn(stored), fromAgent: await listMemoryChangesToSee(db) });
   });
 
   // A press of a field's agent at a field I choose or set (PLAN.md M30): the field's agent, the

@@ -18,7 +18,7 @@ import { changeEntries, FIELD_AGENTS, FIELD_MEMORY_LIMITS, memoryEntrySchema, sh
 /** Its name where a memory is named: in memories.jsonc, in a route, and as `remember`'s field. */
 export const KNOWLEDGE = "knowledge";
 /** What the page and a change's words call it. */
-export const KNOWLEDGE_LABEL = "What the agent knows";
+export const KNOWLEDGE_LABEL = "General knowledge";
 
 /** How much it holds, in characters: it's in the chat's prompt every time, so about 750 tokens at most. A sentence is as long as a field's. */
 export const KNOWLEDGE_LIMITS = { entries: 3_000, entry: FIELD_MEMORY_LIMITS.entry, entryCount: 60 } as const;

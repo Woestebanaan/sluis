@@ -377,6 +377,13 @@ export const SETTINGS = {
     restricted: true,
     secret: "read",
   }),
+  "ai.memories.knowledge": setting({
+    section: "ai",
+    title: "General knowledge",
+    description:
+      "Whether the agent in the sidebar reads the general knowledge with every question, and proposes what to add to it as you talk. Off, it reads none of it, and the sentences wait as they are under Memories, in the menu on the left.",
+    schema: z.boolean().default(true),
+  }),
   "ai.memories.enabled": setting({
     section: "ai",
     title: "Field agents",
@@ -388,7 +395,7 @@ export const SETTINGS = {
     section: "ai",
     title: "Ask before saving a memory",
     description:
-      "Whether a change the chat agent proposes to a memory, a field's or what it knows itself, waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Memories, in the menu on the left, says what it changed. A memory is said to the model every time it's used.",
+      "Whether a change the chat agent proposes to a memory, the general knowledge or a field's, waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Memories, in the menu on the left, says what it changed. A memory is said to the model every time it's used.",
     schema: z.boolean().default(true),
     restricted: true,
   }),

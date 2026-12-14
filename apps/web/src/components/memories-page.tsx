@@ -3,17 +3,18 @@
  * menu of the memories on the left and the one picked on the right, as Settings has its
  * sections.
  *
- * The menu lists what the agent in the sidebar knows, every field that has an agent, and under
+ * The menu lists the general knowledge (what the agent in the sidebar knows), every field that has an agent, and under
  * "No agent yet" every field that hasn't, so a new memory needs no dialog: picking one shows the
  * task proposed for it, to add. A memory's side has its sentences, each changed in place, and
  * for a field its task beside that. What the agent proposed for a memory shows on top of that
  * memory, with a count at it in the menu. Which memory is picked is in the address
  * (`?memory=title`), so a conversation's link opens the memory it was about.
  *
- * They're kept in memories.jsonc in the data folder, which is mine to edit as text too: Open
- * memories.jsonc hands it to this computer's editor (the command menu has it as well), and a
- * mistake in the file is said on top of the page, with its line, while what was read before
- * stays in use.
+ * They're kept in memories.jsonc in the data folder, which is mine to edit as text too: Settings,
+ * under AI, Memories, and the command menu hand it to this computer's editor. A mistake in the
+ * file is said on top of the page, with its line, while what was read before stays in use.
+ * Whether the agent reads the general knowledge, and whether fields have their agents, are
+ * settings there too: this page says when one is off, with a link to it.
  */
 import {
   FIELD_MEMORY_LIMITS,
@@ -34,7 +35,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { BookOpenText, Bot, Check, FileJson, MessageSquareMore, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { BookOpenText, Bot, Check, MessageSquareMore, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { MemoryChangeView } from "@/components/memory-change";
@@ -267,14 +268,13 @@ function FromTheAgent({ changes }: { changes: MemoryChange[] }) {
 }
 
 // ---------------------------------------------------------------------------
-// What the agent knows
+// The general knowledge
 // ---------------------------------------------------------------------------
 
-function KnownSide({ knowledge, changes }: { knowledge: Knowledge; changes: MemoryChange[] }) {
+function KnownSide({ knowledge, on, changes }: { knowledge: Knowledge; on: boolean; changes: MemoryChange[] }) {
   const ai = useAiOn();
   const client = useQueryClient();
   const { talkAbout } = useAskAgent();
-  const switchId = useId();
   const change = useMutation({
     mutationFn: (next: KnowledgeChange) => api.changeKnowledge(next),
     onSuccess: (saved) => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, knowledge: saved }),
@@ -286,19 +286,22 @@ function KnownSide({ knowledge, changes }: { knowledge: Knowledge; changes: Memo
       title={KNOWLEDGE_LABEL}
       about="The agent in the sidebar reads this with every question, and proposes what to add as you talk."
       actions={
-        <>
-          <label htmlFor={switchId} className="flex items-center gap-2 pr-1 text-sm" title={knowledge.on ? "On: the agent is told what's here" : "Off: the agent isn't told any of it, and the list waits"}>
-            On
-            <Switch id={switchId} checked={knowledge.on} disabled={busy} onCheckedChange={(on) => change.mutate({ on })} />
-          </label>
-          {ai && (
-            <Button type="button" size="sm" variant="outline" title="Talk with the agent about what it knows" onClick={() => talkAbout(KNOWLEDGE)}>
-              <MessageSquareMore /> Talk about it
-            </Button>
-          )}
-        </>
+        ai && (
+          <Button type="button" size="xs" variant="outline" title="Talk with the agent about the general knowledge" onClick={() => talkAbout(KNOWLEDGE)}>
+            <MessageSquareMore /> Talk about it
+          </Button>
+        )
       }
     >
+      {/* Its switch is a setting: only I change one, in Settings. */}
+      {!on && (
+        <p role="status" className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+          General knowledge is off, so the agent reads none of it. The sentences wait as they are.{" "}
+          <Link to="/settings" search={settingsSearch("ai", "ai.memories.knowledge")} className={LINK}>
+            Turn it on in Settings
+          </Link>
+        </p>
+      )}
       <FromTheAgent changes={changes} />
       <Problem text={change.isError ? errorMessage(change.error) : null} />
       <Sentences
@@ -386,7 +389,7 @@ function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: Fiel
               <Switch id={switchId} checked={memory.on} disabled={busy} onCheckedChange={(on) => change.mutate({ on })} />
             </label>
             {ai && (
-              <Button type="button" size="sm" variant="outline" title={`Talk with the agent about what ${label}'s agent does and keeps in mind`} onClick={() => talkAbout(agent.field)}>
+              <Button type="button" size="xs" variant="outline" title={`Talk with the agent about what ${label}'s agent does and keeps in mind`} onClick={() => talkAbout(agent.field)}>
                 <MessageSquareMore /> Talk about it
               </Button>
             )}
@@ -509,7 +512,7 @@ function NoAgentSide({ agent, changes }: { agent: FieldAgent; changes: MemoryCha
             <Plus /> {save.isPending ? "Adding…" : "Add its agent"}
           </Button>
           {ai && (
-            <Button type="button" size="sm" variant="outline" onClick={() => talkAbout(agent.field)}>
+            <Button type="button" size="xs" variant="outline" onClick={() => talkAbout(agent.field)}>
               <MessageSquareMore /> Talk about it
             </Button>
           )}
@@ -557,26 +560,6 @@ function MenuEntry({ picked, icon, label, holds, waiting, dim, onPick }: { picke
 
 const Heading = ({ children }: { children: ReactNode }) => <li className="px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase">{children}</li>;
 
-/** Opens memories.jsonc in this computer's editor. Where sluis can't open a file, where the file is. */
-function TheFile({ file }: { file: MemoriesView["file"] }) {
-  const open = useMutation({ mutationFn: api.openMemoriesFile });
-  if (!file.canOpen) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        Kept in <span className="font-mono wrap-anywhere">{file.path}</span>
-      </p>
-    );
-  }
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <Button type="button" size="sm" variant="outline" disabled={open.isPending} title={`Edit the memories as text, in your editor: ${file.path}`} onClick={() => open.mutate()}>
-        <FileJson /> Open memories.jsonc
-      </Button>
-      <Problem text={open.isError ? errorMessage(open.error) : null} />
-    </div>
-  );
-}
-
 /** What's wrong in the file, with its line: sluis goes on with what it read before, and writes nothing there meanwhile. */
 function FileProblems({ problems }: { problems: MemoriesView["file"]["problems"] }) {
   if (problems.length === 0) return null;
@@ -597,18 +580,14 @@ function FileProblems({ problems }: { problems: MemoriesView["file"]["problems"]
 
 export function MemoriesPage() {
   const titleId = useId();
-  const file = useMemories().data?.file;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={titleId} className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
-        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="flex flex-col gap-1">
-            <h1 id={titleId} className="text-xl font-semibold">
-              Memories
-            </h1>
-            <p className="text-sm text-muted-foreground">What the agent knows, and what each field's agent does and keeps in mind.</p>
-          </div>
-          {file && <TheFile file={file} />}
+        <header className="flex flex-col gap-1">
+          <h1 id={titleId} className="text-xl font-semibold">
+            Memories
+          </h1>
+          <p className="text-sm text-muted-foreground">The general knowledge, and what each field's agent does and keeps in mind.</p>
         </header>
         <Memories />
       </section>
@@ -620,7 +599,7 @@ function Memories() {
   const query = useMemories();
   const ai = useAiOn();
   // The memory I picked is in the address (?memory=title), so a link opens one and Back goes to the one before;
-  // until I pick, the first one the agent has something for, else what it knows.
+  // until I pick, the first one the agent has something for, else the general knowledge.
   const mine = useSearch({ from: "/_site/memories" }).memory ?? null;
   const navigate = useNavigate({ from: "/memories" });
   const setMine = (memory: MemoryName) => void navigate({ search: (before) => ({ ...before, memory }) });
@@ -629,7 +608,7 @@ function Memories() {
   const [first, setFirst] = useState<MemoryName | null>(null);
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
-  const { agentsOn, knowledge, fields, fromAgent, file } = query.data;
+  const { agentsOn, knowledgeOn, knowledge, fields, fromAgent, file } = query.data;
   const withAgent = fields.filter((agent) => agent.memory);
   const without = fields.filter((agent) => !agent.memory);
   const changesAt = (name: MemoryName) => fromAgent.filter((change) => change.field === name);
@@ -663,9 +642,9 @@ function Memories() {
               picked={picked === KNOWLEDGE}
               icon={<BookOpenText aria-hidden />}
               label={KNOWLEDGE_LABEL}
-              holds={!knowledge.on ? "off" : knowledge.entries.length > 0 ? String(knowledge.entries.length) : undefined}
+              holds={!knowledgeOn ? "off" : knowledge.entries.length > 0 ? String(knowledge.entries.length) : undefined}
               waiting={changesAt(KNOWLEDGE).length}
-              dim={!knowledge.on}
+              dim={!knowledgeOn}
               onPick={() => setMine(KNOWLEDGE)}
             />
             <Heading>Field agents</Heading>
@@ -689,7 +668,7 @@ function Memories() {
         </nav>
         {/* Made anew for each memory, so what I was typing at one doesn't show at the next. */}
         {!agent ? (
-          <KnownSide knowledge={knowledge} changes={changesAt(KNOWLEDGE)} />
+          <KnownSide knowledge={knowledge} on={knowledgeOn} changes={changesAt(KNOWLEDGE)} />
         ) : agent.memory ? (
           <FieldSide key={agent.field} agent={agent} memory={agent.memory} changes={changesAt(agent.field)} />
         ) : (

@@ -137,9 +137,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Bot,
     title: "AI",
     description: "The models sluis asks. AI is on while a chat model is set, and off without one.",
+    words: "memories memories.jsonc general knowledge field agents",
     parts: () => [
       { key: "chat", label: "Chat model" },
-      { key: "agents", label: "Field agents" },
+      { key: "memories", label: "Memories" },
       { key: "duplicates", label: "Duplicate detection" },
     ],
     content: () => <AiSettings />,

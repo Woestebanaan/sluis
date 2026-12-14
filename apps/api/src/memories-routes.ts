@@ -85,6 +85,7 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
   app.get("/api/memories", async (c) => {
     const view: MemoriesView = {
       agentsOn: values()["ai.memories.enabled"],
+      knowledgeOn: values()["ai.memories.knowledge"],
       knowledge: await readKnowledge(memories),
       fields: await listFieldAgents(memories),
       fromAgent: await listMemoryChangesToSee(db),

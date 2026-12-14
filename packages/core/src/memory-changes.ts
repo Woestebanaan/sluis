@@ -86,11 +86,12 @@ export type MemoryChange = z.infer<typeof memoryChangeSchema>;
 /**
  * GET /internal/memories, for the agent's `remember` and its prompt, and the part of
  * GET /api/memories that says the same. `agentsOn`: whether fields have their agents at all
- * (Settings, under AI: "Field agents"). `knowledge`: what the agent itself knows. `fromAgent`:
+ * (Settings, under AI, Memories: "Field agents"). `knowledgeOn`: whether the agent reads the
+ * general knowledge (there: "General knowledge"). `knowledge`: the general knowledge itself. `fromAgent`:
  * the chat agent's changes that want looking at, oldest first: those that wait for my click,
  * and those saved without asking that I haven't said I saw.
  */
-export const fieldAgentsResponseSchema = z.object({ agentsOn: z.boolean(), knowledge: knowledgeSchema, fields: z.array(fieldAgentSchema), fromAgent: z.array(memoryChangeSchema) });
+export const fieldAgentsResponseSchema = z.object({ agentsOn: z.boolean(), knowledgeOn: z.boolean(), knowledge: knowledgeSchema, fields: z.array(fieldAgentSchema), fromAgent: z.array(memoryChangeSchema) });
 export type FieldAgentsResponse = z.infer<typeof fieldAgentsResponseSchema>;
 
 /** Something wrong in memories.jsonc: where, and which memory isn't read from it meanwhile. */
@@ -199,7 +200,7 @@ export function memoryOpTitle(name: MemoryName, op: MemoryOp): string {
       case "add":
         return "Know from now on";
       case "change":
-        return "Change what the agent knows";
+        return "Change the general knowledge";
       case "remove":
         return "No longer know";
       case "switch":
