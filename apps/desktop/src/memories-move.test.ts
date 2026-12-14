@@ -74,8 +74,8 @@ describe("a database's memories, moved into memories.jsonc", () => {
       memories: {
         knowledge: null,
         fields: {
-          title: { field: "title", task: null, on: true, mayAsk: false, entries: [{ text: "Titles are in Dutch.", by: "me", at: AT }] },
-          priority: { field: "priority", task: "Say how urgent it is.", on: false, mayAsk: false, entries: [{ text: "A security bug is at least High.", by: "agent", at: AT }] },
+          title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [{ text: "Titles are in Dutch.", by: "me", at: AT }] },
+          priority: { field: "priority", task: "Say how urgent it is.", on: false, mayAsk: false, follows: null, entries: [{ text: "A security bug is at least High.", by: "agent", at: AT }] },
         },
       },
       problems: [],
@@ -104,6 +104,20 @@ describe("a database's memories, moved into memories.jsonc", () => {
     const after = readFileSync(file(), "utf8");
     await moveMemoriesToFile(db, folder);
     expect(readFileSync(file(), "utf8")).toBe(after);
+  });
+
+  it("moves a field's empty list as the rules sluis comes with now: the table had none to start with", async () => {
+    await tableOfBefore([{ field: "description", task: null, on: false, entries: [] }]);
+    await moveMemoriesToFile(db, folder);
+
+    expect(await inTheFile()).toEqual({
+      memories: { knowledge: null, fields: { description: { field: "description", task: null, on: false, mayAsk: false, follows: null, entries: null } } },
+      problems: [],
+    });
+    // Its switch is written, and no list: none to say it keeps nothing in mind.
+    const text = readFileSync(file(), "utf8");
+    expect(text).toContain('"description": {\n      "on": false\n    }');
+    expect(text).not.toContain('"keepsInMind": []');
   });
 
   it("makes no file for a database that has no such table, or nothing in it worth moving", async () => {

@@ -22,6 +22,8 @@
  */
 import {
   agentDraftListSchema,
+  AGENT_NAMES,
+  agentNameSchema,
   AGENT_COUNT_DEFAULT,
   AGENT_COUNT_LIMIT,
   COUNT_GROUPS,
@@ -366,7 +368,9 @@ const memorySaid = (description: string) =>
     .preprocess((value) => {
       if (meansNothing(value)) return undefined;
       const plain = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_-]+/g, "") : "";
-      return KNOWLEDGE_ALIASES.has(plain) ? KNOWLEDGE : fieldNamed(value);
+      if (KNOWLEDGE_ALIASES.has(plain)) return KNOWLEDGE;
+      // The New item dialog's agents, by their names or their labels ("New item title"), before the item's fields.
+      return AGENT_NAMES.find((name) => FIELD_AGENTS[name].place === "newItem" && (name.toLowerCase() === plain || FIELD_AGENTS[name].label.toLowerCase().replace(/\s+/g, "") === plain)) ?? fieldNamed(value);
     }, memoryNameSchema.describe(description).optional())
     .optional() as unknown as z.ZodOptional<typeof memoryNameSchema>;
 
@@ -379,11 +383,13 @@ const REMEMBER_TEXT_MAX = FIELD_MEMORY_LIMITS.task * 2;
 const numberedSchema = z.array(z.object({ number: z.number(), text: z.string() }));
 
 const shownMemorySchema = z.object({
-  field: fieldNameSchema,
+  field: agentNameSchema,
   label: z.string(),
   on: z.boolean(),
   task: z.string(),
   keepsInMind: numberedSchema,
+  /** The memories whose rules it keeps in mind too, by label: changed on the Memories page. */
+  follows: z.array(z.string()).optional(),
 });
 
 const REMEMBER_DESCRIPTION = [
@@ -406,7 +412,7 @@ export const rememberDef = toolDefinition({
       .max(REMEMBER_TEXT_MAX)
       .optional()
       .describe(
-        `add and change: one sentence, in the person's words and language, at most ${FIELD_MEMORY_LIMITS.entry} characters: for a field said as a rule ("Titles are in Dutch."), for what you know said as a fact ("Sprints run two weeks, from Thursday."). set_task: the whole task, at most ${FIELD_MEMORY_LIMITS.task.toLocaleString("en-US")} characters. Left out otherwise.`,
+        `add and change: one sentence, in the person's words and language, at most ${FIELD_MEMORY_LIMITS.entry} characters: for a field said as a rule ("Titles name the component first."), for what you know said as a fact ("Sprints run two weeks, from Thursday."). set_task: the whole task, at most ${FIELD_MEMORY_LIMITS.task.toLocaleString("en-US")} characters. Left out otherwise.`,
       ),
     entry: said(z.number().int().describe("change and remove: the sentence's number, as show numbers them. Left out otherwise.")),
     reason: z.string().max(1_000).optional().describe("Why, in a sentence the person can check: what they asked. Left out for show."),
@@ -430,7 +436,18 @@ const REMEMBER_SAVED = "Saved as yours: the person switched asking off. Memories
 const AGENTS_OFF_NOTE = "Field agents are switched off in Settings, under AI, so no field shows its button until the person turns them on. Their memories can still be changed.";
 
 const shownMemory = (agent: FieldAgent) =>
-  agent.memory ? [{ field: agent.field, label: agent.label, on: agent.memory.on, task: agent.memory.task, keepsInMind: agent.memory.entries.map((entry, index) => ({ number: index + 1, text: entry.text })) }] : [];
+  agent.memory
+    ? [
+        {
+          field: agent.field,
+          label: agent.label,
+          on: agent.memory.on,
+          task: agent.memory.task,
+          keepsInMind: agent.memory.entries.map((entry, index) => ({ number: index + 1, text: entry.text })),
+          ...(agent.memory.follows.length > 0 ? { follows: agent.memory.follows.map((name) => FIELD_AGENTS[name].label) } : {}),
+        },
+      ]
+    : [];
 
 /** `remember`, bound to the internal api and this turn's conversation. Not among serverTools: the MCP endpoint doesn't offer it. */
 export function rememberTool(api: InternalApi, turn: AgentTurn) {
@@ -455,7 +472,7 @@ export function rememberTool(api: InternalApi, turn: AgentTurn) {
         ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
       };
     }
-    if (!field) return { error: `Say which memory to change: field is ${KNOWLEDGE} for what you know yourself, or one of ${FIELD_NAMES.join(", ")}.` };
+    if (!field) return { error: `Say which memory to change: field is ${KNOWLEDGE} for what you know yourself, or one of ${AGENT_NAMES.join(", ")}.` };
     // What a model writes in a field it has no use for means nothing was given.
     const given = text?.trim() ? text.trim() : undefined;
     if (given && given.length > FIELD_MEMORY_LIMITS.task) return { error: `A task is at most ${FIELD_MEMORY_LIMITS.task.toLocaleString("en-US")} characters; this is ${given.length.toLocaleString("en-US")}. Say it shorter.` };

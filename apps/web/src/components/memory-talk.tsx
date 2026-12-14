@@ -15,7 +15,7 @@
  * What I answer goes to the chat agent with a note on what the memory holds, and each change
  * it proposes shows under its answer with Save and Don't save (memory-change.tsx).
  */
-import { FIELD_AGENTS, KNOWLEDGE, memoryTalkTitle, type FieldMemoryTalk, type FieldName, type MemoriesView, type MemoryName, type MemoryTalk } from "@planner/core";
+import { FIELD_AGENTS, KNOWLEDGE, memoryTalkTitle, type AgentName, type FieldMemoryTalk, type MemoriesView, type MemoryName, type MemoryTalk } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -90,13 +90,13 @@ function Held({ label, memory }: { label: string; memory: NonNullable<FieldMemor
         </>
       )}
       <p className="font-medium">What should change?</p>
-      <p className="text-xs text-muted-foreground">Say it in your own words: “titles in Dutch”, “drop the second one”, “switch it off for now”. Each change shows here first, to save or not.</p>
+      <p className="text-xs text-muted-foreground">Say it in your own words: “at most eight words”, “drop the second one”, “switch it off for now”. Each change shows here first, to save or not.</p>
     </>
   );
 }
 
 /** The opening for a field without a memory: the task proposed for it, to save as it is. */
-function Proposed({ field }: { field: FieldName }) {
+function Proposed({ field }: { field: AgentName }) {
   const { label } = FIELD_AGENTS[field];
   const client = useQueryClient();
   // As the field is now: once it has a memory, from here or from a change the agent proposed, there's nothing left to save here.

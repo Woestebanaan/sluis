@@ -35,8 +35,10 @@ import {
   analyzeRequestSchema,
   countRequestSchema,
   draftEditSchema,
+  AGENT_NAMES,
+  agentNameSchema,
   FIELD_AGENTS,
-  fieldAgentIn,
+  fieldAgentPressIn,
   fieldAgentsIn,
   fieldCheckRequestSchema,
   fieldNameSchema,
@@ -50,7 +52,7 @@ import {
   memoryNameSchema,
   memoryProposalRequestSchema,
   NO_MEMORIES,
-  type FieldName,
+  type AgentName,
   type MemoriesAccess,
   queryOfAgent,
   QueryTextError,
@@ -158,7 +160,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     update: () => Promise.reject(new MemoriesFileError("This api has no memories to change.")),
   };
   /** A field's agent as the model is told of it: with whether fields have their agents at all. */
-  const fieldAgent = async (field: FieldName) => ({ ...fieldAgentIn(await memories.read(), field), agentsOn: values()["ai.memories.enabled"] });
+  const fieldAgent = async (field: AgentName) => fieldAgentPressIn(await memories.read(), field, values()["ai.memories.enabled"]);
 
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
@@ -191,11 +193,12 @@ export function createInternalApp(deps: InternalDeps): Hono {
   };
 
   // A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
-  // and whether fields have their agents at all (the setting "Field agents"). Read only.
+  // whether fields have their agents at all (the setting "Field agents"), and the rules of the
+  // memories it follows. The New item dialog's two agents too. Read only.
   app.get("/internal/memories/:field", async (c) => {
-    const named = memoryFieldOf(c);
-    if ("response" in named) return named.response;
-    return c.json(await fieldAgent(named.field));
+    const named = agentNameSchema.safeParse(c.req.param("field"));
+    if (!named.success) return c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${AGENT_NAMES.join(", ")}.` }, 404);
+    return c.json(await fieldAgent(named.data));
   });
 
   // What the agent knows, every field with its agent, and the agent's changes that want looking

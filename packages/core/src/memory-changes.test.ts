@@ -34,7 +34,11 @@ const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: NOW.toI
 /** A copy that shares nothing with what it was made from. */
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** The title's memory with these things kept in mind, by me. */
-const titleWith = (...texts: string[]): StoredMemories => ({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: texts.map(mine) } } });
+const titleWith = (...texts: string[]): StoredMemories => ({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: texts.map(mine) } } });
+/** The title's memory keeping nothing in mind: not even the rules sluis comes with. */
+const titleEmpty: StoredMemories = { knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [] } } };
+const RULES = FIELD_AGENTS.title.rules;
+const sluis = (text: string): StoredMemoryEntry => ({ text, by: "sluis", at: null });
 /** The general knowledge with these sentences, by me. */
 const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { entries: texts.map(mine) }, fields: {} });
 
@@ -125,7 +129,9 @@ describe("the change a request comes to, for a field", () => {
     const memories = titleWith(DUTCH);
     expect(problemOf(memories, "title", { action: "remove" })).toBe("Say which one, by its number. Call remember with action show for title to see what it keeps in mind, numbered.");
     expect(problemOf(memories, "title", { action: "remove", entry: 3 })).toBe("Title's agent keeps in mind one thing; there's no number 3. Call remember with action show for title to see what it keeps in mind, numbered.");
-    expect(problemOf(NO_MEMORIES, "title", { action: "change", entry: 1, text: "x" })).toMatch(/^Title's agent keeps in mind nothing; there's no number 1\./);
+    expect(problemOf(titleEmpty, "title", { action: "change", entry: 1, text: "x" })).toMatch(/^Title's agent keeps in mind nothing; there's no number 1\./);
+    // As sluis comes, it keeps the rules sluis comes with in mind.
+    expect(problemOf(NO_MEMORIES, "title", { action: "remove", entry: RULES.length + 1 })).toMatch(new RegExp(`^Title's agent keeps in mind ${RULES.length} things; there's no number ${RULES.length + 1}\\.`));
     expect(problemOf(titleWith(DUTCH, COMPONENT), "title", { action: "remove", entry: 5 })).toMatch(/^Title's agent keeps in mind 2 things; there's no number 5\./);
     expect(problemOf(memories, "title", { action: "change", entry: 1 })).toBe("Give the sentence as it should be as text.");
     expect(problemOf(memories, "title", { action: "change", entry: 1, text: DUTCH })).toBe('Number 1 says that already: "Titles are in Dutch.".');
@@ -150,7 +156,8 @@ describe("the change a request comes to, for a field", () => {
   });
 
   it("reads only the memory it names: the general knowledge doesn't count as a field's", () => {
-    expect(problemOf(knowing(TEAM), "title", { action: "remove", entry: 1 })).toMatch(/keeps in mind nothing/);
+    expect(problemOf({ ...knowing(TEAM), fields: titleEmpty.fields }, "title", { action: "remove", entry: 1 })).toMatch(/keeps in mind nothing/);
+    expect(problemOf(knowing(TEAM), "title", { action: "remove", entry: RULES.length + 1 })).toMatch(new RegExp(`keeps in mind ${RULES.length} things`));
     expect(problemOf(titleWith(DUTCH), "knowledge", { action: "remove", entry: 1 })).toMatch(/^You know nothing/);
   });
 });
@@ -219,7 +226,7 @@ describe("a change in words, and what it was and becomes", () => {
   it("removes a memory I defined, and defines one from nothing", () => {
     expect(memoryOpWords("priority", { op: "forget" })).toBe("Remove Priority's memory");
     expect(memoryOpPreview(NO_MEMORIES, "priority", { op: "task", task: "Say how urgent." })).toEqual({ was: null, becomes: "Say how urgent." });
-    const priority: StoredMemories = { knowledge: null, fields: { priority: { field: "priority", task: "Say how urgent.", on: false, mayAsk: false, entries: [mine("A security bug is at least High.")] } } };
+    const priority: StoredMemories = { knowledge: null, fields: { priority: { field: "priority", task: "Say how urgent.", on: false, mayAsk: false, follows: null, entries: [mine("A security bug is at least High.")] } } };
     expect(memoryOpPreview(priority, "priority", { op: "forget" })).toEqual({ was: "Say how urgent.\n- A security bug is at least High.", becomes: null });
     expect(memoryOpPreview(priority, "priority", { op: "switch", on: true })).toEqual({ was: "Off", becomes: "On" });
     expect(memoryOpPreview(NO_MEMORIES, "priority", { op: "switch", on: true })).toEqual({ was: null, becomes: "On" });
@@ -253,8 +260,23 @@ describe("a kept change to a field's memory, made at my click", () => {
     expect(next.knowledge).toBeNull();
   });
 
-  it("adds to a field that's as sluis came with it, which gets its line in the file from that", () => {
-    expect(made(NO_MEMORIES, "title", { op: "add", text: DUTCH })).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [{ text: DUTCH, by: "agent", at: LATER.toISOString() }] } } });
+  it("adds to a field that's as sluis came with it, after the rules it comes with, which gets its line in the file from that", () => {
+    expect(made(NO_MEMORIES, "title", { op: "add", text: DUTCH })).toEqual({
+      knowledge: null,
+      fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [...RULES.map(sluis), { text: DUTCH, by: "agent", at: LATER.toISOString() }] } },
+    });
+    expect(made(titleEmpty, "title", { op: "add", text: DUTCH }).fields.title?.entries).toEqual([{ text: DUTCH, by: "agent", at: LATER.toISOString() }]);
+  });
+
+  it("changes and removes a rule sluis comes with by its number, as the agent's", () => {
+    const removed = made(NO_MEMORIES, "title", opOf(resolveMemoryProposal(NO_MEMORIES, "title", { action: "remove", entry: 1 })));
+    expect(removed.fields.title?.entries).toEqual(RULES.slice(1).map(sluis));
+    const changed = made(NO_MEMORIES, "title", opOf(resolveMemoryProposal(NO_MEMORIES, "title", { action: "change", entry: 2, text: "Say what goes wrong." })));
+    expect(changed.fields.title?.entries).toEqual([sluis(RULES[0]!), { text: "Say what goes wrong.", by: "agent", at: LATER.toISOString() }, ...RULES.slice(2).map(sluis)]);
+    // All of them gone: it keeps nothing in mind, which the file says.
+    let none = NO_MEMORIES;
+    for (let left = RULES.length; left > 0; left -= 1) none = made(none, "title", opOf(resolveMemoryProposal(none, "title", { action: "remove", entry: 1 })));
+    expect(none.fields.title?.entries).toEqual([]);
   });
 
   it("changes and removes the sentence that was shown, and leaves the others as they were", () => {
@@ -268,7 +290,7 @@ describe("a kept change to a field's memory, made at my click", () => {
   it("finds a sentence by its words where the change was kept with an id from before", () => {
     const memories = titleWith(DUTCH, COMPONENT);
     expect(made(memories, "title", { op: "remove", entryId: "mem_17", was: COMPONENT }).fields.title?.entries).toEqual([mine(DUTCH)]);
-    expect(made(memories, "title", { op: "change", entryId: "mem_16", was: DUTCH, text: "Titles are in English." }).fields.title?.entries.map((entry) => entry.text)).toEqual(["Titles are in English.", COMPONENT]);
+    expect(made(memories, "title", { op: "change", entryId: "mem_16", was: DUTCH, text: "Titles are in English." }).fields.title?.entries?.map((entry) => entry.text)).toEqual(["Titles are in English.", COMPONENT]);
   });
 
   it("refuses when the memory moved since it was proposed: nothing else is touched in its place", () => {
@@ -300,22 +322,25 @@ describe("a kept change to a field's memory, made at my click", () => {
   it("sets a task, switches, and forgets", () => {
     const memories = titleWith(DUTCH);
     const kept = memories.fields.title!.entries;
-    expect(made(memories, "title", { op: "task", task: "Write a title." }).fields.title).toEqual({ field: "title", task: "Write a title.", on: true, mayAsk: false, entries: kept });
+    expect(made(memories, "title", { op: "task", task: "Write a title." }).fields.title).toEqual({ field: "title", task: "Write a title.", on: true, mayAsk: false, follows: null, entries: kept });
     expect(made(memories, "title", { op: "switch", on: false }).fields.title).toMatchObject({ on: false, entries: kept });
     expect(made(memories, "title", { op: "forget" })).toEqual(NO_MEMORIES);
     // A field without a memory gets one from its task.
-    expect(made(NO_MEMORIES, "priority", { op: "task", task: "Say how urgent." }).fields).toEqual({ priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] } });
+    expect(made(NO_MEMORIES, "priority", { op: "task", task: "Say how urgent." }).fields).toEqual({ priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null } });
     expect(applyMemoryOp(NO_MEMORIES, "priority", { op: "add", text: "A security bug is at least High." }, "agent", NOW)).toMatchObject({ problem: expect.stringMatching(/no agent yet/) });
   });
 
   it("takes a field's line out of the file again when a change leaves it as sluis came with it", () => {
-    const off: StoredMemories = { knowledge: null, fields: { title: { field: "title", task: null, on: false, mayAsk: false, entries: [] } } };
+    const off: StoredMemories = { knowledge: null, fields: { title: { field: "title", task: null, on: false, mayAsk: false, follows: null, entries: null } } };
     expect(made(off, "title", { op: "switch", on: true })).toEqual(NO_MEMORIES);
-    expect(made(titleWith(DUTCH), "title", { op: "remove", entryId: memoryEntryId(DUTCH), was: DUTCH })).toEqual(NO_MEMORIES);
+    const added = made(NO_MEMORIES, "title", { op: "add", text: DUTCH });
+    expect(made(added, "title", { op: "remove", entryId: memoryEntryId(DUTCH), was: DUTCH })).toEqual(NO_MEMORIES);
+    // A list of mine emptied keeps nothing in mind: that's not how it came.
+    expect(made(titleWith(DUTCH), "title", { op: "remove", entryId: memoryEntryId(DUTCH), was: DUTCH })).toEqual(titleEmpty);
   });
 
   it("leaves every other memory, and the memories it was given, as they were", () => {
-    const memories: StoredMemories = { knowledge: { entries: [mine(TEAM)] }, fields: { ...titleWith(DUTCH).fields, priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] } } };
+    const memories: StoredMemories = { knowledge: { entries: [mine(TEAM)] }, fields: { ...titleWith(DUTCH).fields, priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: [] } } };
     const before = copyOf(memories);
     const next = made(memories, "title", { op: "add", text: "No abbreviations." });
     expect(memories).toEqual(before);

@@ -8,7 +8,8 @@
  * And May ask first, the switch on the side of the two fields I write on the Memories page:
  * with it on, the title's and the description's agents ask one question in place of writing
  * when they have too little to go on: in the sidebar from the details, and under the field in
- * the New item dialog, which lies over the sidebar.
+ * the New item dialog, which lies over the sidebar. The dialog's buttons are its own two agents
+ * (newTitle and newDescription), so their switches are on those memories.
  *
  * The e2e agent's model is scripted (apps/agent/test/fake-llm.ts): Points always asks; a field
  * I write asks "Where does it happen?" when it may and the description says "somewhere", and
@@ -122,7 +123,7 @@ test("a value the field doesn't take goes back to the chat agent, and nothing sh
 test("May ask first is a switch on the side of a field I write, and off as sluis comes", async ({ page, request }) => {
   await page.goto("/memories?memory=title");
   const memories = page.getByRole("region", { name: "Memories", exact: true });
-  const form = memories.getByRole("region", { name: "Title's agent", exact: true });
+  const form = memories.getByRole("region", { name: "Field agent: Title", exact: true });
   const may = form.getByRole("switch", { name: "May ask first" });
   await expect(may).not.toBeChecked();
   await expect(may).toHaveAccessibleDescription("With too little to go on, it asks one question in place of writing.");
@@ -136,7 +137,7 @@ test("May ask first is a switch on the side of a field I write, and off as sluis
   await give(request, "priority");
   await page.reload();
   await memories.getByRole("navigation", { name: "Memories", exact: true }).getByRole("button", { name: "Priority", exact: true }).click();
-  const priority = memories.getByRole("region", { name: "Priority's agent", exact: true });
+  const priority = memories.getByRole("region", { name: "Field agent: Priority", exact: true });
   await expect(priority.getByRole("switch", { name: "On" })).toBeVisible();
   await expect(priority.getByRole("switch", { name: "May ask first" })).toHaveCount(0);
 });
@@ -200,7 +201,8 @@ test("with enough to go on, a field that may ask first writes as it did", async 
   await expect(agentPanel(page).locator('[data-field-question="title"]')).toHaveCount(0);
 });
 
-test("in the New item dialog a field I write asks under the field, and writes from my answer", async ({ page, request }) => {
+test("in the New item dialog a field I write asks under the field, by the dialog's own agents' memories, and writes from my answer", async ({ page, request }) => {
+  // The item's Title and Description may ask: that's for their buttons at an item, not for the dialog's own two.
   await give(request, "title", { mayAsk: true });
   await give(request, "description", { mayAsk: true });
   await page.goto("/views/list");
@@ -208,16 +210,27 @@ test("in the New item dialog a field I write asks under the field, and writes fr
   // By their whole names: the answer under a field is named after the field too.
   const description = dialog.getByRole("textbox", { name: "Description", exact: true });
   const title = dialog.getByRole("textbox", { name: "Title", exact: true });
-  await description.fill("teh checkout breaks somewhere");
-
-  // The description's agent: its question under the field, my answer, and then its wording.
-  await dialog.getByRole("button", { name: "Improve the description with the agent" }).click();
   const asked = dialog.locator('[data-written-question="description"]');
+  await description.fill("teh checkout breaks somewhere");
+  await dialog.getByRole("button", { name: "Write the description with the agent" }).click();
+  await expect(description).toHaveValue("## What to do\n\nThe checkout breaks somewhere.");
+  await expect(asked).toHaveCount(0);
+  await dialog.getByRole("button", { name: "put mine back" }).click();
+  await expect(description).toHaveValue("teh checkout breaks somewhere");
+
+  // With May ask first on New item's Description and Title.
+  await give(request, "newTitle", { mayAsk: true });
+  await give(request, "newDescription", { mayAsk: true });
+
+  // The description's agent: its question under the field, my answer, and then its description.
+  await dialog.getByRole("button", { name: "Write the description with the agent" }).click();
   await expect(asked).toContainText("It asks: Where does it happen?");
   await expect(description).toHaveValue("teh checkout breaks somewhere");
   await asked.getByRole("textbox", { name: "Your answer to Description's agent" }).fill("on the cart page");
+  const answered = page.waitForRequest((one) => one.url().endsWith("/agent/chat/new-description"));
   await asked.getByRole("button", { name: "Answer", exact: true }).click();
-  await expect(description).toHaveValue("The checkout breaks on the cart page.");
+  expect((await answered).postDataJSON()).toEqual({ title: "", notes: "teh checkout breaks somewhere", asked: [{ question: "Where does it happen?", answer: "on the cart page" }] });
+  await expect(description).toHaveValue("## What to do\n\nThe checkout breaks on the cart page.");
   await expect(asked).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "put mine back" })).toBeVisible();
 

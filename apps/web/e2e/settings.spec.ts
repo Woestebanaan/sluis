@@ -1425,6 +1425,7 @@ test.describe("AI on the Settings page", () => {
     const dialog = page.getByRole("dialog", { name: "New item" });
     await expect(dialog.getByLabel("Title")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Write the description with the agent" })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     // The model picked again: AI is on, and the agent with it.

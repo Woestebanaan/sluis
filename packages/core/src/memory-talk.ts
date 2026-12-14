@@ -14,7 +14,7 @@
  * Pure: the memory is given.
  */
 import { z } from "zod";
-import { FIELD_AGENTS, FIELD_MEMORY_LIMITS, fieldNameSchema, type FieldAgent } from "./field-agents";
+import { agentNameSchema, FIELD_AGENTS, FIELD_MEMORY_LIMITS, type FieldAgent } from "./field-agents";
 import { KNOWLEDGE, KNOWLEDGE_LABEL, KNOWLEDGE_LIMITS, type Knowledge } from "./knowledge";
 
 /** The kind of message the opening words are, in the chat's own terms: one the page shows and the model never gets. */
@@ -25,7 +25,7 @@ export const MEMORY_TALK_ACTIVITY = "sluis.memory";
  * `memory` is null while the field has no agent yet (the +'s conversation).
  */
 const fieldTalkSchema = z.strictObject({
-  field: fieldNameSchema,
+  field: agentNameSchema,
   memory: z
     .strictObject({
       on: z.boolean(),

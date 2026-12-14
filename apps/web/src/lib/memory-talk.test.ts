@@ -4,7 +4,7 @@ import { conversationTitle } from "./agent-conversations";
 import { knowledgeOpening, openingMessage, openingOf, talkOf } from "./memory-talk";
 
 const at = "2026-12-12T09:00:00.000Z";
-const stored: StoredFieldMemory = { field: "title", task: "Write a title.", on: false, mayAsk: false, entries: [{ text: "Titles are in Dutch.", by: "me", at }] };
+const stored: StoredFieldMemory = { field: "title", task: "Write a title.", on: false, mayAsk: false, follows: null, entries: [{ text: "Titles are in Dutch.", by: "me", at }] };
 /** The general knowledge: one sentence of the agent's, and one I wrote in the file, which says no day. */
 const known: StoredKnowledge = {
   entries: [

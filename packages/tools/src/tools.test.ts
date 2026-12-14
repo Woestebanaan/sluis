@@ -1,6 +1,7 @@
 import {
   changeFieldMemory,
   changeKnowledge,
+  FIELD_AGENTS,
   fieldAgentOf,
   fieldAgentsOf,
   knowledgeOf,
@@ -34,7 +35,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     counts,
     draftsAsked,
     model: async () => ({ chat: null }),
-    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
+    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true, followed: [] }),
     memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
     fieldText: async () => ({ error: "No text in this test." }),
@@ -364,7 +365,7 @@ describe("suggest_field", () => {
     const api = fakeApi({
       checkFieldValue: async () => ({ value: { ok: false, problem: `There's no person "Sam" that Jira can assign. Use an id from the list you were given, or "nobody".` } }),
       fieldPress: async () => ({
-        value: { agent: { ...fieldAgentOf("assigneeId", null), agentsOn: true }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "sanne@example.com", label: "Sanne de Vries" }], none: "nobody" }, now: "Nobody", calls: 3 },
+        value: { agent: { ...fieldAgentOf("assigneeId", null), agentsOn: true, followed: [] }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "sanne@example.com", label: "Sanne de Vries" }], none: "nobody" }, now: "Nobody", calls: 3 },
       }),
     });
     expect(await hand(api, { field: "assigneeId", itemId: "jira:SHOP-14", value: "Sam" })).toEqual({
@@ -458,7 +459,8 @@ describe("remember", () => {
         { number: 2, text: "The checkout team is called Kassa." },
       ],
     });
-    expect(shown.memories.map((memory) => memory.field)).toEqual(["title", "description"]);
+    // The item's fields, then the New item dialog's two, which sluis comes with a memory for too.
+    expect(shown.memories.map((memory) => memory.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
     expect(shown.memories[0]).toMatchObject({
       label: "Title",
       on: true,
@@ -471,6 +473,40 @@ describe("remember", () => {
     expect(shown.fieldsWithoutAgent).toEqual(["type", "state", "assigneeId", "priority", "sprintId", "labels", "points", "parentId", "startDate", "endDate"]);
     expect(shown).not.toHaveProperty("note");
     expect(shown).not.toHaveProperty("waitingForThePerson");
+  });
+
+  it("shows the memories a memory follows, by their labels, and nothing for one that follows none", async () => {
+    const kept = (made: ReturnType<typeof changeFieldMemory>) => {
+      if ("problem" in made || !made.stored) throw new Error("problem" in made ? made.problem : "Nothing to keep.");
+      return made.stored;
+    };
+    const follows = kept(changeFieldMemory("newDescription", null, { follows: ["description", "title"], entries: [{ text: "Always a ## Steps heading." }] }, "me", NOW));
+    const none = kept(changeFieldMemory("newTitle", null, { follows: [] }, "me", NOW));
+    const { remember } = memoryApi({
+      memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowing([]), fields: fieldAgentsOf([titleWith("Titles are in Dutch."), follows, none]), fromAgent: [] }),
+    });
+    const shown = (await remember({ action: "show" })) as { memories: { field: string; follows?: string[] }[] };
+    expect(shown.memories.map(({ field, follows }) => ({ field, follows }))).toEqual([
+      { field: "title", follows: undefined },
+      { field: "description", follows: undefined },
+      { field: "newTitle", follows: undefined },
+      { field: "newDescription", follows: ["Description", "Title"] },
+    ]);
+    expect(shown.memories[0]).not.toHaveProperty("follows");
+    // One asked for alone, as sluis comes: the New item dialog's title follows the item's Title.
+    expect(await memoryApi().remember({ action: "show", field: "New item title" })).toEqual({
+      memories: [
+        {
+          field: "newTitle",
+          label: "New item title",
+          on: true,
+          task: expect.stringMatching(/^You write titles/),
+          // The rules it comes with, numbered as any.
+          keepsInMind: FIELD_AGENTS.newTitle.rules.map((text, index) => ({ number: index + 1, text })),
+          follows: ["Title"],
+        },
+      ],
+    });
   });
 
   it("shows one field's, with what waits for my click and whether field agents are off", async () => {
@@ -595,6 +631,23 @@ describe("remember", () => {
       { field: "labels", request: { action: "set_task", text: "Say which tags fit." } },
       { field: "startDate", request: { action: "forget" } },
     ]);
+  });
+
+  it("takes the New item dialog's agents by their names or by what the app calls them, apart from the item's Title and Description", async () => {
+    const { remember, proposals } = memoryApi();
+    await remember({ action: "add", field: "newTitle", text: "Start with a verb." });
+    await remember({ action: "add", field: "New item title", text: "Start with a verb." });
+    await remember({ action: "switch_off", field: "new_title" });
+    await remember({ action: "remove", field: "New item description", entry: 1 });
+    await remember({ action: "forget", field: "newDescription" });
+    await remember({ action: "set_task", field: "new-item-description", text: "Write a first description." });
+    // The item's own still go by theirs.
+    await remember({ action: "add", field: "Title", text: "Titles are in Dutch." });
+    await remember({ action: "add", field: "description", text: "No headings." });
+    expect(proposals.map(({ field }) => field)).toEqual(["newTitle", "newTitle", "newTitle", "newDescription", "newDescription", "newDescription", "title", "description"]);
+    expect(proposals[0]).toEqual({ field: "newTitle", request: { action: "add", text: "Start with a verb." } });
+    expect(proposals[3]).toEqual({ field: "newDescription", request: { action: "remove", entry: 1 } });
+    for (const field of ["newTitle", "New item title", "newDescription", "New item description"]) expect([field, rememberDef.inputSchema.safeParse({ action: "show", field }).success]).toEqual([field, true]);
   });
 
   it("asks for the field, and for a task that fits, in words", async () => {

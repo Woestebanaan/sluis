@@ -3,8 +3,17 @@
  * kind each is, the task proposed for it, and the memory itself: its task and the short list of
  * what it keeps in mind, which is said after the task every time that field's button is pressed.
  *
+ * The New item dialog's title and description have agents of their own (PLAN.md M30, "New
+ * item's agents"): `newTitle` and `newDescription`, apart from the item's Title and Description,
+ * with tasks of their own. A memory may follow others (`follows`): their rules are said with its
+ * own, so two agents that write the same field keep to the same rules. The New item dialog's two
+ * follow the item's Title and Description as sluis comes.
+ *
  * The title and the description have a memory from the start, with the prompts their two
- * buttons had in the code before (they live here now, and nowhere else). memories.jsonc in the
+ * buttons had in the code before (they live here now, and nowhere else), and so do the New item
+ * dialog's two. Those four also come with a few rules to keep in mind (`rules`, written by
+ * sluis), generic and in English, to get started with: a memory whose list was never changed
+ * has them, and one I emptied has none. memories.jsonc in the
  * data folder keeps only what I changed (packages/memories; its shape is memories-file.ts): a
  * field sluis comes with a memory for and that isn't in the file is as sluis came with it, and a
  * task I never changed follows a later version's. Those two can be switched off or reset, not
@@ -55,31 +64,89 @@ Keep:
 
 Don't add information, questions or a title, don't answer questions it asks, and don't remove anything it says. Answer with the description only: no "Here is", no code fence around it, no notes.`;
 
+/** What the person sends the New item dialog's description agent before its title and before their notes. */
+export const NEW_DESCRIPTION_TITLE = "Title:";
+export const NEW_DESCRIPTION_NOTES = "Notes:";
+
+/** The New item dialog's description: a first description, written whole, from the title and what I noted. Not measured yet: see docs/notes/memories.md. */
+const NEW_DESCRIPTION_TASK = `You write the description of a new work item in Jira and Azure DevOps. The person sends its title after "${NEW_DESCRIPTION_TITLE}", what they noted for it so far after "${NEW_DESCRIPTION_NOTES}", or both; answer with a first, full description for it, as Markdown, and nothing else.
+
+Write:
+- what needs doing or what's wrong, and why it matters, in plain words and short sentences;
+- when it has several parts, such as background, what to do and acceptance criteria, a "##" heading for each; a short description needs none;
+- a bulleted list for things that belong together, a numbered list for steps that go in order;
+- \`code\` for ids, field names, file paths, commands, ports, network addresses and versions.
+
+Keep:
+- the language of the title and the notes;
+- every fact, requirement, name, number, date, id, link and code in them exactly as they are.
+
+Don't make up facts, names, numbers, causes or requirements that the title and the notes don't give: leave out what you don't know. Don't repeat the title as a heading. Answer with the description only: no "Here is", no code fence around it, no notes.`;
+
+/** The agents at a field, by the name their memory has: the item's fields, and the New item dialog's two. */
+export const NEW_ITEM_AGENTS = ["newTitle", "newDescription"] as const;
+export const AGENT_NAMES = [...FIELD_NAMES, ...NEW_ITEM_AGENTS] as const;
+export type AgentName = (typeof AGENT_NAMES)[number];
+export const agentNameSchema = z.enum(AGENT_NAMES);
+
+/** Where its button is: at a work item's field (the details, a draft, the chat), or in the New item dialog. */
+const AGENT_PLACES = ["item", "newItem"] as const;
+
+/** What the Memories page calls each place, as headings of its field agents. */
+export const AGENT_PLACE_LABELS = { item: "Details side panel", newItem: "New item dialog" } as const satisfies Record<(typeof AGENT_PLACES)[number], string>;
+
 export interface FieldAgentSpec {
   /** What the Memories page and a conversation call the field, whatever its tool calls it. */
   label: string;
   kind: FieldAgentKind;
   /** The task its memory starts with: the one sluis comes with, or the one proposed when I define it. */
   task: string;
-  /** Whether sluis comes with a memory for it: the two buttons there were before M30. */
+  /** Whether sluis comes with a memory for it: the two buttons there were before M30, and the New item dialog's two. */
   fromStart: boolean;
+  /** The field it fills. */
+  writes: FieldName;
+  place: (typeof AGENT_PLACES)[number];
+  /** The memories whose rules it follows as sluis comes. */
+  follows: readonly AgentName[];
+  /** What it keeps in mind as sluis comes: a start, for me to change. Not measured by an eval. */
+  rules: readonly string[];
 }
 
-/** Every field of a work item that can have an agent, in the order a draft sets them. */
-export const FIELD_AGENTS: Record<FieldName, FieldAgentSpec> = {
-  title: { label: "Title", kind: "write", task: TITLE_TASK, fromStart: true },
-  description: { label: "Description", kind: "write", task: DESCRIPTION_TASK, fromStart: true },
-  type: { label: "Type", kind: "choose", task: "Say which type fits what the item describes.", fromStart: false },
-  state: { label: "Status", kind: "choose", task: "Say which status fits, from its children, its links and what it says is done.", fromStart: false },
-  assigneeId: { label: "Assignee", kind: "choose", task: "Say who should take the item, from who finished items like it.", fromStart: false },
-  priority: { label: "Priority", kind: "choose", task: "Say how urgent the item is, from what the description says is at stake.", fromStart: false },
-  sprintId: { label: "Sprint", kind: "choose", task: "Say which sprint it belongs in, from its parent's and its siblings', else the one that runs now.", fromStart: false },
-  labels: { label: "Labels", kind: "set", task: "Say which of the tags in use fit.", fromStart: false },
-  points: { label: "Points", kind: "set", task: "Estimate it from finished items like it.", fromStart: false },
-  parentId: { label: "Parent", kind: "choose", task: "Find the item it belongs under.", fromStart: false },
-  startDate: { label: "Start date", kind: "set", task: "Say when it should start, from its sprint's days and what blocks it.", fromStart: false },
-  endDate: { label: "End date", kind: "set", task: "Say when it should be finished, from its sprint's days and what blocks it.", fromStart: false },
+const atItem = (writes: FieldName, label: string, kind: FieldAgentKind, task: string, fromStart = false, rules: readonly string[] = []): FieldAgentSpec => ({ label, kind, task, fromStart, writes, place: "item", follows: [], rules });
+
+/** Every agent at a field: a work item's fields in the order a draft sets them, then the New item dialog's. */
+export const FIELD_AGENTS: Record<AgentName, FieldAgentSpec> = {
+  title: atItem("title", "Title", "write", TITLE_TASK, true, ["Leave out words like issue, ticket, task or bug.", "For a bug, say what goes wrong, not how to fix it."]),
+  description: atItem("description", "Description", "write", DESCRIPTION_TASK, true, [
+    'Put steps to reproduce a bug under a "## Steps to reproduce" heading, as a numbered list.',
+    'Put the acceptance criteria it states, and no others, under a "## Acceptance criteria" heading, as a list.',
+  ]),
+  type: atItem("type", "Type", "choose", "Say which type fits what the item describes."),
+  state: atItem("state", "Status", "choose", "Say which status fits, from its children, its links and what it says is done."),
+  assigneeId: atItem("assigneeId", "Assignee", "choose", "Say who should take the item, from who finished items like it."),
+  priority: atItem("priority", "Priority", "choose", "Say how urgent the item is, from what the description says is at stake."),
+  sprintId: atItem("sprintId", "Sprint", "choose", "Say which sprint it belongs in, from its parent's and its siblings', else the one that runs now."),
+  labels: atItem("labels", "Labels", "set", "Say which of the tags in use fit."),
+  points: atItem("points", "Points", "set", "Estimate it from finished items like it."),
+  parentId: atItem("parentId", "Parent", "choose", "Find the item it belongs under."),
+  startDate: atItem("startDate", "Start date", "set", "Say when it should start, from its sprint's days and what blocks it."),
+  endDate: atItem("endDate", "End date", "set", "Say when it should be finished, from its sprint's days and what blocks it."),
+  // The New item dialog's: the title from the description as the item's Title does, and a first description from the title and my notes.
+  newTitle: { label: "New item title", kind: "write", task: TITLE_TASK, fromStart: true, writes: "title", place: "newItem", follows: ["title"], rules: ["Use the description's own words for the things it names."] },
+  newDescription: {
+    label: "New item description",
+    kind: "write",
+    task: NEW_DESCRIPTION_TASK,
+    fromStart: true,
+    writes: "description",
+    place: "newItem",
+    follows: ["description"],
+    rules: ["Keep it under 200 words.", 'End with "## Open questions" for what the title and the notes leave open.'],
+  },
 };
+
+/** Whether a memory's name is a work item's field: the agents with a button at an item. */
+export const isItemField = (name: AgentName): name is FieldName => FIELD_AGENTS[name].place === "item";
 
 /**
  * How many times one press at a field I choose or set may call the model (the setting
@@ -95,13 +162,17 @@ export const FIELD_MEMORY_LIMITS = { task: 2_000, entries: 1_000, entry: 300, en
 export const fieldNameSchema = z.enum(FIELD_NAMES);
 
 /** Who changed a memory or wrote an entry: me in the app's window, or the chat agent (with my yes, unless I switched that off). */
-const memoryAuthorSchema = z.enum(["me", "agent"]);
-export type MemoryAuthor = z.infer<typeof memoryAuthorSchema>;
+export type MemoryAuthor = "me" | "agent";
 
-/** A sentence as it's kept: its words, who wrote it, and when. No time: I typed it into memories.jsonc by hand. */
+/** Who wrote a sentence: one of those, or sluis, for a rule it comes with. */
+export const ENTRY_AUTHORS = ["me", "agent", "sluis"] as const;
+const entryAuthorSchema = z.enum(ENTRY_AUTHORS);
+export type EntryAuthor = z.infer<typeof entryAuthorSchema>;
+
+/** A sentence as it's kept: its words, who wrote it, and when. No time: I typed it into memories.jsonc by hand, or sluis comes with it. */
 export interface StoredMemoryEntry {
   text: string;
-  by: MemoryAuthor;
+  by: EntryAuthor;
   at: string | null;
 }
 
@@ -110,7 +181,7 @@ export const memoryEntrySchema = z.object({
   id: z.string().min(1),
   /** One thing to keep in mind, a sentence. */
   text: z.string().min(1),
-  by: memoryAuthorSchema,
+  by: entryAuthorSchema,
   at: z.iso.datetime().nullable(),
 });
 export type FieldMemoryEntry = z.infer<typeof memoryEntrySchema>;
@@ -137,12 +208,27 @@ export const shownEntries = (entries: readonly StoredMemoryEntry[]): FieldMemory
 
 /** What memories.jsonc keeps for a field: only what I changed. */
 export interface StoredFieldMemory {
-  field: FieldName;
+  field: AgentName;
   /** Null: the task sluis comes with, for the title and the description. */
   task: string | null;
   on: boolean;
   mayAsk: boolean;
-  entries: StoredMemoryEntry[];
+  /** Null: the memories it follows as sluis comes. */
+  follows: AgentName[] | null;
+  /** Null: what it keeps in mind as sluis comes (`rules`); empty: nothing. */
+  entries: StoredMemoryEntry[] | null;
+}
+
+/** The rules a field's agent comes with, as kept sentences of sluis's. */
+export const startingEntries = (field: AgentName): StoredMemoryEntry[] => FIELD_AGENTS[field].rules.map((text) => ({ text, by: "sluis", at: null }));
+
+/** What a memory keeps in mind, whether it's its own list or the one sluis comes with. */
+export const keptEntries = (stored: Pick<StoredFieldMemory, "field" | "entries">): StoredMemoryEntry[] => stored.entries ?? startingEntries(stored.field);
+
+/** A list as it's kept: null when it says what sluis comes with, so a later version's rules count for it. */
+export function ownEntries(field: AgentName, entries: StoredMemoryEntry[]): StoredMemoryEntry[] | null {
+  const rules = FIELD_AGENTS[field].rules;
+  return entries.length === rules.length && entries.every((entry, index) => entry.text === rules[index]) ? null : entries;
 }
 
 /** A field's memory as the page and the agent see it. */
@@ -154,6 +240,8 @@ const fieldMemorySchema = z.object({
   on: z.boolean(),
   /** For a field I write: whether its agent may ask in the sidebar before it writes. */
   mayAsk: z.boolean(),
+  /** The memories whose rules it follows with its own: their sentences, not what they follow in turn. */
+  follows: z.array(agentNameSchema),
   entries: z.array(memoryEntrySchema),
   /** As sluis came with it: memories.jsonc has nothing for the field. Only the title's and the description's can be. */
   asCame: z.boolean(),
@@ -162,9 +250,11 @@ export type FieldMemory = z.infer<typeof fieldMemorySchema>;
 
 /** A field with its agent, for GET /api/memories and the agent's own read. `memory` is null while I haven't defined one. */
 export const fieldAgentSchema = z.object({
-  field: fieldNameSchema,
+  field: agentNameSchema,
   label: z.string(),
   kind: z.enum(FIELD_AGENT_KINDS),
+  writes: fieldNameSchema,
+  place: z.enum(AGENT_PLACES),
   /** The task a new memory starts with, or goes back to. */
   proposedTask: z.string(),
   fromStart: z.boolean(),
@@ -172,8 +262,12 @@ export const fieldAgentSchema = z.object({
 });
 export type FieldAgent = z.infer<typeof fieldAgentSchema>;
 
-/** A field's agent as a press of its button reads it (GET /internal/memories/:field): with that same switch. */
-export const fieldAgentPressSchema = fieldAgentSchema.extend({ agentsOn: z.boolean() });
+/** The rules of a memory it follows, as a press reads them. */
+const followedSchema = z.object({ field: agentNameSchema, label: z.string(), entries: z.array(memoryEntrySchema) });
+export type FollowedRules = z.infer<typeof followedSchema>;
+
+/** A field's agent as a press of its button reads it (GET /internal/memories/:field): with that same switch, and the rules of the memories it follows. */
+export const fieldAgentPressSchema = fieldAgentSchema.extend({ agentsOn: z.boolean(), followed: z.array(followedSchema) });
 export type FieldAgentPress = z.infer<typeof fieldAgentPressSchema>;
 
 /**
@@ -192,6 +286,8 @@ export const fieldMemoryChangeSchema = z
       .optional(),
     on: z.boolean().optional(),
     mayAsk: z.boolean().optional(),
+    /** The memories it follows, as the whole list. Null: as sluis comes. */
+    follows: z.array(agentNameSchema).max(AGENT_NAMES.length).nullable().optional(),
     entries: z
       .array(
         z.strictObject({
@@ -206,25 +302,53 @@ export const fieldMemoryChangeSchema = z
       .max(FIELD_MEMORY_LIMITS.entryCount, { error: `A memory keeps at most ${FIELD_MEMORY_LIMITS.entryCount} things in mind.` })
       .optional(),
   })
-  .refine((change) => Object.keys(change).length > 0, { error: "Send what should change: the task, on, mayAsk or entries." });
+  .refine((change) => Object.keys(change).length > 0, { error: "Send what should change: the task, on, mayAsk, follows or entries." });
 export type FieldMemoryChange = z.infer<typeof fieldMemoryChangeSchema>;
 
 /** The memory a field has: what's stored over what sluis comes with, or none. */
-export function fieldMemoryOf(field: FieldName, stored: StoredFieldMemory | null | undefined): FieldMemory | null {
+export function fieldMemoryOf(field: AgentName, stored: StoredFieldMemory | null | undefined): FieldMemory | null {
   const spec = FIELD_AGENTS[field];
-  if (!stored) return spec.fromStart ? { task: spec.task, ownTask: false, on: true, mayAsk: false, entries: [], asCame: true } : null;
-  return { task: stored.task ?? spec.task, ownTask: stored.task !== null, on: stored.on, mayAsk: stored.mayAsk, entries: shownEntries(stored.entries), asCame: false };
+  if (!stored) return spec.fromStart ? { task: spec.task, ownTask: false, on: true, mayAsk: false, follows: [...spec.follows], entries: shownEntries(startingEntries(field)), asCame: true } : null;
+  return { task: stored.task ?? spec.task, ownTask: stored.task !== null, on: stored.on, mayAsk: stored.mayAsk, follows: [...(stored.follows ?? spec.follows)], entries: shownEntries(keptEntries(stored)), asCame: false };
 }
 
-export function fieldAgentOf(field: FieldName, stored: StoredFieldMemory | null | undefined): FieldAgent {
+export function fieldAgentOf(field: AgentName, stored: StoredFieldMemory | null | undefined): FieldAgent {
   const spec = FIELD_AGENTS[field];
-  return { field, label: spec.label, kind: spec.kind, proposedTask: spec.task, fromStart: spec.fromStart, memory: fieldMemoryOf(field, stored) };
+  return { field, label: spec.label, kind: spec.kind, writes: spec.writes, place: spec.place, proposedTask: spec.task, fromStart: spec.fromStart, memory: fieldMemoryOf(field, stored) };
 }
 
-/** Every field with its agent, in the fields' order. */
+/** Every agent at a field, in their order: the item's fields, then the New item dialog's. */
 export function fieldAgentsOf(stored: readonly StoredFieldMemory[]): FieldAgent[] {
   const byField = new Map(stored.map((one) => [one.field, one]));
-  return FIELD_NAMES.map((field) => fieldAgentOf(field, byField.get(field)));
+  return AGENT_NAMES.map((field) => fieldAgentOf(field, byField.get(field)));
+}
+
+/**
+ * The rules an agent follows from other memories, in the order it names them: each one's own
+ * sentences, whether that agent is on or not, and not what that one follows in turn, so no
+ * two memories can follow each other round. One without a memory gives none.
+ */
+export function followedRules(agent: Pick<FieldAgent, "memory">, all: readonly FieldAgent[]): FollowedRules[] {
+  return (agent.memory?.follows ?? []).flatMap((name) => {
+    const other = all.find((one) => one.field === name);
+    return other?.memory && other.memory.entries.length > 0 ? [{ field: other.field, label: other.label, entries: other.memory.entries }] : [];
+  });
+}
+
+/** A press's memory with what it keeps in mind whole: the rules of the memories it follows, then its own. What its prompt is built from. */
+export function pressedMemory(agent: Pick<FieldAgentPress, "memory" | "followed">): FieldMemory | null {
+  return agent.memory && { ...agent.memory, entries: rulesKept(agent.memory, agent.followed) };
+}
+
+/** What an agent keeps in mind, all of it: the rules of the memories it follows, then its own, each sentence once. */
+export function rulesKept(memory: Pick<FieldMemory, "entries">, followed: readonly Pick<FollowedRules, "entries">[] = []): FieldMemoryEntry[] {
+  const seen = new Set<string>();
+  return [...followed.flatMap((one) => one.entries), ...memory.entries].filter((entry) => {
+    const same = entry.text.toLowerCase();
+    if (seen.has(same)) return false;
+    seen.add(same);
+    return true;
+  });
 }
 
 /** What a field's button answers when its agent is switched off: the page shows no button then, so this is for whoever asks anyway. */
@@ -256,10 +380,11 @@ const MAY_ASK = `If what you are given doesn't say enough to do this, don't gues
  * title's and the description's buttons send what they sent before M30. `mayAsk` is for a field
  * I write: a field I choose or set can always ask, in the form its answer has.
  */
-export function fieldMemoryPrompt(memory: Pick<FieldMemory, "task" | "entries"> & { mayAsk?: boolean }): string {
+export function fieldMemoryPrompt(memory: Pick<FieldMemory, "task" | "entries"> & { mayAsk?: boolean }, followed: readonly Pick<FollowedRules, "entries">[] = []): string {
   const task = memory.mayAsk ? `${memory.task}\n\n${MAY_ASK}` : memory.task;
-  if (memory.entries.length === 0) return task;
-  return `${task}\n\n${KEEP_IN_MIND}\n${memory.entries.map((entry) => `- ${entry.text}`).join("\n")}`;
+  const rules = rulesKept(memory, followed);
+  if (rules.length === 0) return task;
+  return `${task}\n\n${KEEP_IN_MIND}\n${rules.map((entry) => `- ${entry.text}`).join("\n")}`;
 }
 
 /** Where a token belongs instead. */
@@ -317,18 +442,22 @@ export function changeEntries(
  * `stored` comes back null when nothing differs from how sluis came with the field's memory:
  * the file then has nothing for it.
  */
-export function changeFieldMemory(field: FieldName, stored: StoredFieldMemory | null | undefined, change: FieldMemoryChange, by: MemoryAuthor, now: Date): { stored: StoredFieldMemory | null } | { problem: string } {
+export function changeFieldMemory(field: AgentName, stored: StoredFieldMemory | null | undefined, change: FieldMemoryChange, by: MemoryAuthor, now: Date): { stored: StoredFieldMemory | null } | { problem: string } {
   const spec = FIELD_AGENTS[field];
   if (!stored && !spec.fromStart && typeof change.task !== "string") return { problem: `${spec.label} has no agent yet. Give it a task first: say what its agent should do.` };
   if (change.task === null && !spec.fromStart) return { problem: `${spec.label} has no task that sluis came with to go back to. Give it a task, or remove its memory.` };
   if (change.mayAsk !== undefined && spec.kind !== "write") return { problem: `${spec.label}'s agent can always ask when it has nothing to go on. Only the fields it writes, the title and the description, have this switch.` };
   if (typeof change.task === "string" && readsLikeToken(change.task)) return { problem: TOKEN_REFUSED };
+  const follows = change.follows ? followsProblem(field, change.follows) : null;
+  if (follows) return { problem: follows };
 
-  let entries = stored?.entries ?? [];
+  let entries = stored ? stored.entries : null;
   if (change.entries) {
-    const changed = changeEntries(entries, change.entries, by, now.toISOString(), { room: FIELD_MEMORY_LIMITS.entries, whose: `What ${spec.label}'s agent keeps in mind`, memory: `${spec.label}'s memory` });
+    const before = entries ?? startingEntries(field);
+    const changed = changeEntries(before, change.entries, by, now.toISOString(), { room: FIELD_MEMORY_LIMITS.entries, whose: `What ${spec.label}'s agent keeps in mind`, memory: `${spec.label}'s memory` });
     if ("problem" in changed) return changed;
-    entries = changed.entries;
+    // The rules sluis comes with, kept as they are, are "as sluis comes", as a task is.
+    entries = ownEntries(field, changed.entries);
   }
 
   const next: StoredFieldMemory = {
@@ -337,12 +466,25 @@ export function changeFieldMemory(field: FieldName, stored: StoredFieldMemory | 
     task: change.task === undefined ? (stored?.task ?? null) : change.task === null || (spec.fromStart && change.task === spec.task) ? null : change.task,
     on: change.on ?? stored?.on ?? true,
     mayAsk: change.mayAsk ?? stored?.mayAsk ?? false,
+    // The memories sluis has it follow are kept as "as sluis comes", as a task is.
+    follows: change.follows === undefined ? (stored?.follows ?? null) : change.follows === null || sameNames(change.follows, spec.follows) ? null : [...change.follows],
     entries,
   };
   return { stored: asSluisCameWithIt(next) ? null : next };
 }
 
+const sameNames = (a: readonly AgentName[], b: readonly AgentName[]) => a.length === b.length && a.every((name, index) => name === b[index]);
+
+/** Why a memory can't follow these, in words: itself, or one twice. Null when it can. */
+export function followsProblem(field: AgentName, follows: readonly string[]): string | null {
+  const label = FIELD_AGENTS[field].label;
+  if (follows.includes(field)) return `${label}'s agent can't follow itself: name another field's memory.`;
+  const twice = follows.find((name, index) => follows.indexOf(name) !== index);
+  if (twice) return `${label}'s agent follows ${twice} twice. Once is enough.`;
+  return null;
+}
+
 /** Whether what's kept for a field says nothing sluis doesn't come with: then the file needs no line for it. */
 export function asSluisCameWithIt(stored: StoredFieldMemory): boolean {
-  return FIELD_AGENTS[stored.field].fromStart && stored.task === null && stored.on && !stored.mayAsk && stored.entries.length === 0;
+  return FIELD_AGENTS[stored.field].fromStart && stored.task === null && stored.on && !stored.mayAsk && stored.follows === null && stored.entries === null;
 }

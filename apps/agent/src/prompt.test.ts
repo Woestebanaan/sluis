@@ -4,7 +4,7 @@
  * today's date. The rest of the
  * prompt is read through the chat route's tests (app.test.ts).
  */
-import { changeFieldMemory, changeKnowledge, fieldAgentOf, fieldAgentsOf, knowledgeOf, type AgentMeta, type FieldMemoryChange, type FieldName, type Knowledge, type StoredFieldMemory } from "@planner/core";
+import { changeFieldMemory, changeKnowledge, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, knowledgeOf, type AgentMeta, type FieldMemoryChange, type FieldName, type Knowledge, type StoredFieldMemory } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { systemPrompt } from "./prompt";
 
@@ -34,6 +34,9 @@ function kept(field: FieldName, change: FieldMemoryChange): StoredFieldMemory {
 }
 
 const before = systemPrompt(META, TODAY);
+/** Every field's agent with nothing kept in mind: the Title and the Description without the rules sluis comes with. */
+const QUIET = fieldAgentsOf([kept("title", { entries: [] }), kept("description", { entries: [] })]);
+const RULES_HEADER = "The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:";
 
 describe("the system prompt's memories", () => {
   it("is the prompt as it was when the api couldn't say the memories", () => {
@@ -43,7 +46,7 @@ describe("the system prompt's memories", () => {
   });
 
   it("says what the agent knows, numbered, after the catalog and before today's date", () => {
-    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]), fields: fieldAgentsOf([]) });
+    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks.", "The checkout team is called Kassa."]), fields: QUIET });
     expect(prompt.startsWith(before.slice(0, before.indexOf(LAST_OF_CATALOG) + LAST_OF_CATALOG.length))).toBe(true);
     expect(
       prompt.endsWith(
@@ -53,15 +56,15 @@ describe("the system prompt's memories", () => {
   });
 
   it("says that it knows nothing yet, so the agent knows the list is there", () => {
-    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: true, knowledge: knowing([]), fields: fieldAgentsOf([]) });
+    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: true, knowledge: knowing([]), fields: QUIET });
     expect(prompt.endsWith(`${LAST_OF_CATALOG}\n\nWhat you know about the person and their work, from earlier conversations: nothing yet.\n\nToday is ${TODAY}.`)).toBe(true);
   });
 
   it("says nothing of what it knows while I've switched the setting General knowledge off", () => {
-    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing(["Sprints run two weeks."]), fields: fieldAgentsOf([]) });
+    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing(["Sprints run two weeks."]), fields: QUIET });
     expect(prompt).toBe(before);
     // Not even that it knows nothing yet.
-    expect(systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: fieldAgentsOf([]) })).toBe(before);
+    expect(systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: QUIET })).toBe(before);
   });
 
   it("gives the fields' rules for a field that is on and keeps something in mind, after what it knows", () => {
@@ -75,7 +78,7 @@ describe("the system prompt's memories", () => {
     const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks."]), fields });
     expect(
       prompt.endsWith(
-        `1. Sprints run two weeks.\n\nThe person's rules for fields. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. No abbreviations.\n\nToday is ${TODAY}.`,
+        `1. Sprints run two weeks.\n\nThe rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. No abbreviations.\n\nToday is ${TODAY}.`,
       ),
     ).toBe(true);
     expect(prompt).not.toContain("End with open questions.");
@@ -83,7 +86,7 @@ describe("the system prompt's memories", () => {
 
     // The rules alone, while the setting General knowledge is off: what it knows waits.
     const rulesOnly = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing(["Sprints run two weeks."]), fields });
-    expect(rulesOnly.endsWith(`${LAST_OF_CATALOG}\n\nThe person's rules for fields. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. No abbreviations.\n\nToday is ${TODAY}.`)).toBe(true);
+    expect(rulesOnly.endsWith(`${LAST_OF_CATALOG}\n\nThe rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. No abbreviations.\n\nToday is ${TODAY}.`)).toBe(true);
   });
 
   it("gives no field's rules while field agents are switched off, or when no field keeps anything in mind", () => {
@@ -92,12 +95,21 @@ describe("the system prompt's memories", () => {
     expect(off).not.toContain("The person's rules for fields");
     expect(off).not.toContain("Titles are in Dutch.");
     expect(off).toContain("1. Sprints run two weeks.");
-    const none = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: [fieldAgentOf("title", null)] });
+    const none = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: [fieldAgentOf("title", kept("title", { entries: [] }))] });
     expect(none).toBe(before);
   });
 
+  it("gives the rules the item's Title and Description come with, as sluis comes, and not the New item dialog's own", () => {
+    const prompt = systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: fieldAgentsOf([]) });
+    expect(prompt.endsWith(`${LAST_OF_CATALOG}\n\n${RULES_HEADER}\n- Title: ${FIELD_AGENTS.title.rules.join(" ")}\n- Description: ${FIELD_AGENTS.description.rules.join(" ")}\n\nToday is ${TODAY}.`)).toBe(true);
+    for (const rule of [...FIELD_AGENTS.newTitle.rules, ...FIELD_AGENTS.newDescription.rules]) expect(prompt).not.toContain(rule);
+    // Mine after them, where I added to them.
+    const added = fieldAgentsOf([kept("title", { entries: [...FIELD_AGENTS.title.rules.map((text) => ({ text })), { text: "Titles are in Dutch." }] })]);
+    expect(systemPrompt(META, TODAY, null, { agentsOn: true, knowledgeOn: false, knowledge: knowing([]), fields: added })).toContain(`- Title: ${FIELD_AGENTS.title.rules.join(" ")} Titles are in Dutch.\n`);
+  });
+
   it("keeps the terminals' part before the catalog, and the memories after it", () => {
-    const prompt = systemPrompt(META, TODAY, [{ name: "Shell", command: "bash" }], { agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks."]), fields: fieldAgentsOf([]) });
+    const prompt = systemPrompt(META, TODAY, [{ name: "Shell", command: "bash" }], { agentsOn: true, knowledgeOn: true, knowledge: knowing(["Sprints run two weeks."]), fields: QUIET });
     const order = ["Terminals:\n", "Projects, their types and the states each type can have:", "What you know about the person", `Today is ${TODAY}.`].map((part) => prompt.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);

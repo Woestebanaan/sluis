@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { FIELD_NAMES } from "./drafts/field-edit";
-import { FIELD_MEMORY_LIMITS, fieldAgentOf, fieldAgentsOf, memoryEntryId, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
+import { AGENT_NAMES, FIELD_AGENTS, FIELD_MEMORY_LIMITS, fieldAgentOf, fieldAgentsOf, memoryEntryId, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
 import {
   changeKnowledge,
   fieldRulesPrompt,
@@ -41,11 +41,12 @@ const change = (...args: Parameters<typeof changeKnowledge>): StoredKnowledge =>
 const sent = (stored: StoredKnowledge) => stored.entries.map(({ text }) => ({ id: memoryEntryId(text), text }));
 
 describe("the memories by name", () => {
-  it("are what the agent knows, then every field in its order", () => {
+  it("are what the agent knows, then every field in its order, then the New item dialog's two", () => {
     expect(KNOWLEDGE).toBe("knowledge");
-    expect(MEMORY_NAMES).toEqual(["knowledge", ...FIELD_NAMES]);
+    expect(MEMORY_NAMES).toEqual(["knowledge", ...FIELD_NAMES, "newTitle", "newDescription"]);
+    expect(MEMORY_NAMES).toEqual(["knowledge", ...AGENT_NAMES]);
     // No field is called that, or it couldn't be told from one in a route or as remember's field.
-    expect((FIELD_NAMES as readonly string[]).includes(KNOWLEDGE)).toBe(false);
+    expect((AGENT_NAMES as readonly string[]).includes(KNOWLEDGE)).toBe(false);
     for (const name of MEMORY_NAMES) expect([name, memoryNameSchema.safeParse(name).success]).toEqual([name, true]);
     expect(memoryNameSchema.safeParse("comment").success).toBe(false);
   });
@@ -55,6 +56,8 @@ describe("the memories by name", () => {
     expect(memoryLabel("knowledge")).toBe(KNOWLEDGE_LABEL);
     expect(memoryLabel("title")).toBe("Title");
     expect(memoryLabel("state")).toBe("Status");
+    expect(memoryLabel("newTitle")).toBe("New item title");
+    expect(memoryLabel("newDescription")).toBe("New item description");
   });
 
   it("holds more than a field's memory, in sentences as long as a field's", () => {
@@ -194,13 +197,16 @@ describe("what the chat agent is told it knows", () => {
 });
 
 describe("the fields' rules the chat agent is told", () => {
-  const field = (name: StoredFieldMemory["field"], over: Partial<StoredFieldMemory>): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, entries: [], ...over });
+  const field = (name: StoredFieldMemory["field"], over: Partial<StoredFieldMemory>): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, follows: null, entries: [], ...over });
   const title = field("title", { entries: [mine("Titles are in Dutch."), mine("A bug's title starts with its component.")] });
   const priority = field("priority", { task: "Say how urgent.", entries: [mine("A security bug is at least High.")] });
+  /** The item's Title and Description keeping nothing in mind: without them, what they come with is said. */
+  const quiet = [field("title", {}), field("description", {})];
+  const only = (...memories: StoredFieldMemory[]) => [...quiet.filter((one) => !memories.some((other) => other.field === one.field)), ...memories];
 
   it("are what each field's agent keeps in mind, a line a field, in the fields' order", () => {
-    expect(fieldRulesPrompt(fieldAgentsOf([priority, title]), true)).toBe(
-      "The person's rules for fields. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. A bug's title starts with its component.\n- Priority: A security bug is at least High.",
+    expect(fieldRulesPrompt(fieldAgentsOf(only(priority, title)), true)).toBe(
+      "The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. A bug's title starts with its component.\n- Priority: A security bug is at least High.",
     );
   });
 
@@ -208,15 +214,50 @@ describe("the fields' rules the chat agent is told", () => {
     const off = field("description", { on: false, entries: [mine("Descriptions are in Dutch.")] });
     const empty = field("state", { task: "Say where it stands." });
     const prompt = fieldRulesPrompt(fieldAgentsOf([title, off, empty]), true);
-    expect(prompt).toBe("The person's rules for fields. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. A bug's title starts with its component.");
+    expect(prompt).toBe("The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: Titles are in Dutch. A bug's title starts with its component.");
     // A field's task is its own agent's, not the chat agent's.
     expect(fieldRulesPrompt(fieldAgentsOf([field("title", { task: "Write a title in Dutch.", entries: [mine("No ids.")] })]), true)).not.toContain("Write a title in Dutch.");
   });
 
+  it("leave out the New item dialog's agents: they write in that dialog alone", () => {
+    const newTitle = field("newTitle", { entries: [mine("Start with a verb.")] });
+    const newDescription = field("newDescription", { entries: [mine("Always a ## Steps heading.")] });
+    expect(fieldRulesPrompt(fieldAgentsOf(only(newTitle, newDescription)), true)).toBe("");
+    expect(fieldRulesPrompt(fieldAgentsOf(only(newTitle, newDescription, priority)), true)).toBe(
+      "The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Priority: A security bug is at least High.",
+    );
+  });
+
+  it("are for an item's field the rules it follows, then its own, each once", () => {
+    const newTitle = field("newTitle", { on: false, entries: [mine("Start with a verb."), mine("Titles are in Dutch.")] });
+    const following = field("title", { follows: ["newTitle"], entries: [mine("titles are in dutch."), mine("A bug's title starts with its component.")] });
+    expect(fieldRulesPrompt(fieldAgentsOf(only(following, newTitle, priority)), true)).toBe(
+      "The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: Start with a verb. Titles are in Dutch. A bug's title starts with its component.\n- Priority: A security bug is at least High.",
+    );
+    // A field that keeps nothing in mind of its own says the rules it follows.
+    expect(fieldRulesPrompt(fieldAgentsOf(only(field("description", { follows: ["priority"] }), priority)), true)).toBe(
+      "The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Description: A security bug is at least High.\n- Priority: A security bug is at least High.",
+    );
+    // An item field that's off says none, whatever it follows.
+    expect(fieldRulesPrompt(fieldAgentsOf(only(field("title", { on: false, follows: ["priority"] }), field("priority", { task: "Say how urgent.", on: false, entries: [mine("High.")] }))), true)).toBe("");
+  });
+
+  it("are, as sluis comes, the rules the item's Title and Description come with, and not the New item dialog's", () => {
+    const told = (...lines: string[]) => `The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n${lines.join("\n")}`;
+    const asCame = told(`- Title: ${FIELD_AGENTS.title.rules.join(" ")}`, `- Description: ${FIELD_AGENTS.description.rules.join(" ")}`);
+    expect(fieldRulesPrompt(fieldAgentsOf([]), true)).toBe(asCame);
+    // The New item dialog's own, as they come or mine, are never said here.
+    expect(fieldRulesPrompt(fieldAgentsOf([field("newTitle", { entries: [mine("Start with a verb.")] })]), true)).toBe(asCame);
+    // Mine in their place, or the Title's agent off.
+    expect(fieldRulesPrompt(fieldAgentsOf([title]), true)).toBe(told("- Title: Titles are in Dutch. A bug's title starts with its component.", `- Description: ${FIELD_AGENTS.description.rules.join(" ")}`));
+    expect(fieldRulesPrompt(fieldAgentsOf([field("title", { on: false, entries: null })]), true)).toBe(told(`- Description: ${FIELD_AGENTS.description.rules.join(" ")}`));
+  });
+
   it("are nothing when no field has a rule, and nothing while field agents are switched off", () => {
-    expect(fieldRulesPrompt(fieldAgentsOf([]), true)).toBe("");
-    expect(fieldRulesPrompt([fieldAgentOf("title", null), fieldAgentOf("priority", null)], true)).toBe("");
+    expect(fieldRulesPrompt(fieldAgentsOf(quiet), true)).toBe("");
+    expect(fieldRulesPrompt([fieldAgentOf("title", field("title", {})), fieldAgentOf("priority", null)], true)).toBe("");
     expect(fieldRulesPrompt([], true)).toBe("");
     expect(fieldRulesPrompt(fieldAgentsOf([title, priority]), false)).toBe("");
+    expect(fieldRulesPrompt(fieldAgentsOf([]), false)).toBe("");
   });
 });

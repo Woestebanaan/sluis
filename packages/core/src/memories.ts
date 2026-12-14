@@ -6,15 +6,14 @@
  *
  * Pure: types, and putting one memory into the whole.
  */
-import type { FieldName } from "./drafts/field-edit";
-import { fieldAgentOf, fieldAgentsOf, type FieldAgent, type StoredFieldMemory } from "./field-agents";
+import { fieldAgentOf, fieldAgentsOf, followedRules, type AgentName, type FieldAgent, type FieldAgentPress, type StoredFieldMemory } from "./field-agents";
 import { KNOWLEDGE, knowledgeOf, type Knowledge, type MemoryName, type StoredKnowledge } from "./knowledge";
 
 export interface StoredMemories {
   /** Null: the agent knows nothing yet, and reads the list when there is one. */
   knowledge: StoredKnowledge | null;
   /** By field, only the ones I changed or defined. */
-  fields: Partial<Record<FieldName, StoredFieldMemory>>;
+  fields: Partial<Record<AgentName, StoredFieldMemory>>;
 }
 
 export const NO_MEMORIES: StoredMemories = { knowledge: null, fields: {} };
@@ -45,7 +44,7 @@ export class MemoriesFileError extends Error {
 }
 
 /** The whole with one field's memory as given: null takes it out. */
-export function withFieldMemory(memories: StoredMemories, field: FieldName, stored: StoredFieldMemory | null): StoredMemories {
+export function withFieldMemory(memories: StoredMemories, field: AgentName, stored: StoredFieldMemory | null): StoredMemories {
   const fields = { ...memories.fields };
   if (stored) fields[field] = stored;
   else delete fields[field];
@@ -56,7 +55,13 @@ export const withKnowledge = (memories: StoredMemories, knowledge: StoredKnowled
 
 /** Every field with its agent, in the fields' order. */
 export const fieldAgentsIn = (memories: StoredMemories): FieldAgent[] => fieldAgentsOf(Object.values(memories.fields));
-export const fieldAgentIn = (memories: StoredMemories, field: FieldName): FieldAgent => fieldAgentOf(field, memories.fields[field]);
+export const fieldAgentIn = (memories: StoredMemories, field: AgentName): FieldAgent => fieldAgentOf(field, memories.fields[field]);
+
+/** A field's agent as a press of its button reads it: with whether fields have their agents, and the rules of the memories it follows. */
+export function fieldAgentPressIn(memories: StoredMemories, field: AgentName, agentsOn: boolean): FieldAgentPress {
+  const agent = fieldAgentIn(memories, field);
+  return { ...agent, agentsOn, followed: followedRules(agent, fieldAgentsIn(memories)) };
+}
 export const knowledgeIn = (memories: StoredMemories): Knowledge => knowledgeOf(memories.knowledge);
 
 /** Whether two readings keep the same for a memory: what a change may not touch while the file has a mistake at it. */

@@ -24,6 +24,8 @@ import type { NotificationQueue, ScanRequester } from "./jobs";
 import { FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
+/** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
+const rulesOf = (field: keyof typeof FIELD_AGENTS) => FIELD_AGENTS[field].rules.map((text) => expect.objectContaining({ text, by: "sluis", at: null }));
 
 let db: Db;
 let close: () => Promise<void>;
@@ -59,7 +61,7 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
   const read = async (field: string) => fieldAgentPressSchema.parse(await (await call("GET", `/internal/memories/${field}`)).json());
 
   it("is read as it is now, with the agent's token only", async () => {
-    expect(await read("title")).toMatchObject({ field: "title", label: "Title", kind: "write", memory: { task: FIELD_AGENTS.title.task, on: true, entries: [] } });
+    expect(await read("title")).toMatchObject({ field: "title", label: "Title", kind: "write", memory: { task: FIELD_AGENTS.title.task, on: true, entries: rulesOf("title") } });
     expect((await read("priority")).memory).toBeNull();
 
     await saveFieldMemory(memories, "title", { entries: [{ text: "Titles are in Dutch." }], on: false }, "me", new Date("2026-12-12T09:00:00Z"));
@@ -97,6 +99,54 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
     expect(await all()).toMatchObject({ knowledgeOn: true, agentsOn: true });
   });
 
+  it("is read for the New item dialog's agents too, with the rules of the memories they follow", async () => {
+    const NOW = new Date("2026-12-12T09:00:00Z");
+    // As sluis comes: the New item dialog's title follows the item's Title, with the rules each comes with.
+    expect(await read("newTitle")).toMatchObject({
+      field: "newTitle",
+      label: "New item title",
+      writes: "title",
+      place: "newItem",
+      agentsOn: true,
+      followed: [{ field: "title", label: "Title", entries: rulesOf("title") }],
+      memory: { task: FIELD_AGENTS.title.task, follows: ["title"], entries: rulesOf("newTitle"), asCame: true },
+    });
+    await saveFieldMemory(memories, "title", { on: false, entries: [{ text: "Titles are in Dutch." }, { text: "No ids." }] }, "me", NOW);
+    await saveFieldMemory(memories, "newTitle", { entries: [{ text: "Start with a verb." }] }, "me", NOW);
+    try {
+      const told = await read("newTitle");
+      // The Title's rules whether its own agent is on or not, apart from the New item title's own.
+      expect(told.followed).toEqual([{ field: "title", label: "Title", entries: [expect.objectContaining({ text: "Titles are in Dutch." }), expect.objectContaining({ text: "No ids." })] }]);
+      expect(told.memory?.entries.map((entry) => entry.text)).toEqual(["Start with a verb."]);
+      // The item's Title follows none: it's told no other's rules.
+      expect((await read("title")).followed).toEqual([]);
+      expect(await read("newDescription")).toMatchObject({
+        field: "newDescription",
+        writes: "description",
+        followed: [{ field: "description", entries: rulesOf("description") }],
+        memory: { task: FIELD_AGENTS.newDescription.task, follows: ["description"], entries: rulesOf("newDescription") },
+      });
+      // A Description that keeps nothing in mind gives none to follow.
+      await saveFieldMemory(memories, "description", { entries: [] }, "me", NOW);
+      expect((await read("newDescription")).followed).toEqual([]);
+    } finally {
+      await removeFieldMemory(memories, "title");
+      await removeFieldMemory(memories, "newTitle");
+      await removeFieldMemory(memories, "description");
+    }
+  });
+
+  it("says which names there are at one it doesn't know, and presses none of the New item dialog's agents here", async () => {
+    const unknown = await call("GET", "/internal/memories/newComment");
+    expect(unknown.status).toBe(404);
+    expect(((await unknown.json()) as { error: string }).error).toBe(`There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription"].join(", ")}.`);
+    expect((await call("GET", "/internal/memories/knowledge")).status).toBe(404);
+    // Their buttons write in the dialog, through the agent's own routes: the field routes are for an item's fields.
+    expect((await call("POST", "/internal/field-agents/newTitle/press", { itemId: "jira:SHOP-14" })).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/newDescription/text", { itemId: "jira:SHOP-14" })).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/newTitle/check", { itemId: "jira:SHOP-14", value: "x" })).status).toBe(404);
+  });
+
   it("can't be changed from here: the agent's port has no route for it", async () => {
     for (const method of ["PATCH", "PUT", "POST", "DELETE"]) expect([method, (await call(method, "/internal/memories/title", { on: false })).status]).toEqual([method, 404]);
     expect((await read("title")).memory).toMatchObject({ on: true, asCame: true });
@@ -107,11 +157,11 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
     const get = async (path: string) => (await bare.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).json();
     await saveFieldMemory(memories, "title", { entries: [{ text: "Titles are in Dutch." }] }, "me", new Date("2026-12-12T09:00:00Z"));
     try {
-      expect(fieldAgentPressSchema.parse(await get("/internal/memories/title")).memory).toMatchObject({ task: FIELD_AGENTS.title.task, entries: [], asCame: true });
+      expect(fieldAgentPressSchema.parse(await get("/internal/memories/title")).memory).toMatchObject({ task: FIELD_AGENTS.title.task, entries: rulesOf("title"), asCame: true });
       const all = fieldAgentsResponseSchema.parse(await get("/internal/memories"));
       expect(all.knowledge).toEqual({ entries: [] });
       expect(all.knowledgeOn).toBe(true);
-      expect(all.fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description"]);
+      expect(all.fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
       // And it has nothing to keep a proposal in, with asking off: said, and nothing kept.
       settings.set({ "ai.memories.askBeforeSaving": false });
       const refused = await bare.request("/internal/memories/title/proposals", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify({ action: "add", text: "No ids." }) });
@@ -195,7 +245,7 @@ describe("an item's text for the title's or the description's agent, when the ch
     const before = await drafts();
     const item = sampleItems.find((one) => one.id === "jira:SHOP-14")!;
     const told = fieldTextSchema.parse(await (await text("title", "jira:SHOP-14")).json());
-    expect(told).toEqual({ agent: { ...(await readFieldAgent(memories, "title")), agentsOn: true }, title: item.title, description: item.description ?? "" });
+    expect(told).toEqual({ agent: { ...(await readFieldAgent(memories, "title")), agentsOn: true, followed: [] }, title: item.title, description: item.description ?? "" });
     expect(fieldTextSchema.parse(await (await text("description", "jira:SHOP-14")).json()).agent.field).toBe("description");
     expect(await drafts()).toBe(before);
   });
@@ -225,7 +275,7 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
       expect(response.status).toBe(200);
       const proposed = memoryProposalResponseSchema.parse(await response.json());
       expect(proposed).toEqual({ id: expect.stringMatching(/^mch_/), field: "title", label: "Title", words: 'Keep in mind for Title: "Titles are in Dutch."', waits: true });
-      expect((await readFieldAgent(memories, "title")).memory).toMatchObject({ entries: [], asCame: true });
+      expect((await readFieldAgent(memories, "title")).memory).toMatchObject({ entries: rulesOf("title"), asCame: true });
 
       // remember shows it among what waits, with what the agent knows itself.
       const { fields, fromAgent, agentsOn, knowledgeOn, knowledge } = await all();
@@ -246,16 +296,18 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
         for (const method of ["POST", "PATCH", "PUT", "DELETE"]) expect([method, path, (await call(method, path)).status]).toEqual([method, path, 404]);
       }
       expect(await readMemoryChange(db, id)).toMatchObject({ status: "waiting" });
-      expect((await readFieldAgent(memories, "title")).memory?.entries).toEqual([]);
+      expect((await readFieldAgent(memories, "title")).memory?.entries).toEqual(rulesOf("title"));
     } finally {
       await clean();
     }
   });
 
   it("answers what can't be kept as the problem in words, and keeps nothing of it", async () => {
-    expect([(await propose("title", { action: "remove", entry: 2 })).status, await (await propose("title", { action: "remove", entry: 2 })).json()]).toEqual([
+    // As sluis comes, the Title keeps the rules it comes with in mind, numbered as any.
+    const past = FIELD_AGENTS.title.rules.length + 1;
+    expect([(await propose("title", { action: "remove", entry: past })).status, await (await propose("title", { action: "remove", entry: past })).json()]).toEqual([
       409,
-      { error: "Title's agent keeps in mind nothing; there's no number 2. Call remember with action show for title to see what it keeps in mind, numbered." },
+      { error: `Title's agent keeps in mind ${FIELD_AGENTS.title.rules.length} things; there's no number ${past}. Call remember with action show for title to see what it keeps in mind, numbered.` },
     ]);
     expect((await propose("priority", { action: "add", text: "A security bug is at least High." })).status).toBe(409);
     const unknown = await propose("mood", { action: "add", text: "x" });
@@ -272,7 +324,8 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
     try {
       const proposed = memoryProposalResponseSchema.parse(await (await propose("title", { action: "add", text: "Titles are in Dutch." })).json());
       expect(proposed.waits).toBe(false);
-      expect((await readFieldAgent(memories, "title")).memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], asCame: false });
+      // After the rules it comes with.
+      expect((await readFieldAgent(memories, "title")).memory).toMatchObject({ entries: [...rulesOf("title"), expect.objectContaining({ text: "Titles are in Dutch.", by: "agent" })], asCame: false });
       expect((await all()).fromAgent).toMatchObject([{ id: proposed.id, status: "saved", seen: false }]);
 
       // On again: the next one waits.
@@ -326,7 +379,7 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
       const refused = await propose({ action: "add", text: "Titles are in Dutch." });
       expect([refused.status, await refused.json()]).toEqual([409, { error: "memories.jsonc can't be read: near line 3, a comma is missing. Nothing was saved. Tell the person: it's theirs to fix, under Memories." }]);
       expect((await all()).fromAgent).toEqual([]);
-      expect((await readFieldAgent(memories, "title")).memory?.entries).toEqual([]);
+      expect((await readFieldAgent(memories, "title")).memory?.entries).toEqual(rulesOf("title"));
     } finally {
       settings.set({ "ai.memories.askBeforeSaving": true });
       await clean();

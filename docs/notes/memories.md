@@ -699,3 +699,51 @@ file refuses an `"on"` under `knowledge` with the same words, as a mistake in th
 sentences read before stay in use until the line is gone. Nobody had the switch off; the
 installed sluis's file has no `"on"`. The prompt's part is the same as before while it's on, so
 the measurements above still hold.
+
+## New item's agents (2026-12-14)
+
+The New item dialog's description agent writes a first description from the title and my
+notes (`NEW_DESCRIPTION_TASK` in `packages/core/src/field-agents.ts`), in place of improving
+the wording of what's there. Tried on `unsloth/Qwen4-35B-A3B-GGUF:IQ3_S` (the Llama app on
+this Mac, effort low as every writing call), by hand and not by an eval yet, ten calls, 8 to
+27 s each:
+
+- A title alone gave a short description and a list of open questions ("Is a gift card usable
+  on its own, or can it be combined…?") in place of made-up answers, twice.
+- A title with notes kept every fact of the notes (Safari 19, `invalid_grant`, SHOP-412, the
+  10k rows), and added a "What to do" and acceptance criteria drawn from them.
+- With the item Description's rules followed ("Write it in Dutch", "End with … Acceptatiecriteria")
+  it wrote Dutch and ended with that heading; the criteria then went past the notes (what an
+  invalid code shows): a rule that asks for criteria asks it to say more than it was told.
+- Notes without a title: the first time the request still had an empty "Title:" line, and
+  the model wrote a line of its own instructions into the description ("Write a description
+  of what needs doing or what's wrong…"). With an empty part left out of the request
+  (`newDescriptionText`) and the task saying either may come alone, three runs of the same
+  notes were right, and Dutch notes gave Dutch.
+
+The title's agent of the dialog has the item Title's task, so what's measured for that holds.
+
+## The rules they start with (2026-12-14)
+
+The four agents that come with sluis also come with a few rules to keep in mind, generic and in
+English (`rules` in `FIELD_AGENTS`), so a new memory shows what a rule looks like and does
+something from the first press. Tried on the same model, by hand, as sluis comes (the New item
+dialog's two with the side panel's rules they follow), 21 calls, 3 to 50 s (the 50 s one
+loaded the model):
+
+- Title, twice each on a bug and a feature: no "bug", "issue" or "task" in a title, and the
+  bug's said what goes wrong ("Profile page crashes with white screen when saving empty
+  name"), not the fix the description proposed. New item title, twice: the description's
+  own words ("Nightly Azure DevOps sync stops at 02:00 on expired token").
+- Description, on a bug note with steps and "done when": the steps under "## Steps to
+  reproduce", the three criteria under "## Acceptance criteria", five runs of five.
+- New item description, a title alone: no criteria, and the unknowns under "## Open
+  questions" (121 and 151 words). A title with notes: the notes' steps under their heading.
+  With the criteria rule first worded "Put acceptance criteria, when it has them, under …",
+  one of two runs added a criterion the notes didn't give ("Any values already entered on the
+  form are kept"). Worded "Put the acceptance criteria it states, and no others, under …",
+  three of three kept to the notes' and put the rest under Open questions, and so did three
+  runs on a feature's notes (a CSV export with its columns), which made up no criteria. The text around
+  them still adds a little now and then: "currently has to collect the data by hand", "loses
+  any unsaved changes".
+- Every first description kept under 200 words (121 to 164).

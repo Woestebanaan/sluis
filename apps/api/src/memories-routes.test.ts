@@ -35,6 +35,8 @@ import { createEventHub } from "./events";
 import { registerMemoryRoutes } from "./memories-routes";
 
 const env: ApiEnv = {};
+/** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
+const rulesOf = (field: keyof typeof FIELD_AGENTS) => FIELD_AGENTS[field].rules.map((text) => ({ id: expect.any(String), text, by: "sluis", at: null }));
 
 let db: Db;
 let close: () => Promise<void>;
@@ -78,9 +80,10 @@ describe("the fields' memories on the public port", () => {
     expect(knowledge).toEqual({ entries: [] });
     // Where they're kept, and that this api has nothing to open a file with.
     expect(file).toEqual({ path: memories.file, canOpen: false, problems: [] });
-    expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES]);
-    expect(fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description"]);
-    expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], asCame: true } });
+    // The item's fields, then the New item dialog's own two, which sluis comes with a memory for too.
+    expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES, "newTitle", "newDescription"]);
+    expect(fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
+    expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: rulesOf("title"), asCame: true } });
     expect(fields.find((one) => one.field === "priority")).toMatchObject({ label: "Priority", kind: "choose", proposedTask: FIELD_AGENTS.priority.task, memory: null });
   });
 
@@ -121,6 +124,50 @@ describe("the fields' memories on the public port", () => {
     expect(fields.filter((one) => one.memory && !one.memory.asCame)).toEqual([]);
   });
 
+  it("changes the New item dialog's description agent and what it follows, and puts it back as sluis came with it", async () => {
+    const before = await agentOf(await send("GET", "/api/memories/newDescription"));
+    expect(before).toMatchObject({ field: "newDescription", label: "New item description", kind: "write", writes: "description", place: "newItem", proposedTask: FIELD_AGENTS.newDescription.task, memory: { follows: ["description"], asCame: true } });
+
+    const changed = await send("PATCH", "/api/memories/newDescription", { follows: ["description", "title"], entries: [{ text: "Always a ## Steps heading." }] });
+    expect(changed.status).toBe(200);
+    expect((await agentOf(changed)).memory).toMatchObject({ follows: ["description", "title"], entries: [{ text: "Always a ## Steps heading.", by: "me" }], asCame: false });
+    expect((await agentOf(await send("GET", "/api/memories/newDescription"))).memory?.follows).toEqual(["description", "title"]);
+    // An empty list follows none; null is as sluis comes.
+    expect((await agentOf(await send("PATCH", "/api/memories/newDescription", { follows: [] }))).memory?.follows).toEqual([]);
+    expect((await agentOf(await send("PATCH", "/api/memories/newDescription", { follows: null }))).memory?.follows).toEqual(["description"]);
+    // The item's Description is left as it was.
+    expect((await agentOf(await send("GET", "/api/memories/description"))).memory).toMatchObject({ follows: [], asCame: true });
+
+    const back = await agentOf(await send("DELETE", "/api/memories/newDescription"));
+    expect(back.memory).toEqual({ task: FIELD_AGENTS.newDescription.task, ownTask: false, on: true, mayAsk: false, follows: ["description"], entries: rulesOf("newDescription"), asCame: true });
+  });
+
+  it("keeps nothing in mind once I take the rules sluis comes with away, and has them back with the reset", async () => {
+    const none = await agentOf(await send("PATCH", "/api/memories/description", { entries: [] }));
+    expect(none.memory).toMatchObject({ entries: [], asCame: false });
+    expect((await agentOf(await send("GET", "/api/memories/description"))).memory?.entries).toEqual([]);
+    // The rules again, as they're sent from the page: back as it came.
+    const back = await agentOf(await send("PATCH", "/api/memories/description", { entries: FIELD_AGENTS.description.rules.map((text) => ({ text })) }));
+    expect(back.memory).toMatchObject({ entries: rulesOf("description"), asCame: true });
+    // Or emptied again, and reset.
+    await send("PATCH", "/api/memories/description", { entries: [] });
+    expect((await agentOf(await send("DELETE", "/api/memories/description"))).memory).toMatchObject({ entries: rulesOf("description"), asCame: true });
+  });
+
+  it("says in words why what a memory follows isn't kept", async () => {
+    const refused = async (field: string, body: unknown, status: number, words: string | RegExp) => {
+      const response = await send("PATCH", `/api/memories/${field}`, body);
+      expect([field, response.status]).toEqual([field, status]);
+      expect(await errorOf(response)).toMatch(words);
+    };
+    await refused("newDescription", { follows: ["newDescription"] }, 409, "New item description's agent can't follow itself: name another field's memory.");
+    await refused("newTitle", { follows: ["title", "title"] }, 409, "New item title's agent follows title twice. Once is enough.");
+    await refused("newTitle", { follows: ["comment"] }, 400, /^That change to a memory isn't valid\. .*follows/);
+    await refused("newTitle", { follows: "title" }, 400, /^That change to a memory isn't valid\. .*follows/);
+    await refused("newComment", { follows: [] }, 404, `There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription"].join(", ")}.`);
+    expect((await agentOf(await send("GET", "/api/memories/newTitle"))).memory).toMatchObject({ follows: ["title"], asCame: true });
+  });
+
   it("takes a memory away: gone where I defined it, back to how sluis came with it for the title", async () => {
     await send("PATCH", "/api/memories/priority", { task: "Say how urgent." });
     await send("PATCH", "/api/memories/title", { task: "Write a title in Dutch.", entries: [{ text: "No abbreviations." }] });
@@ -129,7 +176,7 @@ describe("the fields' memories on the public port", () => {
     expect(gone.status).toBe(200);
     expect((await agentOf(gone)).memory).toBeNull();
 
-    expect((await agentOf(await send("DELETE", "/api/memories/title"))).memory).toMatchObject({ task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: [], asCame: true });
+    expect((await agentOf(await send("DELETE", "/api/memories/title"))).memory).toMatchObject({ task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: rulesOf("title"), asCame: true });
     // Nothing to take away is no problem.
     expect((await send("DELETE", "/api/memories/title")).status).toBe(200);
     expect((await send("DELETE", "/api/memories/mood")).status).toBe(404);
@@ -172,7 +219,7 @@ describe("the fields' memories on the public port", () => {
     const read = async () => viewOf(await call("GET", "/api/memories"));
     expect((await read()).agentsOn).toBe(false);
     // The memories are there all the same, to look at and to change.
-    expect((await read()).fields.filter((one) => one.memory?.on).map((one) => one.field)).toEqual(["title", "description"]);
+    expect((await read()).fields.filter((one) => one.memory?.on).map((one) => one.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
     on = true;
     expect((await read()).agentsOn).toBe(true);
   });
@@ -316,7 +363,7 @@ describe("the memories in a real memories.jsonc", () => {
     await store.reload();
     const view = await viewOf(await call("GET", "/api/memories"));
     expect(view.knowledge.entries).toEqual([{ id: expect.any(String), text: "The release is the epic Checkout redesign.", by: "me", at: null }]);
-    expect(view.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: [], asCame: true });
+    expect(view.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: rulesOf("title"), asCame: true });
   });
 
   it("writes nothing in a file it can't read: the change is refused in the store's words, and the list says where the mistake is", async () => {
@@ -383,13 +430,14 @@ describe("a change the chat agent proposed, and my click (remember)", () => {
     expect(response.status).toBe(200);
     const saved = memoryChangeSavedSchema.parse(await response.json());
     expect(saved.change).toMatchObject({ id: change.id, status: "saved", seen: true });
-    expect(saved.agent?.memory).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], asCame: false });
+    // After the rules the Title comes with.
+    expect(saved.agent?.memory).toMatchObject({ entries: [...rulesOf("title"), { text: "Titles are in Dutch.", by: "agent" }], asCame: false });
     // A field's change answers with the field's agent, and not with what the agent knows.
     expect(saved.knowledge).toBeNull();
     expect((await list()).fromAgent).toEqual([]);
 
     expect((await send("POST", `/api/memories/changes/${change.id}/save`)).status).toBe(200);
-    expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.entries).toHaveLength(1);
+    expect((await agentOf(await send("GET", "/api/memories/title"))).memory?.entries).toHaveLength(FIELD_AGENTS.title.rules.length + 1);
     expect((await send("POST", "/api/memories/changes/mch_none/save")).status).toBe(404);
   });
 

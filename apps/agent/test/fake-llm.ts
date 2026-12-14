@@ -175,7 +175,8 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
 /**
  * The script the end-to-end tests use. A title request answers with the description's first
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
- * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
+ * and a full stop at the end; the New item dialog's first description is "## What to do" with
+ * the title and the notes after it, each as a sentence. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
@@ -204,13 +205,20 @@ export const defaultScript: FakeScript = (messages, request) => {
   // A field the person writes (writing.ts). While its memory says it may ask first (the sentence after
   // its task names "QUESTION:"), a description that says "somewhere" gets a question, once: after the
   // person's answer it writes, with the answer where "somewhere" stood.
-  const written = (["title", "description"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
+  const written = (["title", "description", "newDescription"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
   if (written) {
     const system = textOf(messages.find((m) => m.role === "system")?.content);
     const given = textOf(messages.find((m) => m.role === "user")?.content).trim();
     const answered = messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(WRITTEN_QUESTION));
     if (system.includes(`"${WRITTEN_QUESTION}"`) && !answered && /\bsomewhere\b/i.test(given)) return { reasoning: "It doesn't say where.", text: `${WRITTEN_QUESTION} Where does it happen?` };
     const text = answered ? given.replace(/\bsomewhere\b/i, lastUserText(messages).trim().replace(/[.!?]+$/, "")) : given;
+    // The New item dialog's first description: a heading, the title as a sentence, and the notes with their spelling fixed.
+    if (written === "newDescription") {
+      const title = /^Title: (.*)$/m.exec(text)?.[1] ?? "";
+      const notes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(text)?.[1] ?? "";
+      const fix = (part: string) => part.trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+      return { reasoning: "A first description.", text: ["## What to do", ...(title ? [fix(title)] : []), ...(notes ? [fix(notes)] : [])].join("\n\n") };
+    }
     // A title: the description's first sentence, quoted the way a model might.
     if (written === "title") return { reasoning: "A short title.", text: `Title: "${text.split(/(?<=[.!?])\s|\n/)[0] ?? ""}"` };
     // A description improved: "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.

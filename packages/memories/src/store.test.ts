@@ -9,7 +9,7 @@ import path from "node:path";
 import { FIELD_AGENTS, MEMORIES_FILE, MEMORIES_SCHEMA_FILE, memoriesJsonSchema, NEW_MEMORIES_FILE, NO_MEMORIES, withFieldMemory, withKnowledge, type StoredFieldMemory, type StoredMemories, type StoredMemoryEntry } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readMemoriesText } from "./file";
-import { MemoriesFileError, memoriesInMemory, openMemoriesStore, readKnowledge, saveFieldMemory, saveKnowledge, type MemoriesState, type MemoriesStore, type MemoriesStoreOptions } from "./index";
+import { MemoriesFileError, memoriesInMemory, openMemoriesStore, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesState, type MemoriesStore, type MemoriesStoreOptions } from "./index";
 
 let folder: string;
 const stores: MemoriesStore[] = [];
@@ -35,7 +35,7 @@ const save = (text: string) => writeFile(path.join(folder, MEMORIES_FILE), text)
 const refusal = (work: Promise<unknown>) => work.then(() => "not refused", (error: unknown) => (error instanceof MemoriesFileError ? error.message : `not a refusal: ${String(error)}`));
 
 const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: null });
-const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, entries: [], ...rest });
+const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, follows: null, entries: null, ...rest });
 const knowing = (...texts: string[]): StoredMemories => ({ knowledge: { entries: texts.map(mine) }, fields: {} });
 /** A change that makes the agent know these sentences and no others, and answers with nothing. */
 const know = (store: MemoriesStore, ...texts: string[]) => store.update((stored) => ({ next: withKnowledge(stored, texts.length === 0 ? null : { entries: texts.map(mine) }), done: () => undefined }));
@@ -593,6 +593,100 @@ describe("through the store", () => {
     expect(text).toContain('        { "text": "Titles are in Dutch.", "at": "2026-12-14T09:30:00.000Z" }\n');
     // And read from it by another store on the same folder.
     expect((await readKnowledge(await open())).entries.map((entry) => entry.text)).toEqual(["Sprints run two weeks."]);
+  });
+
+  it("the New item dialog's description and what a memory follows are kept in the file, with its comments, and read back", async () => {
+    await save(TWO);
+    const store = await open();
+    expect(await saveFieldMemory(store, "newDescription", { follows: [], entries: [{ text: "Always a ## Steps heading." }] }, "me", NOW)).toMatchObject({
+      agent: { field: "newDescription", label: "New item description", memory: { follows: [], entries: [{ text: "Always a ## Steps heading." }], asCame: false } },
+    });
+    expect(await saveFieldMemory(store, "title", { follows: ["newTitle", "description"] }, "me", NOW)).toMatchObject({ agent: { memory: { follows: ["newTitle", "description"] } } });
+    expect(await fileText()).toBe(
+      TWO.replace('    "title": {\n', '    "title": {\n      "follows": ["newTitle","description"],\n').replace(
+        '"keepsInMind": ["Titles are in Dutch."]\n    }\n',
+        '"keepsInMind": ["Titles are in Dutch."]\n    },\n    "newDescription": {\n      "follows": [],\n      "keepsInMind": [\n        { "text": "Always a ## Steps heading.", "at": "2026-12-14T09:30:00.000Z" }\n      ]\n    }\n',
+      ),
+    );
+    expect(await fileText()).toContain("// What it should know.");
+    expect(await fileText()).toContain('"A.", // first');
+
+    // Another store on the folder reads the same.
+    const other = await open();
+    expect(other.state().problems).toEqual([]);
+    expect(other.state().memories.fields).toEqual({
+      title: field("title", { follows: ["newTitle", "description"], entries: [mine("Titles are in Dutch.")] }),
+      newDescription: field("newDescription", { follows: [], entries: [{ text: "Always a ## Steps heading.", by: "me", at: NOW.toISOString() }] }),
+    });
+    expect((await readFieldAgent(other, "newDescription")).memory?.follows).toEqual([]);
+  });
+
+  it("what a memory follows goes from the file when it's back to as sluis comes", async () => {
+    await save(TWO);
+    const store = await open();
+    await saveFieldMemory(store, "title", { follows: ["newTitle"] }, "me", NOW);
+    await saveFieldMemory(store, "newTitle", { follows: ["title", "description"] }, "me", NOW);
+    expect(await fileText()).toContain('      "follows": ["newTitle"],\n');
+    expect(await fileText()).toContain('    "newTitle": {\n      "follows": ["title","description"]\n    }');
+
+    // The title's back to none, as it comes: its line goes and the rest stays as I wrote it.
+    expect(await saveFieldMemory(store, "title", { follows: null }, "me", NOW)).toMatchObject({ agent: { memory: { follows: [] } } });
+    // The New item dialog's title back to the one sluis has it follow: nothing is left of it, so it goes whole.
+    expect(await saveFieldMemory(store, "newTitle", { follows: ["title"] }, "me", NOW)).toMatchObject({ agent: { memory: { follows: ["title"], asCame: true } } });
+    expect(await fileText()).toBe(TWO);
+    expect(store.state().memories).toEqual(TWO_READ);
+
+    // Following none is kept, and taking the memory away leaves the file as it was.
+    await saveFieldMemory(store, "newTitle", { follows: [] }, "me", NOW);
+    expect((await readFieldAgent(store, "newTitle")).memory).toMatchObject({ follows: [], asCame: false });
+    expect(await removeFieldMemory(store, "newTitle")).toBe(true);
+    expect(await fileText()).toBe(TWO);
+  });
+
+  it("keeps the rules sluis comes with out of the file until I change them: emptied is [], back to them is no line, and the reset puts them back", async () => {
+    const store = await open();
+    const rules = FIELD_AGENTS.title.rules;
+    // As sluis comes: no file, and the rules are what the Title keeps in mind.
+    expect((await readFieldAgent(store, "title")).memory?.entries.map(({ text, by }) => ({ text, by }))).toEqual(rules.map((text) => ({ text, by: "sluis" })));
+
+    // One of mine after them: the list is written whole, sluis's as sluis's.
+    const kept = (await readFieldAgent(store, "title")).memory!.entries.map(({ id, text }) => ({ id, text }));
+    await saveFieldMemory(store, "title", { entries: [...kept, { text: "Titles are in Dutch." }] }, "me", NOW);
+    const listed = await fileText();
+    for (const rule of rules) expect(listed).toContain(`        { "text": ${JSON.stringify(rule)}, "by": "sluis" },\n`);
+    expect(listed).toContain('        { "text": "Titles are in Dutch.", "at": "2026-12-14T09:30:00.000Z" }\n');
+    expect((await open()).state().memories.fields.title?.entries).toEqual([...rules.map((text) => ({ text, by: "sluis", at: null })), { text: "Titles are in Dutch.", by: "me", at: NOW.toISOString() }]);
+
+    // All of them taken out: nothing in mind, which the file keeps as [].
+    await saveFieldMemory(store, "title", { entries: [] }, "me", NOW);
+    expect(await fileText()).toBe(NEW_MEMORIES_FILE.replace('"fields": {}', '"fields": {\n    "title": {\n      "keepsInMind": []\n    }\n  }'));
+    expect((await readFieldAgent(await open(), "title")).memory).toMatchObject({ entries: [], asCame: false });
+
+    // Sluis's rules again, in their order: as it came, so the field's line goes.
+    expect(await saveFieldMemory(store, "title", { entries: rules.map((text) => ({ text })) }, "me", NOW)).toMatchObject({ agent: { memory: { asCame: true } } });
+    expect(await fileText()).toBe(NEW_MEMORIES_FILE);
+
+    // And the reset takes what I kept away, the rules back with it.
+    await saveFieldMemory(store, "description", { on: false, entries: [] }, "me", NOW);
+    expect(await removeFieldMemory(store, "description")).toBe(true);
+    expect(await fileText()).toBe(NEW_MEMORIES_FILE);
+    expect((await readFieldAgent(store, "description")).memory?.entries.map((entry) => entry.text)).toEqual(FIELD_AGENTS.description.rules);
+  });
+
+  it("reads a rule of sluis's in the file as sluis's, and the rules written out as sluis comes", async () => {
+    const second = FIELD_AGENTS.title.rules[1]!;
+    await save(`{\n  "fields": {\n    "title": { "keepsInMind": [{ "text": ${JSON.stringify(second)}, "by": "sluis" }, "Mine."] },\n    "description": { "keepsInMind": ${JSON.stringify(FIELD_AGENTS.description.rules)} }\n  }\n}\n`);
+    const store = await open();
+    expect(store.state().problems).toEqual([]);
+    expect(store.state().memories.fields).toEqual({ title: field("title", { entries: [{ text: second, by: "sluis", at: null }, mine("Mine.")] }) });
+    expect((await readFieldAgent(store, "description")).memory).toMatchObject({ asCame: true });
+  });
+
+  it("refuses a memory that follows itself, and writes nothing", async () => {
+    await save(TWO);
+    const store = await open();
+    expect(await saveFieldMemory(store, "newTitle", { follows: ["newTitle"] }, "me", NOW)).toEqual({ problem: "New item title's agent can't follow itself: name another field's memory." });
+    expect(await fileText()).toBe(TWO);
   });
 });
 

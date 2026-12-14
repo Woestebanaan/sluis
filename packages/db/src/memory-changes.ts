@@ -167,12 +167,15 @@ export async function fieldMemoriesBeforeTheFile(db: Db): Promise<StoredMemories
     const field = fieldNameSchema.safeParse(row.field);
     if (!field.success) continue;
     const entries = z.array(z.object({ text: z.string().min(1), by: z.enum(["me", "agent"]), at: z.string().nullable().optional() })).safeParse(row.entries);
+    const kept = (entries.success ? entries.data : []).map((entry) => ({ text: entry.text, by: entry.by, at: entry.at ?? null }));
     fields[field.data] = {
       field: field.data,
       task: row.task,
       on: row.switched_on,
       mayAsk: row.may_ask,
-      entries: (entries.success ? entries.data : []).map((entry) => ({ text: entry.text, by: entry.by, at: entry.at ?? null })),
+      follows: null,
+      // The table had no rules to start with, so an empty list there is the start: what sluis comes with now.
+      entries: kept.length === 0 ? null : kept,
     };
   }
   return fields;

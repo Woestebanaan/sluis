@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { FIELD_AGENTS, FIELD_NAMES, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, FIELD_AGENTS, type AgentName, type FieldAgent, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -51,7 +51,7 @@ export function useAiOn(): boolean {
 
 /** The fields that have their agent's button, as the api said last in this window. */
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
-const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
+const FIELDS_WITH_A_MEMORY = AGENT_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
 /** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
@@ -75,7 +75,7 @@ export function useMemoryChange(id: string) {
  * said last in this window, so a button I switched off doesn't show for a moment; when it never
  * said, the fields sluis comes with a memory for.
  */
-export function useFieldAgentOn(field: FieldName): boolean {
+export function useFieldAgentOn(field: AgentName): boolean {
   const ai = useAiOn();
   const said = useQuery({
     queryKey: queryKeys.memories,
@@ -96,7 +96,7 @@ export function useFieldAgentOn(field: FieldName): boolean {
  * while AI is off or fields have no agents (the setting "Field agents"), and until the api said.
  * `memory` is null for a field that has none yet.
  */
-export function useFieldAgent(field: FieldName): FieldAgent | null {
+export function useFieldAgent(field: AgentName): FieldAgent | null {
   const ai = useAiOn();
   const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
   if (!ai || !view?.agentsOn) return null;

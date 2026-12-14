@@ -39,9 +39,10 @@
                   "by": {
                     "enum": [
                       "me",
-                      "agent"
+                      "agent",
+                      "sluis"
                     ],
-                    "description": "Who wrote it. Left out: you."
+                    "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                   },
                   "at": {
                     "type": "string",
@@ -97,9 +98,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -111,6 +113,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -158,9 +182,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -172,6 +197,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -222,9 +269,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -236,6 +284,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -282,9 +352,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -296,6 +367,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -342,9 +435,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -356,6 +450,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -402,9 +518,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -416,6 +533,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -462,9 +601,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -476,6 +616,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -522,9 +684,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -536,6 +699,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -582,9 +767,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -596,6 +782,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -642,9 +850,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -656,6 +865,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -702,9 +933,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -716,6 +948,28 @@
                 ]
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
             },
             "on": {
               "type": "boolean",
@@ -762,9 +1016,10 @@
                       "by": {
                         "enum": [
                           "me",
-                          "agent"
+                          "agent",
+                          "sluis"
                         ],
-                        "description": "Who wrote it. Left out: you."
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
                       },
                       "at": {
                         "type": "string",
@@ -777,9 +1032,199 @@
               },
               "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
             },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
+            },
             "on": {
               "type": "boolean",
               "description": "false takes the field's button away and keeps its memory. Left out: on."
+            }
+          }
+        },
+        "newTitle": {
+          "type": "object",
+          "description": "New item title's agent.",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. Left out: the task sluis comes with."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent",
+                          "sluis"
+                        ],
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: [\"title\"], as sluis comes."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            },
+            "mayAsk": {
+              "type": "boolean",
+              "description": "true lets its agent ask one question in place of writing, when it has too little to go on."
+            }
+          }
+        },
+        "newDescription": {
+          "type": "object",
+          "description": "New item description's agent.",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. Left out: the task sluis comes with."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent",
+                          "sluis"
+                        ],
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: [\"description\"], as sluis comes."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
+            },
+            "mayAsk": {
+              "type": "boolean",
+              "description": "true lets its agent ask one question in place of writing, when it has too little to go on."
             }
           }
         }

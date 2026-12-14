@@ -21,7 +21,7 @@
 import {
   asSluisCameWithIt,
   entryFileValue,
-  FIELD_NAMES,
+  AGENT_NAMES,
   fieldFileValue,
   KNOWLEDGE,
   MemoriesFileError,
@@ -276,7 +276,7 @@ function withoutLineIn(text: string, container: Node, index: number): string | u
 }
 
 /** The order a new name is put in among the ones that are there: the file's parts, a memory's own lines, and the fields. */
-const ORDER: readonly string[] = ["$schema", KNOWLEDGE, "fields", "task", "on", "mayAsk", "keepsInMind", "knows", ...FIELD_NAMES];
+const ORDER: readonly string[] = ["$schema", KNOWLEDGE, "fields", "task", "on", "mayAsk", "follows", "keepsInMind", "knows", ...AGENT_NAMES];
 
 /** Below which of an object's lines a new name goes: the last one that comes before it in the order. */
 function placeAmong(names: readonly string[], name: string): number {
@@ -306,7 +306,7 @@ function listText(entries: readonly StoredMemoryEntry[], indent: string, { eol, 
 
 /** A field's whole memory: only what differs from how one starts, a line each. */
 function fieldText(stored: StoredFieldMemory, indent: string, style: Style): string {
-  const lines = Object.entries(fieldFileValue(stored)).map(([name, value]) => `${JSON.stringify(name)}: ${name === "keepsInMind" ? listText(stored.entries, indent + style.unit, style) : JSON.stringify(value)}`);
+  const lines = Object.entries(fieldFileValue(stored)).map(([name, value]) => `${JSON.stringify(name)}: ${name === "keepsInMind" ? listText(stored.entries ?? [], indent + style.unit, style) : JSON.stringify(value)}`);
   if (lines.length === 0) return "{}";
   return `{${style.eol}${lines.map((line) => `${indent}${style.unit}${line}`).join(`,${style.eol}`)}${style.eol}${indent}}`;
 }
@@ -456,7 +456,7 @@ export function changeMemoriesText(text: string, before: StoredMemories, after: 
     if (knows !== null || at([KNOWLEDGE])) changeList([KNOWLEDGE], "knows", knew?.entries ?? [], knows?.entries ?? [], "stays");
   }
 
-  for (const field of FIELD_NAMES) {
+  for (const field of AGENT_NAMES) {
     const [was, will] = [fieldAsKept(before.fields[field]), fieldAsKept(after.fields[field])];
     if (skip.includes(field) || same(was, will)) continue;
     const path = ["fields", field];
@@ -464,12 +464,17 @@ export function changeMemoriesText(text: string, before: StoredMemories, after: 
     else if (!was || !at(path)) setName(["fields"], field, (indent) => fieldText(will, indent, style), fieldFileValue(will));
     else {
       const [from, to] = [fieldFileValue(was), fieldFileValue(will)];
-      for (const name of ["task", "on", "mayAsk"]) {
-        if (from[name] === to[name]) continue;
+      for (const name of ["task", "on", "mayAsk", "follows"]) {
+        if (same(from[name], to[name])) continue;
         if (to[name] === undefined) removeName(path, name);
         else setName(path, name, () => JSON.stringify(to[name]), to[name]);
       }
-      changeList(path, "keepsInMind", was.entries, will.entries, "goes");
+      // Left out: the rules sluis comes with; [] keeps nothing in mind, so it stays written.
+      const [wasList, willList] = [was.entries, will.entries];
+      if (willList === null) {
+        if (at([...path, "keepsInMind"])) removeName(path, "keepsInMind");
+      } else if (wasList === null || !at([...path, "keepsInMind"])) setName(path, "keepsInMind", (indent) => listText(willList, indent, style), willList.map(entryFileValue));
+      else changeList(path, "keepsInMind", wasList, willList, "stays");
     }
   }
   return next;

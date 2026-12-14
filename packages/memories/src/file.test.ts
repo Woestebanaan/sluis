@@ -3,7 +3,7 @@
  * where its mistakes are, and that a change touches the lines it's about and no other, in a
  * file sluis made and in ones written by hand.
  */
-import { MEMORY_NAMES, MemoriesFileError, NEW_MEMORIES_FILE, NO_MEMORIES, type MemoryName, type StoredFieldMemory, type StoredMemories, type StoredMemoryEntry } from "@planner/core";
+import { FIELD_AGENTS, MEMORY_NAMES, MemoriesFileError, NEW_MEMORIES_FILE, NO_MEMORIES, type MemoryName, type StoredFieldMemory, type StoredMemories, type StoredMemoryEntry } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { changeMemoriesText, readMemoriesText } from "./file";
 
@@ -11,7 +11,7 @@ const AT = "2026-12-14T09:30:00.000Z";
 const mine = (text: string): StoredMemoryEntry => ({ text, by: "me", at: null });
 const agents = (text: string, at: string | null = AT): StoredMemoryEntry => ({ text, by: "agent", at });
 const knowing = (entries: StoredMemoryEntry[]): StoredMemories => ({ knowledge: { entries }, fields: {} });
-const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, entries: [], ...rest });
+const field = (name: StoredFieldMemory["field"], rest: Partial<Omit<StoredFieldMemory, "field">> = {}): StoredFieldMemory => ({ field: name, task: null, on: true, mayAsk: false, follows: null, entries: null, ...rest });
 
 const of = (memories: StoredMemories, name: MemoryName) => (name === "knowledge" ? memories.knowledge : memories.fields[name]) ?? null;
 
@@ -248,6 +248,66 @@ describe("changing a file sluis made", () => {
     expect(changed(start, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
   });
 
+  it("writes a list of a field's own whole where it had none, empties it to [], and takes it out when it's back to sluis's rules", () => {
+    const only = (stored: StoredFieldMemory): StoredMemories => ({ knowledge: null, fields: { title: stored } });
+    const [first, second] = FIELD_AGENTS.title.rules as [string, string];
+    const sluis = (text: string): StoredMemoryEntry => ({ text, by: "sluis", at: null });
+    const off = changed(NEW_MEMORIES_FILE, only(field("title", { on: false })));
+    expect(off).toBe(withPart(NEW_MEMORIES_FILE, '"fields": {}', '"fields": {\n    "title": {\n      "on": false\n    }\n  }'));
+
+    // From sluis's rules to a list of mine: written whole, sluis's sentences as sluis's.
+    const listed = changed(off, only(field("title", { on: false, entries: [sluis(first), sluis(second), mine("Dutch.")] })));
+    expect(listed).toBe(
+      withPart(off, '      "on": false\n', `      "on": false,\n      "keepsInMind": [\n        { "text": ${JSON.stringify(first)}, "by": "sluis" },\n        { "text": ${JSON.stringify(second)}, "by": "sluis" },\n        "Dutch."\n      ]\n`),
+    );
+    // A sentence at a time from there on.
+    const fewer = changed(listed, only(field("title", { on: false, entries: [sluis(second), mine("Dutch.")] })));
+    expect(fewer).toBe(withPart(listed, `        { "text": ${JSON.stringify(first)}, "by": "sluis" },\n`, ""));
+    // Emptied, the list stays, as keeping nothing in mind.
+    const emptied = changed(fewer, only(field("title", { on: false, entries: [] })));
+    expect(emptied).toBe(withPart(off, '      "on": false\n', '      "on": false,\n      "keepsInMind": []\n'));
+    // A sentence into the empty list, and out again.
+    const one = changed(emptied, only(field("title", { on: false, entries: [mine("Dutch.")] })));
+    expect(one).toBe(withPart(emptied, '"keepsInMind": []', '"keepsInMind": [\n        "Dutch."\n      ]'));
+    expect(changed(one, only(field("title", { on: false, entries: [] })))).toBe(emptied);
+    // Back to sluis's rules: the line goes, with the comma above it.
+    expect(changed(emptied, only(field("title", { on: false })))).toBe(off);
+    expect(changed(listed, only(field("title", { on: false })))).toBe(off);
+    // Keeping nothing in mind is a line of its own for a field that had none in the file, and the field's only one.
+    expect(changed(NEW_MEMORIES_FILE, only(field("title", { entries: [] })))).toBe(withPart(NEW_MEMORIES_FILE, '"fields": {}', '"fields": {\n    "title": {\n      "keepsInMind": []\n    }\n  }'));
+    expect(changed(off, only(field("title", { on: false, entries: [] })))).toBe(emptied);
+  });
+
+  it("writes the New item dialog's agents by their names, after the item's fields", () => {
+    const newDescription = field("newDescription", { follows: [], entries: [mine("Steps.")] });
+    const one = changed(NEW_MEMORIES_FILE, { knowledge: null, fields: { newDescription } });
+    expect(one).toBe(withPart(NEW_MEMORIES_FILE, '"fields": {}', '"fields": {\n    "newDescription": {\n      "follows": [],\n      "keepsInMind": [\n        "Steps."\n      ]\n    }\n  }'));
+    // The item's title goes above it, the New item dialog's title between them.
+    const title = field("title", { entries: [mine("Dutch.")] });
+    const two = changed(one, { knowledge: null, fields: { title, newDescription } });
+    expect(two).toBe(withPart(one, '    "newDescription": {', '    "title": {\n      "keepsInMind": [\n        "Dutch."\n      ]\n    },\n    "newDescription": {'));
+    const three = changed(two, { knowledge: null, fields: { title, newTitle: field("newTitle", { on: false }), newDescription } });
+    expect(three).toBe(withPart(two, '    },\n    "newDescription": {', '    },\n    "newTitle": {\n      "on": false\n    },\n    "newDescription": {'));
+    expect(changed(three, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
+  });
+
+  it("changes what a field follows on a line of its own, after mayAsk, and takes it out when it's back to sluis's", () => {
+    const only = (stored: StoredFieldMemory): StoredMemories => ({ knowledge: null, fields: { [stored.field]: stored } });
+    const asks = changed(NEW_MEMORIES_FILE, only(field("title", { on: false, mayAsk: true, entries: [mine("Dutch.")] })));
+    const follows = changed(asks, only(field("title", { on: false, mayAsk: true, follows: ["newTitle"], entries: [mine("Dutch.")] })));
+    expect(follows).toBe(withPart(asks, '      "mayAsk": true,\n', '      "mayAsk": true,\n      "follows": ["newTitle"],\n'));
+    // A list of others is written over where it is.
+    const two = changed(follows, only(field("title", { on: false, mayAsk: true, follows: ["newTitle", "description"], entries: [mine("Dutch.")] })));
+    expect(two).toBe(withPart(follows, '"follows": ["newTitle"]', '"follows": ["newTitle","description"]'));
+    // Back to as sluis comes: the line goes.
+    expect(changed(two, only(field("title", { on: false, mayAsk: true, entries: [mine("Dutch.")] })))).toBe(asks);
+
+    // The New item dialog's description, which follows the item's Description as sluis comes: following none is a line, and back to sluis's it's gone with the field.
+    const none = changed(NEW_MEMORIES_FILE, only(field("newDescription", { follows: [] })));
+    expect(none).toBe(withPart(NEW_MEMORIES_FILE, '"fields": {}', '"fields": {\n    "newDescription": {\n      "follows": []\n    }\n  }'));
+    expect(changed(none, NO_MEMORIES)).toBe(NEW_MEMORIES_FILE);
+  });
+
   it("writes into a field I left empty in the file, where it is", () => {
     const empty = withPart(NEW_MEMORIES_FILE, '"fields": {}', '"fields": {\n    // Ours.\n    "title": {}\n  }');
     expect(reads(empty)).toEqual(NO_MEMORIES);
@@ -343,6 +403,28 @@ describe("changing a file written by hand", () => {
     );
     // The next sentence goes below what's still written there.
     expect(changed(nothing, byHand([NEW]))).toBe(withPart(nothing, "      /* the last */\n", '      /* the last */\n      "New."\n'));
+  });
+
+  it("changes what a field follows and leaves every comment", () => {
+    const after = (follows: StoredFieldMemory["follows"]): StoredMemories => ({ knowledge: reads(BY_HAND).knowledge, fields: { title: field("title", { follows, entries: [HAND.dutch] }) } });
+    const follows = changed(BY_HAND, after(["newTitle"]));
+    expect(follows).toBe(withPart(BY_HAND, '    "title": {\n', '    "title": {\n      "follows": ["newTitle"],\n'));
+    expect(comments(follows)).toEqual(comments(BY_HAND));
+    expect(changed(follows, after(["description", "newTitle"]))).toBe(withPart(follows, '["newTitle"]', '["description","newTitle"]'));
+    expect(changed(follows, after(null))).toBe(BY_HAND);
+  });
+
+  it("empties a list I wrote by hand to [], and takes it out when it's back to sluis's rules, leaving the comments on lines of their own", () => {
+    const rules = FIELD_AGENTS.title.rules.map((text): StoredMemoryEntry => ({ text, by: "sluis", at: null }));
+    const emptied = changed(BY_HAND, { knowledge: reads(BY_HAND).knowledge, fields: { title: field("title", { entries: [] }) } });
+    expect(reads(emptied).fields.title?.entries).toEqual([]);
+    expect(emptied).toContain('    // Titles, as the team writes them.\n    "title": {\n      "keepsInMind": [');
+    const asCame = changed(BY_HAND, { knowledge: reads(BY_HAND).knowledge, fields: { title: field("title", { on: false, entries: null }) } });
+    expect(asCame).toBe(withPart(BY_HAND, '    "title": {\n      "keepsInMind": [\n        "Titles are in Dutch." // keep\n      ]\n    }', '    "title": {\n      "on": false\n    }'));
+    expect(asCame).toContain("// Titles, as the team writes them.");
+    // sluis's rules after mine, written by hand: a list of mine, sentence by sentence.
+    const more = changed(BY_HAND, { knowledge: reads(BY_HAND).knowledge, fields: { title: field("title", { entries: [HAND.dutch, ...rules] }) } });
+    expect(more).toBe(withPart(BY_HAND, '"Titles are in Dutch." // keep\n', `"Titles are in Dutch.", // keep\n${rules.map((rule) => `        { "text": ${JSON.stringify(rule.text)}, "by": "sluis" }`).join(",\n")}\n`));
   });
 
   it("takes a field out whole, and closes the fields when it was the only one", () => {
@@ -468,6 +550,9 @@ describe("from any memories to any other", () => {
     { knowledge: { entries: [agents("B."), mine("D."), mine("A.")] }, fields: { title: field("title", { mayAsk: true, entries: [mine("Dutch."), mine("Short.")] }) } },
     { knowledge: null, fields: { title: field("title", { on: false }), description: field("description", { task: "Describe it.", entries: [agents("With steps.", null)] }), endDate: field("endDate", { task: "Pick a date." }) } },
     { knowledge: { entries: [agents("Without a moment.", null)] }, fields: { description: field("description", { task: "Describe it.", mayAsk: true, entries: [mine("First."), agents("With steps.", null)] }), points: field("points", { task: "Estimate.", on: false, entries: [mine("Fibonacci.")] }) } },
+    { knowledge: null, fields: { title: field("title", { follows: ["newTitle"], entries: [mine("Dutch.")] }), newTitle: field("newTitle", { mayAsk: true, entries: [mine("A verb first.")] }), newDescription: field("newDescription", { follows: [] }) } },
+    { knowledge: null, fields: { newDescription: field("newDescription", { task: "Describe it.", follows: ["title", "description"], entries: [mine("Steps.")] }) } },
+    { knowledge: null, fields: { title: field("title", { entries: [] }), description: field("description", { on: false, entries: [{ text: FIELD_AGENTS.description.rules[0]!, by: "sluis", at: null }, mine("Dutch.")] }), newDescription: field("newDescription", { entries: [] }) } },
   ];
   const STARTS: Record<string, string> = {
     "a file sluis made": NEW_MEMORIES_FILE,

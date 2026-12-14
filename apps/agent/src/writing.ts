@@ -5,6 +5,8 @@
  * - POST /agent/chat/title: a title for a new item, from its description (the New item dialog).
  * - POST /agent/chat/description: a description improved in its wording and formatted as Markdown
  *   (an item's details).
+ * - POST /agent/chat/new-title and /agent/chat/new-description: the New item dialog's own two
+ *   agents, a title from the description and a first description from the title and my notes.
  *
  * What's said to the model first is the field's memory (PLAN.md M30): its task, and after it
  * what it keeps in mind (core's fieldMemoryPrompt). The app reads it from the api before each
@@ -21,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { chat, type AnyTextAdapter, type ModelMessage } from "@tanstack/ai";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
-import { cleanDescription, cleanTitle, WRITTEN_QUESTION, writtenQuestion, type FieldAsked } from "@planner/core";
+import { cleanDescription, cleanTitle, newDescriptionText, WRITTEN_QUESTION, writtenQuestion, type FieldAsked } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { chatModelOptions } from "./model";
 
@@ -106,6 +108,17 @@ export async function suggestTitle(adapter: AnyTextAdapter, prompt: string, desc
   const title = cleanTitle(text);
   if (!title) throw new WritingError("The model didn't come up with a title. Try again, or write one yourself.", 502);
   return { title };
+}
+
+/** `prompt` is the New item dialog's description memory as it's said to the model: a first description from the title and my notes. */
+export async function writeDescription(adapter: AnyTextAdapter, prompt: string, request: { title: string; notes: string }, options: WritingOptions = {}): Promise<Written<"description">> {
+  const { text, cut } = await write(adapter, prompt, newDescriptionText(request), options.timeoutMs ?? DESCRIPTION_TIMEOUT_MS, ", or write the description yourself", options);
+  const question = options.mayAsk ? writtenQuestion(text) : null;
+  if (question) return { question };
+  if (cut) throw new WritingError("The description came out too long for the model to finish in one go. Try again with fewer notes, or write it yourself.", 502);
+  const written = cleanDescription(text);
+  if (!written) throw new WritingError("The model didn't come up with a description. Try again, or write it yourself.", 502);
+  return { description: written };
 }
 
 /** `prompt` is the description's memory as it's said to the model. */

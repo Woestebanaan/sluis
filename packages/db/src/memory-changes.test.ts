@@ -7,6 +7,7 @@
 import {
   changeFieldMemory,
   changeKnowledge,
+  FIELD_AGENTS,
   fieldAgentIn,
   knowledgeIn,
   MemoriesFileError,
@@ -32,6 +33,8 @@ const DUTCH = "Titles are in Dutch.";
 const SHORT = "No abbreviations.";
 const SPRINTS = "Sprints run two weeks.";
 const KASSA = "The checkout team is called Kassa.";
+/** What the Title keeps in mind as sluis comes: its rules, as sluis's. */
+const TITLE_RULES = FIELD_AGENTS.title.rules.map((text) => [text, "sluis"]);
 
 /** The memories as a file would keep them, in memory: `update` runs the work, keeps `next`, then runs `done`. */
 function inMemory() {
@@ -125,7 +128,7 @@ describe("a change the agent proposes to a field's memory", () => {
       [DUTCH, "me"],
       [SHORT, "agent"],
     ]);
-    expect(memories.stored().fields.title?.entries[1]).toEqual({ text: SHORT, by: "agent", at: LATER.toISOString() });
+    expect(memories.stored().fields.title?.entries?.[1]).toEqual({ text: SHORT, by: "agent", at: LATER.toISOString() });
     expect(await listMemoryChangesToSee(db)).toEqual([]);
     // A second click changes nothing, and answers the memory as it is.
     expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toMatchObject({ change: { status: "saved" }, agent: { field: "title" } });
@@ -138,7 +141,7 @@ describe("a change the agent proposes to a field's memory", () => {
     expect(await dropMemoryChange(db, change.id, LATER)).toMatchObject({ status: "dropped", seen: true, decidedAt: LATER.toISOString() });
     expect(await listMemoryChangesToSee(db)).toEqual([]);
     expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toEqual({ problem: "You chose not to save this change. Ask the agent again if you want it after all." });
-    expect(memories.kept("title")).toEqual([]);
+    expect(memories.kept("title")).toEqual(TITLE_RULES);
     // Dropping again, or what was never there, answers what it is.
     expect(await dropMemoryChange(db, change.id, LATER)).toMatchObject({ status: "dropped" });
     expect(await dropMemoryChange(db, "mch_none", LATER)).toBeNull();
@@ -335,11 +338,11 @@ describe("while the file won't take a change", () => {
     memories.refuse(WONT);
     await expect(saveMemoryChange(db, memories.access, change.id, LATER)).rejects.toThrow(MemoriesFileError);
     expect(await readMemoryChange(db, change.id)).toMatchObject({ status: "waiting", seen: false, decidedAt: null });
-    expect(memories.kept("title")).toEqual([]);
-    // Once the file takes it again, the same click saves it.
+    expect(memories.kept("title")).toEqual(TITLE_RULES);
+    // Once the file takes it again, the same click saves it, after the rules the Title comes with.
     memories.refuse(null);
     expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toMatchObject({ change: { status: "saved" } });
-    expect(memories.kept("title")).toEqual([[DUTCH, "agent"]]);
+    expect(memories.kept("title")).toEqual([...TITLE_RULES, [DUTCH, "agent"]]);
   });
 });
 
@@ -370,6 +373,7 @@ describe("the fields' memories of a database from before they were a file", () =
       await db.execute(sql`INSERT INTO field_memories (field, task, switched_on, may_ask, entries, changed_by, changed_at) VALUES
         ('title', NULL, false, true, ${entries}::jsonb, 'agent', ${LATER.toISOString()}),
         ('priority', 'Say how urgent.', true, false, '[]'::jsonb, 'me', ${NOW.toISOString()}),
+        ('description', NULL, false, false, '[]'::jsonb, 'me', ${NOW.toISOString()}),
         ('comment', 'A field this sluis has none of.', true, false, '[]'::jsonb, 'me', ${NOW.toISOString()})`);
 
       expect(await fieldMemoriesBeforeTheFile(db)).toEqual({
@@ -378,12 +382,15 @@ describe("the fields' memories of a database from before they were a file", () =
           task: null,
           on: false,
           mayAsk: true,
+          follows: null,
           entries: [
             { text: DUTCH, by: "me", at: NOW.toISOString() },
             { text: SHORT, by: "agent", at: LATER.toISOString() },
           ],
         },
-        priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] },
+        priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null },
+        // The table had no rules to start with: an empty list there is what sluis comes with now.
+        description: { field: "description", task: null, on: false, mayAsk: false, follows: null, entries: null },
       });
     } finally {
       await db.execute(sql.raw("DROP TABLE field_memories"));

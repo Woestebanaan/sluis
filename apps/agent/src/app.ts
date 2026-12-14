@@ -24,7 +24,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -39,7 +39,10 @@ import { createMcpHandler } from "./mcp";
 import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, withQuestionNotes } from "./notes";
-import { improveDescription, suggestTitle, WritingError } from "./writing";
+import { improveDescription, suggestTitle, writeDescription, WritingError } from "./writing";
+
+/** The agents whose button writes text, each with its own route here. */
+type WritingAgent = "title" | "description" | "newTitle" | "newDescription";
 import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
 import { turnOf } from "./turn";
 import { keepRunning, RunningTurns } from "./turns";
@@ -194,14 +197,16 @@ export function createAgentApp(deps: AgentDeps): Hono {
    * next press. A field whose agent is off, by its memory or by the setting for all of them, has
    * no button on the page; asked anyway, this says so.
    */
-  const writingPrompt = async (field: "title" | "description"): Promise<{ prompt: string; mayAsk: boolean }> => {
+  const writingPrompt = async (field: WritingAgent): Promise<{ prompt: string; mayAsk: boolean }> => {
     const agent = await deps.api.fieldAgent(field).catch(() => {
       throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
     });
     if (!agent.agentsOn) throw new NoChatModelError(FIELD_AGENTS_OFF, 409);
-    if (!agent.memory?.on) throw new NoChatModelError(fieldAgentOff(agent.label), 409);
+    const memory = pressedMemory(agent);
+    if (!memory?.on) throw new NoChatModelError(fieldAgentOff(agent.label), 409);
     // With May ask first, a sentence after the task says it may; without, the request is what it was.
-    return { prompt: fieldMemoryPrompt(agent.memory), mayAsk: agent.memory.mayAsk };
+    // What it keeps in mind is the rules of the memories it follows, then its own.
+    return { prompt: fieldMemoryPrompt(memory), mayAsk: memory.mayAsk };
   };
   writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description, asked }) => {
     const model = await writingModel();
@@ -212,6 +217,18 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const model = await writingModel();
     const { prompt, mayAsk } = await writingPrompt("description");
     return improveDescription(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
+  });
+  // The New item dialog's own two (PLAN.md M30, "New item's agents"): a title from the description, as the item's
+  // Title does but by its own memory, and a first description from the title and what I noted.
+  writingRoute("/agent/chat/new-title", titleSuggestionRequestSchema, async ({ description, asked }) => {
+    const model = await writingModel();
+    const { prompt, mayAsk } = await writingPrompt("newTitle");
+    return suggestTitle(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
+  });
+  writingRoute("/agent/chat/new-description", newDescriptionRequestSchema, async ({ title, notes, asked }) => {
+    const model = await writingModel();
+    const { prompt, mayAsk } = await writingPrompt("newDescription");
+    return writeDescription(model, prompt, { title, notes }, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
   });
 
   // The agent's button at a field I choose or set (PLAN.md M30, field.ts): it reads, and answers
@@ -232,7 +249,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left.`, 409);
       if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
       // The day in UTC, as the chat's prompt has it.
-      return c.json(await pressField(model, deps.api, field, item, press.value, agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...tracing }));
+      return c.json(await pressField(model, deps.api, field, item, press.value, pressedMemory(agent) ?? agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...tracing }));
     } catch (error) {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);

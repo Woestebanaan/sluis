@@ -501,24 +501,33 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - When it has nothing to go on, it asks. The question opens as a conversation of its own in the agent's sidebar:
      answer there in your own words, and the value comes back under the field with **Use**.
    - The title's agent writes a title from the description, into the title's own field: Enter keeps it, Esc keeps
-     yours. The description's improves the wording of what's there, in the description's editor. Both are in the
-     **New item** dialog too, at the right end of the field, and so is Parent's.
+     yours. The description's improves the wording of what's there, in the description's editor.
+   - The **New item** dialog has agents of its own for these two, at the right end of each field, and Parent's.
+     Its title's writes a title from the description; its description's writes a first description from the title
+     and whatever notes you typed, with **put mine back** under it. They keep to the item's Title and Description
+     rules as well as their own: see **Follows** below.
    - To run a field's agent at many items at once, ask in the agent's sidebar: "run the title agent for each item
      in this list", with the eye on so it sees the list. It runs that field's agent at each item in turn, at most
      50 at a time (10 for the description), and its step says how far it got. What each gives becomes a draft of
      the agent's, which you review and apply as any draft: **See the drafts** under its step. What it asked, and
      where it had nothing to suggest, is in its answer.
 4. **Change what a field's agent remembers.** Three ways, and all three end in the same memory:
-   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "in Dutch",
-     "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
-   - In any conversation, say how a field should be written from now on ("from now on, titles are in Dutch"). The
+   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "at most eight
+     words", "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
+   - In any conversation, say how a field should be written from now on ("from now on, titles name the component first"). The
      agent proposes the rule, and it waits for your **Save** the same way.
    - **Memories**, in the menu on the left, lists every memory: select a field there to change its task, add, change
      or remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or
      the description's to how sluis came with it, or **Remove** another field's. A field under **No agent yet**
      shows the task proposed for it: **Add its agent** gives it one without the sidebar. **May ask first**, for the
      title and the description, lets their agent ask one question in place of writing when the description gives
-     it too little.
+     it too little. The menu groups the field agents by where their button is: **Details side panel** for an item's
+     fields, **New item dialog** for that dialog's own two.
+   - The title's and the description's agents, in both places, come with a few rules to start with, shown as
+     **sluis**'s: change or remove them as you like, and **Reset** brings them back.
+   - **Follows**, under what a memory keeps in mind, lists other memories whose rules it keeps to as well, with
+     those rules: **Follow…** adds one, the × stops following it. New item's Title follows Title and its
+     Description follows Description to start with, so a rule you give the one holds for the other.
 
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
@@ -548,7 +557,7 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    ```jsonc
    {
      "knowledge": { "knows": ["Sprints run two weeks, from Thursday to Wednesday."] },
-     "fields": { "title": { "keepsInMind": ["Titles are in Dutch."] } }
+     "fields": { "title": { "keepsInMind": ["Titles are at most eight words."] } }
    }
    ```
 

@@ -20,7 +20,7 @@ import {
   withKnowledge,
   type FieldAgent,
   type FieldMemoryChange,
-  type FieldName,
+  type AgentName,
   type Knowledge,
   type KnowledgeChange,
   type MemoriesAccess,
@@ -30,12 +30,12 @@ import {
 /** Every field of a work item with its agent: its memory where it has one, kept or as sluis comes with it. */
 export const listFieldAgents = async (memories: MemoriesAccess): Promise<FieldAgent[]> => fieldAgentsIn(await memories.read());
 
-export const readFieldAgent = async (memories: MemoriesAccess, field: FieldName): Promise<FieldAgent> => fieldAgentIn(await memories.read(), field);
+export const readFieldAgent = async (memories: MemoriesAccess, field: AgentName): Promise<FieldAgent> => fieldAgentIn(await memories.read(), field);
 
 export const readKnowledge = async (memories: MemoriesAccess): Promise<Knowledge> => knowledgeIn(await memories.read());
 
 /** Changes a field's memory, or defines it: the field's agent after it, or why not in words. */
-export function saveFieldMemory(memories: MemoriesAccess, field: FieldName, change: FieldMemoryChange, by: MemoryAuthor, now: Date): Promise<{ agent: FieldAgent } | { problem: string }> {
+export function saveFieldMemory(memories: MemoriesAccess, field: AgentName, change: FieldMemoryChange, by: MemoryAuthor, now: Date): Promise<{ agent: FieldAgent } | { problem: string }> {
   return memories.update<{ agent: FieldAgent } | { problem: string }>((stored) => {
     const changed = changeFieldMemory(field, stored.fields[field], change, by, now);
     if ("problem" in changed) return { done: () => changed };
@@ -47,7 +47,7 @@ export function saveFieldMemory(memories: MemoriesAccess, field: FieldName, chan
  * Takes away what's kept for a field: its memory is gone, or, for a field sluis comes with a
  * memory for, back to how it came. Whether there was anything to take away.
  */
-export function removeFieldMemory(memories: MemoriesAccess, field: FieldName): Promise<boolean> {
+export function removeFieldMemory(memories: MemoriesAccess, field: AgentName): Promise<boolean> {
   return memories.update<boolean>((stored) => (stored.fields[field] ? { next: withFieldMemory(stored, field, null), done: () => true } : { done: () => false }));
 }
 

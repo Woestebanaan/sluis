@@ -35,10 +35,10 @@ const TAKES: FieldPress["takes"] = { kind: "choice", options: PRIORITIES.map((wo
 
 /** The field's agent with a memory that has this change made to it; no change is no memory. */
 function agentOf(field: SuggestedField, change: FieldMemoryChange | null, agentsOn = true): FieldPress["agent"] {
-  if (!change) return { ...fieldAgentOf(field, null), agentsOn };
+  if (!change) return { ...fieldAgentOf(field, null), agentsOn, followed: [] };
   const changed = changeFieldMemory(field, null, change, "me", new Date(NOW));
   if ("problem" in changed) throw new Error(changed.problem);
-  return { ...fieldAgentOf(field, changed.stored), agentsOn };
+  return { ...fieldAgentOf(field, changed.stored), agentsOn, followed: [] };
 }
 
 const notUsed = async (): Promise<never> => {

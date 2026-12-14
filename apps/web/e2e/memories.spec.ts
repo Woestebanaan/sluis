@@ -1,15 +1,18 @@
 /**
  * The Memories page (PLAN.md M30), from the menu on the left: a menu of the memories and the one
- * picked beside it. First the general knowledge, what the agent in the sidebar knows, then every
- * field that has an agent, then under "No agent yet" the fields that haven't. A memory's side has
- * its sentences, each changed in place, and for a field its task, On, Reset or Remove. Off, a
- * field loses its agent's button and its memory waits. The general knowledge has no switch of
- * its own: the settings under AI, Memories, do that. "General knowledge" there has the agent
- * read none of it, which its side says with a link back; "Field agents" takes every field's
- * button away. The memory picked is in the address (`?memory=title`), so the Memories link in a
- * conversation about a memory, and under the agent's step that proposed a change, opens that
- * memory. What a memory holds reaches the model at the next press or question: the e2e agent's
- * model is scripted, and the api's routes show what was saved.
+ * picked beside it. First the general knowledge, what the agent in the sidebar knows, then under
+ * "Details side panel" every field that has an agent, under "New item dialog" that dialog's own
+ * two (newTitle and newDescription), and under "No agent yet" the fields that haven't. A
+ * memory's side has its sentences, each changed in place, the memories it follows with their
+ * rules, and for a field its task, On, Reset or Remove. Off, a field loses its agent's button and
+ * its memory waits. The four that sluis comes with start with sluis's rules in what they keep
+ * in mind, said as sluis's: removed as mine are, and back with Reset. The general knowledge has no switch of its own: the settings under AI,
+ * Memories, do that. "General knowledge" there has the agent read none of it, which its side
+ * says with a link back; "Field agents" there takes every field's button away. The memory picked
+ * is in the address (`?memory=title`), so the Memories link in a conversation about a memory,
+ * and under the agent's step that proposed a change, opens that memory. What a memory holds
+ * reaches the model at the next press or question: the e2e agent's model is scripted, and the
+ * api's routes show what was saved.
  *
  * And `remember`: the agent in the sidebar proposes a change to a memory ("Remember for title:
  * …" and "Know from now on: …" in the scripted model), which shows whole in the conversation
@@ -27,7 +30,8 @@
  * the page, a mistake in it is said with its line, and Open memories.jsonc, in Settings under
  * AI, Memories, and in the command menu, hands it to the editor (which the e2e api only notes).
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { FIELD_AGENTS } from "@planner/core";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
 const KNOWN = "General knowledge";
@@ -50,13 +54,16 @@ const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", 
 /** The memory picked in the menu, beside it: the general knowledge, a field's agent, or a field that has none yet. */
 const side = (page: Page, name: string) => memories(page).getByRole("region", { name, exact: true });
 const known = (page: Page) => side(page, KNOWN);
-const agentSide = (page: Page, field: string) => side(page, `${field}'s agent`);
-const noAgent = (page: Page, field: string) => side(page, `${field} has no agent yet`);
-/** Picks a field that has an agent, and gives its side. */
-async function pick(page: Page, field: string) {
-  await entry(page, field).click();
-  await expect(entry(page, field)).toHaveAttribute("aria-current", "true");
-  return agentSide(page, field);
+/** A field's side, by the field it writes: "Field agent: Title" for the item's Title and for New item's, as one shows at a time. */
+const agentSide = (page: Page, field: string) => side(page, `Field agent: ${field}`);
+const noAgent = agentSide;
+/** The field a menu entry's agent writes: New item title writes the Title. */
+const writes = (entryName: string) => entryName.replace(/^New item (\w)/, (_, first: string) => first.toUpperCase());
+/** Picks a field that has an agent, by its menu entry's name, and gives its side. */
+async function pick(page: Page, name: string) {
+  await entry(page, name).click();
+  await expect(entry(page, name)).toHaveAttribute("aria-current", "true");
+  return agentSide(page, writes(name));
 }
 /** New item is in the command menu, from the search field in the top bar. */
 const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
@@ -76,6 +83,24 @@ type Kept = { text: string; by: string; at: string | null }[];
 const memoryOf = async (request: APIRequestContext, field: string) =>
   ((await (await request.get(`${API}/api/memories/${field}`)).json()) as { memory: { task: string; ownTask: boolean; on: boolean; entries: Kept; asCame: boolean } }).memory;
 const knowledgeOf = async (request: APIRequestContext) => (await (await request.get(`${API}/api/memories/knowledge`)).json()) as { entries: Kept };
+/** What sluis comes with in a memory's Keeps in mind: a start, for me to change. Read from core, so a rule's new wording needs no change here. */
+const RULES = {
+  title: FIELD_AGENTS.title.rules,
+  description: FIELD_AGENTS.description.rules,
+  newTitle: FIELD_AGENTS.newTitle.rules,
+  newDescription: FIELD_AGENTS.newDescription.rules,
+};
+type WithRules = keyof typeof RULES;
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** sluis's rules as a memory's list shows them: each said as sluis's, with no day. */
+const sluisRows = (field: WithRules) => RULES[field].map((text) => new RegExp(`^${literally(text)}\\s*sluis$`));
+/** And as the api has them. */
+const sluisEntries = (field: WithRules) => RULES[field].map((text) => ({ text, by: "sluis", at: null }));
+/** What a field's side keeps in mind: its own list, without the rules of the memories it follows. */
+const keeps = (side: Locator) => side.getByRole("list", { name: "Keeps in mind", exact: true }).getByRole("listitem");
+/** The memories a field's agent follows, as GET /api/memories says it. */
+const followsOf = async (request: APIRequestContext, field: string) =>
+  ((await (await request.get(`${API}/api/memories`)).json()) as { fields: { field: string; memory: { follows: string[] } | null }[] }).fields.find((one) => one.field === field)?.memory?.follows;
 /** Whether the agent reads the general knowledge: the setting's value, as GET /api/memories says it. */
 const knowledgeOn = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/memories`)).json()) as { knowledgeOn: boolean }).knowledgeOn;
 /** The general knowledge, set as I would on the page. */
@@ -116,12 +141,16 @@ test("lists the general knowledge first, then the fields with an agent, then tho
   // Nor has the page a button for the file: that's in Settings, and in the command menu.
   await expect(memories(page).getByRole("button", { name: "Open memories.jsonc" })).toHaveCount(0);
 
-  // The title and the description have their agent as sluis comes; the other ten have none.
+  // The title and the description have their agent as sluis comes, under the place their buttons are, and so have the New item dialog's own two,
+  // each with sluis's rules to start from, counted at its end; the other ten have none.
   await expect(pageMenu(page).getByRole("listitem")).toHaveText([
     KNOWN,
-    "Field agents",
-    "Title",
-    "Description",
+    "Details side panel",
+    /^Title\s*2$/,
+    /^Description\s*2$/,
+    "New item dialog",
+    /^Title\s*1$/,
+    /^Description\s*2$/,
     "No agent yet",
     "Type",
     "Status",
@@ -135,20 +164,24 @@ test("lists the general knowledge first, then the fields with an agent, then tho
     "End date",
   ]);
 
-  for (const [name, task] of [
-    ["Title", "You write titles for work items in Jira and Azure DevOps."],
-    ["Description", "You edit the descriptions of work items in Jira and Azure DevOps."],
+  for (const [name, field, task, example] of [
+    ["Title", "title", "You write titles for work items in Jira and Azure DevOps.", "Such as: Name the component first."],
+    ["Description", "description", "You edit the descriptions of work items in Jira and Azure DevOps.", "Such as: Name the screen it happens on."],
   ] as const) {
     const its = await pick(page, name);
+    await expect(keeps(its)).toHaveText(sluisRows(field));
+    // The field that adds a rule has an example by the field the agent writes.
+    await expect(its.getByRole("textbox", { name: `Something for ${name}'s agent to keep in mind` })).toHaveAttribute("placeholder", example);
+    await expect(its).toContainText("Details side panel · Writes the field's text at its button, for you to keep or drop.");
     await expect(its.getByRole("textbox", { name: "Its task" })).toHaveValue(new RegExp(`^${task}`));
     await expect(its).toContainText("as sluis came with it");
-    await expect(its).toContainText(`Nothing yet. What you add is said after the task, every time ${name}'s button is pressed.`);
     await expect(its.getByRole("switch", { name: "On" })).toBeChecked();
     await expect(its.getByRole("button", { name: "Reset" })).toBeDisabled();
   }
 
   // A field without an agent shows the task proposed for it, to add.
   await entry(page, "Priority").click();
+  await expect(noAgent(page, "Priority")).toContainText("Details side panel · None yet. Suggests one at its button, from the item and others like it. Once it has a task, Priority gets its button in an item's details.");
   await expect(noAgent(page, "Priority").getByRole("textbox", { name: "Its task, as proposed" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
   await expect(noAgent(page, "Priority").getByRole("button", { name: "Add its agent" })).toBeEnabled();
 
@@ -162,6 +195,24 @@ test("lists the general knowledge first, then the fields with an agent, then tho
   await expect(noAgent(page, "Points")).toBeVisible();
   await page.goto("/memories?memory=knowledge");
   await expect(known(page)).toBeVisible();
+
+  // Under New item dialog they say Title and Description, and are named in full: each has a task and words of its own.
+  await expect(pageMenu(page).getByRole("button", { name: /^New item/ })).toHaveText([/^Title\s*1$/, /^Description\s*2$/]);
+  for (const [name, about, task, url, example] of [
+    ["New item title", "New item dialog · Writes the title from the description.", "You write titles for work items in Jira and Azure DevOps.", "newTitle", "Such as: Name the component first."],
+    ["New item description", "New item dialog · Writes a first description from the title and your notes.", "You write the description of a new work item in Jira and Azure DevOps.", "newDescription", "Such as: Name the screen it happens on."],
+  ] as const) {
+    const its = await pick(page, name);
+    await expect(page).toHaveURL(new RegExp(`/memories\\?memory=${url}$`));
+    await expect(its).toContainText(about);
+    await expect(keeps(its)).toHaveText(sluisRows(url));
+    await expect(its.getByRole("textbox", { name: `Something for ${name}'s agent to keep in mind` })).toHaveAttribute("placeholder", example);
+    await expect(its.getByRole("textbox", { name: "Its task" })).toHaveValue(new RegExp(`^${task}`));
+    await expect(its).toContainText("as sluis came with it");
+    await expect(its.getByRole("switch", { name: "On" })).toBeChecked();
+    await expect(its.getByRole("switch", { name: "May ask first" })).not.toBeChecked();
+    await expect(its.getByRole("button", { name: "Reset" })).toBeDisabled();
+  }
 });
 
 test("something to keep in mind is added, changed in place and removed, and says who wrote it", async ({ page, request }) => {
@@ -169,21 +220,27 @@ test("something to keep in mind is added, changed in place and removed, and says
   const title = await pick(page, "Title");
   await expect(title.getByRole("textbox", { name: "Its task" })).toHaveValue(/^You write titles for work items/);
   await expect(title).toContainText(/\d+ of 2,000 characters · as sluis came with it/);
-  await expect(title).toContainText("0 of 1,000 characters");
+  // sluis's two rules are there to start with.
+  const sluisChars = RULES.title.join("").length;
+  await expect(title).toContainText(`${sluisChars} of 1,000 characters`);
+  await expect(keeps(title)).toHaveText(sluisRows("title"));
 
   const add = title.getByRole("textbox", { name: "Something for Title's agent to keep in mind" });
   await expect(title.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.fill("Titles are in Dutch.");
   await add.press("Enter");
-  await expect(title.getByRole("listitem")).toHaveText([/Titles are in Dutch\.\s*me, today/]);
+  await expect(keeps(title)).toHaveText([...sluisRows("title"), /Titles are in Dutch\.\s*me, today/]);
   await expect(add).toHaveValue("");
+  // The list is written whole into memories.jsonc, sluis's rules as sluis's.
+  expect(await fileText(request)).toMatch(new RegExp(`"text":\\s*"${literally(RULES.title[0]!)}",\\s*"by":\\s*"sluis"`));
   await add.fill("A bug's title starts with its component.");
   await title.getByRole("button", { name: "Add" }).click();
-  await expect(title.getByRole("listitem")).toHaveCount(2);
-  await expect(title).toContainText("60 of 1,000 characters");
+  await expect(keeps(title)).toHaveCount(4);
+  await expect(title).toContainText(`${sluisChars + 60} of 1,000 characters`);
   // The menu says how much it keeps in mind.
-  await expect(entry(page, "Title")).toHaveText(/^Title\s*2$/);
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*4$/);
   expect((await memoryOf(request, "title")).entries).toMatchObject([
+    ...sluisEntries("title"),
     { text: "Titles are in Dutch.", by: "me" },
     { text: "A bug's title starts with its component.", by: "me" },
   ]);
@@ -201,18 +258,18 @@ test("something to keep in mind is added, changed in place and removed, and says
   await expect(changing).toBeFocused();
   await changing.fill("Titles are in German.");
   await changing.press("Escape");
-  await expect(title.getByRole("listitem").first()).toContainText("Titles are in Dutch.");
+  await expect(keeps(title).nth(2)).toContainText("Titles are in Dutch.");
   await title.getByRole("button", { name: "Change: Titles are in Dutch." }).click();
   await changing.fill("Titles are in English.");
   await title.getByRole("button", { name: "Keep the change" }).click();
-  await expect(title.getByRole("listitem")).toHaveText([/Titles are in English\.\s*me, today/, /A bug's title starts with its component\./]);
-  expect((await memoryOf(request, "title")).entries.map((one) => one.text)).toEqual(["Titles are in English.", "A bug's title starts with its component."]);
+  await expect(keeps(title)).toHaveText([...sluisRows("title"), /Titles are in English\.\s*me, today/, /A bug's title starts with its component\./]);
+  expect((await memoryOf(request, "title")).entries.map((one) => one.text)).toEqual([...RULES.title, "Titles are in English.", "A bug's title starts with its component."]);
 
   await title.getByRole("button", { name: "Remove: Titles are in English." }).click();
-  await expect(title.getByRole("listitem")).toHaveText([/A bug's title starts with its component\./]);
-  await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
+  await expect(keeps(title)).toHaveText([...sluisRows("title"), /A bug's title starts with its component\./]);
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*3$/);
   // The description's memory is its own.
-  expect((await memoryOf(request, "description")).entries).toEqual([]);
+  expect((await memoryOf(request, "description")).entries).toMatchObject(sluisEntries("description"));
 });
 
 test("the task is changed and saved, put back to the one sluis came with, and the whole memory reset", async ({ page, request }) => {
@@ -245,17 +302,18 @@ test("the task is changed and saved, put back to the one sluis came with, and th
   // Reset asks first, and takes what it keeps in mind too.
   await description.getByRole("textbox", { name: "Something for Description's agent to keep in mind" }).fill("Acceptance criteria are a checklist.");
   await description.getByRole("button", { name: "Add" }).click();
-  await expect(description.getByRole("listitem")).toHaveCount(1);
+  await expect(keeps(description)).toHaveCount(3);
   await description.getByRole("button", { name: "Reset" }).click();
   const asked = description.getByRole("group", { name: "Reset Description's memory?" });
   await expect(asked).toContainText("Back to how sluis came with it?");
   await asked.getByRole("button", { name: "Keep" }).click();
-  await expect(description.getByRole("listitem")).toHaveCount(1);
+  await expect(keeps(description)).toHaveCount(3);
   await description.getByRole("button", { name: "Reset" }).click();
   await asked.getByRole("button", { name: "Reset" }).click();
-  await expect(description.getByRole("listitem")).toHaveCount(0);
+  // What it keeps in mind is sluis's rules again.
+  await expect(keeps(description)).toHaveText(sluisRows("description"));
   await expect(description.getByRole("button", { name: "Reset" })).toBeDisabled();
-  expect(await memoryOf(request, "description")).toMatchObject({ ownTask: false, entries: [], asCame: true, on: true });
+  expect(await memoryOf(request, "description")).toMatchObject({ ownTask: false, entries: sluisEntries("description"), asCame: true, on: true });
 });
 
 test("a memory doesn't keep a token: the api's words say where one belongs", async ({ page, request }) => {
@@ -266,7 +324,7 @@ test("a memory doesn't keep a token: the api's words say where one belongs", asy
   await title.getByRole("textbox", { name: "Something for Title's agent to keep in mind" }).fill(token);
   await title.getByRole("button", { name: "Add" }).click();
   await expect(title.getByRole("alert")).toContainText("belong in Settings, under Secrets");
-  expect((await memoryOf(request, "title")).entries).toEqual([]);
+  expect((await memoryOf(request, "title")).entries).toMatchObject(sluisEntries("title"));
 
   // Nor does the general knowledge.
   await entry(page, KNOWN).click();
@@ -285,19 +343,141 @@ test("switching a field's agent off takes its button away, and the memory waits"
   await expect(entry(page, "Title")).toHaveText(/^Title\s*off$/);
   expect(await memoryOf(request, "title")).toMatchObject({ on: false, asCame: false });
 
-  // In the New item dialog the title has no agent's button now.
-  await page.goto("/views/list");
-  const dialog = await openNewItem(page);
-  await expect(dialog.getByRole("textbox", { name: "Title" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
+  // An item's title has no agent's button now; the balloon stays, to talk about the memory that waits.
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await field(page, "title").hover();
+  await expect(field(page, "title").getByRole("button", { name: "Talk about Title's agent" })).toBeVisible();
+  await expect(field(page, "title").getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
+  // The New item dialog's title is its own agent's, which is still on.
+  await expect((await openNewItem(page)).getByRole("button", { name: "Write the title from the description" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.goto("/memories");
   const again = (await pick(page, "Title")).getByRole("switch", { name: "On" });
   await again.click();
   await expect(again).toBeChecked();
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await field(page, "title").hover();
+  await expect(field(page, "title").getByRole("button", { name: "Write the title from the description" })).toBeVisible();
+});
+
+test("switching New item's Description off takes the dialog's description button away, and an item's description keeps its own", async ({ page, request }) => {
+  await page.goto("/memories");
+  const on = (await pick(page, "New item description")).getByRole("switch", { name: "On" });
+  await on.click();
+  await expect(on).not.toBeChecked();
+  await expect(entry(page, "New item description")).toHaveText(/^Description\s*off$/);
+  // The item's Description stays as it is.
+  await expect(entry(page, "Description")).toHaveText(/^Description\s*2$/);
+  expect(await memoryOf(request, "newDescription")).toMatchObject({ on: false, asCame: false });
+  expect(await memoryOf(request, "description")).toMatchObject({ on: true, asCame: true });
+
+  // In the New item dialog the description has no agent's button now, and the title has its own.
+  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  const dialog = await openNewItem(page);
+  await expect(dialog.getByRole("textbox", { name: "Description" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Write the description with the agent" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // An item's description in the details keeps its agent's button.
+  await details(page).getByRole("tab", { name: "Description", exact: true }).click();
+  await field(page, "description").hover();
+  await expect(field(page, "description").getByRole("button", { name: "Improve the description with the agent" })).toBeVisible();
+
+  // On again, the dialog has it again.
+  await page.goto("/memories?memory=newDescription");
+  await agentSide(page, "Description").getByRole("switch", { name: "On" }).click();
+  await expect(agentSide(page, "Description").getByRole("switch", { name: "On" })).toBeChecked();
   await page.goto("/views/list");
-  await expect((await openNewItem(page)).getByRole("button", { name: "Write the title from the description" })).toBeVisible();
+  await expect((await openNewItem(page)).getByRole("button", { name: "Write the description with the agent" })).toBeVisible();
+});
+
+test("New item's Description follows the item's Description as sluis comes: its rules show there, Stop following and Follow… change that, and Reset puts it back", async ({ page, request }) => {
+  await page.goto("/memories?memory=newDescription");
+  const its = agentSide(page, "Description");
+  const follows = its.getByRole("list", { name: "What New item description's agent follows" });
+  /** The rules of the memories it follows, listed under each. */
+  const followed = follows.getByRole("list").getByRole("listitem");
+  // The field it follows, with the place its button is beside it, and its rules; its own are sluis's two.
+  await expect(follows.getByRole("link")).toHaveText(["Description"]);
+  await expect(follows.getByRole("link")).toHaveAccessibleName("Description");
+  await expect(follows).toContainText("Details side panel");
+  await expect(followed).toHaveText([...RULES.description]);
+  await expect(keeps(its)).toHaveText(sluisRows("newDescription"));
+  expect(await followsOf(request, "newDescription")).toEqual(["description"]);
+
+  // Its link opens the Description's memory, and a rule added there shows under New item description's Follows.
+  await follows.getByRole("link", { name: "Description" }).click();
+  await expect(page).toHaveURL(/\/memories\?memory=description$/);
+  const description = agentSide(page, "Description");
+  await description.getByRole("textbox", { name: "Something for Description's agent to keep in mind" }).fill("Acceptance criteria are a checklist.");
+  await description.getByRole("button", { name: "Add" }).click();
+  await expect(keeps(description)).toHaveCount(3);
+  await pick(page, "New item description");
+  await expect(followed).toHaveText([...RULES.description, "Acceptance criteria are a checklist."]);
+  // It's the Description's rule, not New item description's own.
+  await expect(keeps(its)).toHaveText(sluisRows("newDescription"));
+  expect((await memoryOf(request, "newDescription")).entries).toMatchObject(sluisEntries("newDescription"));
+
+  // Stop following: the list is gone, and so is the name in what it follows.
+  await its.getByRole("button", { name: "Stop following Description" }).click();
+  await expect(follows).toHaveCount(0);
+  await expect(its).toContainText("No other memory. Follow one to keep to its rules too.");
+  await expect.poll(() => followsOf(request, "newDescription")).toEqual([]);
+  expect(await memoryOf(request, "newDescription")).toMatchObject({ asCame: false });
+
+  // Follow… offers the other memories that have an agent, by the place their buttons are, and Title is followed from then on.
+  await its.getByRole("button", { name: "Follow another memory with New item description's agent" }).click();
+  const groups = page.getByRole("menu").getByRole("group");
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toContainText("Details side panel");
+  await expect(groups.first().getByRole("menuitem")).toHaveText(["Title", "Description"]);
+  await expect(groups.last()).toContainText("New item dialog");
+  await expect(groups.last().getByRole("menuitem")).toHaveText(["Title"]);
+  await expect(groups.last().getByRole("menuitem")).toHaveAccessibleName("New item title");
+  await page.getByRole("menuitem", { name: "Title", exact: true }).click();
+  await expect(follows.getByRole("link")).toHaveText(["Title"]);
+  await expect(followed).toHaveText([...RULES.title]);
+  await expect.poll(() => followsOf(request, "newDescription")).toEqual(["title"]);
+  expect(await fileText(request)).toMatch(/"newDescription":[\s\S]*"follows": \[\s*"title"\s*\]/);
+
+  // Reset: back to following Description, as sluis came with it.
+  await its.getByRole("button", { name: "Reset" }).click();
+  await its.getByRole("group", { name: "Reset New item description's memory?" }).getByRole("button", { name: "Reset" }).click();
+  await expect(follows.getByRole("link")).toHaveText(["Description"]);
+  await expect(followed).toHaveText([...RULES.description, "Acceptance criteria are a checklist."]);
+  await expect(its.getByRole("button", { name: "Reset" })).toBeDisabled();
+  expect(await followsOf(request, "newDescription")).toEqual(["description"]);
+  expect(await memoryOf(request, "newDescription")).toMatchObject({ asCame: true, entries: sluisEntries("newDescription") });
+});
+
+test("the rules sluis comes with are said as sluis's: they're removed as mine are, memories.jsonc then says none, and Reset brings them back", async ({ page, request }) => {
+  await page.goto("/memories?memory=title");
+  const title = agentSide(page, "Title");
+  await expect(keeps(title)).toHaveText(sluisRows("title"));
+  expect((await memoryOf(request, "title")).entries).toMatchObject(sluisEntries("title"));
+  // As sluis comes with them, the file has nothing for them.
+  expect(await fileText(request)).toBeNull();
+
+  await title.getByRole("button", { name: `Remove: ${RULES.title[0]}` }).click();
+  await expect(keeps(title)).toHaveText([sluisRows("title")[1]!]);
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
+  await title.getByRole("button", { name: `Remove: ${RULES.title[1]}` }).click();
+  await expect(keeps(title)).toHaveCount(0);
+  await expect(title).toContainText("Nothing yet. What you add is said after the task, every time Title's button is pressed.");
+  await expect(entry(page, "Title")).toHaveText("Title");
+  expect((await memoryOf(request, "title")).entries).toEqual([]);
+  // None is written as an empty list: left out, the file would mean sluis's rules.
+  expect(await fileText(request)).toMatch(/"title":\s*\{\s*"keepsInMind":\s*\[\s*\]\s*\}/);
+
+  // Reset brings sluis's rules back: the title is as sluis came with it again.
+  await title.getByRole("button", { name: "Reset" }).click();
+  await title.getByRole("group", { name: "Reset Title's memory?" }).getByRole("button", { name: "Reset" }).click();
+  await expect(keeps(title)).toHaveText(sluisRows("title"));
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*2$/);
+  expect(await memoryOf(request, "title")).toMatchObject({ asCame: true, entries: sluisEntries("title") });
 });
 
 test("Field agents, under AI's Memories, takes every field's button away and says so on Memories", async ({ page }) => {
@@ -450,19 +630,20 @@ test("the agent proposes something to keep in mind: it shows whole in the conver
   await expect(card).toContainText("Titles are in Dutch.");
   await expect(card).toContainText("The agent's reason: Asked for in the chat.");
   await expect(card).toContainText("Nothing changes until you save it.");
-  // Nothing is kept in mind until I say so.
-  expect((await memoryOf(request, "title")).entries).toEqual([]);
+  // Nothing more is kept in mind until I say so.
+  expect((await memoryOf(request, "title")).entries).toMatchObject(sluisEntries("title"));
 
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByRole("status")).toHaveText("Saved");
   await expect(card.getByRole("button")).toHaveCount(0);
-  expect(await memoryOf(request, "title")).toMatchObject({ entries: [{ text: "Titles are in Dutch.", by: "agent" }], asCame: false });
+  // After sluis's two rules.
+  expect(await memoryOf(request, "title")).toMatchObject({ entries: [...sluisEntries("title"), { text: "Titles are in Dutch.", by: "agent" }], asCame: false });
 
   // The step's link opens the title's memory on Memories: the agent wrote it, and nothing waits there.
   await panel.getByRole("list", { name: "What the agent did" }).getByRole("link", { name: "Memories" }).click();
   await expect(page).toHaveURL(/\/memories\?memory=title$/);
   await expect(entry(page, "Title")).toHaveAttribute("aria-current", "true");
-  await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*3$/);
   const title = agentSide(page, "Title");
   await expect(title.getByRole("region", { name: "From the agent" })).toHaveCount(0);
   await expect(title.getByRole("listitem").filter({ hasText: "Titles are in Dutch." })).toContainText("the agent, today");
@@ -478,7 +659,7 @@ test("what the agent proposed waits at its memory too, with a mark in both menus
   // Not the title's.
   await change(panel, "Keep in mind for Title").getByRole("button", { name: "Don't save" }).click();
   await expect(change(panel, "Keep in mind for Title").getByRole("status")).toHaveText("Not saved");
-  expect((await memoryOf(request, "title")).entries).toEqual([]);
+  expect((await memoryOf(request, "title")).entries).toMatchObject(sluisEntries("title"));
 
   // The other one waits: the menu on the left says so from any page.
   await page.goto("/settings");
@@ -497,12 +678,12 @@ test("what the agent proposed waits at its memory too, with a mark in both menus
   await change(waiting, "Keep in mind for Description").getByRole("button", { name: "Save", exact: true }).click();
   // Saved, it's in the memory, which stays on screen.
   await expect(waiting).toHaveCount(0);
-  await expect(description.getByRole("listitem")).toHaveText([/End with open questions\.\s*the agent, today/]);
+  await expect(keeps(description)).toHaveText([...sluisRows("description"), /End with open questions\.\s*the agent, today/]);
   await expect(entry(page, "Description")).toHaveAccessibleName("Description");
   await expect(entry(page, "Description")).toHaveAttribute("aria-current", "true");
   await expect(menuLink(page)).toHaveAccessibleName("Memories");
   await expect(page.getByTestId("memories-count")).toHaveCount(0);
-  expect((await memoryOf(request, "description")).entries).toMatchObject([{ text: "End with open questions.", by: "agent" }]);
+  expect((await memoryOf(request, "description")).entries).toMatchObject([...sluisEntries("description"), { text: "End with open questions.", by: "agent" }]);
 
   // The conversation shows what became of it.
   await expect(change(agentPanel(page), "Keep in mind for Description").getByRole("status")).toHaveText("Saved");
@@ -518,19 +699,20 @@ test("a change that no longer fits says so at my click, and nothing else is take
     await expect(title.getByRole("listitem").filter({ hasText: text })).toBeVisible();
   }
 
-  const panel = await ask(page, "Forget number 1 of title");
+  // Mine are 3 and 4, after sluis's two.
+  const panel = await ask(page, "Forget number 3 of title");
   const card = change(panel, "No longer keep in mind for Title");
   await expect(card).toContainText("It has now");
   await expect(card).toContainText("Titles are in Dutch.");
   // It waits on the title's side as well.
   await expect(change(title.getByRole("region", { name: "From the agent" }), "No longer keep in mind for Title")).toBeVisible();
 
-  // I take it out myself first: number 1 is another sentence now.
+  // I take it out myself first: number 3 is another sentence now.
   await title.getByRole("button", { name: "Remove: Titles are in Dutch." }).click();
-  await expect(title.getByRole("listitem")).toHaveCount(1);
+  await expect(keeps(title)).toHaveCount(3);
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByRole("alert")).toHaveText("What Title's agent keeps in mind changed since this was proposed, so it no longer fits. Ask the agent again.");
-  expect((await memoryOf(request, "title")).entries.map((one) => one.text)).toEqual(["No abbreviations."]);
+  expect((await memoryOf(request, "title")).entries.map((one) => one.text)).toEqual([...RULES.title, "No abbreviations."]);
   await card.getByRole("button", { name: "Don't save" }).click();
   await expect(card.getByRole("status")).toHaveText("Not saved");
   await expect(title.getByRole("region", { name: "From the agent" })).toHaveCount(0);
@@ -548,7 +730,7 @@ test("with asking switched off under AI, the agent's change is saved at once and
   await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Changed Title's memory");
   await expect(change(panel, "Keep in mind for Title").getByRole("status")).toHaveText("Saved without asking: you switched asking off");
   await expect(change(panel, "Keep in mind for Title").getByRole("button")).toHaveCount(0);
-  expect((await memoryOf(request, "title")).entries).toMatchObject([{ text: "Titles are in Dutch.", by: "agent" }]);
+  expect((await memoryOf(request, "title")).entries).toMatchObject([...sluisEntries("title"), { text: "Titles are in Dutch.", by: "agent" }]);
 
   // It wants looking at: the count, and on the title's side what it changed with the way back to asking.
   await expect(menuLink(page)).toHaveAccessibleName("Memories: 1 change from the agent wants looking at");
@@ -564,7 +746,7 @@ test("with asking switched off under AI, the agent's change is saved at once and
   await expect(menuLink(page)).toHaveAccessibleName("Memories");
   await expect(entry(page, "Title")).toHaveAccessibleName("Title");
   // The memory keeps what it changed, and stays on screen.
-  await expect(title.getByRole("listitem")).toHaveText([/Titles are in Dutch\.\s*the agent, today/]);
+  await expect(keeps(title)).toHaveText([...sluisRows("title"), /Titles are in Dutch\.\s*the agent, today/]);
 });
 
 test("the agent proposes something to know by itself: it shows whole in the conversation, and is saved at my click", async ({ page, request }) => {
@@ -723,6 +905,7 @@ test("a field with a memory has the balloon: its conversation opens with the tas
   await expect(words).toContainText("You write titles for work items in Jira and Azure DevOps.");
   await expect(words.getByRole("list", { name: "What Title's agent keeps in mind" }).getByRole("listitem")).toHaveText(["Titles are in Dutch.", "No ids in a title."]);
   await expect(words).toContainText("What should change?");
+  await expect(words).toContainText("Say it in your own words: “at most eight words”, “drop the second one”, “switch it off for now”.");
   // A long task shows by its first lines.
   await words.getByRole("button", { name: "Show all" }).click();
   await expect(words.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
@@ -758,7 +941,8 @@ test("Talk about it, on a field's side, starts that conversation from the Memori
   const panel = agentPanel(page);
   await expect(talkLine(page, "description")).toContainText("Description's agent");
   await expect(opening(page, "description")).toContainText("Description's agent is on. Its task:");
-  await expect(opening(page, "description")).toContainText("It keeps nothing in mind yet.");
+  // It keeps sluis's rules in mind, as it comes.
+  await expect(opening(page, "description").getByRole("list", { name: "What Description's agent keeps in mind" }).getByRole("listitem")).toHaveText([...RULES.description]);
 
   await ask(page, "switch it off for now");
   const card = change(panel, "Switch Description's agent off");
@@ -896,8 +1080,27 @@ test("what the page saves is in memories.jsonc, and what an editor writes there 
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run two weeks, from Thursday to Wednesday\.\s*me$/, /The checkout team is called Kassa\.\s*the agent, /]);
   await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*2$/);
   await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
-  // Priority has an agent now: it stands among the fields that have one.
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText([/^General knowledge/, "Field agents", /^Title/, "Description", "Priority", "No agent yet", "Type", "Status", "Assignee", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"]);
+  // Priority has an agent now: it stands among the fields that have one. The file says nothing of the others, which keep sluis's rules.
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText([
+    /^General knowledge/,
+    "Details side panel",
+    /^Title\s*1$/,
+    /^Description\s*2$/,
+    "Priority",
+    "New item dialog",
+    /^Title\s*1$/,
+    /^Description\s*2$/,
+    "No agent yet",
+    "Type",
+    "Status",
+    "Assignee",
+    "Sprint",
+    "Labels",
+    "Points",
+    "Parent",
+    "Start date",
+    "End date",
+  ]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent it is.", on: true });
   await expect((await pick(page, "Title")).getByRole("listitem")).toHaveText([/Titles are in Dutch\.\s*me$/]);
 
@@ -946,7 +1149,8 @@ test("a mistake in memories.jsonc is said with its line, and what was read befor
   await writeFile(request, `{\n  "knowledge": {\n    "knows": ["Sprints run four weeks."]\n  }\n}\n`);
   await expect(problems).toHaveCount(0);
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run four weeks\.\s*me$/]);
-  await expect(entry(page, "Title")).toHaveText("Title");
+  // Without a line for it, the title keeps sluis's rules.
+  await expect(entry(page, "Title")).toHaveText(/^Title\s*2$/);
 });
 
 test("a memories.jsonc that still says \"on\" under knowledge is a mistake, said with its line: the setting switches it, and the file's line changes nothing", async ({ page, request }) => {
@@ -968,6 +1172,28 @@ test("a memories.jsonc that still says \"on\" under knowledge is a mistake, said
   await writeFile(request, `{\n  "knowledge": {\n    "knows": ["Sprints run four weeks."]\n  }\n}\n`);
   await expect(problems).toHaveCount(0);
   await expect(known(page).getByRole("listitem")).toHaveText([/Sprints run four weeks\.\s*me$/]);
+});
+
+test("a memory in memories.jsonc that follows itself, or a name that has no memory, is a mistake said with its line, and what it followed stays", async ({ page, request }) => {
+  await openListening(page, "/memories?memory=newDescription");
+  const follows = agentSide(page, "Description").getByRole("list", { name: "What New item description's agent follows" });
+  await expect(follows.getByRole("link")).toHaveText(["Description"]);
+
+  await writeFile(request, `{\n  "fields": {\n    "newDescription": { "follows": ["newDescription"] }\n  }\n}\n`);
+  const problems = memories(page).getByRole("alert").filter({ hasText: "memories.jsonc has a mistake" });
+  await expect(problems.getByRole("listitem")).toHaveText([/^Line 3: fields\.newDescription\.follows: New item description's agent can't follow itself/]);
+  // What was read before stays in use: it follows the Description.
+  await expect(follows.getByRole("link")).toHaveText(["Description"]);
+  expect(await followsOf(request, "newDescription")).toEqual(["description"]);
+
+  await writeFile(request, `{\n  "fields": {\n    "newDescription": {\n      "follows": ["summary"]\n    }\n  }\n}\n`);
+  await expect(problems.getByRole("listitem")).toHaveText([/^Line 4: fields\.newDescription\.follows names "summary", which has no memory/]);
+
+  // Fixed in the file: it follows what the file says.
+  await writeFile(request, `{\n  "fields": {\n    "newDescription": { "follows": ["title"] }\n  }\n}\n`);
+  await expect(problems).toHaveCount(0);
+  await expect(follows.getByRole("link")).toHaveText(["Title"]);
+  expect(await followsOf(request, "newDescription")).toEqual(["title"]);
 });
 
 test("Open memories.jsonc, in Settings under AI's Memories and in the command menu, hands the file to the editor", async ({ page, request }) => {

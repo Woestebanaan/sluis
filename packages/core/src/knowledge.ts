@@ -14,8 +14,7 @@
  * list has (field-agents.ts): nothing twice, no token, nothing dropped to make room.
  */
 import { z } from "zod";
-import { FIELD_NAMES } from "./drafts/field-edit";
-import { changeEntries, FIELD_AGENTS, FIELD_MEMORY_LIMITS, memoryEntrySchema, shownEntries, type FieldAgent, type MemoryAuthor, type StoredMemoryEntry } from "./field-agents";
+import { AGENT_NAMES, changeEntries, FIELD_AGENTS, FIELD_MEMORY_LIMITS, followedRules, memoryEntrySchema, rulesKept, shownEntries, type FieldAgent, type MemoryAuthor, type StoredMemoryEntry } from "./field-agents";
 
 /** Its name where a memory is named: in memories.jsonc, in a route, and as `remember`'s field. */
 export const KNOWLEDGE = "knowledge";
@@ -25,8 +24,8 @@ export const KNOWLEDGE_LABEL = "General knowledge";
 /** How much it holds, in characters: it's in the chat's prompt every time, so about 750 tokens at most. A sentence is as long as a field's. */
 export const KNOWLEDGE_LIMITS = { entries: 3_000, entry: FIELD_MEMORY_LIMITS.entry, entryCount: 60 } as const;
 
-/** Every memory by its name: what the agent knows, then the fields in their order. */
-export const MEMORY_NAMES = [KNOWLEDGE, ...FIELD_NAMES] as const;
+/** Every memory by its name: the general knowledge, then the fields' agents in their order. */
+export const MEMORY_NAMES = [KNOWLEDGE, ...AGENT_NAMES] as const;
 export type MemoryName = (typeof MEMORY_NAMES)[number];
 export const memoryNameSchema = z.enum(MEMORY_NAMES);
 
@@ -89,9 +88,13 @@ export function knowledgePrompt(knowledge: Knowledge, on: boolean): string {
  * for the chat agent too when it writes or chooses that field's value in a draft. Only fields
  * whose agent is on and keeps something in mind; nothing when none does, or field agents are off.
  */
-export function fieldRulesPrompt(fields: readonly Pick<FieldAgent, "label" | "memory">[], agentsOn: boolean): string {
+export function fieldRulesPrompt(fields: readonly FieldAgent[], agentsOn: boolean): string {
   if (!agentsOn) return "";
-  const withRules = fields.flatMap(({ label, memory }) => (memory?.on && memory.entries.length > 0 ? [{ label, entries: memory.entries }] : []));
+  // A work item's fields: the New item dialog's agents write in that dialog alone. A field's rules are those it follows and its own.
+  const withRules = fields.flatMap((agent) => {
+    const entries = agent.memory?.on && agent.place === "item" ? rulesKept(agent.memory, followedRules(agent, fields)) : [];
+    return entries.length > 0 ? [{ label: agent.label, entries }] : [];
+  });
   if (withRules.length === 0) return "";
-  return `The person's rules for fields. Follow them whenever you write or choose that field's value in a draft:\n${withRules.map(({ label, entries }) => `- ${label}: ${entries.map((entry) => entry.text).join(" ")}`).join("\n")}`;
+  return `The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n${withRules.map(({ label, entries }) => `- ${label}: ${entries.map((entry) => entry.text).join(" ")}`).join("\n")}`;
 }

@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView } from "@planner/core";
+import { FIELD_AGENTS, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -594,7 +594,8 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       const after = await json<MemoriesView>(desktop, "/api/memories");
       expect(after.knowledge).toEqual({ entries: [] });
       expect(after.knowledgeOn).toBe(true);
-      expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: [], asCame: true });
+      // The Title keeps the rules it comes with in mind again.
+      expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: FIELD_AGENTS.title.rules.map((text) => ({ text, by: "sluis", at: null })), asCame: true });
       expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
     } finally {
       await desktop.stop();

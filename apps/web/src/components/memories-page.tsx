@@ -3,10 +3,13 @@
  * menu of the memories on the left and the one picked on the right, as Settings has its
  * sections.
  *
- * The menu lists the general knowledge (what the agent in the sidebar knows), every field that has an agent, and under
- * "No agent yet" every field that hasn't, so a new memory needs no dialog: picking one shows the
- * task proposed for it, to add. A memory's side has its sentences, each changed in place, and
- * for a field its task beside that. What the agent proposed for a memory shows on top of that
+ * The menu lists the general knowledge (what the agent in the sidebar knows), then every field
+ * agent by where its button is ("Details side panel", "New item dialog", AGENT_PLACE_LABELS),
+ * and under "No agent yet" every field that hasn't one, so a new memory needs no dialog: picking
+ * one shows the task proposed for it, to add. Each is called "Field agent: <field>" on its side,
+ * with its place first in the line under it. A memory's side
+ * has its sentences, each changed in place, the memories it follows with their rules, and for a
+ * field its task beside that. What the agent proposed for a memory shows on top of that
  * memory, with a count at it in the menu. Which memory is picked is in the address
  * (`?memory=title`), so a conversation's link opens the memory it was about.
  *
@@ -17,10 +20,13 @@
  * settings there too: this page says when one is off, with a link to it.
  */
 import {
+  AGENT_PLACE_LABELS,
+  FIELD_AGENTS,
   FIELD_MEMORY_LIMITS,
   KNOWLEDGE,
   KNOWLEDGE_LABEL,
   KNOWLEDGE_LIMITS,
+  type AgentName,
   type FieldAgent,
   type FieldMemory,
   type FieldMemoryChange,
@@ -28,7 +34,7 @@ import {
   type Knowledge,
   type KnowledgeChange,
   type MemoriesView,
-  type MemoryAuthor,
+  type EntryAuthor,
   type MemoryChange,
   type MemoryName,
 } from "@planner/core";
@@ -40,6 +46,7 @@ import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { MemoryChangeView } from "@/components/memory-change";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,9 +60,9 @@ import { settingsSearch } from "@/lib/settings-sections";
 const LINK = "rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 const count = (number: number) => number.toLocaleString("en");
-const who = (by: MemoryAuthor) => (by === "me" ? "me" : "the agent");
+const who = (by: EntryAuthor) => (by === "me" ? "me" : by === "sluis" ? "sluis" : "the agent");
 /** "me, 4 Dec", or "today" for today's. A sentence I wrote in the file says no day. */
-const whoAndWhen = (by: MemoryAuthor, at: string | null, now: number) => (at === null ? who(by) : `${who(by)}, ${dayKey(at) === dayKey(now) ? "today" : shortDay(dayKey(at), now)}`);
+const whoAndWhen = (by: EntryAuthor, at: string | null, now: number) => (at === null ? who(by) : `${who(by)}, ${dayKey(at) === dayKey(now) ? "today" : shortDay(dayKey(at), now)}`);
 
 // ---------------------------------------------------------------------------
 // The pieces every memory's side has
@@ -330,13 +337,100 @@ const KIND_WORDS = {
   set: "Suggests one at its button, from the item and others like it.",
 } as const satisfies Record<FieldAgent["kind"], string>;
 
+/** A rule to show how one reads, in the field that adds one: generic, for anyone's work. */
+const EXAMPLE_RULES: Partial<Record<FieldAgent["writes"], string>> = {
+  title: "Such as: Name the component first.",
+  description: "Such as: Name the screen it happens on.",
+  priority: "Such as: Security bugs are at least High.",
+  labels: "Such as: Every bug gets the label bug.",
+};
+
+/** What the New item dialog's own two do, apart from the item's Title and Description. */
+const NEW_ITEM_WORDS: Partial<Record<AgentName, string>> = {
+  newTitle: "Writes the title from the description.",
+  newDescription: "Writes a first description from the title and your notes.",
+};
+
+/**
+ * The memories whose rules this one keeps in mind too, each with those rules, and the others
+ * to follow. Their sentences are said after the task with its own, so two agents that write the
+ * same field keep to the same rules; what those follow in turn isn't.
+ */
+function Follows({ agent, memory, all, busy, save }: { agent: FieldAgent; memory: FieldMemory; all: FieldAgent[]; busy: boolean; save: (follows: AgentName[]) => void }) {
+  const followed = memory.follows.flatMap((name) => all.filter((one) => one.field === name));
+  const others = all.filter((one) => one.field !== agent.field && one.memory && !memory.follows.includes(one.field));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center justify-between gap-3 text-xs font-medium">
+        Follows
+        {others.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={`Follow another memory with ${agent.label}'s agent`}>
+                <Plus /> Follow…
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {(["item", "newItem"] as const).map((place) => {
+                const here = others.filter((one) => one.place === place);
+                return (
+                  here.length > 0 && (
+                    <DropdownMenuGroup key={place}>
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">{AGENT_PLACE_LABELS[place]}</DropdownMenuLabel>
+                      {here.map((one) => (
+                        <DropdownMenuItem key={one.field} aria-label={one.label} onSelect={() => save([...memory.follows, one.field])}>
+                          {FIELD_AGENTS[one.writes].label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  )
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </span>
+      {followed.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No other memory. Follow one to keep to its rules too.</p>
+      ) : (
+        <ul className="flex flex-col gap-1.5" aria-label={`What ${agent.label}'s agent follows`}>
+          {followed.map((one) => (
+            <li key={one.field} className="rounded-md border px-3 py-2 text-sm">
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <Link to="/memories" search={{ memory: one.field }} className={LINK} aria-label={one.label}>
+                    {FIELD_AGENTS[one.writes].label}
+                  </Link>
+                  <span className="truncate text-xs text-muted-foreground">{AGENT_PLACE_LABELS[one.place]}</span>
+                </span>
+                <Button type="button" size="icon-xs" variant="ghost" aria-label={`Stop following ${one.label}`} title={`Stop following ${one.label}`} disabled={busy} onClick={() => save(memory.follows.filter((name) => name !== one.field))}>
+                  <X />
+                </Button>
+              </span>
+              {one.memory && one.memory.entries.length > 0 ? (
+                <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">
+                  {one.memory.entries.map((entry) => (
+                    <li key={entry.id}>{entry.text}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted-foreground">Keeps nothing in mind yet.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Shows a field's agent as the api answered with it, in the list every part of the app reads. */
 function useShowMemory(): (agent: FieldAgent) => void {
   const client = useQueryClient();
   return (agent) => client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === agent.field ? agent : one)) });
 }
 
-function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: FieldMemory; changes: MemoryChange[] }) {
+function FieldSide({ agent, memory, all, changes }: { agent: FieldAgent; memory: FieldMemory; all: FieldAgent[]; changes: MemoryChange[] }) {
   const show = useShowMemory();
   // The task as I'm typing it; null while it's the saved one.
   const [task, setTask] = useState<string | null>(null);
@@ -369,8 +463,8 @@ function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: Fiel
   return (
     <Side
       icon={<Bot aria-hidden />}
-      title={`${label}'s agent`}
-      about={KIND_WORDS[agent.kind]}
+      title={`Field agent: ${FIELD_AGENTS[agent.writes].label}`}
+      about={`${AGENT_PLACE_LABELS[agent.place]} · ${NEW_ITEM_WORDS[agent.field] ?? KIND_WORDS[agent.kind]}`}
       actions={
         asking ? (
           <span role="group" aria-label={agent.fromStart ? `Reset ${label}'s memory?` : `Remove ${label}'s memory?`} className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -417,11 +511,12 @@ function FieldSide({ agent, memory, changes }: { agent: FieldAgent; memory: Fiel
             entries={memory.entries}
             room={FIELD_MEMORY_LIMITS.entries}
             busy={busy}
-            placeholder={agent.field === "title" ? "Such as: Titles are in Dutch." : "A sentence it should keep in mind"}
+            placeholder={EXAMPLE_RULES[agent.writes] ?? "A sentence it should keep in mind"}
             empty={`Nothing yet. What you add is said after the task, every time ${label}'s button is pressed.`}
             save={(wanted, done) => change.mutate({ entries: wanted }, { onSuccess: done })}
             onTyping={() => change.reset()}
           />
+          <Follows agent={agent} memory={memory} all={all} busy={busy} save={(follows) => change.mutate({ follows })} />
           {agent.kind === "write" && (
             // Only the fields I write: a field I choose or set can always ask, as one of its three answers.
             <div className="flex items-start justify-between gap-4">
@@ -489,7 +584,7 @@ function NoAgentSide({ agent, changes }: { agent: FieldAgent; changes: MemoryCha
   const save = useMutation({ mutationFn: api.changeMemory, onSuccess: show });
   const tooLong = task.length > FIELD_MEMORY_LIMITS.task;
   return (
-    <Side icon={<Plus aria-hidden />} title={`${agent.label} has no agent yet`} about={`${KIND_WORDS[agent.kind]} Once it has a task, ${agent.label} gets its button in an item's details.`}>
+    <Side icon={<Plus aria-hidden />} title={`Field agent: ${agent.label}`} about={`${AGENT_PLACE_LABELS[agent.place]} · None yet. ${KIND_WORDS[agent.kind]} Once it has a task, ${agent.label} gets its button in an item's details.`}>
       <FromTheAgent changes={changes} />
       <div className="flex max-w-2xl flex-col gap-1.5">
         <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs font-medium">
@@ -527,7 +622,26 @@ function NoAgentSide({ agent, changes }: { agent: FieldAgent; changes: MemoryCha
 // ---------------------------------------------------------------------------
 
 /** A memory in the menu: what it holds at its end, and before that how many of the agent's changes wait at it. */
-function MenuEntry({ picked, icon, label, holds, waiting, dim, onPick }: { picked: boolean; icon: ReactNode; label: string; holds?: string | undefined; waiting: number; dim?: boolean; onPick: () => void }) {
+function MenuEntry({
+  picked,
+  icon,
+  label,
+  shown,
+  holds,
+  waiting,
+  dim,
+  onPick,
+}: {
+  picked: boolean;
+  icon: ReactNode;
+  label: string;
+  /** What the entry says, when its heading says the rest ("Title" under New item). */
+  shown?: string;
+  holds?: string | undefined;
+  waiting: number;
+  dim?: boolean;
+  onPick: () => void;
+}) {
   return (
     <li>
       <button
@@ -542,7 +656,7 @@ function MenuEntry({ picked, icon, label, holds, waiting, dim, onPick }: { picke
         onClick={onPick}
       >
         {icon}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="min-w-0 flex-1 truncate">{shown ?? label}</span>
         {waiting > 0 && (
           <span aria-hidden className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-medium text-white tabular-nums">
             {waiting}
@@ -609,13 +723,27 @@ function Memories() {
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
   const { agentsOn, knowledgeOn, knowledge, fields, fromAgent, file } = query.data;
-  const withAgent = fields.filter((agent) => agent.memory);
+  const withAgent = fields.filter((agent) => agent.memory && agent.place === "item");
+  const newItem = fields.filter((agent) => agent.memory && agent.place === "newItem");
   const without = fields.filter((agent) => !agent.memory);
   const changesAt = (name: MemoryName) => fromAgent.filter((change) => change.field === name);
   const opening = fromAgent[0]?.field ?? KNOWLEDGE;
   if (first === null) setFirst(opening);
   const picked: MemoryName = mine ?? first ?? opening;
   const agent = fields.find((one) => one.field === picked);
+  const entryOf = (one: FieldAgent, shown?: string) => (
+    <MenuEntry
+      key={one.field}
+      picked={picked === one.field}
+      icon={<Bot aria-hidden />}
+      label={one.label}
+      {...(shown ? { shown } : {})}
+      holds={!one.memory?.on ? "off" : one.memory.entries.length > 0 ? String(one.memory.entries.length) : undefined}
+      waiting={changesAt(one.field).length}
+      dim={!one.memory?.on}
+      onPick={() => setMine(one.field)}
+    />
+  );
   // Why the agent reads nothing here, or no field shows its button, whatever its memory says.
   // AI has no switch: it's on while the chat model has its address and its name (PLAN.md M28).
   const off = !ai
@@ -647,19 +775,10 @@ function Memories() {
               dim={!knowledgeOn}
               onPick={() => setMine(KNOWLEDGE)}
             />
-            <Heading>Field agents</Heading>
-            {withAgent.map((one) => (
-              <MenuEntry
-                key={one.field}
-                picked={picked === one.field}
-                icon={<Bot aria-hidden />}
-                label={one.label}
-                holds={!one.memory?.on ? "off" : one.memory.entries.length > 0 ? String(one.memory.entries.length) : undefined}
-                waiting={changesAt(one.field).length}
-                dim={!one.memory?.on}
-                onPick={() => setMine(one.field)}
-              />
-            ))}
+            <Heading>{AGENT_PLACE_LABELS.item}</Heading>
+            {withAgent.map((one) => entryOf(one))}
+            {newItem.length > 0 && <Heading>{AGENT_PLACE_LABELS.newItem}</Heading>}
+            {newItem.map((one) => entryOf(one, FIELD_AGENTS[one.writes].label))}
             {without.length > 0 && <Heading>No agent yet</Heading>}
             {without.map((one) => (
               <MenuEntry key={one.field} picked={picked === one.field} icon={<Plus aria-hidden />} label={one.label} waiting={changesAt(one.field).length} dim onPick={() => setMine(one.field)} />
@@ -670,7 +789,7 @@ function Memories() {
         {!agent ? (
           <KnownSide knowledge={knowledge} on={knowledgeOn} changes={changesAt(KNOWLEDGE)} />
         ) : agent.memory ? (
-          <FieldSide key={agent.field} agent={agent} memory={agent.memory} changes={changesAt(agent.field)} />
+          <FieldSide key={agent.field} agent={agent} memory={agent.memory} all={fields} changes={changesAt(agent.field)} />
         ) : (
           <NoAgentSide key={agent.field} agent={agent} changes={changesAt(agent.field)} />
         )}

@@ -27,7 +27,7 @@ import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  FIELD_NAMES,
+  AGENT_NAMES,
   fieldFileValue,
   KNOWLEDGE,
   KNOWLEDGE_LABEL,
@@ -99,7 +99,7 @@ const differ = (a: StoredMemories, b: StoredMemories, names: readonly MemoryName
 /** The memories with each one taken from where it counts, in the fields' own order: two readings that say the same are the same. */
 function memoriesFrom(source: (name: MemoryName) => StoredMemories): StoredMemories {
   const fields: StoredMemories["fields"] = {};
-  for (const field of FIELD_NAMES) {
+  for (const field of AGENT_NAMES) {
     const stored = source(field).fields[field];
     if (stored) fields[field] = stored;
   }
@@ -109,7 +109,7 @@ function memoriesFrom(source: (name: MemoryName) => StoredMemories): StoredMemor
 /** What the file would hold for these memories, without the ones it has a mistake at: for checking a change by the rules the file is read by. */
 function fileValueOf(memories: StoredMemories, without: readonly MemoryName[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
-  for (const field of FIELD_NAMES) {
+  for (const field of AGENT_NAMES) {
     const stored = memories.fields[field];
     if (stored && !without.includes(field)) fields[field] = fieldFileValue(stored);
   }

@@ -8,12 +8,15 @@ import {
   mcpToolsOf,
   FIELD_AGENTS,
   fieldAgentOf,
+  fieldAgentPressIn,
   fieldAgentsOf,
   knowledgeOf,
   memoryLabel,
+  NO_MEMORIES,
+  withFieldMemory,
   type AgentDraftsRequest,
+  type AgentName,
   type FieldMemoryChange,
-  type FieldName,
   type Knowledge,
   type MemoryName,
   type MemoryProposalRequest,
@@ -45,9 +48,15 @@ function fixedModel(baseUrl: string, model: string, options: { apiKey?: string |
 
 const TOKEN = "agent-token-0123456789abcdef";
 
-/** What the two writing buttons say to the model while their memory is as sluis comes with it: the prompts they had in the code before M30. */
+/** The two writing buttons' tasks as sluis comes with them: the prompts they had in the code before M30. */
 const TITLE_PROMPT = FIELD_AGENTS.title.task;
 const DESCRIPTION_PROMPT = FIELD_AGENTS.description.task;
+const KEEP = "The person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:";
+/** What's said to the model first: the task, and the rules after it when there are any. */
+const systemWith = (task: string, rules: readonly string[]) => (rules.length === 0 ? task : `${task}\n\n${KEEP}\n${rules.map((rule) => `- ${rule}`).join("\n")}`);
+/** What the two writing buttons say to the model first while their memory is as sluis comes with it: the task, and the rules it comes with. */
+const TITLE_SYSTEM = systemWith(TITLE_PROMPT, FIELD_AGENTS.title.rules);
+const DESCRIPTION_SYSTEM = systemWith(DESCRIPTION_PROMPT, FIELD_AGENTS.description.rules);
 
 /**
  * The agent answers only the app that started it, which sends the internal token with every
@@ -77,7 +86,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
   const api: InternalApi = {
     model: async () => ({ chat: null }),
     // Every field's memory as sluis comes with it: the title's and the description's, and no other.
-    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true }),
+    fieldAgent: async (field) => ({ ...fieldAgentOf(field, null), agentsOn: true, followed: [] }),
     // And what the agent knows: nothing yet, unless the test says, with the setting General knowledge on.
     memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: options.knowledge ?? knowledgeOf(null), fields: fieldAgentsOf([]), fromAgent: [] }),
     fieldPress: async () => ({ error: "No press in this test." }),
@@ -89,7 +98,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
         "jira:SHOP-16": { title: "Something", description: "" },
       };
       const text = texts[itemId];
-      return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
+      return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true, followed: [] }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
     },
     checkFieldValue: async () => ({ error: "No press in this test." }),
     terminalKinds: async () => (options.terminals ? [{ name: "Claude Code", command: "claude" }] : null),
@@ -252,7 +261,9 @@ describe("POST /agent/chat", () => {
     const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
     const prompt = request?.messages[0]?.content ?? "";
     expect(prompt).toContain('The person asking ("me") is: sanne@example.com.\n\nWhat you know about the person and their work');
-    expect(prompt.endsWith("say so:\n1. Sprints run two weeks.\n2. The checkout team is called Kassa.\n\nToday is 2026-11-24.")).toBe(true);
+    // Then the rules the item's Title and Description come with, as sluis comes.
+    const rules = `The rules for fields, the person's and those sluis starts them with. Follow them whenever you write or choose that field's value in a draft:\n- Title: ${FIELD_AGENTS.title.rules.join(" ")}\n- Description: ${FIELD_AGENTS.description.rules.join(" ")}`;
+    expect(prompt.endsWith(`say so:\n1. Sprints run two weeks.\n2. The checkout team is called Kassa.\n\n${rules}\n\nToday is 2026-11-24.`)).toBe(true);
     // One system message, as before.
     expect(request?.messages.map((message) => message.role)).toEqual(["system", "user"]);
   });
@@ -566,7 +577,7 @@ describe("POST /agent/chat", () => {
     it("says what the field takes when the value isn't one of them, for the model to give another", async () => {
       const { api } = fakeApi();
       api.checkFieldValue = async () => ({ value: { ok: false, problem: `"Soon" isn't a priority. Use one of: Critical, High, Medium, Low.` } });
-      api.fieldPress = async () => ({ value: { agent: { ...fieldAgentOf("priority", null), agentsOn: true }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "High", label: "High" }, { value: "Low", label: "Low" }] }, now: "Medium", calls: 3 } });
+      api.fieldPress = async () => ({ value: { agent: { ...fieldAgentOf("priority", null), agentsOn: true, followed: [] }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "High", label: "High" }, { value: "Low", label: "Low" }] }, now: "Medium", calls: 3 } });
       llm.requests.length = 0;
       await chat(api, said("Soon", { fieldQuestion: asked }));
       expect(handedBack()).toEqual([{ name: "suggest_field", result: { error: `That value can't be used: "Soon" isn't a priority. Use one of: Critical, High, Medium, Low.\nPriority takes one of these:\n- High\n- Low` } }]);
@@ -613,7 +624,7 @@ describe("a field's agent at many items, from the chat (PLAN.md M30, run_field_a
     // All in this turn's batch, as the chat's other drafts.
     expect(new Set(proposed.map((one) => one.batchId)).size).toBe(1);
     // The press is the button's own request: its memory as the prompt, the description as the one message, no tools.
-    const presses = llm.requests.slice(before).filter((request) => (request.messages as { role: string; content: unknown }[])[0]?.content === TITLE_PROMPT);
+    const presses = llm.requests.slice(before).filter((request) => (request.messages as { role: string; content: unknown }[])[0]?.content === TITLE_SYSTEM);
     expect(presses.map((request) => (request.messages as { content: unknown }[]).slice(1))).toEqual([
       [{ role: "user", content: "Show the delivery date on the cart page. Customers ask for it." }],
       [{ role: "user", content: "Let customers pay with a card they saved before. Show those at checkout." }],
@@ -653,7 +664,7 @@ describe("POST /agent/chat/title", () => {
 
     const [sent] = llm.requests.slice(before);
     const messages = sent?.messages as { role: string; content: unknown }[];
-    expect(messages[0]).toMatchObject({ role: "system", content: TITLE_PROMPT });
+    expect(messages[0]).toMatchObject({ role: "system", content: TITLE_SYSTEM });
     expect(messages.at(-1)).toMatchObject({ role: "user", content: "Let customers pay with a card they saved before. Show those at checkout." });
     expect(sent?.tools).toBeUndefined();
     expect(sent).toMatchObject({ chat_template_kwargs: { reasoning_effort: "low" } });
@@ -725,7 +736,7 @@ describe("POST /agent/chat/description", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ description: "Customers pick the card they saved." });
     const [sent] = llm.requests.slice(before);
-    expect((sent?.messages as { role: string; content: unknown }[])[0]).toMatchObject({ role: "system", content: DESCRIPTION_PROMPT });
+    expect((sent?.messages as { role: string; content: unknown }[])[0]).toMatchObject({ role: "system", content: DESCRIPTION_SYSTEM });
     expect(sent?.tools).toBeUndefined();
     expect(sent).toMatchObject({ chat_template_kwargs: { reasoning_effort: "low" }, max_tokens: 4_096 });
   });
@@ -762,26 +773,40 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
   const recorded = JSON.parse(readFileSync(new URL("../test/fixtures/writing-requests.json", import.meta.url), "utf8")) as { input: string; requests: Record<"title" | "description", unknown> };
   const press = (target: ReturnType<typeof app>, field: "title" | "description", description = recorded.input) =>
     target.request(`/agent/chat/${field}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description }) });
-  /** An api whose memory for a field has this change made to it. */
-  const withMemory = (changes: Partial<Record<FieldName, FieldMemoryChange>>) => {
+  /** An api whose memory for a field has this change made to it, read as the api reads it for a press: with the rules of the memories it follows. */
+  const withMemory = (changes: Partial<Record<AgentName, FieldMemoryChange>>) => {
     const { api } = fakeApi();
-    api.fieldAgent = async (field) => {
-      const change = changes[field];
-      if (!change) return { ...fieldAgentOf(field, null), agentsOn: true };
+    let memories = NO_MEMORIES;
+    for (const [field, change] of Object.entries(changes) as [AgentName, FieldMemoryChange][]) {
       const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"));
       if ("problem" in changed) throw new Error(changed.problem);
-      return { ...fieldAgentOf(field, changed.stored), agentsOn: true };
-    };
+      memories = withFieldMemory(memories, field, changed.stored);
+    }
+    api.fieldAgent = async (field) => fieldAgentPressIn(memories, field, true);
     return api;
   };
 
-  it.each(["title", "description"] as const)("sends the model what the %s button sent before, to the byte, while its memory is as sluis comes with it", async (field) => {
+  it.each(["title", "description"] as const)("sends the model what the %s button sent before, to the byte, while its memory keeps nothing in mind", async (field) => {
     const before = llm.requests.length;
-    expect((await press(app(fakeApi().api), field)).status).toBe(200);
+    expect((await press(app(withMemory({ [field]: { entries: [] } })), field)).status).toBe(200);
     const sent = llm.requests.slice(before);
     expect(sent).toHaveLength(1);
     // The order of the keys too: this is the request as it went over the wire.
     expect(JSON.stringify(sent[0])).toBe(JSON.stringify(recorded.requests[field]));
+  });
+
+  it.each(["title", "description"] as const)("says the rules the %s comes with after its task, as sluis comes, and nothing else changes", async (field) => {
+    const before = llm.requests.length;
+    expect((await press(app(fakeApi().api), field)).status).toBe(200);
+    const [sent] = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
+    const was = recorded.requests[field] as { messages: { role: string; content: string }[] };
+    expect(sent?.messages[0]).toEqual({ role: "system", content: systemWith(FIELD_AGENTS[field].task, FIELD_AGENTS[field].rules) });
+    expect(JSON.stringify({ ...sent, messages: [was.messages[0], ...(sent?.messages.slice(1) ?? [])] })).toBe(JSON.stringify(was));
+    // Taken away one by one, as the page sends what's left, the rest are said.
+    const fewer = withMemory({ [field]: { entries: FIELD_AGENTS[field].rules.slice(1).map((text) => ({ text })) } });
+    const then = llm.requests.length;
+    await press(app(fewer), field);
+    expect((llm.requests[then] as { messages: { content: string }[] }).messages[0]?.content).toBe(systemWith(FIELD_AGENTS[field].task, FIELD_AGENTS[field].rules.slice(1)));
   });
 
   it("says what the memory keeps in mind after its task, and nothing else changes", async () => {
@@ -795,10 +820,10 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
       content: `${TITLE_PROMPT}\n\nThe person who uses this added the rules below. Follow every one of them, every time, also where it differs from what is said above:\n- Titles are in Dutch.\n- A bug's title starts with its component.`,
     });
     expect({ ...sent, messages: [was.messages[0], ...(sent?.messages.slice(1) ?? [])] }).toEqual(was);
-    // The description's memory is its own.
+    // The description's memory is its own: as sluis comes, its own rules.
     const then = llm.requests.length;
     await press(app(api), "description");
-    expect(JSON.stringify(llm.requests[then])).toBe(JSON.stringify(recorded.requests.description));
+    expect((llm.requests[then] as { messages: { content: string }[] }).messages[0]?.content).toBe(DESCRIPTION_SYSTEM);
   });
 
   it("says a task of my own in place of the one sluis comes with", async () => {
@@ -806,7 +831,13 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const before = llm.requests.length;
     await press(app(api), "description");
     const [sent] = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
-    expect(sent?.messages[0]).toEqual({ role: "system", content: "Translate the description to Dutch. Answer with the description only." });
+    // The rules it comes with stay after it.
+    expect(sent?.messages[0]).toEqual({ role: "system", content: systemWith("Translate the description to Dutch. Answer with the description only.", FIELD_AGENTS.description.rules) });
+    // Without them, the task alone.
+    const alone = withMemory({ description: { task: "Translate the description to Dutch. Answer with the description only.", entries: [] } });
+    const then = llm.requests.length;
+    await press(app(alone), "description");
+    expect((llm.requests[then] as { messages: { content: string }[] }).messages[0]).toEqual({ role: "system", content: "Translate the description to Dutch. Answer with the description only." });
   });
 
   describe("May ask first", () => {
@@ -867,9 +898,9 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
       await press(target, "title");
       return (llm.requests[before] as { messages: { content: string }[] }).messages[0]?.content;
     };
-    expect(await systemOf()).toBe(TITLE_PROMPT);
+    expect(await systemOf()).toBe(TITLE_SYSTEM);
     api.fieldAgent = withMemory({ title: { entries: [{ text: "Titles are in Dutch." }] } }).fieldAgent;
-    expect(await systemOf()).toContain("- Titles are in Dutch.");
+    expect(await systemOf()).toBe(systemWith(TITLE_PROMPT, ["Titles are in Dutch."]));
   });
 
   it("calls no model for a field whose agent is switched off, and says so", async () => {
@@ -884,7 +915,7 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
 
   it("calls no model for any field while field agents are switched off in Settings, and says where to turn them on", async () => {
     const { api } = fakeApi();
-    api.fieldAgent = async (field) => ({ ...fieldAgentOf(field, null), agentsOn: false });
+    api.fieldAgent = async (field) => ({ ...fieldAgentOf(field, null), agentsOn: false, followed: [] });
     const before = llm.requests.length;
     for (const field of ["title", "description"] as const) {
       const response = await press(app(api), field);
@@ -901,6 +932,173 @@ describe("the two writing buttons, from their field's memory (PLAN.md M30)", () 
     const response = await press(app(api), "description");
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "The agent can't reach the planner's api right now. Try again in a minute." });
+    expect(llm.requests).toHaveLength(before);
+  });
+});
+
+describe("the New item dialog's own two agents (PLAN.md M30, \"New item's agents\")", () => {
+  const post = (target: ReturnType<typeof app>, path: string, body: unknown) => target.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const newTitle = (target: ReturnType<typeof app>, description: string) => post(target, "/agent/chat/new-title", { description });
+  const newDescription = (target: ReturnType<typeof app>, title: string, notes: string) => post(target, "/agent/chat/new-description", { title, notes });
+  /** The messages of the one model call made while this ran. */
+  const sentWhile = async (work: () => unknown) => {
+    const before = llm.requests.length;
+    await work();
+    const sent = llm.requests.slice(before) as { messages: { role: string; content: string }[] }[];
+    expect(sent).toHaveLength(1);
+    return sent[0]!.messages;
+  };
+  /** An api with these changes made to the memories, read as the api reads them for a press: with the rules of the memories each follows. */
+  const withMemories = (changes: Partial<Record<AgentName, FieldMemoryChange>>, agentsOn = true) => {
+    const { api } = fakeApi();
+    let memories = NO_MEMORIES;
+    for (const [field, change] of Object.entries(changes) as [AgentName, FieldMemoryChange][]) {
+      const changed = changeFieldMemory(field, null, change, "me", new Date("2026-12-12T09:00:00Z"));
+      if ("problem" in changed) throw new Error(changed.problem);
+      memories = withFieldMemory(memories, field, changed.stored);
+    }
+    const asked: AgentName[] = [];
+    api.fieldAgent = async (field) => {
+      asked.push(field);
+      return fieldAgentPressIn(memories, field, agentsOn);
+    };
+    return { api, asked };
+  };
+  const DESCRIPTION = "Let customers pay with a card they saved before. Show those at checkout.";
+
+  it("writes a title from the description by the New item title's own memory, as sluis comes with it", async () => {
+    const { api, asked } = withMemories({});
+    let response: Response | undefined;
+    const messages = await sentWhile(async () => (response = await newTitle(app(api), DESCRIPTION)));
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual({ title: "Let customers pay with a card they saved before" });
+    expect(asked).toEqual(["newTitle"]);
+    expect(messages).toEqual([
+      // The rules the item's Title comes with, which it follows, before its own.
+      { role: "system", content: systemWith(FIELD_AGENTS.newTitle.task, [...FIELD_AGENTS.title.rules, ...FIELD_AGENTS.newTitle.rules]) },
+      { role: "user", content: DESCRIPTION },
+    ]);
+    // With the Title keeping nothing in mind, its own alone.
+    const { api: quiet } = withMemories({ title: { entries: [] } });
+    expect((await sentWhile(() => newTitle(app(quiet), DESCRIPTION)))[0]?.content).toBe(systemWith(FIELD_AGENTS.newTitle.task, FIELD_AGENTS.newTitle.rules));
+  });
+
+  it("says the rules of the item's Title it follows before its own, each once, whether the Title's agent is on or not", async () => {
+    const { api } = withMemories({
+      title: { on: false, entries: [{ text: "Titles are in Dutch." }, { text: "No ids." }] },
+      newTitle: { entries: [{ text: "Start with a verb." }, { text: "no ids." }] },
+    });
+    const messages = await sentWhile(() => newTitle(app(api), DESCRIPTION));
+    expect(messages[0]).toEqual({ role: "system", content: systemWith(FIELD_AGENTS.title.task, ["Titles are in Dutch.", "No ids.", "Start with a verb."]) });
+    // The item's Title's own button says none of the New item title's: it follows none.
+    const { api: both } = withMemories({ title: { entries: [{ text: "Titles are in Dutch." }] }, newTitle: { entries: [{ text: "Start with a verb." }] } });
+    const title = await sentWhile(() => post(app(both), "/agent/chat/title", { description: DESCRIPTION }));
+    expect(title[0]).toEqual({ role: "system", content: systemWith(FIELD_AGENTS.title.task, ["Titles are in Dutch."]) });
+    // Following none, it says its own alone.
+    const { api: none } = withMemories({ title: { entries: [{ text: "Titles are in Dutch." }] }, newTitle: { follows: [], entries: [{ text: "Start with a verb." }] } });
+    expect((await sentWhile(() => newTitle(app(none), DESCRIPTION)))[0]?.content).toBe(systemWith(FIELD_AGENTS.title.task, ["Start with a verb."]));
+  });
+
+  it("writes a first description from the title and the notes, by the New item description's own memory", async () => {
+    const { api, asked } = withMemories({});
+    let response: Response | undefined;
+    const messages = await sentWhile(async () => (response = await newDescription(app(api), " Saved cards at checkout ", "teh cards they saved\nshow them first ")));
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual({ description: "## What to do\n\nSaved cards at checkout.\n\nThe cards they saved\nshow them first." });
+    expect(asked).toEqual(["newDescription"]);
+    expect(messages).toEqual([
+      // The rules the item's Description comes with, which it follows, before its own.
+      { role: "system", content: systemWith(FIELD_AGENTS.newDescription.task, [...FIELD_AGENTS.description.rules, ...FIELD_AGENTS.newDescription.rules]) },
+      { role: "user", content: "Title: Saved cards at checkout\n\nNotes:\nteh cards they saved\nshow them first" },
+    ]);
+  });
+
+  it("writes from the title alone, or from the notes alone", async () => {
+    const { api } = withMemories({});
+    let response: Response | undefined;
+    expect((await sentWhile(async () => (response = await newDescription(app(api), "Saved cards at checkout", ""))))[1]).toEqual({ role: "user", content: "Title: Saved cards at checkout" });
+    expect(await response?.json()).toEqual({ description: "## What to do\n\nSaved cards at checkout." });
+    expect((await sentWhile(async () => (response = await newDescription(app(api), "", "teh cards they saved"))))[1]).toEqual({ role: "user", content: "Notes:\nteh cards they saved" });
+    expect(await response?.json()).toEqual({ description: "## What to do\n\nThe cards they saved." });
+  });
+
+  it("says the rules of the item's Description it follows before its own", async () => {
+    const { api } = withMemories({
+      description: { entries: [{ text: "Descriptions are in Dutch." }] },
+      newDescription: { entries: [{ text: "Always a ## Steps heading." }] },
+    });
+    const messages = await sentWhile(() => newDescription(app(api), "Saved cards", "show them first"));
+    expect(messages[0]).toEqual({ role: "system", content: systemWith(FIELD_AGENTS.newDescription.task, ["Descriptions are in Dutch.", "Always a ## Steps heading."]) });
+    // Keeping nothing in mind, and following a Description that keeps nothing either: the task alone.
+    const { api: quiet } = withMemories({ description: { entries: [] }, newDescription: { entries: [] } });
+    expect((await sentWhile(() => newDescription(app(quiet), "Saved cards", "show them first")))[0]?.content).toBe(FIELD_AGENTS.newDescription.task);
+    // The item's buttons send what they sent before, keeping nothing in mind: they follow none, and the New item dialog's rules are its own.
+    const recorded = JSON.parse(readFileSync(new URL("../test/fixtures/writing-requests.json", import.meta.url), "utf8")) as { input: string; requests: Record<"title" | "description", unknown> };
+    const { api: untouched } = withMemories({ title: { entries: [] }, description: { entries: [] }, newDescription: { entries: [{ text: "Always a ## Steps heading." }] }, newTitle: { entries: [{ text: "Start with a verb." }] } });
+    for (const field of ["title", "description"] as const) {
+      const before = llm.requests.length;
+      await post(app(untouched), `/agent/chat/${field}`, { description: recorded.input });
+      expect(JSON.stringify(llm.requests[before])).toBe(JSON.stringify(recorded.requests[field]));
+    }
+  });
+
+  it("asks one question first while its memory may ask, and writes from my answer", async () => {
+    const { api } = withMemories({ newDescription: { mayAsk: true } });
+    const asking = await newDescription(app(api), "Checkout breaks", "it breaks somewhere");
+    expect(await asking.json()).toEqual({ question: "Where does it happen?" });
+    const before = llm.requests.length;
+    const answered = await post(app(api), "/agent/chat/new-description", { title: "Checkout breaks", notes: "it breaks somewhere", asked: [{ question: "Where does it happen?", answer: "on the cart page" }] });
+    expect(answered.status).toBe(200);
+    expect((llm.requests[before] as { messages: { role: string; content: string }[] }).messages.slice(1)).toEqual([
+      { role: "user", content: "Title: Checkout breaks\n\nNotes:\nit breaks somewhere" },
+      { role: "assistant", content: "QUESTION: Where does it happen?" },
+      { role: "user", content: "on the cart page" },
+    ]);
+  });
+
+  it("says in words that it needs the title or a few notes, and calls no model", async () => {
+    const { api, asked } = withMemories({});
+    const before = llm.requests.length;
+    for (const body of [{ title: "", notes: "" }, { title: "  ", notes: "\n " }]) {
+      const response = await post(app(api), "/agent/chat/new-description", body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Write the title first, or a few notes in the description: the agent writes the description from them." });
+    }
+    expect((await post(app(api), "/agent/chat/new-description", { notes: "show them first" })).status).toBe(400);
+    expect((await post(app(api), "/agent/chat/new-title", { description: " " })).status).toBe(400);
+    expect(llm.requests).toHaveLength(before);
+    expect(asked).toEqual([]);
+  });
+
+  it("calls no model while its agent is off, and says so: the item's Title and Description being off switches neither", async () => {
+    const { api } = withMemories({ newTitle: { on: false }, newDescription: { on: false }, title: { on: false }, description: { on: false } });
+    const before = llm.requests.length;
+    const title = await newTitle(app(api), DESCRIPTION);
+    expect(title.status).toBe(409);
+    expect(await title.json()).toEqual({ error: "New item title's agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left." });
+    const description = await newDescription(app(api), "Saved cards", "show them first");
+    expect(description.status).toBe(409);
+    expect(await description.json()).toEqual({ error: "New item description's agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left." });
+    expect(llm.requests).toHaveLength(before);
+
+    const { api: itemsOff } = withMemories({ title: { on: false }, description: { on: false } });
+    expect((await newTitle(app(itemsOff), DESCRIPTION)).status).toBe(200);
+    expect((await newDescription(app(itemsOff), "Saved cards", "show them first")).status).toBe(200);
+  });
+
+  it("calls no model while field agents are off in Settings, or AI is off", async () => {
+    const { api } = withMemories({}, false);
+    const before = llm.requests.length;
+    for (const [path, body] of [
+      ["/agent/chat/new-title", { description: DESCRIPTION }],
+      ["/agent/chat/new-description", { title: "Saved cards", notes: "" }],
+    ] as const) {
+      const response = await post(app(api), path, body);
+      expect([path, response.status]).toEqual([path, 409]);
+      expect(await response.json()).toEqual({ error: "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI." });
+      const aiOff = await post(app(fakeApi().api, { model: settingsModel(async () => ({ chat: null })) }), path, body);
+      expect([path, aiOff.status, await aiOff.json()]).toEqual([path, 409, { error: AI_OFF }]);
+    }
     expect(llm.requests).toHaveLength(before);
   });
 });

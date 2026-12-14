@@ -15,6 +15,7 @@ const stored = (over: Partial<StoredFieldMemory> = {}): StoredFieldMemory => ({
   task: null,
   on: true,
   mayAsk: false,
+  follows: null,
   entries: [
     { text: "Titles are in Dutch.", by: "me", at },
     // One I typed into the file by hand has no time.
@@ -37,7 +38,8 @@ describe("what a conversation about a memory carries", () => {
       memory: { on: true, task: FIELD_AGENTS.title.task, entries: ["Titles are in Dutch.", 'No ids, no "quotes"\nand no [brackets].'] },
     });
     // The title comes with a memory, so it has one without anything stored; priority has none until I define it.
-    expect(memoryTalkOf(fieldAgentOf("title", null)).memory).toMatchObject({ on: true, entries: [] });
+    expect(memoryTalkOf(fieldAgentOf("title", null)).memory).toMatchObject({ on: true, entries: [...FIELD_AGENTS.title.rules] });
+    expect(memoryTalkOf(fieldAgentOf("title", stored({ entries: [] }))).memory).toMatchObject({ on: true, entries: [] });
     expect(memoryTalkOf(fieldAgentOf("priority", null))).toEqual({ field: "priority", memory: null });
   });
 

@@ -5,10 +5,10 @@
  * memory into the whole, and whether two readings keep the same for a memory.
  */
 import { describe, expect, it } from "vitest";
-import { FIELD_NAMES, type FieldName } from "./drafts/field-edit";
-import { FIELD_AGENTS, FIELD_MEMORY_LIMITS, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
+import { FIELD_NAMES } from "./drafts/field-edit";
+import { AGENT_NAMES, FIELD_AGENTS, FIELD_MEMORY_LIMITS, fieldMemoryOf, type AgentName, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
 import { KNOWLEDGE_LIMITS, type StoredKnowledge } from "./knowledge";
-import { fieldAgentIn, fieldAgentsIn, knowledgeIn, NO_MEMORIES, sameMemory, withFieldMemory, withKnowledge, type StoredMemories } from "./memories";
+import { fieldAgentIn, fieldAgentPressIn, fieldAgentsIn, knowledgeIn, NO_MEMORIES, sameMemory, withFieldMemory, withKnowledge, type StoredMemories } from "./memories";
 import {
   entryFileValue,
   fieldFileValue,
@@ -84,7 +84,7 @@ describe("reading the file's value", () => {
       const reading = readMemoriesValue({ knowledge: { on, knows: [TEAM] }, fields: { title: { keepsInMind: [DUTCH] } } });
       expect(reading.problems).toEqual([{ message: ON_GONE, memory: "knowledge", path: ["knowledge", "on"] }]);
       expect(reading.broken).toEqual(["knowledge"]);
-      expect(reading.memories).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+      expect(reading.memories).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand(DUTCH)] } } });
     }
     expect(readMemoriesValue({ knowledge: { knows: [TEAM] } }).memories.knowledge).toEqual({ entries: [byHand(TEAM)] });
   });
@@ -102,9 +102,9 @@ describe("reading the file's value", () => {
     expect(reading.memories).toEqual({
       knowledge: null,
       fields: {
-        title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] },
-        description: { field: "description", task: "Write what's needed, in Dutch.", on: false, mayAsk: true, entries: [{ text: "No headings.", by: "agent", at: AT }] },
-        priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] },
+        title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand(DUTCH)] },
+        description: { field: "description", task: "Write what's needed, in Dutch.", on: false, mayAsk: true, follows: null, entries: [{ text: "No headings.", by: "agent", at: AT }] },
+        priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null },
       },
     });
   });
@@ -121,10 +121,10 @@ describe("reading the file's value", () => {
     const reading = readMemoriesValue({ knowlege: { knows: [TEAM] }, knowledge: { knows: [SPRINT] }, fields: { comment: { task: "Write one." }, title: { keepsInMind: [DUTCH] } } });
     expect(reading.problems).toEqual([
       { message: '"knowlege" means nothing in memories.jsonc, so it\'s passed over. It takes "knowledge" and "fields".', path: ["knowlege"] },
-      { message: `There's no field "comment", so it's passed over. The fields are: ${FIELD_NAMES.join(", ")}.`, path: ["fields", "comment"] },
+      { message: `There's no field "comment", so it's passed over. The fields are: ${AGENT_NAMES.join(", ")}.`, path: ["fields", "comment"] },
     ]);
     expect(reading.broken).toEqual([]);
-    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand(DUTCH)] } } });
   });
 
   it("reads no field from fields that isn't an object: each keeps what was read of it before", () => {
@@ -132,8 +132,55 @@ describe("reading the file's value", () => {
     expect(reading.problems).toHaveLength(1);
     expect(reading.problems[0]).toMatchObject({ path: ["fields"] });
     expect(reading.problems[0]?.message).toContain('"fields" has to be an object');
-    expect(reading.broken).toEqual([...FIELD_NAMES]);
+    expect(reading.broken).toEqual([...AGENT_NAMES]);
     expect(reading.memories).toEqual({ knowledge: { entries: [byHand(TEAM)] }, fields: {} });
+  });
+
+  it("reads what a field keeps in mind: left out is what sluis comes with, [] is nothing, and sluis's own rules written out are as it comes", () => {
+    const rules = FIELD_AGENTS.title.rules;
+    expect(readMemoriesValue({ fields: { title: { on: false } } }).memories.fields.title).toEqual({ field: "title", task: null, on: false, mayAsk: false, follows: null, entries: null });
+    expect(readMemoriesValue({ fields: { title: { keepsInMind: [] } } })).toEqual({
+      memories: { knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [] } } },
+      problems: [],
+      broken: [],
+    });
+    // The rules as sluis has them, in their order, plain or as sluis's: the field as it came.
+    expect(readMemoriesValue({ fields: { title: { keepsInMind: [...rules] } } }).memories.fields).toEqual({});
+    expect(readMemoriesValue({ fields: { title: { keepsInMind: rules.map((text) => ({ text, by: "sluis" })) } } }).memories.fields).toEqual({});
+    expect(readMemoriesValue({ fields: { newDescription: { keepsInMind: [...FIELD_AGENTS.newDescription.rules], on: false } } }).memories.fields.newDescription).toMatchObject({ entries: null, on: false });
+    // One of them, or them with mine, is a list of mine, with who wrote each.
+    expect(readMemoriesValue({ fields: { title: { keepsInMind: [{ text: rules[1], by: "sluis" }, DUTCH] } } }).memories.fields.title?.entries).toEqual([{ text: rules[1], by: "sluis", at: null }, byHand(DUTCH)]);
+    expect(readMemoriesValue({ fields: { title: { keepsInMind: [...rules].reverse() } } }).memories.fields.title?.entries).toEqual([...rules].reverse().map(byHand));
+    // A field sluis comes with no rules for keeps nothing in mind either way.
+    expect(readMemoriesValue({ fields: { priority: { task: "Say how urgent.", keepsInMind: [] } } }).memories.fields.priority?.entries).toBeNull();
+  });
+
+  it("reads the New item dialog's agents by their names, as fields", () => {
+    const reading = readMemoriesValue({ fields: { newTitle: { keepsInMind: ["Start with a verb."] }, newDescription: { task: "Write it short.", mayAsk: true } } });
+    expect(reading.problems).toEqual([]);
+    expect(reading.memories.fields).toEqual({
+      newTitle: { field: "newTitle", task: null, on: true, mayAsk: false, follows: null, entries: [byHand("Start with a verb.")] },
+      newDescription: { field: "newDescription", task: "Write it short.", on: true, mayAsk: true, follows: null, entries: null },
+    });
+    // Its task written out as sluis has it is the one sluis comes with: nothing to keep.
+    expect(readMemoriesValue({ fields: { newDescription: { task: FIELD_AGENTS.newDescription.task } } }).memories.fields).toEqual({});
+  });
+
+  it("reads the memories a field follows: as sluis comes is kept as that, a list of mine as it is, and an empty list as following none", () => {
+    // What sluis has it follow says nothing sluis doesn't: the field is as it came.
+    expect(readMemoriesValue({ fields: { newTitle: { follows: ["title"] }, newDescription: { follows: ["description"] }, title: { follows: [] } } })).toEqual({ memories: NO_MEMORIES, problems: [], broken: [] });
+    expect(readMemoriesValue({ fields: { newTitle: { follows: ["title"], on: false } } }).memories.fields.newTitle).toEqual({ field: "newTitle", task: null, on: false, mayAsk: false, follows: null, entries: null });
+    const reading = readMemoriesValue({ fields: { newDescription: { follows: [] }, newTitle: { follows: ["title", "description"] }, title: { follows: ["newTitle"] }, priority: { task: "Say how urgent.", follows: ["description"] } } });
+    expect(reading.problems).toEqual([]);
+    expect(reading.memories.fields).toEqual({
+      newDescription: { field: "newDescription", task: null, on: true, mayAsk: false, follows: [], entries: null },
+      newTitle: { field: "newTitle", task: null, on: true, mayAsk: false, follows: ["title", "description"], entries: null },
+      title: { field: "title", task: null, on: true, mayAsk: false, follows: ["newTitle"], entries: null },
+      priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: ["description"], entries: null },
+    });
+    // Following none, it follows none, not sluis's.
+    expect(fieldMemoryOf("newDescription", reading.memories.fields.newDescription)?.follows).toEqual([]);
+    expect(fieldMemoryOf("newTitle", readMemoriesValue({ fields: { newTitle: { on: false } } }).memories.fields.newTitle)?.follows).toEqual(["title"]);
   });
 
   it("reads nothing from a value that isn't an object: the text's own mistakes aren't said here", () => {
@@ -142,7 +189,7 @@ describe("reading the file's value", () => {
 
   it("gives a reading of its own each time: one changed afterwards changes no other", () => {
     const first = readMemoriesValue({});
-    first.memories.fields.title = { field: "title", task: null, on: false, mayAsk: false, entries: [] };
+    first.memories.fields.title = { field: "title", task: null, on: false, mayAsk: false, follows: null, entries: null };
     first.broken.push("title");
     expect(readMemoriesValue({})).toEqual({ memories: NO_MEMORIES, problems: [], broken: [] });
     expect(NO_MEMORIES).toEqual({ knowledge: null, fields: {} });
@@ -154,7 +201,7 @@ describe("a mistake in the general knowledge", () => {
     const reading = readMemoriesValue({ knowledge: { knows: [TEAM, ""] }, fields: { title: { keepsInMind: [DUTCH] } } });
     expect(reading.problems).toEqual([{ message: "knowledge.knows[2] is empty. Write a sentence there, or take the line out.", memory: "knowledge", path: ["knowledge", "knows", 1] }]);
     expect(reading.broken).toEqual(["knowledge"]);
-    expect(reading.memories).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    expect(reading.memories).toEqual({ knowledge: null, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand(DUTCH)] } } });
   });
 
   it.each([
@@ -168,7 +215,7 @@ describe("a mistake in the general knowledge", () => {
     [{ knows: [null] }, "knowledge.knows[1] has to be a sentence in double quotes.", ["knowledge", "knows", 0]],
     [{ knows: [{ text: TEAM, id: "m1" }] }, 'knowledge.knows[1] has "id", which means nothing there. A sentence is a text, or { "text", "by", "at" }.', ["knowledge", "knows", 0]],
     [{ knows: [{ by: "agent" }] }, 'knowledge.knows[1] needs its sentence as "text".', ["knowledge", "knows", 0]],
-    [{ knows: [{ text: TEAM, by: "sluis" }] }, 'knowledge.knows[1]: "by" is "me" or "agent".', ["knowledge", "knows", 0]],
+    [{ knows: [{ text: TEAM, by: "someone" }] }, 'knowledge.knows[1]: "by" is "me", "agent" or "sluis".', ["knowledge", "knows", 0]],
     [{ knows: [{ text: TEAM, at: "yesterday" }] }, 'knowledge.knows[1]: "at" is a moment such as "2026-12-14T09:30:00.000Z", or left out.', ["knowledge", "knows", 0]],
     [{ knows: [{ text: TEAM, at: 1765704600 }] }, 'knowledge.knows[1]: "at" is a moment such as "2026-12-14T09:30:00.000Z", or left out.', ["knowledge", "knows", 0]],
     [{ knows: [TEAM, { text: "   " }] }, "knowledge.knows[2] is empty. Write a sentence there, or take the line out.", ["knowledge", "knows", 1]],
@@ -216,14 +263,14 @@ describe("a mistake in a field's memory", () => {
       { message: `fields.priority needs a "task": Priority has no agent until it says what its agent should do. Such as: ${JSON.stringify(FIELD_AGENTS.priority.task)}`, memory: "priority", path: ["fields", "priority"] },
     ]);
     expect(reading.broken).toEqual(["title", "priority"]);
-    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(TEAM)] }, fields: { description: { field: "description", task: null, on: false, mayAsk: false, entries: [] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(TEAM)] }, fields: { description: { field: "description", task: null, on: false, mayAsk: false, follows: null, entries: null } } });
   });
 
-  const field = (name: FieldName, value: unknown) => ({ fields: { [name]: value } });
+  const field = (name: AgentName, value: unknown) => ({ fields: { [name]: value } });
   it.each([
     ["title", "Titles are in Dutch.", 'fields.title has to be an object: { "task": "…", "keepsInMind": [ … ] }.', ["fields", "title"]],
     ["title", [DUTCH], 'fields.title has to be an object: { "task": "…", "keepsInMind": [ … ] }.', ["fields", "title"]],
-    ["title", { knows: [DUTCH] }, 'fields.title has "knows", which means nothing there. A field takes "task", "keepsInMind", "on" and "mayAsk".', ["fields", "title", "knows"]],
+    ["title", { knows: [DUTCH] }, 'fields.title has "knows", which means nothing there. A field takes "task", "keepsInMind", "follows", "on" and "mayAsk".', ["fields", "title", "knows"]],
     ["title", { task: "  " }, "fields.title.task has to be a text that says what Title's agent does.", ["fields", "title", "task"]],
     ["state", { task: null }, "fields.state.task has to be a text that says what Status's agent does.", ["fields", "state", "task"]],
     ["priority", { task: "a".repeat(2_001) }, "fields.priority.task is 2,001 characters, and a task is at most 2,000.", ["fields", "priority", "task"]],
@@ -233,6 +280,12 @@ describe("a mistake in a field's memory", () => {
     ["title", { keepsInMind: DUTCH }, "fields.title.keepsInMind has to be a list of sentences, between [ and ].", ["fields", "title", "keepsInMind"]],
     ["title", { keepsInMind: [DUTCH, { text: "No ids.", at: "2026-12-14" }] }, 'fields.title.keepsInMind[2]: "at" is a moment such as "2026-12-14T09:30:00.000Z", or left out.', ["fields", "title", "keepsInMind", 1]],
     ["labels", { task: "Say which tags fit.", keepsInMind: ["a".repeat(301)] }, "fields.labels.keepsInMind[1] is 301 characters, and one sentence is at most 300. Say it shorter.", ["fields", "labels", "keepsInMind", 0]],
+    ["title", { follows: "description" }, 'fields.title.follows is a list of fields\' names, such as ["title"].', ["fields", "title", "follows"]],
+    ["newTitle", { follows: ["title", 3] }, 'fields.newTitle.follows is a list of fields\' names, such as ["title"].', ["fields", "newTitle", "follows"]],
+    ["newTitle", { follows: ["title", "comment"] }, `fields.newTitle.follows names "comment", which has no memory. The names are: ${AGENT_NAMES.join(", ")}.`, ["fields", "newTitle", "follows"]],
+    ["description", { follows: ["knowledge"] }, `fields.description.follows names "knowledge", which has no memory. The names are: ${AGENT_NAMES.join(", ")}.`, ["fields", "description", "follows"]],
+    ["newTitle", { follows: ["newTitle"] }, "fields.newTitle.follows: New item title's agent can't follow itself: name another field's memory.", ["fields", "newTitle", "follows"]],
+    ["newDescription", { follows: ["description", "title", "description"] }, "fields.newDescription.follows: New item description's agent follows description twice. Once is enough.", ["fields", "newDescription", "follows"]],
   ] as const)("%s: %j", (name, value, message, path) => {
     expect(problemOf(field(name, value))).toEqual({ message, memory: name, path });
     expect(readMemoriesValue(field(name, value))).toMatchObject({ broken: [name], memories: NO_MEMORIES });
@@ -244,8 +297,8 @@ describe("a mistake in a field's memory", () => {
     expect(readMemoriesValue(field("description", { mayAsk: true })).memories.fields.description).toMatchObject({ mayAsk: true });
   });
 
-  it("asks every field sluis doesn't come with a memory for its task, and neither of the two it does", () => {
-    for (const name of FIELD_NAMES) {
+  it("asks every field sluis doesn't come with a memory for its task, and none of the four it does", () => {
+    for (const name of AGENT_NAMES) {
       const reading = readMemoriesValue(field(name, { keepsInMind: ["Keep it short."] }));
       expect([name, reading.broken]).toEqual([name, FIELD_AGENTS[name].fromStart ? [] : [name]]);
     }
@@ -284,16 +337,39 @@ describe("what's written for a memory", () => {
   });
 
   it("is for a field only what differs from how a memory starts", () => {
-    const start: StoredFieldMemory = { field: "title", task: null, on: true, mayAsk: false, entries: [] };
+    const start: StoredFieldMemory = { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: null };
     expect(fieldFileValue(start)).toEqual({});
     expect(fieldFileValue({ ...start, entries: [byHand(DUTCH)] })).toEqual({ keepsInMind: [DUTCH] });
     expect(fieldFileValue({ ...start, on: false })).toEqual({ on: false });
     expect(fieldFileValue({ ...start, mayAsk: true })).toEqual({ mayAsk: true });
-    const all = fieldFileValue({ field: "description", task: "Write it in Dutch.", on: false, mayAsk: true, entries: [byHand("No headings."), { text: "No ids.", by: "agent", at: AT }] });
+    const all = fieldFileValue({ field: "description", task: "Write it in Dutch.", on: false, mayAsk: true, follows: null, entries: [byHand("No headings."), { text: "No ids.", by: "agent", at: AT }] });
     expect(all).toEqual({ task: "Write it in Dutch.", on: false, mayAsk: true, keepsInMind: ["No headings.", { text: "No ids.", by: "agent", at: AT }] });
     expect(Object.keys(all)).toEqual(["task", "on", "mayAsk", "keepsInMind"]);
     // Which field it is, is the key it's written under.
     expect(all).not.toHaveProperty("field");
+  });
+
+  it("writes what a field keeps in mind only when it's a list of its own: an empty one too, and a rule of sluis's as sluis's", () => {
+    const start: StoredFieldMemory = { field: "title", task: null, on: false, mayAsk: false, follows: null, entries: null };
+    expect(fieldFileValue(start)).toEqual({ on: false });
+    expect(fieldFileValue({ ...start, entries: [] })).toEqual({ on: false, keepsInMind: [] });
+    const rule = FIELD_AGENTS.title.rules[0]!;
+    expect(fieldFileValue({ ...start, entries: [{ text: rule, by: "sluis", at: null }, byHand(DUTCH)] })).toEqual({ on: false, keepsInMind: [{ text: rule, by: "sluis" }, DUTCH] });
+    expect(entryFileValue({ text: rule, by: "sluis", at: null })).toEqual({ text: rule, by: "sluis" });
+    // And reads back as it was.
+    for (const entries of [null, [], [{ text: rule, by: "sluis" as const, at: null }, byHand(DUTCH)]]) {
+      const memories: StoredMemories = { knowledge: null, fields: { title: { ...start, entries } } };
+      expect(readMemoriesValue(fileValue(memories))).toEqual({ memories, problems: [], broken: [] });
+    }
+  });
+
+  it("names the memories a field follows only when they're mine: an empty list too, and after mayAsk", () => {
+    const start: StoredFieldMemory = { field: "newDescription", task: null, on: true, mayAsk: false, follows: null, entries: null };
+    expect(fieldFileValue(start)).toEqual({});
+    expect(fieldFileValue({ ...start, follows: [] })).toEqual({ follows: [] });
+    expect(fieldFileValue({ ...start, follows: ["title", "description"] })).toEqual({ follows: ["title", "description"] });
+    const all = fieldFileValue({ ...start, task: "Write it short.", on: false, mayAsk: true, follows: ["title"], entries: [byHand("No headings.")] });
+    expect(Object.keys(all)).toEqual(["task", "on", "mayAsk", "follows", "keepsInMind"]);
   });
 
   it("is for the general knowledge its list, always, and no switch: that's the setting's", () => {
@@ -306,11 +382,15 @@ describe("what's written for a memory", () => {
     const entries: StoredMemoryEntry[] = [byHand("By hand."), { text: "Mine, on the page.", by: "me", at: AT }, { text: "The agent's.", by: "agent", at: AT }, { text: "The agent's, without a time.", by: "agent", at: null }];
     const knowledge: StoredKnowledge[] = [{ entries }, { entries: entries.slice(0, 1) }];
     const fields: StoredFieldMemory[] = [
-      { field: "title", task: null, on: true, mayAsk: false, entries },
-      { field: "title", task: "Write a title in Dutch.", on: false, mayAsk: true, entries: [] },
-      { field: "description", task: null, on: true, mayAsk: true, entries: [] },
-      { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] },
-      { field: "points", task: FIELD_AGENTS.points.task, on: false, mayAsk: false, entries },
+      { field: "title", task: null, on: true, mayAsk: false, follows: null, entries },
+      { field: "title", task: "Write a title in Dutch.", on: false, mayAsk: true, follows: null, entries: [] },
+      { field: "description", task: null, on: true, mayAsk: true, follows: null, entries: [] },
+      { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null },
+      { field: "points", task: FIELD_AGENTS.points.task, on: false, mayAsk: false, follows: null, entries },
+      { field: "title", task: null, on: true, mayAsk: false, follows: ["newTitle", "description"], entries: [] },
+      { field: "newTitle", task: null, on: true, mayAsk: true, follows: null, entries },
+      { field: "newDescription", task: null, on: true, mayAsk: false, follows: [], entries: [] },
+      { field: "newDescription", task: "Write it short.", on: false, mayAsk: false, follows: ["title"], entries },
     ];
     for (const known of knowledge) {
       const memories: StoredMemories = { knowledge: known, fields: {} };
@@ -320,7 +400,7 @@ describe("what's written for a memory", () => {
       const memories: StoredMemories = { knowledge: null, fields: { [stored.field]: stored } };
       expect(readMemoriesValue(fileValue(memories))).toEqual({ memories, problems: [], broken: [] });
     }
-    const all: StoredMemories = { knowledge: knowledge[0]!, fields: { title: fields[0]!, description: fields[2]!, priority: fields[3]!, points: fields[4]! } };
+    const all: StoredMemories = { knowledge: knowledge[0]!, fields: { title: fields[0]!, description: fields[2]!, priority: fields[3]!, points: fields[4]!, newTitle: fields[6]!, newDescription: fields[7]! } };
     expect(readMemoriesValue(JSON.parse(JSON.stringify(fileValue(all))))).toEqual({ memories: all, problems: [], broken: [] });
   });
 });
@@ -339,7 +419,9 @@ describe("a new file", () => {
     const said = comments.join("\n");
     expect(said).toContain("No token or key belongs in it: those are in Settings, under Secrets.");
     for (const name of FIELD_NAMES) expect([name, new RegExp(`[ ,]${name}[,.]`).test(said)]).toEqual([name, true]);
-    for (const key of ["task", "keepsInMind", "on", "mayAsk"]) expect([key, said.includes(`"${key}"`)]).toEqual([key, true]);
+    expect(said).toContain("the New item dialog's own two: newTitle and newDescription.");
+    for (const key of ["task", "keepsInMind", "follows", "on", "mayAsk"]) expect([key, said.includes(`"${key}"`)]).toEqual([key, true]);
+    expect(said).toContain("newTitle follows title, newDescription description.");
     expect(said).toContain("At most 3,000 characters together, 300 a sentence.");
     expect(said).toContain("At most 1,000 characters together.");
     // No line runs off an editor's side.
@@ -353,12 +435,12 @@ describe("a new file", () => {
     expect(title).toBeDefined();
     const reading = readMemoriesValue({ knowledge: { knows: [JSON.parse(knows!)] }, fields: { title: JSON.parse(title!) } });
     expect(reading.problems).toEqual([]);
-    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] } } });
+    expect(reading.memories).toEqual({ knowledge: { entries: [byHand(SPRINT)] }, fields: { title: { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand("Titles are at most eight words.")] } } });
   });
 });
 
 describe("the file's JSON schema", () => {
-  type Schema = { type?: string; required?: string[]; additionalProperties?: boolean; properties?: Record<string, Schema>; items?: { anyOf: Schema[] }; maxItems?: number; maxLength?: number; minLength?: number; enum?: string[]; description?: string };
+  type Schema = { type?: string; required?: string[]; additionalProperties?: boolean; properties?: Record<string, Schema>; items?: { anyOf: Schema[] }; maxItems?: number; maxLength?: number; minLength?: number; enum?: string[]; uniqueItems?: boolean; description?: string };
   const schema = memoriesJsonSchema() as Schema & { $schema: string; title: string };
   const top = schema.properties!;
   const fields = top.fields!.properties!;
@@ -388,15 +470,15 @@ describe("the file's JSON schema", () => {
     expect(whole).toMatchObject({ type: "object", required: ["text"], additionalProperties: false });
     expect(Object.keys(whole!.properties!)).toEqual(["text", "by", "at"]);
     expect(whole!.properties!.text).toEqual({ type: "string", minLength: 1, maxLength: 300 });
-    expect(whole!.properties!.by!.enum).toEqual(["me", "agent"]);
+    expect(whole!.properties!.by!.enum).toEqual(["me", "agent", "sluis"]);
     expect(whole!.properties!.at).toMatchObject({ type: "string", format: "date-time" });
     expect(fields.title!.properties!.keepsInMind!.items!.anyOf).toEqual([plain, whole]);
   });
 
-  it("names every field, in the fields' order, and no other", () => {
-    expect(Object.keys(fields)).toEqual([...FIELD_NAMES]);
+  it("names every field, in the fields' order, then the New item dialog's two, and no other", () => {
+    expect(Object.keys(fields)).toEqual([...AGENT_NAMES]);
     expect(top.fields!.additionalProperties).toBe(false);
-    for (const name of FIELD_NAMES) {
+    for (const name of AGENT_NAMES) {
       const one = fields[name]!;
       expect([name, one.type, one.additionalProperties, one.description]).toEqual([name, "object", false, `${FIELD_AGENTS[name].label}'s agent.`]);
       expect([name, one.properties!.task]).toEqual([name, expect.objectContaining({ type: "string", minLength: 1, maxLength: 2_000 })]);
@@ -405,26 +487,36 @@ describe("the file's JSON schema", () => {
   });
 
   it("asks a task of every field sluis doesn't come with a memory for, and says which task is proposed", () => {
-    for (const name of FIELD_NAMES) {
+    for (const name of AGENT_NAMES) {
       const { fromStart, task } = FIELD_AGENTS[name];
       expect([name, fields[name]!.required]).toEqual([name, fromStart ? undefined : ["task"]]);
       expect([name, fields[name]!.properties!.task!.description]).toEqual([name, fromStart ? "What its button does. Left out: the task sluis comes with." : `What its button does. The task proposed for it: ${task}`]);
     }
   });
 
-  it("has the switch to ask first only for the two fields their agent writes", () => {
-    expect(FIELD_NAMES.filter((name) => "mayAsk" in fields[name]!.properties!)).toEqual(["title", "description"]);
-    for (const name of FIELD_NAMES) expect([name, Object.keys(fields[name]!.properties!)]).toEqual([name, FIELD_AGENTS[name].kind === "write" ? ["task", "keepsInMind", "on", "mayAsk"] : ["task", "keepsInMind", "on"]]);
+  it("has the switch to ask first only for the fields their agent writes", () => {
+    expect(AGENT_NAMES.filter((name) => "mayAsk" in fields[name]!.properties!)).toEqual(["title", "description", "newTitle", "newDescription"]);
+    for (const name of AGENT_NAMES) expect([name, Object.keys(fields[name]!.properties!)]).toEqual([name, FIELD_AGENTS[name].kind === "write" ? ["task", "keepsInMind", "follows", "on", "mayAsk"] : ["task", "keepsInMind", "follows", "on"]]);
+  });
+
+  it("takes for follows each other memory's name once, and says what it follows as sluis comes", () => {
+    for (const name of AGENT_NAMES) {
+      const follows = fields[name]!.properties!.follows as Schema & { items: { enum: string[] } };
+      expect([name, follows.type, follows.uniqueItems, follows.items.enum]).toEqual([name, "array", true, AGENT_NAMES.filter((other) => other !== name)]);
+    }
+    expect(fields.newTitle!.properties!.follows!.description).toBe('Other fields\' memories whose rules it keeps in mind too. Left out: ["title"], as sluis comes.');
+    expect(fields.newDescription!.properties!.follows!.description).toBe('Other fields\' memories whose rules it keeps in mind too. Left out: ["description"], as sluis comes.');
+    expect(fields.title!.properties!.follows!.description).toBe("Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes.");
   });
 
   it("allows exactly the keys the reading takes: what an editor marks, sluis wouldn't read, and the other way round", () => {
-    const fine: Record<string, unknown> = { task: "Say what fits.", keepsInMind: ["Keep it short."], on: false, mayAsk: true, knows: [TEAM] };
+    const fine: Record<string, unknown> = { task: "Say what fits.", keepsInMind: ["Keep it short."], follows: [], on: false, mayAsk: true, knows: [TEAM] };
     const unknownKey = (reading: ReturnType<typeof readMemoriesValue>) => reading.problems.some((problem) => problem.message.includes("means nothing"));
     for (const key of Object.keys(top.knowledge!.properties!)) expect([key, readMemoriesValue({ knowledge: { [key]: fine[key] } }).problems]).toEqual([key, []]);
-    for (const key of ["task", "keepsInMind", "mayAsk", "entries"]) expect([key, unknownKey(readMemoriesValue({ knowledge: { [key]: fine[key] ?? [] } }))]).toEqual([key, true]);
+    for (const key of ["task", "keepsInMind", "mayAsk", "follows", "entries"]) expect([key, unknownKey(readMemoriesValue({ knowledge: { [key]: fine[key] ?? [] } }))]).toEqual([key, true]);
     // A switch there is a mistake of its own, which says where it went.
     expect(readMemoriesValue({ knowledge: { on: fine.on } }).problems.map((problem) => problem.message)).toEqual([ON_GONE]);
-    for (const name of FIELD_NAMES) {
+    for (const name of AGENT_NAMES) {
       const whole = Object.fromEntries(Object.keys(fields[name]!.properties!).map((key) => [key, fine[key]]));
       expect([name, readMemoriesValue({ fields: { [name]: whole } }).problems]).toEqual([name, []]);
       expect([name, unknownKey(readMemoriesValue({ fields: { [name]: { ...whole, knows: [TEAM] } } }))]).toEqual([name, true]);
@@ -435,8 +527,8 @@ describe("the file's JSON schema", () => {
 });
 
 describe("the memories as one value", () => {
-  const title: StoredFieldMemory = { field: "title", task: null, on: true, mayAsk: false, entries: [byHand(DUTCH)] };
-  const priority: StoredFieldMemory = { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, entries: [] };
+  const title: StoredFieldMemory = { field: "title", task: null, on: true, mayAsk: false, follows: null, entries: [byHand(DUTCH)] };
+  const priority: StoredFieldMemory = { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null };
   const known: StoredKnowledge = { entries: [byHand(TEAM)] };
 
   it("takes one memory in or out, and leaves the others and what it was given as they were", () => {
@@ -454,13 +546,38 @@ describe("the memories as one value", () => {
 
   it("is read as every field's agent in the fields' order, one field's agent, and the general knowledge", () => {
     const memories: StoredMemories = { knowledge: known, fields: { priority, title } };
-    expect(fieldAgentsIn(memories).map((agent) => agent.field)).toEqual([...FIELD_NAMES]);
+    expect(fieldAgentsIn(memories).map((agent) => agent.field)).toEqual([...AGENT_NAMES]);
     expect(fieldAgentsIn(memories).filter((agent) => agent.memory?.asCame === false).map((agent) => agent.field)).toEqual(["title", "priority"]);
     expect(fieldAgentIn(memories, "priority")).toMatchObject({ field: "priority", label: "Priority", memory: { task: "Say how urgent.", ownTask: true, asCame: false } });
     expect(fieldAgentIn(memories, "points")).toMatchObject({ field: "points", memory: null });
-    expect(fieldAgentIn(NO_MEMORIES, "title")).toMatchObject({ memory: { asCame: true, entries: [] } });
+    expect(fieldAgentIn(NO_MEMORIES, "title")).toMatchObject({ memory: { asCame: true, entries: FIELD_AGENTS.title.rules.map((text) => expect.objectContaining({ text, by: "sluis", at: null })) } });
     expect(knowledgeIn(memories)).toMatchObject({ entries: [{ text: TEAM, by: "me", at: null }] });
     expect(knowledgeIn(NO_MEMORIES)).toEqual({ entries: [] });
+  });
+
+  it("is read for a press with the switch for all fields and the rules of the memories it follows", () => {
+    const memories: StoredMemories = { knowledge: known, fields: { title: { ...title, on: false }, newTitle: { field: "newTitle", task: null, on: true, mayAsk: false, follows: ["description", "title"], entries: [byHand("Start with a verb.")] } } };
+    const press = fieldAgentPressIn(memories, "newTitle", true);
+    // The Description as sluis comes gives the rules it comes with; the Title, off, its own all the same.
+    expect(press).toEqual({
+      ...fieldAgentIn(memories, "newTitle"),
+      agentsOn: true,
+      followed: [
+        { field: "description", label: "Description", entries: fieldAgentIn(NO_MEMORIES, "description").memory!.entries },
+        { field: "title", label: "Title", entries: fieldAgentIn(memories, "title").memory!.entries },
+      ],
+    });
+    expect(press.followed[0]!.entries.map((entry) => entry.text)).toEqual(FIELD_AGENTS.description.rules);
+    expect(fieldAgentPressIn(memories, "newTitle", false)).toMatchObject({ agentsOn: false, followed: [{ field: "description" }, { field: "title" }] });
+    // As sluis comes: the New item dialog's title follows the item's Title, with the rules each comes with.
+    expect(fieldAgentPressIn(NO_MEMORIES, "newTitle", true)).toMatchObject({
+      agentsOn: true,
+      followed: [{ field: "title", entries: FIELD_AGENTS.title.rules.map((text) => expect.objectContaining({ text, by: "sluis" })) }],
+      memory: { follows: ["title"], entries: FIELD_AGENTS.newTitle.rules.map((text) => expect.objectContaining({ text, by: "sluis" })) },
+    });
+    // The Title keeping nothing in mind gives none.
+    expect(fieldAgentPressIn({ knowledge: null, fields: { title: { ...title, entries: [] } } }, "newTitle", true).followed).toEqual([]);
+    expect(fieldAgentPressIn(memories, "priority", true)).toMatchObject({ memory: null, followed: [] });
   });
 
   it("says whether two readings keep the same for one memory, whatever the others do", () => {

@@ -45,7 +45,7 @@ import {
   type FieldAgentPress,
   type FieldAgentsResponse,
   type FieldCheck,
-  type FieldName,
+  type AgentName,
   type FieldPress,
   type MemoryProposalRequest,
   type MemoryProposalResponse,
@@ -78,11 +78,12 @@ export interface InternalApi {
    */
   model(): Promise<AgentModel>;
   /**
-   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+   * with the rules of the memories it follows. The New item dialog's two agents too.
    * Not a tool, and read only: the agent's app asks before the button's model call. Throws when
    * the api doesn't answer.
    */
-  fieldAgent(field: FieldName): Promise<FieldAgentPress>;
+  fieldAgent(field: AgentName): Promise<FieldAgentPress>;
   /**
    * A press of a field's agent at a field the person chooses or sets (PLAN.md M30): the field's
    * agent, the item as the details show it, what the field takes for it, and how many model calls

@@ -30,7 +30,7 @@
  * POST …/drop leaves the memory as it is. POST /api/memories/changes/seen says I looked at
  * what the agent saved while I had asking switched off.
  */
-import { DEFAULT_SETTINGS, fieldMemoryChangeSchema, fieldNameSchema, KNOWLEDGE, knowledgeChangeSchema, type FieldName, type MemoriesView, type PlannerEvent, type SettingsValues } from "@planner/core";
+import { AGENT_NAMES, agentNameSchema, DEFAULT_SETTINGS, fieldMemoryChangeSchema, KNOWLEDGE, knowledgeChangeSchema, type AgentName, type MemoriesView, type PlannerEvent, type SettingsValues } from "@planner/core";
 import { dropMemoryChange, listMemoryChangesToSee, markMemoryChangesSeen, notifyEvent, readMemoryChange, safeErrorText, saveMemoryChange, type Db } from "@planner/db";
 import { listFieldAgents, MemoriesFileError, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesStore } from "@planner/memories";
 import { log } from "@planner/telemetry";
@@ -50,11 +50,11 @@ export interface MemoryRouteDeps {
   announce?: (event: PlannerEvent) => Promise<void>;
 }
 
-/** The field a route names, or the answer that says which fields there are. */
-function memoryFieldOf(c: Context): { field: FieldName } | { response: Response } {
-  const parsed = fieldNameSchema.safeParse(c.req.param("field"));
+/** The field a route names, a work item's or one of the New item dialog's, or the answer that says which fields there are. */
+function memoryFieldOf(c: Context): { field: AgentName } | { response: Response } {
+  const parsed = agentNameSchema.safeParse(c.req.param("field"));
   if (parsed.success) return { field: parsed.data };
-  return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404) };
+  return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${AGENT_NAMES.join(", ")}.` }, 404) };
 }
 
 export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
