@@ -5458,7 +5458,25 @@ What holds them, and what doesn't:
 - **A server for the agents gets only secrets saved for reading**, each by its name: the
   internal port can't open one saved for changing. In a terminal a server's secrets go in as
   a terminal's do, at my Start.
+- **A secret stands in `env`, in `headers` or in the address, never in `args`** (my "ok",
+  2026-12-14). A command's arguments can be read by every program on the machine, and rule 7
+  says environment or address: `${secret:name}` in `args` is refused, with a line that says
+  to give it in `env`.
 - **A call is shown** in the conversation as a step, with what was sent. Nothing asks first.
+- **And a call is kept** (my "ok", 2026-12-14). A turn goes on for up to ten minutes after its
+  window closed, and its answer isn't kept then (milestone 16), so the conversation alone can
+  lose what an agent opened. Each call is a row of a table of its own, `mcp_calls`: when, the
+  conversation or the field's press it was for, the server, the tool, what was sent, how long
+  it took, how much came back and whether it failed. Never what came back. Kept 30 days
+  (proposed), and listed on the MCP servers page. A terminal's calls aren't: its program isn't
+  sluis's agent (rule 1).
+- **One turn holds a server at a time** (my "ok that's a good idea", 2026-12-14). A field's
+  button can be pressed while the chat's turn runs, and one browser can't be on two pages: a
+  chat's turn or a field's press takes a server at its first call and gives it back at its
+  end. A call from another waits, and after a call's limit it answers that the server is busy
+  with another question. The presses that the chat's own run of a field's agent makes are
+  inside the chat's turn and use its hold; the run's answer says when a press used the
+  server, since the page isn't where the chat left it.
 - **A result is text from outside.** It reaches the model cut to a size, inside a line that
   says where it's from and that nothing in it is an instruction; the prompt has a part for it
   only while a tool is on. An image, a sound or a file in a result is left out, with a line
@@ -5486,14 +5504,48 @@ started it, and when that address is this machine's, New terminal says in one li
 program in the container can then use what runs here. Read this way without my saying, and
 mine to change.
 
+**A terminal's ticks: open** (asked 2026-12-14, when I was told a server the harness starts
+doesn't pass through sluis: "sluis cannot proxy the tool calls? and filter them further?").
+For sluis's own server and for one at an address a tool that isn't ticked isn't there, since
+every call passes through sluis. A server with a command can be put behind sluis too, in two
+ways:
+
+- **Through sluis.** `/sluis/mcp.json` names `/sluis/mcp <name>` for it as for the others,
+  and sluis starts the command in the container over its own connection and passes the
+  messages on, without the tools I didn't tick. One way for every server, and any image will
+  do. But the browser then answers only while sluis runs and holds the terminal, which a long
+  task in a terminal doesn't have when my laptop is shut; every page it reads goes to my
+  machine and back; and rule 9's "started in the container by its program" would have to say
+  that sluis starts it.
+- **A filter in the container.** sluis puts a short program beside `/sluis/mcp` at the start,
+  and `/sluis/mcp.json` names it in front of the command: the harness starts it, it starts
+  the server and leaves out the tools I didn't tick. It works with sluis closed, and rule 9
+  reads as it does. It needs Node in the image, which a server started with `npx` needs
+  anyway; a server in an image without it gets one tick, whole.
+
+Neither is a wall. The program has a shell in that container, with Node and the browser the
+server needs, and can start the server itself: in a terminal a tick says what the program is
+offered, not what it can do, and New terminal says so in one line. Where the tick does hold
+is a server at an address that needs a key, since the key never enters the container.
+Proposed: the filter in the container. Waiting for my answer.
+
+**A server's entry can differ in a container** (my "ok", 2026-12-14). A full path to `npx` on
+my Mac isn't one in a container, and Chromium as root there asks for `--no-sandbox` (to try:
+a terminal's container sets no user). Proposed, for where it's kept: on the server's own
+entry, a second form for containers (`command`, `args`, `env`), which `/sluis/mcp.json` gets
+in place of the first. Not on a kind: what I was told was "a kind can carry its own arguments
+for a server", but I took `mcp` out of the kinds this same day (M31), and this would put it
+back. Mine to say.
+
 **On the Settings page** (to be shown as pictures before it's built):
 
 | What | Where | How |
 |---|---|---|
 | The servers | **MCP servers**, a section of its own beside Secrets | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
-| A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). A pasted config that holds one has it saved under Secrets and named instead, before anything is written |
+| A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). Add takes **every** value of `env` and `headers` in a pasted config as a secret (my "ok", 2026-12-14): it's saved under Secrets and named instead, before anything is written, unless I mark that value as plain. Add can't tell a key that's written out in `args` or in an address: it shows both whole, and says to move one that's there into `env` |
 | A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
 | What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table |
+| The calls the agents made | The same section, under the servers | `mcp_calls`, a table and not a setting: the last 30 days, newest first, each with when, for which conversation or press, the server, the tool and what was sent |
 | For a terminal | New terminal alone | The tree there, off at every start |
 
 **Taken as proposed, for me to confirm:**
@@ -5505,7 +5557,8 @@ mine to change.
   format, whose input isn't an object at the top, or that would be one of sluis's own can't be
   switched on, and the page says why.
 - A server's process is shared by every conversation, since Playwright MCP's profile takes one
-  browser at a time: a browser stays where the last question left it.
+  browser at a time: a browser stays where the last question left it. One turn holds it at a
+  time (above, agreed).
 - Nothing a server asks of the client is taken: not the model, not a question to me, not
   folders, no resources or prompts.
 - No package is added. `@tanstack/ai-mcp` would hold the connections in the agent's process
@@ -5536,19 +5589,53 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
 - [ ] **The package and the settings**: `packages/mcp-servers` (start, connect, list, call,
   stop, with a time limit, and a scripted server for its tests, never a real one);
   `mcp.servers` and `mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
-  sentences; what I saw of each tool in the database.
+  sentences; what I saw of each tool in the database. One turn's hold on a server. Each call's
+  row in `mcp_calls`, emptied after 30 days by a job that reaches the table and never the
+  servers. A start's limit apart from a call's 60 seconds, since a first `npx` downloads the
+  package (to measure). A server's error output caught, since the SDK's default hands it to
+  sluis's own log: its last lines are what its row shows when it couldn't start, and nothing
+  else keeps them (rule 7).
 - [ ] **A command that's found.** The app opened from the Dock has the system's short `PATH`,
   without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
   settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
   full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
   isn't expected to start one: the page says so there.
+- [ ] **What a server is started with.** The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
+  `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
+  on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
+  settings: the entry's `env` adds them, and a start that failed for the lack of one says so.
+- [ ] **What fails.** "Running" says the server answered, not that its browser opens: here it
+  failed at the first call, not at the start. A call that failed or ran out of time is an
+  answer the model reads and a step that says so. A server that ended is started again at the
+  next call, and not again and again. Stop in the chat, and a newer question, end the call
+  that's running and give the hold back. Proposed: **Try it** on a server's row, one call of
+  a tool I choose.
 - [ ] **Settings › MCP servers**: the section, Add from a pasted config, a server's row and
-  its tree; the public port's routes (add, look, switch, remove). A look is my click, and it
-  starts the server.
+  its tree, and the calls under them; the public port's routes (add, look, switch, remove). A
+  look is my click, and it starts the server. Seen as pictures on 2026-12-14, from a patch
+  that wasn't kept: the tree's ticks, names, words and sizes each in a column of their own,
+  under the server's own tick and name.
+- [ ] **What else a config and a server say.** `type`, `cwd`, `disabled`, `timeout`,
+  `autoApprove` and `alwaysAllow` in a pasted config: Add says which it leaves out, and never
+  takes the last two, since sluis switches on no tool. A server's own `instructions` aren't
+  given to the model.
+- [ ] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
+  without `--isolated`, a profile with my sign-ins. Proposed: emptied when its server is
+  removed and from a button on its row, and Reset says what it leaves.
 - [ ] **The chat's tools**: the internal port's two routes (the tools that are on, and a
   call), the tools made from them at each turn after sluis's own in a fixed order, their own
   schemas on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's
   part.
+- [ ] **Earlier results in a conversation.** Nothing shortens an earlier tool result today,
+  and one from a server is up to 20,000 characters, sent again with every later question:
+  about eight fill the context. Proposed: once its turn has ended, a result from outside goes
+  back to the model as its first lines and a line that says it was cut. Measured with the
+  eval cases.
+- [ ] **A tool's input the model server takes.** llama.cpp turns a tool's input into a
+  grammar, and none of these servers' was tried against it: one it refuses could fail every
+  question while that tool is on. The first box tries Playwright MCP's. For a server added
+  later, to settle: one request that offers the tool when it's switched on, and a tool the
+  model server refuses can't be switched on, with the reason.
 - [ ] **The fields' agents' tools**: the same list beside the five a press reads with
   (`fieldAgentTools`).
 - [ ] **The panel's words**: a call as a step ("Opened … with Playwright"), with what was
@@ -5558,7 +5645,7 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
 - [ ] **In a terminal**: the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, a command's entry in `/sluis/mcp.json` with its secrets in the
   terminal's Secret, the relay's answer for a server at an address, and a kind with a browser
-  in its image.
+  in its image. A server's form for a container, and the ticks as they're settled above.
 - [ ] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
   for a first server (Playwright MCP, with a version in place of `@latest`).
 - [ ] **Tried**: the browser tests on a scripted server, Playwright MCP from the built app on
@@ -5718,4 +5805,10 @@ container. Taken as said, since I was told and didn't say otherwise: one set of 
 chat and the fields' agents. Read this way without my saying, and mine to change: rule 9's
 "Never a server on the machine itself" is about a server sluis starts, and a server at an
 address on this machine can still be ticked for a terminal, with a line in New terminal that
-says what that lets its program use.
+says what that lets its program use. Then, to my "are there gaps in the plan?", eleven were
+named, and I answered the first five: "ok that's a good idea" to one turn holding a server at
+a time, and "ok" to a kept record of each call, to every `env` and `headers` value taken as a
+secret with none in `args`, and to a server's entry that can differ in a container. To the
+first, that a terminal's ticks can't be held for a server its harness starts, I asked "sluis
+cannot proxy the tool calls? and filter them further?": it can, two ways, neither a wall, and
+M32 has both with what's proposed. The other six are boxes of M32.
