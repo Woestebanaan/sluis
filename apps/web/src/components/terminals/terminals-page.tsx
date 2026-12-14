@@ -118,11 +118,11 @@ function RowButton({ terminal, onRemove }: { terminal: Terminal; onRemove: () =>
             disabled={stop.isPending}
             onClick={() => (stops ? stop.mutate() : onRemove())}
             className={cn(
-              "absolute top-1/2 right-2 size-7 -translate-y-1/2 bg-accent text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100 disabled:opacity-0 group-hover/row:disabled:opacity-50",
+              "absolute top-1 right-1 bg-accent text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100 disabled:opacity-0 group-hover/row:disabled:opacity-50",
               stops ? "hover:text-foreground" : "hover:text-destructive",
             )}
           >
-            <Icon className="size-3.5" />
+            <Icon />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="right">{label}</TooltipContent>
@@ -150,15 +150,15 @@ function TerminalRow({ terminal, selected, now, onRemove }: { terminal: Terminal
           over && !terminal.wantsMe && "text-muted-foreground",
         )}
       >
-        {/* Room for the row's button while it shows, so both lines end before it. */}
-        <span className="flex items-center gap-2 group-focus-within/row:pr-8 group-hover/row:pr-8">
+        {/* Room for the row's button while it shows, so the name ends before it. */}
+        <span className="flex items-center gap-2 group-focus-within/row:pr-6 group-hover/row:pr-6">
           <StateDot terminal={terminal} />
           <span className="min-w-0 flex-1">
             <TerminalName terminal={terminal} />
           </span>
           {terminal.wantsMe && <Bell className="size-3.5 shrink-0 text-amber-600" aria-hidden />}
         </span>
-        <span className="truncate pl-4 text-xs text-muted-foreground group-focus-within/row:pr-8 group-hover/row:pr-8">{underName(terminal, now)}</span>
+        <span className="truncate pl-4 text-xs text-muted-foreground">{underName(terminal, now)}</span>
       </Link>
       <RowButton terminal={terminal} onRemove={onRemove} />
     </li>
