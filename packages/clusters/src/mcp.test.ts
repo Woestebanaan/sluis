@@ -15,10 +15,33 @@ const folders: string[] = [];
 const running: ChildProcessWithoutNullStreams[] = [];
 /** Each program's end, kept from its start: one may end before the test waits for it. */
 const ends = new WeakMap<ChildProcessWithoutNullStreams, Promise<number | null>>();
-afterEach(() => {
-  for (const child of running.splice(0)) child.kill("SIGKILL");
+afterEach(async () => {
+  // The whole of each: a hold's loop and its cat outlive the hold's own sh, waiting on a pipe no one opens again.
+  for (const child of running.splice(0)) await endAll(child.pid);
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
+
+/** The processes `pid` started, and theirs, as `pgrep -P` finds them, the nearest first. */
+async function under(pid: number): Promise<number[]> {
+  const pgrep = spawn("pgrep", ["-P", String(pid)]);
+  let found = "";
+  pgrep.stdout.on("data", (data: Buffer) => (found += data.toString()));
+  await new Promise((resolve) => pgrep.on("close", resolve));
+  const children = found.split("\n").filter(Boolean).map(Number);
+  return [...children, ...(await Promise.all(children.map(under))).flat()];
+}
+
+/** A process and all it started, ended at once, as Stop ends every program in a container: no time to tidy up. */
+async function endAll(pid: number | undefined): Promise<void> {
+  if (pid === undefined) return;
+  for (const one of [pid, ...(await under(pid))]) {
+    try {
+      process.kill(one, "SIGKILL");
+    } catch {
+      // Ended already.
+    }
+  }
+}
 
 /** The scripts, with a folder of the test's in place of /sluis. */
 function inFolder() {
@@ -144,13 +167,7 @@ describe("the container's side of sluis's MCP servers, run by sh", () => {
     const at = inFolder();
     const side = sluis(at);
     await side.ready();
-    // As Stop ends every program in the container: no time to tidy up.
-    const children = spawn("sh", ["-c", `pgrep -P ${side.hold.pid ?? 0}`]);
-    let kids = "";
-    children.stdout.on("data", (data: Buffer) => (kids += data.toString()));
-    await new Promise((resolve) => children.on("close", resolve));
-    for (const pid of kids.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGKILL");
-    side.hold.kill("SIGKILL");
+    await endAll(side.hold.pid);
     await ended(side.hold);
     expect(readdirSync(path.join(at.root, ".mcp"))).toContain("relay");
     const from = Date.now();
