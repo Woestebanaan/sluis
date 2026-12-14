@@ -289,7 +289,7 @@ function StateLines({ terminal }: { terminal: Terminal }) {
   }
   if (terminal.state === "gone") lines.push({ text: `Its container is gone from ${terminal.context}, with what was in it.`, tone: "plain" });
   if (terminal.networkHeld === false && terminalIsThere(terminal.state)) {
-    lines.push({ text: `${terminal.context} doesn't hold it to its network: it reached an address it shouldn't. The cluster needs a network plugin that enforces NetworkPolicies.`, tone: "amber" });
+    lines.push({ text: `${terminal.context} doesn't hold it to its network: it reached the cluster's own API, which no network of a kind allows, the internet included. So it can reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`, tone: "amber" });
   }
   if (lines.length === 0) return null;
   return (

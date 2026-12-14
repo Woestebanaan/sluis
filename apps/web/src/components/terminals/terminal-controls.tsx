@@ -494,7 +494,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
               />
             )}
           </Field>
-          <Field label="MCP servers" hint={<>Its program finds them in <span className="font-mono">{MCP_CONFIG_PATH}</span>: <span className="font-mono">claude --mcp-config {MCP_CONFIG_PATH}</span>.</>}>
+          <Field label="MCP servers" hint={<>Its program finds them in <span className="font-mono">{MCP_CONFIG_PATH}</span>: <span className="font-mono">claude --mcp-config {MCP_CONFIG_PATH} -- &quot;…&quot;</span>.</>}>
             {TERMINAL_MCP_SERVERS.map((server) => (
               <McpTree key={server} server={server} label={kind.name} tools={kind.mcp[server] ?? []} onChange={(next) => set({ mcp: withMcpTools(kind.mcp, server, next) })} />
             ))}

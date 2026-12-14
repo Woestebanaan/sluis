@@ -248,7 +248,8 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     name: "Claude Code",
     image: "docker.io/library/node:22",
     setup: "npm install -g @anthropic-ai/claude-code",
-    command: `claude --mcp-config ${MCP_CONFIG_PATH} "Read /sluis/task.md and start on it"`,
+    // --mcp-config takes several files, so the prompt goes after --, or it's read as a second one.
+    command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
     network: "internet",
     addresses: [],
@@ -260,7 +261,8 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     image: "docker.io/library/node:22",
     // Qwen Code reads its MCP servers from its settings file, in the same shape.
     setup: `npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp ${MCP_CONFIG_PATH} ~/.qwen/settings.json`,
-    command: 'qwen "Read /sluis/task.md and start on it"',
+    // -i: the prompt, and then on in the terminal; a prompt alone runs once where there's no terminal.
+    command: 'qwen -i "Read /sluis/task.md and start on it"',
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
     network: "internet",
     addresses: [],

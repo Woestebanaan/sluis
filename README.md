@@ -925,7 +925,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
    **MCP servers** has sluis's own MCP server as a tree of its tools: tick the ones the kind's program may use,
    and the line says about how many tokens of its context they take. Its program finds it in `/sluis/mcp.json`
-   (`claude --mcp-config /sluis/mcp.json`), reads work items and drafts changes, which you apply. It needs no
+   (`claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs no
    network and works while sluis runs. Claude Code and Qwen Code start with every tool but `show_view` on.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
@@ -974,7 +974,7 @@ opens New terminal filled in, and **Don't start**. It starts nothing itself.
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
 | Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
 | Settings, Terminals: "isn't made ready for terminals" | The namespace's file wasn't applied to that cluster, or to another one: step 19, part 3 |
-| A terminal says its cluster "doesn't hold it to its network" | The cluster accepts a NetworkPolicy and does nothing with it. On Minikube, make it again with `--cni=calico` (that removes what's on it) |
+| A terminal says its cluster "doesn't hold it to its network" | The cluster accepts a NetworkPolicy and does nothing with it: the container reached the cluster's own API, which no kind's network allows, the internet included. On Minikube, make it again with `--cni=calico` (that removes what's on it) |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 

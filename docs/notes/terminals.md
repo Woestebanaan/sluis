@@ -806,7 +806,14 @@ How a harness in the container finds it, from each harness's own documentation:
   in the shape `{"mcpServers": {"<name>": {"command": "…", "args": […]}}}`, and starts each
   server's command as a program that talks MCP on its input and output
   (<https://code.claude.com/docs/en/mcp>). So Claude Code's start is
-  `claude --mcp-config /sluis/mcp.json "…"`.
+  `claude --mcp-config /sluis/mcp.json -- "…"`. The `--` is needed: `--mcp-config` takes
+  several files, and without it the prompt is read as a second one. Claude Code then ends
+  with "MCP config file not found: /workspace/Read /sluis/task.md…" and says to put the prompt
+  before `--mcp-config` or after `--` (seen 2026-12-14, my first start of it on Minikube).
+- Qwen Code's prompt on its command line runs once and ends unless both its input and output
+  are a terminal; `-i` (`--prompt-interactive`) runs it and stays in the terminal either way
+  (<https://qwenlm.github.io/qwen-code-docs/1.x/en/users/cli-reference/>), so its start is
+  `qwen -i "…"`.
 - Qwen Code reads `mcpServers` in the same shape from `~/.qwen/settings.json` (or the project's
   `.qwen/settings.json`)
   (<https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/>). Its kind's setup copies

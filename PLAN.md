@@ -5187,8 +5187,8 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   sluis runs. Behind it `/agent/mcp`: the harness reads work items and drafts, and I apply. As
   built: a switch for each server sluis passes through (`mcp` on a profile, sluis's own for
   now), on a kind in Settings and for one start in New terminal; off to start with on Shell and
-  An empty one, on for Claude Code (`claude --mcp-config /sluis/mcp.json`) and Qwen Code (its
-  setup copies the file to `~/.qwen/settings.json`). One token for every terminal, an HMAC of
+  An empty one, on for Claude Code (`claude --mcp-config /sluis/mcp.json -- "…"`) and Qwen
+  Code (its setup copies the file to `~/.qwen/settings.json`). One token for every terminal, an HMAC of
   the settings key that's kept nowhere, goes into the terminal's Secret as `SLUIS_MCP_TOKEN`
   only when a server is on. How the bytes travel: sluis holds one exec in the container that
   waits on a named pipe in `/sluis/.mcp`; `/sluis/mcp` makes a pair of pipes for its program
