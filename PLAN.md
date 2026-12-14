@@ -2015,20 +2015,21 @@ Still open:
       the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
       tests with my look, and a memory for the chat, for me and for the duplicate judge.
 - [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
-      `terminals`, and being built there since my yes to the rules on 2026-12-13: the rules are
-      in `CLAUDE.md`, and the cluster's side of the first box held on Minikube. Of the app
-      there's a prototype of the pages. From a work item I start a short-lived container on a
-      Kubernetes cluster I enabled, which sluis signs in to as kubectl does, with a terminal on
-      it in sluis's window, where Claude Code, Qwen Code or anything else does the work; a
-      Terminals page between Planning and Activity lists them. A container gets the task as a
-      file, copies of the files I picked, the secrets I added for it, and a limited network;
-      nothing of mine is mounted, and its files come back as downloads. The agent may propose a
-      terminal and starts none, and a harness can draft through sluis's MCP server. Terminals
-      are off until I switch them on in Settings. Decided 2026-12-13: Kubernetes only, Minikube
-      on my Mac for now, through the cluster's API into a namespace made ready once. Agreed
-      2026-12-13: a hard rule 9 and a sentence each in rules 1, 7 and 8. First box: whether it
-      holds up on Minikube on my Mac. The cluster's side did; the window's side comes with the
-      routes and the page.
+      `terminals`, built there since my yes to the rules on 2026-12-13, and in a pull request
+      since 2026-12-14: the rules are in `CLAUDE.md`, and of the boxes up to Tried all are built
+      and tried on Minikube, but for the built app's look. From a work item I start a
+      short-lived container on a Kubernetes cluster I enabled, which sluis signs in to as
+      kubectl does, with a terminal on it in sluis's window, where Claude Code, Qwen Code or
+      anything else does the work; a Terminals page between Planning and Activity lists them. A
+      container gets the task as a file, copies of the files I picked, the secrets I added for
+      it, and a limited network; nothing of mine is mounted, and its files come back as
+      downloads. The agent may propose a terminal and starts none, and a harness can draft
+      through sluis's MCP server. Terminals are off until I switch them on in Settings. Decided
+      2026-12-13: Kubernetes only, Minikube on my Mac for now, through the cluster's API into a
+      namespace made ready once. Agreed 2026-12-13: a hard rule 9 and a sentence each in rules
+      1, 7 and 8. Open: Tried, with what's left of the first box and the copies' (my look in the
+      built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
+      sleeping Mac), and the boxes after it.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4626,9 +4627,10 @@ in sluis the user should just enable them." What was read and checked is in
 `docs/notes/terminals.md`. **Being built since 2026-12-13**, when I said yes to the rules and
 that Minikube and my own cluster are in kubectl's files ("I agree on 1,7,8 and 9 and minikube
 and access to" my cluster "are configured in ~/.kube/config" and a second file. "Go start
-implementing it"). So far: the rules, and the first box's side of the cluster, tried on
-Minikube. Of the app there's still only a prototype of the pages, which draws sample terminals
-and starts nothing.
+implementing it"). **Built by 2026-12-14**, and in a pull request from `terminals` since then:
+all the boxes below up to Tried, but for what's left of the first box and the copies' to try in
+a built app; what's left of those and Tried is mine to see. The boxes after Tried wait for my
+yes.
 
 This is what M29 left for a milestone of its own ("Handing a task to another harness"), turned
 around. There the agent handed a task to a program with my rights. Here I start a terminal, it

@@ -10,6 +10,20 @@ shown beside it.
 
 ## Unreleased
 
+- **Terminals.** A short-lived container on a Kubernetes cluster for a task, with a shell in it
+  in sluis's window, for Claude Code, Qwen Code or anything else. They're off until you switch
+  them on in Settings, Terminals, where you also choose which of kubectl's contexts sluis may use
+  (it signs in as kubectl does), save the file that makes a namespace ready, to apply once with
+  kubectl, and set up kinds of terminal: an image, a command, the secrets it gets, its network
+  and how long it may run.
+- **Start one from an item.** **New terminal** shows all a container will get: the item as a
+  task file, copies of the folders you pick, and the secrets you tick, nothing else. The
+  Terminals page, between Planning and Activity, lists them; **Files** gives you back what the
+  container changed, and a bell or an end shows as a notification.
+- **sluis's MCP server in a terminal**, for a kind that has it on, with only the tools you tick,
+  so a program in it can read your work items and draft changes. You still review and apply
+  them. The agent can propose a terminal too; it starts only when you select **Start**.
+
 ## 0.63.2 — 2026-12-14
 
 - **Scan every open item for duplicates.** Settings, Background jobs has **Scan every open item**:
