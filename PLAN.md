@@ -1114,8 +1114,9 @@ that drawing. On every route the layout has:
   bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
   `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
 - **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list and
-  planning, then Terminals (M31, while they're on) and Memories (M30), then activity, each named
-  in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
+  planning with activity under them (since 2026-12-14: "put the activity button in the main
+  menu under the planning button"), then Terminals (M31, while they're on) and Memories (M30),
+  each named in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
   to one want looking at, and Activity the number of drafts waiting for me, each as a badge. At
   the bottom Settings.
 - **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
