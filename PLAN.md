@@ -5635,7 +5635,11 @@ container, and they're in `CLAUDE.md` as they read here:
   this rule."
 - Hard rule 9 gets: "A container also gets the MCP servers I ticked for that start: one that
   has a command is started in the container by its program, and one at an address is passed
-  through sluis. Never a server on the machine itself."
+  through sluis. Never a server on the machine itself." Changed at my yes (2026-12-14, "continue
+  with the terminal"), for **through sluis** below: "A container also gets the MCP servers I
+  ticked for that start, each passed through sluis with only the tools I ticked: one that has a
+  command is started in the container by sluis, and one at an address is reached by sluis.
+  Never a server on the machine itself."
 - Hard rule 5 as it reads: a server is not a dependency. sluis ships none and starts or calls
   what I named, as it calls a model server.
 
@@ -5729,9 +5733,10 @@ Not a wall, and New terminal says so in one line: the program has a shell in tha
 with what the server needs, and can start the server itself. Where a tick does hold is a
 server at an address that needs a key, since the key never enters the container.
 
-Rule 9 says "one that has a command is started in the container by its program", which this
-changes: the sentence to put in its place is proposed, and waits for my yes before
-`CLAUDE.md` changes.
+Rule 9 said "one that has a command is started in the container by its program", which this
+changes: its sentence now says "each passed through sluis with only the tools I ticked: one
+that has a command is started in the container by sluis, and one at an address is reached by
+sluis" (my yes, 2026-12-14).
 
 **A server's entry can differ in a container** (my "ok", 2026-12-14). A full path to `npx` on
 my Mac isn't one in a container, and Chromium as root there asks for `--no-sandbox` (to try:

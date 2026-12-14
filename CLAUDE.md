@@ -111,9 +111,9 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    starts and come out as downloads when I ask. A container gets the task, the copies, and the
    secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
    to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
-   A container also gets the MCP servers I ticked for that start: one that has a command is
-   started in the container by its program, and one at an address is passed through sluis.
-   Never a server on the machine itself.
+   A container also gets the MCP servers I ticked for that start, each passed through sluis with
+   only the tools I ticked: one that has a command is started in the container by sluis, and one
+   at an address is reached by sluis. Never a server on the machine itself.
    Never the data folder or a copy of it, its keys, the run's key, or the cluster's own sign-in.
    The code that talks to a cluster lives in one place, `packages/clusters`, and only the
    terminals' part of the api uses it: it starts, stops, removes and copies on my click on the
