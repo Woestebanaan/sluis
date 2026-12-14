@@ -6,7 +6,9 @@ that I review and apply. It's a desktop app, and only that (decided 2026-12-08),
 and Windows: the backend runs in one process on a database in a folder, inside a Tauri shell
 (`PLAN.md` M25 on). The Kubernetes cluster it ran in before is retired (`PLAN.md` M27): its chart,
 images, the sign-in in front of it, Postgres server, Web Push, installed web app and phone version are gone
-from this repository, and no new work goes into them.
+from this repository, and no new work goes into them. A cluster has one role since (`PLAN.md` M31,
+decided 2026-12-13): a terminal's container runs on a Kubernetes cluster I enabled, and nothing of
+sluis runs there.
 
 The full plan is in `PLAN.md`. Work through it milestone by milestone.
 
@@ -28,7 +30,11 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
 
 1. **Only a human changes Jira or Azure DevOps, and only through an explicit action in the app's
    own window**: saving an edit, dragging a card, creating an item, or clicking Apply. Nothing
-   writes in the background, on a schedule, or because the agent asked.
+   writes in the background, on a schedule, or because the agent asked. A program in a terminal
+   is not sluis. A secret I added for its container is in that program's hands, and it does what
+   the secret allows without asking me: with a token that changes Jira or Azure DevOps, it
+   changes them. Adding one is my own act in the app's own window, and sluis adds none by
+   itself.
 2. **Write code lives in exactly one place**: `packages/connectors/src/*/writer.ts`. Only
    `apps/api/src/apply` imports the writers, and they're reached only from the apply routes on
    the public port, which answers only the app's own window: what carries the key made at each
@@ -73,12 +79,34 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    shadcn/ui.
 7. **No secrets in the repository, tests or logs.** Tokens come from the Settings page. A token
    saved there is kept encrypted in the database, with a key that is not in the database, and is
-   never sent back to the browser. Tests use recorded fixtures, never real tokens.
+   never sent back to the browser. Tests use recorded fixtures, never real tokens. A cluster's
+   sign-in isn't saved in sluis: it reads it from kubectl's own files, which are
+   `~/.kube/config` unless the settings page names others, each time it calls the cluster, for a
+   context I enabled on the settings page, keeps no copy of it and never writes those files. A
+   secret I added for a terminal is sent to the cluster that runs its container, and nowhere
+   else: not to the browser, not to the log, not into the task's file.
 8. **The agent reads and writes files only in its skills folder and where I gave it access on
    the settings page, in the app's own window** (decided 2026-12-11; `PLAN.md` M29, not built
    yet). Its skills folder is `skills/` in the data folder. Never the rest of the data folder:
    the database, the keys, `settings.jsonc` and the copies kept beside the folder. It runs no
-   command, and it can't change what it may reach.
+   command, and it can't change what it may reach. It may propose a terminal (rule 9); it starts
+   none, types in none and reads none.
+9. **A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled on the
+   settings page, and only I start one, in the app's own window** (decided 2026-12-13; `PLAN.md`
+   M31, being built). Terminals are off until I switch them on on the settings page, and while
+   they're off none can be started or proposed. An agent may propose one; nothing starts before
+   my click, with the task, the profile, the files and the secrets shown. Never a shell on the
+   machine itself: a cluster on this machine is a cluster like any other. Nothing of mine is
+   mounted into a container, and sluis edits no file in one: files go in as copies when it
+   starts and come out as downloads when I ask. A container gets the task, the copies, and the
+   secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
+   to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
+   Never the data folder or a copy of it, its keys, the run's key, or the cluster's own sign-in.
+   The code that talks to a cluster lives in one place, `packages/clusters`, and only the
+   terminals' part of the api uses it: it starts, stops, removes and copies on my click on the
+   public port, and by itself only watches the terminals I started. The agent, its tools, the
+   worker's jobs and the agent's port never reach it. The dependency rules in
+   `.dependency-cruiser.cjs` enforce this; keep them passing and never loosen them.
 
 ## Commands
 
@@ -111,6 +139,7 @@ packages/db          Drizzle schema, migrations, typed queries (on PGlite: the a
 packages/connectors  Jira and Azure DevOps: readers (sync) and writers (apply), field mapping
 packages/tools       agent tool definitions (TanStack AI toolDefinition + zod). Read and propose only.
 packages/settings    settings.jsonc in the data folder (PLAN.md M28): the store that reads, watches and writes it. No secret is in that file. Never imported by the agent, the worker's jobs or the agent's port: only the app's own window changes a setting.
+packages/clusters    Kubernetes clusters for terminals (PLAN.md M31): kubectl's files read by hand, the client, a terminal as a Job, the namespace's file, and a pretend cluster for sample data. Imported only by apps/api/src/terminals (hard rule 9).
 packages/telemetry   OpenTelemetry setup shared by the api, the agent and the worker
 apps/web             Vite + React + TanStack Router/Query/Table/Form/Virtual + TanStack AI React + shadcn/ui
 apps/api             Hono. Public port: queries, drafts, apply. Internal port: read and propose for the agent. Run by apps/desktop.

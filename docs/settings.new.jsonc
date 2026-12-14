@@ -252,6 +252,41 @@
   // model's levels, or off for no thinking at all, which is the fastest.
   // "duplicates.judgeEffort": "off",
 
+  // ── Terminals ──────────────────────────────────────────────────────────────────────────────
+
+  // Terminals
+  // Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A
+  // terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.enabled": false,
+
+  // kubectl's file
+  // Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several,
+  // read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in
+  // and never writes these files. The variable itself isn't read.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.kubeconfig": ["~/.kube/config"],
+
+  // Clusters
+  // The contexts of kubectl's file where terminals may run, each by its name and the cluster's
+  // address it had when it was switched on. One whose address changed since isn't used until
+  // it's switched on again.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.contexts": [],
+
+  // Kinds of terminal
+  // What New terminal offers under Start: for each kind the image it starts from, the lines
+  // that set it up, the command that runs, the secrets you added to it, its network and its
+  // limits. A secret is named as it's saved under Secrets and as its program looks for it. Its
+  // value is never written here.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.profiles": [],
+
+  // Remove an ended terminal after
+  // How many hours an ended terminal's container stays on its cluster, for its files. Then the
+  // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
+  // "terminals.removeAfterHours": 24,
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in
@@ -277,6 +312,11 @@
   // Sync trouble
   // Syncing failed three times in a row, or a token runs out within a week. At most once a day.
   // "notifications.sync": true,
+
+  // Terminals
+  // A terminal rang its bell, or its program ended, while you weren't looking at it. A bell at
+  // most once an hour.
+  // "notifications.terminal": true,
 
   // A comment's first words
   // Whether a comment's notification shows its first words. Off to start with: they show on the

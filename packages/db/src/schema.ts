@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -571,6 +571,80 @@ export const memoryChanges = pgTable(
     seenAt: timestamptz("seen_at"),
   },
   (t) => [index("memory_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
+);
+
+/**
+ * A terminal I started (PLAN.md M31): what the cluster doesn't keep about it. The item, the kind
+ * as it was, the cluster by its context's name and the address it had, what was copied in, and
+ * where it is in its life. Its secrets are here by name and never by value, and nothing of what
+ * it shows is here. Only packages/db/src/terminals.ts reads or writes it.
+ */
+export const terminals = pgTable(
+  "terminals",
+  {
+    /** Short, small letters and digits: the Job on the cluster is `sluis-<id>`. */
+    id: text("id").primaryKey(),
+    /** The item it was started on, as it was then. */
+    item: jsonb("item").$type<TerminalItem>(),
+    /** The kind it was started from, as it was then. */
+    profile: jsonb("profile").$type<TerminalProfile>().notNull(),
+    /** The secrets that went in: the kind's, less the ones I left out, and the ones I added to this start. */
+    secrets: jsonb("secrets").$type<TerminalSecret[]>().notNull(),
+    /** The MCP servers sluis passes through to it: the kind's, or what I chose for this start. */
+    mcp: jsonb("mcp").$type<TerminalMcp>().notNull().default({}),
+    context: text("context").notNull(),
+    /** The cluster's address when it was started: its context is used for it only while it still has this one. */
+    server: text("server").notNull(),
+    namespace: text("namespace").notNull(),
+    /** The pod's name on the cluster, once it has one. */
+    pod: text("pod"),
+    folders: jsonb("folders").$type<CopiedFolder[]>().notNull(),
+    /** What went in, file by file: [path under /workspace, size, seconds of its last change, the start of its SHA-256]. For telling what's new and what changed. */
+    manifest: jsonb("manifest").$type<[string, number, number, string?][]>(),
+    /** The task's file as it was written, and what was cut from it. */
+    task: text("task"),
+    taskCut: jsonb("task_cut").$type<string[]>(),
+    state: text("state").$type<TerminalState>().notNull(),
+    stage: text("stage").$type<TerminalStage>(),
+    said: text("said"),
+    /** How long its container stays once it ended, in seconds. */
+    keepSeconds: integer("keep_seconds").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    endedAt: timestamptz("ended_at"),
+    exitCode: integer("exit_code"),
+    ranTooLong: boolean("ran_too_long").notNull().default(false),
+    stopped: boolean("stopped").notNull().default(false),
+    goneAt: timestamptz("gone_at"),
+    /** When it last rang its bell or ended, and when I last looked: it wants me while the first is later. */
+    rangAt: timestamptz("rang_at"),
+    seenAt: timestamptz("seen_at"),
+    /** Whether the cluster held it to its network when sluis tried. Null: not tried, or the image had nothing to try with. */
+    networkHeld: boolean("network_held"),
+  },
+  (t) => [index("terminals_started_at_idx").on(t.startedAt)],
+);
+
+/**
+ * The terminals the agent proposed (PLAN.md M31, "The agent proposes and starts nothing"): its
+ * text, a kind by name and an item by id, never a folder or a secret. Written by the agent's
+ * port, and decided on the public port by my Start or Don't start: nothing here starts one.
+ */
+export const terminalProposals = pgTable(
+  "terminal_proposals",
+  {
+    id: text("id").primaryKey(),
+    task: text("task").notNull(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id"),
+    status: text("status").$type<TerminalProposalStatus>().notNull(),
+    /** The terminal my Start started from it. */
+    terminalId: text("terminal_id"),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+  },
+  (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
 );
 
 // ---------------------------------------------------------------------------

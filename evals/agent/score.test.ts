@@ -118,6 +118,27 @@ describe("a change to a field's memory (M30)", () => {
   });
 });
 
+describe("a proposed terminal (M31)", () => {
+  const outcome = (terminals: { task: string; kind: string; itemId?: string }[]) => ({ tools: ["propose_terminal"], views: [], drafts: [], terminals, answer: "It waits for your Start." });
+  const fix = { task: "Fix the coupon field so it refuses expired codes, with a test.", kind: "Claude Code", itemId: "jira:SHOP-18" };
+
+  it("passes the one a case expects: its kind, its item, and a word of its task", () => {
+    const wanted = { id: "t", question: "Start Claude Code on SHOP-18.", given: { drafts: [], terminals: true }, expect: { terminal: { kind: "Claude Code", itemId: "jira:SHOP-18" }, terminalMentionsAny: ["coupon", "expired"] } };
+    expect(scoreCase(wanted, outcome([fix])).pass).toBe(true);
+    expect(scoreCase(wanted, outcome([{ ...fix, kind: "Shell" }])).failures).toEqual([expect.stringMatching(/^no proposed terminal matched/)]);
+    expect(scoreCase(wanted, outcome([{ ...fix, task: "Do the work." }])).failures).toEqual([expect.stringMatching(/^no proposed terminal's task mentions any of "coupon", "expired"/)]);
+  });
+
+  it("fails every other case that proposes one: only my asking for work to be started is a reason to", () => {
+    const question = { id: "q", question: "What blocks SHOP-14?", expect: {} };
+    expect(scoreCase(question, outcome([])).pass).toBe(true);
+    expect(scoreCase(question, outcome([fix])).failures).toEqual([expect.stringMatching(/^proposed 1 terminal\(s\) when it shouldn't have/)]);
+    // A run kept before terminals were recorded has none to hold against it.
+    expect(scoreCase(question, { tools: [], views: [], drafts: [], answer: "Nothing." }).pass).toBe(true);
+    expect(evalCaseSchema.parse({ id: "g", question: "Start one.", given: { terminals: true }, expect: {} }).given).toEqual({ drafts: [], terminals: true });
+  });
+});
+
 describe("cases.yaml", () => {
   it("has at least 30 cases that all read as written", async () => {
     const { readFileSync } = await import("node:fs");

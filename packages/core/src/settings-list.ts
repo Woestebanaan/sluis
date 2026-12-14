@@ -26,15 +26,17 @@ import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
+import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
-type SettingSection = "connections" | "mapping" | "ai" | "planning" | "notifications" | "jobs";
+type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "planning" | "notifications" | "jobs";
 
 /** What each of those sections is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
 export const SETTING_SECTION_LABELS = {
   connections: "Connections",
   mapping: "Mapping",
   ai: "AI",
+  terminals: "Terminals",
   planning: "Planning",
   notifications: "Notifications",
   jobs: "Background jobs",
@@ -58,9 +60,9 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
   schema: Schema;
   follows?: SettingEffect;
   /**
-   * It decides where a token is sent, what an Apply writes, or whether something of the agent's
-   * waits for my click. A change to it that wasn't made in the app's own window isn't to be used
-   * until I've said so there (hard rule 1).
+   * It decides where a token is sent, what an Apply writes, whether something of the agent's
+   * waits for my click, or where a terminal may run and with what. A change to it that wasn't
+   * made in the app's own window isn't to be used until I've said so there (hard rules 1 and 9).
    */
   restricted?: true;
   /**
@@ -416,6 +418,52 @@ export const SETTINGS = {
   // -------------------------------------------------------------------------
   // Planning
   // -------------------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Terminals (PLAN.md M31): a shell in a short-lived container on a Kubernetes cluster. Off
+  // until switched on. Which clusters is decided here; their sign-ins stay in kubectl's files.
+  // -------------------------------------------------------------------------
+  "terminals.enabled": setting({
+    section: "terminals",
+    title: "Terminals",
+    description: "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
+    schema: z.boolean().default(false),
+    restricted: true,
+  }),
+  "terminals.kubeconfig": setting({
+    section: "terminals",
+    title: "kubectl's file",
+    description:
+      "Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several, read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in and never writes these files. The variable itself isn't read.",
+    schema: kubeconfigFilesSchema.default([...DEFAULT_KUBECONFIG]),
+    restricted: true,
+    examples: [["~/.kube/config"], ["~/.kube/config", "~/.kube/homelab.yaml"]],
+  }),
+  "terminals.contexts": setting({
+    section: "terminals",
+    title: "Clusters",
+    description:
+      "The contexts of kubectl's file where terminals may run, each by its name and the cluster's address it had when it was switched on. One whose address changed since isn't used until it's switched on again.",
+    schema: enabledContextsSchema.default([]),
+    restricted: true,
+    examples: [[{ name: "minikube", server: "https://192.168.64.2:8443" }]],
+  }),
+  "terminals.profiles": setting({
+    section: "terminals",
+    title: "Kinds of terminal",
+    description:
+      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+    schema: terminalProfilesSchema.default([]),
+    restricted: true,
+    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] }]],
+  }),
+  "terminals.removeAfterHours": setting({
+    section: "terminals",
+    title: "Remove an ended terminal after",
+    description: "How many hours an ended terminal's container stays on its cluster, for its files. Then the cluster removes it, also while sluis isn't running, and its files and secrets go with it.",
+    schema: removeAfterHoursSchema.default(DEFAULT_REMOVE_AFTER_HOURS),
+    examples: [24],
+  }),
+
   "planning.days": setting({
     section: "planning",
     title: "Count the critical path in",
@@ -452,6 +500,12 @@ export const SETTINGS = {
     section: "notifications",
     title: NOTIFICATION_KIND_LABELS.sync.label,
     description: NOTIFICATION_KIND_LABELS.sync.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.terminal": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.terminal.label,
+    description: NOTIFICATION_KIND_LABELS.terminal.description,
     schema: z.boolean().default(true),
   }),
   "notifications.commentPreview": setting({

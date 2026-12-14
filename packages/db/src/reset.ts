@@ -32,6 +32,8 @@ import {
   sprints,
   syncState,
   tags,
+  terminalProposals,
+  terminals,
   workItemAttachments,
   workItemComments,
   workItems,
@@ -53,6 +55,8 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   chats: [chatThreads],
   // The title's and the description's are then as sluis comes with them: that's a field without a row (core's field-agents.ts).
   memories: [fieldMemories, memoryChanges],
+  // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them.
+  terminals: [terminals, terminalProposals],
   jobs: [jobRuns],
 };
 

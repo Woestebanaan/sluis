@@ -1,6 +1,6 @@
 {
   "about": "The Rust packages the desktop app's shell is built from, with their licenses. Written by scripts/rust-licenses.mjs from `cargo metadata`; don't edit it. Run `pnpm license:rust` after Cargo.lock changes.",
-  "lock": "5d5dbc5a312edcddf55c0fdcc84907a14c9b698ee49b5dc4e5ab563f8bcd40f1",
+  "lock": "8d783a92eb2870214f7e1d1322301386b62c9ce91a17e9499505b42f3ef6c08f",
   "targets": [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -1274,6 +1274,11 @@
       "license": "MIT OR Apache-2.0"
     },
     {
+      "name": "rfd",
+      "version": "0.16.1",
+      "license": "MIT"
+    },
+    {
       "name": "ring",
       "version": "0.17.14",
       "license": "Apache-2.0 AND ISC"
@@ -1609,6 +1614,16 @@
       "license": "Apache-2.0 OR MIT"
     },
     {
+      "name": "tauri-plugin-dialog",
+      "version": "2.8.0",
+      "license": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "tauri-plugin-fs",
+      "version": "2.7.1",
+      "license": "Apache-2.0 OR MIT"
+    },
+    {
       "name": "tauri-plugin-notification",
       "version": "2.8.1",
       "license": "Apache-2.0 OR MIT"
@@ -1934,6 +1949,11 @@
       "license": "MIT OR Apache-2.0"
     },
     {
+      "name": "windows_x86_64_msvc",
+      "version": "0.53.1",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
       "name": "windows-collections",
       "version": "0.3.2",
       "license": "MIT OR Apache-2.0"
@@ -1995,7 +2015,17 @@
     },
     {
       "name": "windows-sys",
+      "version": "0.60.2",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "windows-sys",
       "version": "0.61.2",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "windows-targets",
+      "version": "0.53.5",
       "license": "MIT OR Apache-2.0"
     },
     {

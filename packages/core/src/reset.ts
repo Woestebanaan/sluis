@@ -8,7 +8,7 @@
 import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
-export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "jobs", "keys"] as const;
+export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "terminals", "jobs", "keys"] as const;
 const resetPartSchema = z.enum(RESET_PARTS);
 export type ResetPart = z.infer<typeof resetPartSchema>;
 
@@ -23,6 +23,10 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
   duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them, and when each item was scanned." },
   chats: { label: "Chats", description: "Your conversations with the agent." },
   memories: { label: "Memories", description: "What each field's agent does and keeps in mind, and the changes to them the agent proposed. The title's and the description's go back to how sluis came with them." },
+  terminals: {
+    label: "Terminals",
+    description: "The list of terminals, and Settings › Terminals: the switch, the clusters you enabled and the kinds. A terminal that's still on a cluster stays there until the cluster removes it. kubectl's own file isn't touched.",
+  },
   jobs: { label: "Background jobs", description: "When each job runs, back to the usual times, and how its runs went." },
   keys: {
     label: "New keys",

@@ -13,6 +13,7 @@ import { Route as SiteRouteImport } from './routes/_site'
 import { Route as SiteIndexRouteImport } from './routes/_site/index'
 import { Route as SiteActivityRouteImport } from './routes/_site/activity'
 import { Route as SiteSettingsRouteImport } from './routes/_site/settings'
+import { Route as SiteTerminalsRouteImport } from './routes/_site/terminals'
 import { Route as SiteViewsTypeRouteImport } from './routes/_site/views.$type'
 
 const SiteRoute = SiteRouteImport.update({
@@ -34,6 +35,11 @@ const SiteSettingsRoute = SiteSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => SiteRoute,
 } as any)
+const SiteTerminalsRoute = SiteTerminalsRouteImport.update({
+  id: '/terminals',
+  path: '/terminals',
+  getParentRoute: () => SiteRoute,
+} as any)
 const SiteViewsTypeRoute = SiteViewsTypeRouteImport.update({
   id: '/views/$type',
   path: '/views/$type',
@@ -44,11 +50,13 @@ export interface FileRoutesByFullPath {
   '/': typeof SiteIndexRoute
   '/activity': typeof SiteActivityRoute
   '/settings': typeof SiteSettingsRoute
+  '/terminals': typeof SiteTerminalsRoute
   '/views/$type': typeof SiteViewsTypeRoute
 }
 export interface FileRoutesByTo {
   '/activity': typeof SiteActivityRoute
   '/settings': typeof SiteSettingsRoute
+  '/terminals': typeof SiteTerminalsRoute
   '/': typeof SiteIndexRoute
   '/views/$type': typeof SiteViewsTypeRoute
 }
@@ -57,19 +65,21 @@ export interface FileRoutesById {
   '/_site': typeof SiteRouteWithChildren
   '/_site/activity': typeof SiteActivityRoute
   '/_site/settings': typeof SiteSettingsRoute
+  '/_site/terminals': typeof SiteTerminalsRoute
   '/_site/': typeof SiteIndexRoute
   '/_site/views/$type': typeof SiteViewsTypeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/activity' | '/settings' | '/views/$type'
+  fullPaths: '/' | '/activity' | '/settings' | '/terminals' | '/views/$type'
   fileRoutesByTo: FileRoutesByTo
-  to: '/activity' | '/settings' | '/' | '/views/$type'
+  to: '/activity' | '/settings' | '/terminals' | '/' | '/views/$type'
   id:
     | '__root__'
     | '/_site'
     | '/_site/activity'
     | '/_site/settings'
+    | '/_site/terminals'
     | '/_site/'
     | '/_site/views/$type'
   fileRoutesById: FileRoutesById
@@ -108,6 +118,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SiteSettingsRouteImport
       parentRoute: typeof SiteRoute
     }
+    '/_site/terminals': {
+      id: '/_site/terminals'
+      path: '/terminals'
+      fullPath: '/terminals'
+      preLoaderRoute: typeof SiteTerminalsRouteImport
+      parentRoute: typeof SiteRoute
+    }
     '/_site/views/$type': {
       id: '/_site/views/$type'
       path: '/views/$type'
@@ -121,6 +138,7 @@ declare module '@tanstack/react-router' {
 interface SiteRouteChildren {
   SiteActivityRoute: typeof SiteActivityRoute
   SiteSettingsRoute: typeof SiteSettingsRoute
+  SiteTerminalsRoute: typeof SiteTerminalsRoute
   SiteIndexRoute: typeof SiteIndexRoute
   SiteViewsTypeRoute: typeof SiteViewsTypeRoute
 }
@@ -128,6 +146,7 @@ interface SiteRouteChildren {
 const SiteRouteChildren: SiteRouteChildren = {
   SiteActivityRoute: SiteActivityRoute,
   SiteSettingsRoute: SiteSettingsRoute,
+  SiteTerminalsRoute: SiteTerminalsRoute,
   SiteIndexRoute: SiteIndexRoute,
   SiteViewsTypeRoute: SiteViewsTypeRoute,
 }

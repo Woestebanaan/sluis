@@ -1,0 +1,936 @@
+{
+  "accountElsewhere": {
+    "status": 403,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "pods is forbidden: User \"system:serviceaccount:sluis:sluis\" cannot list resource \"pods\" in API group \"\" in the namespace \"default\"",
+      "reason": "Forbidden",
+      "details": {
+        "kind": "pods"
+      },
+      "code": 403
+    }
+  },
+  "accountMayNot": {
+    "status": 403,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "secrets is forbidden: User \"system:serviceaccount:sluis:sluis\" cannot list resource \"secrets\" in API group \"\" in the namespace \"sluis\"",
+      "reason": "Forbidden",
+      "details": {
+        "kind": "secrets"
+      },
+      "code": 403
+    }
+  },
+  "badToken": {
+    "status": 401,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "Unauthorized",
+      "reason": "Unauthorized",
+      "code": 401
+    }
+  },
+  "eventsQuota": {
+    "status": 200,
+    "body": {
+      "kind": "EventList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3345"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-b53wjs.18f0e1912a5b069b",
+            "namespace": "sluis",
+            "uid": "22545e25-8f7a-46cf-8eff-0d69241d2669"
+          },
+          "involvedObject": {
+            "kind": "Job",
+            "namespace": "sluis",
+            "name": "sluis-b53wjs",
+            "uid": "bbcd544f-0844-4ba0-a99f-4dd159bcc11a",
+            "apiVersion": "batch/v1",
+            "resourceVersion": "3338"
+          },
+          "reason": "Suspended",
+          "message": "Job suspended",
+          "lastTimestamp": "2026-12-13T17:51:04Z",
+          "type": "Normal"
+        },
+        {
+          "metadata": {
+            "name": "sluis-b53wjs.18f0e1912b4f81c5",
+            "namespace": "sluis",
+            "uid": "262e347d-6243-4563-97fe-2e7990515e48"
+          },
+          "involvedObject": {
+            "kind": "Job",
+            "namespace": "sluis",
+            "name": "sluis-b53wjs",
+            "uid": "bbcd544f-0844-4ba0-a99f-4dd159bcc11a",
+            "apiVersion": "batch/v1",
+            "resourceVersion": "3342"
+          },
+          "reason": "FailedCreate",
+          "message": "Error creating: pods \"sluis-b53wjs-rqzkw\" is forbidden: exceeded quota: sluis-terminals, requested: limits.memory=100Gi,requests.memory=100Gi, used: limits.memory=2Gi,requests.memory=256Mi, limited: limits.memory=24Gi,requests.memory=8Gi",
+          "lastTimestamp": "2026-12-13T17:51:04Z",
+          "type": "Warning"
+        },
+        {
+          "metadata": {
+            "name": "sluis-b53wjs.18f0e1912b507bee",
+            "namespace": "sluis",
+            "uid": "40bf4be9-e05c-4ed2-a404-1e4a13637c4b"
+          },
+          "involvedObject": {
+            "kind": "Job",
+            "namespace": "sluis",
+            "name": "sluis-b53wjs",
+            "uid": "bbcd544f-0844-4ba0-a99f-4dd159bcc11a",
+            "apiVersion": "batch/v1",
+            "resourceVersion": "3342"
+          },
+          "reason": "Resumed",
+          "message": "Job resumed",
+          "lastTimestamp": "2026-12-13T17:51:04Z",
+          "type": "Normal"
+        }
+      ]
+    }
+  },
+  "jobActive": {
+    "status": 200,
+    "body": {
+      "kind": "Job",
+      "apiVersion": "batch/v1",
+      "metadata": {
+        "name": "sluis-b53wjs",
+        "namespace": "sluis",
+        "uid": "bbcd544f-0844-4ba0-a99f-4dd159bcc11a",
+        "labels": {
+          "app.kubernetes.io/managed-by": "sluis",
+          "sluis/terminal": "sluis-b53wjs"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Suspended",
+            "status": "False",
+            "lastProbeTime": "2026-12-13T17:51:04Z",
+            "lastTransitionTime": "2026-12-13T17:51:04Z",
+            "reason": "JobResumed",
+            "message": "Job resumed"
+          }
+        ],
+        "startTime": "2026-12-13T17:51:04Z",
+        "terminating": 0,
+        "uncountedTerminatedPods": {},
+        "ready": 0
+      }
+    }
+  },
+  "jobAgain": {
+    "status": 409,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "jobs.batch \"sluis-fixture\" already exists",
+      "reason": "AlreadyExists",
+      "details": {
+        "name": "sluis-fixture",
+        "group": "batch",
+        "kind": "jobs"
+      },
+      "code": 409
+    }
+  },
+  "jobHeld": {
+    "status": 200,
+    "body": {
+      "kind": "Job",
+      "apiVersion": "batch/v1",
+      "metadata": {
+        "name": "sluis-fixture",
+        "namespace": "sluis",
+        "uid": "18b15313-a10d-4fc8-bb8a-023a4e39825c",
+        "labels": {
+          "app.kubernetes.io/managed-by": "sluis",
+          "sluis/terminal": "sluis-fixture"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Suspended",
+            "status": "True",
+            "lastProbeTime": "2026-12-13T17:53:07Z",
+            "lastTransitionTime": "2026-12-13T17:53:07Z",
+            "reason": "JobSuspended",
+            "message": "Job suspended"
+          }
+        ],
+        "terminating": 0,
+        "uncountedTerminatedPods": {},
+        "ready": 0
+      }
+    }
+  },
+  "jobInvalid": {
+    "status": 422,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "Job.batch \"Not A Name\" is invalid: [metadata.name: Invalid value: \"Not A Name\": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*'), metadata.labels: Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?'), spec.template.labels: Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')]",
+      "reason": "Invalid",
+      "details": {
+        "name": "Not A Name",
+        "group": "batch",
+        "kind": "Job",
+        "causes": [
+          {
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"Not A Name\": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')",
+            "field": "metadata.name"
+          },
+          {
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')",
+            "field": "metadata.labels"
+          },
+          {
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')",
+            "field": "spec.template.labels"
+          }
+        ]
+      },
+      "code": 422
+    }
+  },
+  "jobMade": {
+    "status": 201,
+    "body": {
+      "kind": "Job",
+      "apiVersion": "batch/v1",
+      "metadata": {
+        "name": "sluis-fixture",
+        "namespace": "sluis",
+        "uid": "18b15313-a10d-4fc8-bb8a-023a4e39825c",
+        "labels": {
+          "app.kubernetes.io/managed-by": "sluis",
+          "sluis/terminal": "sluis-fixture"
+        }
+      },
+      "status": {}
+    }
+  },
+  "jobMissing": {
+    "status": 404,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "jobs.batch \"sluis-never-was\" not found",
+      "reason": "NotFound",
+      "details": {
+        "name": "sluis-never-was",
+        "group": "batch",
+        "kind": "jobs"
+      },
+      "code": 404
+    }
+  },
+  "jobRemoved": {
+    "status": 200,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Success",
+      "details": {
+        "name": "sluis-fixture",
+        "group": "batch",
+        "kind": "jobs",
+        "uid": "18b15313-a10d-4fc8-bb8a-023a4e39825c"
+      }
+    }
+  },
+  "levelRefused": {
+    "status": 422,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "Pod \"sluis-fixture-privileged\" is invalid: spec.hostNetwork: Forbidden: when `hostUsers` is false",
+      "reason": "Invalid",
+      "details": {
+        "name": "sluis-fixture-privileged",
+        "kind": "Pod",
+        "causes": [
+          {
+            "reason": "FieldValueForbidden",
+            "message": "Forbidden: when `hostUsers` is false",
+            "field": "spec.hostNetwork"
+          }
+        ]
+      },
+      "code": 422
+    }
+  },
+  "noPods": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3528"
+      },
+      "items": []
+    }
+  },
+  "notReady": {
+    "status": 404,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "networkpolicies.networking.k8s.io \"sluis-nothing-by-itself\" not found",
+      "reason": "NotFound",
+      "details": {
+        "name": "sluis-nothing-by-itself",
+        "group": "networking.k8s.io",
+        "kind": "networkpolicies"
+      },
+      "code": 404
+    }
+  },
+  "podFetching": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3327"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-a53wjs-qwmm7",
+            "namespace": "sluis",
+            "uid": "0474a975-394b-4a45-812b-0f7953baa8bf",
+            "labels": {
+              "app.kubernetes.io/managed-by": "sluis",
+              "batch.kubernetes.io/controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "batch.kubernetes.io/job-name": "sluis-a53wjs",
+              "controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "job-name": "sluis-a53wjs",
+              "sluis/terminal": "sluis-a53wjs"
+            }
+          },
+          "status": {
+            "observedGeneration": 1,
+            "phase": "Pending",
+            "conditions": [
+              {
+                "type": "PodReadyToStartContainers",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              },
+              {
+                "type": "Initialized",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              },
+              {
+                "type": "Ready",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z",
+                "reason": "ContainersNotReady",
+                "message": "containers with unready status: [terminal]"
+              },
+              {
+                "type": "ContainersReady",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z",
+                "reason": "ContainersNotReady",
+                "message": "containers with unready status: [terminal]"
+              },
+              {
+                "type": "PodScheduled",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              }
+            ],
+            "hostIP": "192.168.64.2",
+            "hostIPs": [
+              {
+                "ip": "192.168.64.2"
+              }
+            ],
+            "startTime": "2026-12-13T17:51:03Z",
+            "containerStatuses": [
+              {
+                "name": "terminal",
+                "state": {
+                  "waiting": {
+                    "reason": "ContainerCreating"
+                  }
+                },
+                "lastState": {},
+                "ready": false,
+                "restartCount": 0,
+                "image": "docker.io/library/no-such-image-sluis:1",
+                "imageID": "",
+                "started": false
+              }
+            ],
+            "qosClass": "Burstable",
+            "allocatedResources": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            },
+            "resources": {
+              "limits": {
+                "memory": "2Gi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "podNoImage": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3333"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-a53wjs-qwmm7",
+            "namespace": "sluis",
+            "uid": "0474a975-394b-4a45-812b-0f7953baa8bf",
+            "labels": {
+              "app.kubernetes.io/managed-by": "sluis",
+              "batch.kubernetes.io/controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "batch.kubernetes.io/job-name": "sluis-a53wjs",
+              "controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "job-name": "sluis-a53wjs",
+              "sluis/terminal": "sluis-a53wjs"
+            }
+          },
+          "status": {
+            "observedGeneration": 1,
+            "phase": "Pending",
+            "conditions": [
+              {
+                "type": "PodReadyToStartContainers",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              },
+              {
+                "type": "Initialized",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              },
+              {
+                "type": "Ready",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z",
+                "reason": "ContainersNotReady",
+                "message": "containers with unready status: [terminal]"
+              },
+              {
+                "type": "ContainersReady",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z",
+                "reason": "ContainersNotReady",
+                "message": "containers with unready status: [terminal]"
+              },
+              {
+                "type": "PodScheduled",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              }
+            ],
+            "hostIP": "192.168.64.2",
+            "hostIPs": [
+              {
+                "ip": "192.168.64.2"
+              }
+            ],
+            "podIP": "10.244.0.11",
+            "podIPs": [
+              {
+                "ip": "10.244.0.11"
+              }
+            ],
+            "startTime": "2026-12-13T17:51:03Z",
+            "containerStatuses": [
+              {
+                "name": "terminal",
+                "state": {
+                  "waiting": {
+                    "reason": "ErrImagePull",
+                    "message": "failed to pull and unpack image \"docker.io/library/no-such-image-sluis:1\": failed to resolve reference \"docker.io/library/no-such-image-sluis:1\": pull access denied, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed"
+                  }
+                },
+                "lastState": {},
+                "ready": false,
+                "restartCount": 0,
+                "image": "docker.io/library/no-such-image-sluis:1",
+                "imageID": "",
+                "started": false
+              }
+            ],
+            "qosClass": "Burstable",
+            "allocatedResources": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            },
+            "resources": {
+              "limits": {
+                "memory": "2Gi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "podOver": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3382"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-c53wjs-srfdh",
+            "namespace": "sluis",
+            "uid": "19e51e91-77d8-49bd-a00e-7be221589dbb",
+            "labels": {
+              "app.kubernetes.io/managed-by": "sluis",
+              "batch.kubernetes.io/controller-uid": "e759676c-2582-42b4-a0d9-c70e514355cb",
+              "batch.kubernetes.io/job-name": "sluis-c53wjs",
+              "controller-uid": "e759676c-2582-42b4-a0d9-c70e514355cb",
+              "job-name": "sluis-c53wjs",
+              "sluis/terminal": "sluis-c53wjs"
+            }
+          },
+          "status": {
+            "observedGeneration": 1,
+            "phase": "Running",
+            "conditions": [
+              {
+                "type": "PodReadyToStartContainers",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:05Z"
+              },
+              {
+                "type": "Initialized",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:04Z",
+                "reason": "PodCompleted"
+              },
+              {
+                "type": "Ready",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:14Z",
+                "reason": "PodCompleted"
+              },
+              {
+                "type": "ContainersReady",
+                "observedGeneration": 1,
+                "status": "False",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:14Z",
+                "reason": "PodCompleted"
+              },
+              {
+                "type": "PodScheduled",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:04Z"
+              }
+            ],
+            "hostIP": "192.168.64.2",
+            "hostIPs": [
+              {
+                "ip": "192.168.64.2"
+              }
+            ],
+            "podIP": "10.244.0.12",
+            "podIPs": [
+              {
+                "ip": "10.244.0.12"
+              }
+            ],
+            "startTime": "2026-12-13T17:51:04Z",
+            "containerStatuses": [
+              {
+                "name": "terminal",
+                "state": {
+                  "terminated": {
+                    "exitCode": 0,
+                    "reason": "Completed",
+                    "startedAt": "2026-12-13T17:51:05Z",
+                    "finishedAt": "2026-12-13T17:51:14Z",
+                    "containerID": "containerd://77e10468c95c808179a188d45f27b2212f59c7b16ec869cb9f9144cb3ee651c5"
+                  }
+                },
+                "lastState": {},
+                "ready": false,
+                "restartCount": 0,
+                "image": "docker.io/library/alpine:3",
+                "imageID": "docker.io/library/alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
+                "containerID": "containerd://77e10468c95c808179a188d45f27b2212f59c7b16ec869cb9f9144cb3ee651c5",
+                "started": false,
+                "allocatedResources": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                },
+                "resources": {
+                  "limits": {
+                    "memory": "2Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "256Mi"
+                  }
+                },
+                "user": {
+                  "linux": {
+                    "uid": 0,
+                    "gid": 0,
+                    "supplementalGroups": [
+                      0,
+                      1,
+                      2,
+                      3,
+                      4,
+                      6,
+                      10,
+                      11,
+                      20,
+                      26,
+                      27
+                    ]
+                  }
+                }
+              }
+            ],
+            "qosClass": "Burstable",
+            "allocatedResources": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            },
+            "resources": {
+              "limits": {
+                "memory": "2Gi"
+              },
+              "requests": {
+                "cpu": "79m",
+                "memory": "256Mi"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "podPlaced": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3317"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-a53wjs-qwmm7",
+            "namespace": "sluis",
+            "uid": "0474a975-394b-4a45-812b-0f7953baa8bf",
+            "labels": {
+              "app.kubernetes.io/managed-by": "sluis",
+              "batch.kubernetes.io/controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "batch.kubernetes.io/job-name": "sluis-a53wjs",
+              "controller-uid": "fba6ae99-2873-4b5b-89dc-d976364b778a",
+              "job-name": "sluis-a53wjs",
+              "sluis/terminal": "sluis-a53wjs"
+            }
+          },
+          "status": {
+            "phase": "Pending",
+            "conditions": [
+              {
+                "type": "PodScheduled",
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:03Z"
+              }
+            ],
+            "qosClass": "Burstable"
+          }
+        }
+      ]
+    }
+  },
+  "podUp": {
+    "status": 200,
+    "body": {
+      "kind": "PodList",
+      "apiVersion": "v1",
+      "metadata": {
+        "resourceVersion": "3365"
+      },
+      "items": [
+        {
+          "metadata": {
+            "name": "sluis-c53wjs-srfdh",
+            "namespace": "sluis",
+            "uid": "19e51e91-77d8-49bd-a00e-7be221589dbb",
+            "labels": {
+              "app.kubernetes.io/managed-by": "sluis",
+              "batch.kubernetes.io/controller-uid": "e759676c-2582-42b4-a0d9-c70e514355cb",
+              "batch.kubernetes.io/job-name": "sluis-c53wjs",
+              "controller-uid": "e759676c-2582-42b4-a0d9-c70e514355cb",
+              "job-name": "sluis-c53wjs",
+              "sluis/terminal": "sluis-c53wjs"
+            }
+          },
+          "status": {
+            "observedGeneration": 1,
+            "phase": "Running",
+            "conditions": [
+              {
+                "type": "PodReadyToStartContainers",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:05Z"
+              },
+              {
+                "type": "Initialized",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:04Z"
+              },
+              {
+                "type": "Ready",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:05Z"
+              },
+              {
+                "type": "ContainersReady",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:05Z"
+              },
+              {
+                "type": "PodScheduled",
+                "observedGeneration": 1,
+                "status": "True",
+                "lastProbeTime": null,
+                "lastTransitionTime": "2026-12-13T17:51:04Z"
+              }
+            ],
+            "hostIP": "192.168.64.2",
+            "hostIPs": [
+              {
+                "ip": "192.168.64.2"
+              }
+            ],
+            "podIP": "10.244.0.12",
+            "podIPs": [
+              {
+                "ip": "10.244.0.12"
+              }
+            ],
+            "startTime": "2026-12-13T17:51:04Z",
+            "containerStatuses": [
+              {
+                "name": "terminal",
+                "state": {
+                  "running": {
+                    "startedAt": "2026-12-13T17:51:05Z"
+                  }
+                },
+                "lastState": {},
+                "ready": true,
+                "restartCount": 0,
+                "image": "docker.io/library/alpine:3",
+                "imageID": "docker.io/library/alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
+                "containerID": "containerd://77e10468c95c808179a188d45f27b2212f59c7b16ec869cb9f9144cb3ee651c5",
+                "started": true,
+                "allocatedResources": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                },
+                "resources": {
+                  "limits": {
+                    "memory": "2Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "256Mi"
+                  }
+                },
+                "user": {
+                  "linux": {
+                    "uid": 0,
+                    "gid": 0,
+                    "supplementalGroups": [
+                      0,
+                      1,
+                      2,
+                      3,
+                      4,
+                      6,
+                      10,
+                      11,
+                      20,
+                      26,
+                      27
+                    ]
+                  }
+                }
+              }
+            ],
+            "qosClass": "Burstable",
+            "allocatedResources": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            },
+            "resources": {
+              "limits": {
+                "memory": "2Gi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "ready": {
+    "status": 200,
+    "body": {
+      "kind": "NetworkPolicy",
+      "apiVersion": "networking.k8s.io/v1",
+      "metadata": {
+        "name": "sluis-nothing-by-itself",
+        "namespace": "sluis",
+        "uid": "b4c90b4c-d887-4e05-9295-0f8d1d80889d"
+      }
+    }
+  },
+  "removeMissing": {
+    "status": 404,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "jobs.batch \"sluis-never-was\" not found",
+      "reason": "NotFound",
+      "details": {
+        "name": "sluis-never-was",
+        "group": "batch",
+        "kind": "jobs"
+      },
+      "code": 404
+    }
+  },
+  "ruleRefused": {
+    "status": 422,
+    "body": {
+      "kind": "Status",
+      "apiVersion": "v1",
+      "metadata": {},
+      "status": "Failure",
+      "message": "pods \"sluis-fixture-refused\" is forbidden: ValidatingAdmissionPolicy 'sluis-terminals' with binding 'sluis-terminals' denied request: A pod in sluis's namespace needs a user namespace of its own (hostUsers: false).",
+      "reason": "Invalid",
+      "details": {
+        "name": "sluis-fixture-refused",
+        "kind": "pods",
+        "causes": [
+          {
+            "message": "ValidatingAdmissionPolicy 'sluis-terminals' with binding 'sluis-terminals' denied request: A pod in sluis's namespace needs a user namespace of its own (hostUsers: false)."
+          }
+        ]
+      },
+      "code": 422
+    }
+  }
+}

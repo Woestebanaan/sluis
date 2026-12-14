@@ -8,11 +8,13 @@ import {
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
+  terminalKindsSchema,
+  terminalProposalResponseSchema,
   traverseResponseSchema,
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, listDrafts, readDrafts, readFieldAgent, readMemoryChange, removeFieldMemory, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { duplicateCandidates, listDrafts, readDrafts, readFieldAgent, readMemoryChange, readTerminalProposal, removeFieldMemory, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveFieldMemory, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { sampleItems } from "@planner/core/sample";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -239,6 +241,47 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
   });
 });
 
+describe("a terminal the agent proposes (PLAN.md M31)", () => {
+  const CLAUDE = { name: "Claude Code", image: "docker.io/library/node:24", setup: "", command: "claude", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }], network: "internet", addresses: [] };
+  const kinds = async () => terminalKindsSchema.parse(await (await call("GET", "/internal/terminal-kinds")).json()).kinds;
+  const propose = (body: unknown, token?: string | null) => call("POST", "/internal/terminal-proposals", body, token);
+
+  it("is kept waiting for my Start while terminals are on, and only then are there kinds to name", async () => {
+    expect(await kinds()).toBeNull();
+    const off = await propose({ task: "Fix the rounding.", kind: "Claude Code" });
+    expect(off.status).toBe(409);
+    expect(await off.json()).toEqual({ error: expect.stringContaining("Terminals are switched off") });
+    settings.set({ "terminals.enabled": true, "terminals.profiles": [CLAUDE] });
+    try {
+      // The kinds by name and command: not their secrets, their image or their network.
+      expect(await kinds()).toEqual([{ name: "Claude Code", command: "claude" }]);
+      const answer = await propose({ task: "Fix the rounding.", kind: "claude code", itemId: "jira:SHOP-14", threadId: "t1" });
+      expect(answer.status).toBe(200);
+      const proposed = terminalProposalResponseSchema.parse(await answer.json());
+      expect(proposed).toEqual({ id: expect.stringMatching(/^tpr_/), kind: "Claude Code", item: "jira:SHOP-14" });
+      expect(await readTerminalProposal(db, proposed.id)).toMatchObject({ status: "waiting", task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:SHOP-14" });
+    } finally {
+      settings.set({ "terminals.enabled": undefined, "terminals.profiles": undefined });
+    }
+  });
+
+  it("names a kind there is and an item there is, and nothing else: no folder and no secret", async () => {
+    settings.set({ "terminals.enabled": true, "terminals.profiles": [CLAUDE] });
+    try {
+      const nope = await propose({ task: "Look around.", kind: "Codex" });
+      expect(nope.status).toBe(404);
+      expect(await nope.json()).toEqual({ error: "There's no kind of terminal named Codex. The kinds are Claude Code." });
+      expect((await propose({ task: "Look around.", kind: "Claude Code", itemId: "jira:NOPE-1" })).status).toBe(404);
+      expect((await propose({ task: "  ", kind: "Claude Code" })).status).toBe(400);
+      expect((await propose({ task: "Look around.", kind: "Claude Code", folders: [{ path: "/Users" }] })).status).toBe(400);
+      expect((await propose({ task: "Look around.", kind: "Claude Code", secrets: [{ as: "TOKEN", secret: "jira.read" }] })).status).toBe(400);
+      expect((await propose({ task: "Look around.", kind: "Claude Code" }, null)).status).toBe(401);
+    } finally {
+      settings.set({ "terminals.enabled": undefined, "terminals.profiles": undefined });
+    }
+  });
+});
+
 describe("the internal port's route table", () => {
   it("has reads and drafts, and nothing that applies, edits, decides or syncs", () => {
     const routes = app.routes.filter((route) => route.method !== "ALL").map((route) => `${route.method} ${route.path}`);
@@ -252,6 +295,7 @@ describe("the internal port's route table", () => {
         "GET /internal/meta",
         "GET /internal/settings/model",
         "GET /internal/tags",
+        "GET /internal/terminal-kinds",
         "POST /internal/analyze",
         "POST /internal/count",
         "POST /internal/drafts",
@@ -260,10 +304,14 @@ describe("the internal port's route table", () => {
         "POST /internal/field-agents/:field/text",
         "PATCH /internal/drafts/:id",
         "POST /internal/query",
+        "POST /internal/terminal-proposals",
         "POST /internal/traverse",
         "POST /internal/turns/unseen",
       ].sort(),
     );
+    // A terminal is proposed, and that's all: starting, typing, reading or removing one is mine, on the public port (M31).
+    expect(routes.filter((route) => route.includes("terminal"))).toEqual(["GET /internal/terminal-kinds", "POST /internal/terminal-proposals"]);
+    for (const route of routes) expect(route).not.toMatch(/start|stop|remove|stream|input|files|cluster/);
     for (const route of routes) expect(route).not.toMatch(/apply|edit|decision|sync|revert|discard|changes|redo/);
     // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
     for (const route of routes.filter((one) => one.includes("memories"))) expect(route).not.toMatch(/save|drop|seen|forget/);

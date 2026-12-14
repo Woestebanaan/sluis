@@ -17,7 +17,9 @@
  * field's agent started with a question (`given.asked`) runs as the chat route runs one: with
  * the app's note in front of my answer, that conversation's part of the prompt, and
  * suggest_field, whose answers are kept (`suggestions`). run_field_agent presses a field's agent
- * on the same model, and what it drafts is among the turn's drafts. Nothing
+ * on the same model, and what it drafts is among the turn's drafts. A case with terminals on
+ * (`given.terminals`) has the prompt's part on them, with two kinds, and propose_terminal, whose
+ * proposals are kept as the api keeps them (`terminals`): waiting, since nobody starts one. Nothing
  * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
  * database.
  */
@@ -25,9 +27,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, QueryTextError, fieldNameSchema, fieldSuggestionSchema, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, readFieldAgent, runQuery, saveDrafts, saveFieldMemory, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
+import { createInternalApi, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -82,13 +84,28 @@ const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
 /** The settings: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
 const settings = resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", "duplicates.enabled": true } }).values;
-const internal = createInternalApp({ db, token: TOKEN, values: () => settings, log: () => {} });
+/** With terminals on (a case's `given.terminals`): two kinds, on a cluster nobody reaches here. */
+const withTerminals = resolveSettings(SETTINGS, {
+  file: {
+    "jira.me": "sanne@example.com",
+    "azureDevOps.me": "sanne@example.com",
+    "duplicates.enabled": true,
+    "terminals.enabled": true,
+    "terminals.profiles": [
+      { name: "Claude Code", image: "docker.io/library/node:24", setup: "npm install -g @anthropic-ai/claude-code", command: "claude", secrets: [], network: "internet", addresses: [] },
+      { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+    ],
+  },
+}).values;
+let terminalsOn = false;
+const internal = createInternalApp({ db, token: TOKEN, values: () => (terminalsOn ? withTerminals : settings), log: () => {} });
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
   fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
 });
-const prompt = systemPrompt(await api.meta(), new Date().toISOString().slice(0, 10));
+const meta = await api.meta();
+const prompt = systemPrompt(meta, new Date().toISOString().slice(0, 10));
 const names = await agentNames(db, myIdsOf(settings));
 const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
@@ -114,7 +131,11 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
-  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes"));
+  await db.execute(sql.raw("TRUNCATE field_memories, memory_changes, terminal_proposals"));
+  // As the chat route asks at each turn: the kinds of terminal while they're on, and with them the prompt's part and the tool.
+  terminalsOn = given?.terminals === true;
+  const kinds = await api.terminalKinds();
+  const turnPrompt = kinds ? systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds) : prompt;
   for (const [field, texts] of Object.entries(given?.memories ?? {})) {
     const kept = await saveFieldMemory(db, fieldNameSchema.parse(field), { entries: texts.map((text) => ({ text })) }, "me", clock.now());
     if ("problem" in kept) throw new Error(`Case ${id}: its given memory for ${field} can't be kept. ${kept.problem}`);
@@ -158,7 +179,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       messages: [{ role: "user", content: asked }],
       threadId: turn.threadId,
       // As the chat route sends them: a field's question has its part of the prompt after the chat's own, and one tool more.
-      systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
+      systemPrompts: [fieldQuestion ? `${turnPrompt}\n\n${FIELD_QUESTION_PROMPT}` : turnPrompt],
       // In the order the chat has them (agentTools).
       tools: [
         ...serverTools(api, turn),
@@ -166,6 +187,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
         rememberTool(api, turn),
         // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
         runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
+        ...(kinds ? [proposeTerminalTool(api, turn)] : []),
         ...(fieldQuestion ? [suggestFieldTool(api)] : []),
       ],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
@@ -196,7 +218,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   }
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
-  return { tools, calls, views, drafts, memoryChanges, suggestions, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  const terminals = (await db.select().from(terminalProposals)).map(({ task, kind, itemId }) => ({ task, kind, ...(itemId ? { itemId } : {}) }));
+  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}.\n`);

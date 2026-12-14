@@ -104,6 +104,29 @@ module.exports = {
       to: { path: "^(apps/api/src/apply/|packages/connectors/src/[^/]+/writer\\.ts$)", reachable: true },
     },
     {
+      name: "clusters-only-from-the-terminals-routes",
+      comment:
+        "Hard rule 9: the code that talks to a Kubernetes cluster lives in packages/clusters, and only apps/api/src/terminals/** may import it. Its own tests sit inside it.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/terminals/", "^packages/clusters/"] },
+      to: { path: "^packages/clusters/" },
+    },
+    {
+      name: "clusters-only-from-the-terminals-routes-by-name",
+      comment: "Hard rule 9 again, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/terminals/", "^packages/clusters/"] },
+      to: { path: "^@planner/clusters($|/)" },
+    },
+    {
+      name: "agent-jobs-and-agents-port-no-terminals",
+      comment:
+        "Hard rules 8 and 9: an agent may propose a terminal; it starts none, types in none and reads none, and no job does either. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts) may not reach packages/clusters or the terminals' part of the api, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/clusters/|apps/api/src/terminals/)", reachable: true },
+    },
+    {
       name: "desktop-apply-only-where-the-app-is-built",
       comment:
         "Hard rule 2 in the desktop app (PLAN.md milestone 26): it gets its writers from the api's apply path, like the api itself, and only desktop.ts may import that path: the file that puts the public port together behind this run's key. No other file of apps/desktop can build a writer or an applier, and none may import a writer itself (writers-only-from-apply-routes).",

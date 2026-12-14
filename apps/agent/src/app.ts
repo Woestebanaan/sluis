@@ -24,7 +24,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -98,9 +98,13 @@ export function createAgentApp(deps: AgentDeps): Hono {
       throw thrown;
     }
     let prompt: string;
+    let terminals: boolean;
     try {
+      // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
+      const [known, kinds] = await Promise.all([meta(), deps.api.terminalKinds()]);
       // The day in UTC: around midnight it can be a day off from the person's own.
-      prompt = systemPrompt(await meta(), new Date(now()).toISOString().slice(0, 10));
+      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds);
+      terminals = kinds !== null;
     } catch {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
     }
@@ -130,7 +134,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents),
+      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents, { terminals }), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents, { terminals }),
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
@@ -237,7 +241,10 @@ export function createAgentApp(deps: AgentDeps): Hono {
 
   const mcp = createMcpHandler({
     ...(deps.tracer ? { tracer: deps.tracer } : {}),
-    tools: () => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: "Drafted through MCP" }),
+    // A terminal's program says which terminal it is, through sluis: its drafts say so (PLAN.md M31).
+    tools: (request) => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: mcpDraftsSummary(request.headers.get(MCP_TERMINAL_HEADER)) }),
+    // And which tools it may reach: those ticked for it, which sluis's relay names.
+    allowed: (request) => mcpToolsAllowed(request.headers.get(MCP_TOOLS_HEADER)),
     showView: async (input) => {
       // A where is read with the names the catalog has; an id works for anyone it doesn't.
       const catalog = await meta();

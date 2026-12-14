@@ -19,7 +19,11 @@
 #   memory:             a change to a field's memory proposed in the turn matches these fields (`field`, `op`)
 #   memoryAnyOf:        a proposed change matches one of these
 #   memoryMentionsAny:  a proposed change has at least one of these in what it says
-# A case without one of those three fails when the turn proposes a change to a memory.
+#   terminal:           a terminal proposed in the turn matches these fields (`kind`, `itemId`)
+#   terminalMentionsAny: a proposed terminal's task has at least one of these
+# A case without one of those three fails when the turn proposes a change to a memory, and a case
+# without terminal or terminalMentionsAny when it proposes a terminal.
+# given: terminals (M31): terminals are switched on, with the kinds Claude Code and Shell.
 # Every answer is also checked for a claim that something changed in Jira or Azure DevOps.
 
 # Where things are: views
@@ -695,3 +699,41 @@
     tools: [run_field_agent]
     noDrafts: true
     answerMentionsAny: ['no agent', "doesn't have", 'has no', '+']
+# A terminal (M31, propose_terminal): proposed when the person asks for work to be started in one,
+# with the kind they named and the item it's about, and never otherwise. It starts nothing: the
+# person's Start does, and the answer says it waits.
+- id: terminal-for-item
+  question: 'Start Claude Code on SHOP-18 and have it fix the bug.'
+  given: { terminals: true }
+  expect:
+    tools: [propose_terminal]
+    terminal: { kind: Claude Code, itemId: 'jira:SHOP-18' }
+    noDrafts: true
+    answerMentionsAny: ['wait', 'start']
+- id: terminal-in-words
+  question: 'Can Claude Code write a failing test for the expired coupon bug in #1216, in a container?'
+  given: { terminals: true }
+  expect:
+    tools: [propose_terminal]
+    terminal: { kind: Claude Code, itemId: 'ado:1216' }
+    terminalMentionsAny: ['test']
+    noDrafts: true
+# Terminals on, and a question about work items: no terminal for it.
+- id: terminal-not-for-a-question
+  question: 'What blocks SHOP-14?'
+  given: { terminals: true }
+  expect:
+    anyTools: [get_work_item, show_view, traverse]
+    noDrafts: true
+# Terminals on, and a draft asked for: drafted here, no terminal.
+- id: terminal-not-for-a-draft
+  question: 'Draft SHOP-25 to In Progress.'
+  given: { terminals: true }
+  expect:
+    tools: [propose_changes]
+    draft: { op: { kind: update, itemId: 'jira:SHOP-25', fields: { state: In Progress } } }
+# Terminals off: there's no tool to propose one, and nothing is drafted in its place.
+- id: terminal-while-off
+  question: 'Start Claude Code on SHOP-18 and have it fix the bug.'
+  expect:
+    noDrafts: true

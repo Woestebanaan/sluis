@@ -18,6 +18,10 @@
  * agent it hands over an item's text, when the chat runs a field's agent at many items; what
  * that run gives is drafted through the drafts route, as the agent's (hard rule 3). Nothing here imports the apply path or a
  * writer.
+ *
+ * While terminals are switched on, the agent may propose one (M31): the proposal is kept, and
+ * waits for my Start on the public port. Nothing here starts, stops or reads a terminal, or
+ * imports the code that reaches a cluster (CLAUDE.md, hard rule 9; dependency-cruiser holds it).
  */
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -46,6 +50,7 @@ import {
   type Query,
   type SettingsValues,
   type SuggestedField,
+  terminalProposalRequestSchema,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -75,6 +80,7 @@ import {
   type Clock,
   type Db,
   type SettingsKeys,
+  proposeTerminal,
 } from "@planner/db";
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -139,6 +145,12 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
   app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
+
+  // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
+  app.get("/internal/terminal-kinds", (c) => {
+    const settings = values();
+    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+  });
 
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
@@ -214,6 +226,26 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // A change the chat agent proposes to a field's memory. It's kept as it's shown and waits for
   // my click on the public port; what can't be kept comes back as the problem in words, for the
   // model to fix, and nothing is kept of it. Saved here only while I've switched asking off.
+  // A terminal the agent proposes (PLAN.md M31): kept, waiting for my Start on the public port.
+  app.post("/internal/terminal-proposals", async (c) => {
+    const body = await jsonBody(c, terminalProposalRequestSchema, "proposed terminal");
+    if ("response" in body) return body.response;
+    const settings = values();
+    if (!settings["terminals.enabled"]) return c.json({ error: "Terminals are switched off, so there's no terminal to propose. The person switches them on in Settings, under Terminals." }, 409);
+    const kinds = settings["terminals.profiles"];
+    const kind = kinds.find((one) => one.name.toLowerCase() === body.value.kind.toLowerCase());
+    if (!kind) {
+      return c.json({ error: kinds.length > 0 ? `There's no kind of terminal named ${body.value.kind}. The kinds are ${kinds.map((one) => one.name).join(", ")}.` : "No kind of terminal is set up: the person adds one in Settings, under Terminals." }, 404);
+    }
+    if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
+      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+    }
+    const proposed = await proposeTerminal(db, { ...body.value, kind: kind.name }, clock.now());
+    if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
+    const { id, itemId } = proposed.proposal;
+    return c.json({ id, kind: kind.name, ...(itemId ? { item: itemId } : {}) });
+  });
+
   app.post("/internal/memories/:field/proposals", async (c) => {
     const named = memoryFieldOf(c);
     if ("response" in named) return named.response;

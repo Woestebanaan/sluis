@@ -52,7 +52,7 @@ describe("the settings of a new installation", () => {
     expect(mappingOf(DEFAULT_SETTINGS)).toEqual(NO_MAPPING);
     expect(aiSettingsOf(DEFAULT_SETTINGS)).toEqual(NO_AI);
     expect(jobSchedulesOf(DEFAULT_SETTINGS)).toEqual(DEFAULT_JOB_SCHEDULES);
-    expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true }, commentPreview: false });
+    expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true, terminal: true }, commentPreview: false });
     expect(myIdsOf(DEFAULT_SETTINGS)).toEqual([]);
   });
 
@@ -362,7 +362,7 @@ describe("the jobs on a clock", () => {
 describe("the notifications that show", () => {
   it("are each kind's own line, and the comment's first words only when asked", () => {
     expect(notificationSettingsOf(valuesOf({ "notifications.comment": false, "notifications.sync": false, "notifications.commentPreview": true }))).toEqual({
-      kinds: { assigned: true, comment: false, agent: true, sync: false },
+      kinds: { assigned: true, comment: false, agent: true, sync: false, terminal: true },
       commentPreview: true,
     });
   });

@@ -3,7 +3,7 @@
 // 9c; screenshot.rs, the bug report's), so the page reaches one only where
 // capabilities/default.json names it: with an app manifest, every command of the app's needs that.
 fn main() {
-    let commands = tauri_build::AppManifest::new().commands(&["update_state", "update_mode", "update_look", "update_restart", "screenshot"]);
+    let commands = tauri_build::AppManifest::new().commands(&["update_state", "update_mode", "update_look", "update_restart", "screenshot", "pick_folder"]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)) {
         panic!("tauri's build step failed: {error:#}");
     }

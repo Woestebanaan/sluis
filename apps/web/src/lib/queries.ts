@@ -16,10 +16,15 @@ export const queryKeys = {
   memories: ["memories"] as const,
   // Under "memories": one change the chat agent proposed, read again whenever a memory changes.
   memoryChange: (id: string) => ["memories", "change", id] as const,
+  // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
+  terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: which contexts are switched on and which files are read are settings.
+  terminalClusters: ["settings", "terminal-clusters"] as const,
+  terminals: ["terminals"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -51,6 +56,11 @@ const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].f
 /** Every field with its agent and its memory, for Settings › Memories. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
   return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+}
+
+/** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
+export function useTerminalProposal(id: string | undefined) {
+  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
 }
 
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */
@@ -164,6 +174,7 @@ function showSettings(client: QueryClient, view: SettingsView): void {
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  void client.invalidateQueries({ queryKey: queryKeys.terminalClusters });
   // Whether fields have their agents is a setting.
   void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
@@ -180,6 +191,33 @@ export function useConfirmSettings() {
     onSuccess: (view) => showSettings(client, view),
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
   });
+}
+
+/** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
+const WAITING_FOR_A_CONTEXT_MS = 3000;
+
+/**
+ * Settings, Terminals: the contexts of kubectl's files, each with where it is, how it signs in
+ * and whether I switched it on, and for those whether its cluster answers. Never a sign-in.
+ * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
+ * until they do, since I add it in a terminal of my own and nothing tells sluis.
+ */
+export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
+  return useQuery({
+    queryKey: queryKeys.terminalClusters,
+    queryFn: api.terminalClusters,
+    refetchInterval: (query) => (waitingFor !== undefined && !query.state.data?.contexts.some((one) => one.name === waitingFor) ? WAITING_FOR_A_CONTEXT_MS : false),
+  });
+}
+
+/**
+ * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
+ * terminals are switched on; live updates read it again when one changes.
+ */
+export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } = {}) {
+  const on = useSetting("terminals.enabled");
+  // Settings asks while terminals are off too: it says which are still on their clusters.
+  return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && (on.value || evenWhenOff) });
 }
 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */

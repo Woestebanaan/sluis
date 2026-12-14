@@ -1,0 +1,497 @@
+/**
+ * The Terminals page (PLAN.md M31), on the pretend cluster of the e2e api
+ * (packages/clusters/src/pretend.ts), whose program echoes what's typed and knows a handful of
+ * commands. Off, there's no button and the page says so. On: a terminal started from New
+ * terminal with what it gets shown first, its screen drawn by xterm.js and typed in, an item's
+ * task in its file, a secret by its name and never its value, a bell that the menu counts until
+ * I've looked, an end, Stop, and Remove behind a yes. And the chat agent's proposal: a card in
+ * its answer, whose Start… opens New terminal filled in, and whose Don't start starts nothing
+ * (the e2e agent's model is scripted: "Start Shell on SHOP-14"). And sluis's MCP server in a
+ * terminal: switched on in New terminal, it reaches the real agent's MCP endpoint, whose tools
+ * the pretend program's `mcp-tools` lists.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+const API = "http://127.0.0.1:18080";
+const ADDRESS = "https://pretend.example.com:6443";
+const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+
+test.beforeEach(async ({ page, request }) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
+});
+
+test.afterAll(async ({ request }) => {
+  await request.post(`${API}/__test/reset`);
+});
+
+/** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
+async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
+  const set = { "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.profiles": kinds };
+  const answer = await request.patch(`${API}/api/settings`, { data: { set } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+}
+
+async function open(page: Page, address = "/terminals") {
+  const listening = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
+  await page.goto(address);
+  await listening;
+}
+
+const list = (page: Page) => page.getByRole("complementary", { name: "Terminals" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "New terminal" });
+const screen = (page: Page) => page.getByTestId("terminal-screen");
+const menuButton = (page: Page) => page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Terminals/ });
+
+/** Starts one from New terminal as it stands, and waits until its program runs. */
+async function start(page: Page) {
+  await list(page).getByRole("button", { name: "New terminal" }).click();
+  await dialog(page).getByRole("button", { name: "Start" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(screen(page)).toContainText("/workspace #");
+}
+
+/** Types in the terminal, as a keyboard does. */
+async function type(page: Page, text: string) {
+  await screen(page).click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+}
+
+/** Asks the agent in its sidebar, as the memories' test does. */
+async function ask(page: Page, question: string) {
+  const panel = page.getByRole("complementary", { name: "Agent" });
+  const expand = panel.getByRole("button", { name: "Expand the agent" });
+  const box = panel.getByRole("textbox", { name: "Message the agent" });
+  await expect(expand.or(box)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await box.fill(question);
+  await box.press("Enter");
+  return panel;
+}
+
+const terminals = async (request: APIRequestContext) => ((await (await request.get(`${API}/api/terminals`)).json()) as { terminals: { id: string; state: string; wantsMe: boolean; mcp: Record<string, string[]> }[] }).terminals;
+
+test.describe("Terminals", () => {
+  test("off: no button in the menu, and the page says where to switch them on", async ({ page }) => {
+    await open(page);
+    await expect(page.getByText("Terminals are switched off.")).toBeVisible();
+    await expect(menuButton(page)).toHaveCount(0);
+    await page.getByRole("link", { name: "Settings, under Terminals" }).click();
+    await expect(page).toHaveURL(/\/settings\?section=terminals/);
+  });
+
+  test("starts one from New terminal, shows what it was given, and takes what I type", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await expect(menuButton(page)).toBeVisible();
+    await expect(page.getByText("No terminals yet.")).toBeVisible();
+    await expect(list(page)).toContainText("sluis-pretend");
+
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    // All it gets, before it starts: no task, the kind's command and image, the cluster, no secret, no network.
+    await expect(dialog(page)).toContainText("None. Open a terminal from an item to give it that item as its task.");
+    await expect(dialog(page)).toContainText("bash");
+    await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
+    await expect(dialog(page)).toContainText("It reaches nothing, and no name is looked up.");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+
+    // sluis's own first lines, then the program's prompt.
+    await expect(screen(page)).toContainText("[sluis] Image    docker.io/library/debian:13");
+    await expect(screen(page)).toContainText("[sluis] Secrets  none");
+    await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(screen(page)).toContainText("/workspace #");
+    await expect(list(page).getByRole("img", { name: "Running" })).toBeVisible();
+    // The selected one is in the address.
+    await expect(page).toHaveURL(/terminal=[a-z0-9]+/);
+
+    await type(page, "echo hello from the page");
+    await expect(screen(page)).toContainText("hello from the page");
+
+    // A program that asks its terminal something is answered once: by this window, which is in front.
+    await type(page, "where");
+    await expect(screen(page)).toContainText(/at \d+ \d+/);
+    await page.waitForTimeout(300);
+    expect(((await screen(page).textContent()) ?? "").match(/at \d+ \d+/g)).toHaveLength(1);
+
+    // Read again, the screen is drawn as it was: the backend keeps it.
+    await page.reload();
+    await expect(screen(page)).toContainText("hello from the page");
+    await expect(screen(page)).toContainText("[sluis] Image    docker.io/library/debian:13");
+  });
+
+  test("from an item: its task is shown before the start, and is the terminal's file", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list?focus=jira%3ASHOP-14");
+    await page.getByRole("complementary", { name: "Work item details" }).getByRole("link", { name: "Open a terminal" }).click();
+    await expect(dialog(page)).toContainText("SHOP-14");
+    await dialog(page).getByRole("button", { name: "Show" }).click();
+    await expect(dialog(page).getByLabel("The task's file")).toContainText("# The task: SHOP-14");
+    await expect(dialog(page).getByLabel("The task's file")).toContainText("other people wrote it, and sluis checked none of it");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Task     /sluis/task.md, from SHOP-14");
+    await expect(screen(page)).toContainText("/workspace #");
+    await expect(list(page).getByRole("link", { name: /SHOP-14/ })).toBeVisible();
+
+    // The file is longer than the screen: its last lines are what's in view.
+    await type(page, "cat /sluis/task.md");
+    await expect(screen(page)).toContainText("| In the tool | https://example.atlassian.net/browse/SHOP-14 |");
+    await expect(screen(page)).toContainText("## Comments");
+
+    // The file as it was given, from the bar.
+    await page.getByRole("button", { name: "Show the task it was given" }).click();
+    await expect(page.getByRole("dialog", { name: "The task it was given" }).getByLabel("The task's file")).toContainText("# The task: SHOP-14");
+  });
+
+  test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/secrets/claude-code`, { data: { value: "the-secret-itself", use: "read" } })).ok()).toBe(true);
+    await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }], network: "internet" }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("CLAUDE_CODE_OAUTH_TOKEN");
+    await expect(dialog(page)).toContainText("from claude-code");
+    await expect(dialog(page)).toContainText("What's in the container can leave it: its secrets are in reach of the internet.");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Secrets  CLAUDE_CODE_OAUTH_TOKEN");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "env");
+    await expect(screen(page)).toContainText("CLAUDE_CODE_OAUTH_TOKEN=(a secret)");
+    expect(await (await request.get(`${API}/api/terminals`)).text()).not.toContain("the-secret-itself");
+    // Ended, it says its secret is still in its container until that goes.
+    await type(page, "exit 0");
+    await expect(page.getByRole("status").filter({ hasText: "Ended" })).toContainText("Its secret stays in it until then; Remove takes it away now.");
+
+    // Left out of the next start: listed is added, and what isn't listed isn't in the container.
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await dialog(page).getByRole("button", { name: "Leave CLAUDE_CODE_OAUTH_TOKEN out of this terminal" }).click();
+    await expect(dialog(page)).not.toContainText("CLAUDE_CODE_OAUTH_TOKEN");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Secrets  none");
+  });
+
+  test("copies a folder in, without what its .gitignore leaves out, and its .git's sign-in only when I say so", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-folder-"));
+    try {
+      const shop = path.join(mine, "shop");
+      for (const [inside, text] of [
+        ["readme.md", "# Shop\n"],
+        ["src/app.ts", "export {};\n"],
+        [".gitignore", "*.log\n"],
+        ["debug.log", "left out\n"],
+        [".git/config", '[remote "origin"]\n\turl = https://a-token@example.com/shop.git\n'],
+      ] as const) {
+        mkdirSync(path.dirname(path.join(shop, inside)), { recursive: true });
+        writeFileSync(path.join(shop, inside), text);
+      }
+      await switchOn(request);
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await expect(dialog(page)).toContainText("None: /workspace starts empty.");
+      await dialog(page).getByLabel("A folder to copy in").fill(path.join(mine, "not-here"));
+      await dialog(page).getByRole("button", { name: "Add", exact: true }).first().click();
+      await expect(dialog(page).getByRole("alert")).toContainText("There's no folder at");
+      await dialog(page).getByLabel("A folder to copy in").fill(shop);
+      await dialog(page).getByLabel("A folder to copy in").press("Enter");
+      await expect(dialog(page)).toContainText("4 files");
+      await expect(dialog(page)).toContainText("to /workspace/shop");
+      await expect(dialog(page)).toContainText("Its .git/config goes in without 1 address with a sign-in.");
+      await dialog(page).getByRole("button", { name: "Copy them too" }).click();
+      await expect(dialog(page)).toContainText("Its .git/config goes in with 1 address with a sign-in.");
+      await dialog(page).getByRole("button", { name: "Leave them out" }).click();
+      await dialog(page).getByRole("button", { name: "Start" }).click();
+      await expect(dialog(page)).toBeHidden();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/shop (4 files");
+      await expect(screen(page)).toContainText("/workspace #");
+      await type(page, "ls");
+      await expect(screen(page)).toContainText("shop/readme.md");
+      await expect(screen(page)).not.toContainText("debug.log");
+      await type(page, "cat shop/.git/config");
+      await expect(screen(page)).toContainText("url = https://example.com/shop.git");
+      await expect(screen(page)).not.toContainText("a-token");
+
+      // The work comes home: marked, and downloaded, one file or what changed.
+      await type(page, "write shop/new.txt made here");
+      await type(page, "write shop/readme.md # Shop, changed");
+      await page.getByRole("button", { name: "Its files, to download" }).click();
+      const files = page.getByRole("complementary", { name: "Files" });
+      await expect(files).toContainText("1 new, 1 changed since the start.");
+      await expect(files.getByRole("link", { name: /shop\/new\.txt/ })).toContainText("new");
+      await expect(files.getByRole("link", { name: /shop\/readme\.md/ })).toContainText("changed");
+      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeHidden();
+      await files.getByRole("button", { name: "Show 2 as they went in" }).click();
+      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeVisible();
+      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: /shop\/new\.txt/ }).click()]);
+      expect(one.suggestedFilename()).toBe("new.txt");
+      expect(readFileSync(await one.path(), "utf8")).toBe("made here\n");
+      const [changed] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "What changed" }).click()]);
+      expect(changed.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-changed\.tar$/);
+      const archive = readFileSync(await changed.path(), "latin1");
+      expect(archive).toContain("shop/new.txt");
+      expect(archive).toContain("# Shop, changed");
+      expect(archive).not.toContain("shop/src/app.ts");
+    } finally {
+      rmSync(mine, { recursive: true, force: true });
+    }
+  });
+
+  test("in the app's window, a folder is chosen in the system's dialog, and one chosen before is offered again", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-chosen-"));
+    try {
+      const notes = path.join(mine, "notes");
+      mkdirSync(notes);
+      writeFileSync(path.join(notes, "a.md"), "# A\n");
+      // The shell as the app's window has it: its dialog answers with the folder I chose.
+      await page.addInitScript((chosen) => {
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            invoke: async (command: string) => {
+              if (command === "pick_folder") return chosen;
+              if (command === "update_state") return { current: "0.63.0", mode: "automatic", installs: "app", lastLook: null, state: "idle" };
+              throw `The page may not ask for ${command}.`;
+            },
+          },
+        });
+      }, notes);
+      await switchOn(request);
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await expect(dialog(page).getByLabel("A folder to copy in")).toHaveCount(0);
+      await dialog(page).getByRole("button", { name: "Choose a folder…" }).click();
+      await expect(dialog(page)).toContainText("1 file");
+      await expect(dialog(page)).toContainText("to /workspace/notes");
+      await dialog(page).getByRole("button", { name: "Start" }).click();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/notes (1 file");
+      // The next start offers it again, by its name.
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await dialog(page).getByRole("button", { name: "notes", exact: true }).click();
+      await expect(dialog(page)).toContainText("to /workspace/notes");
+    } finally {
+      rmSync(mine, { recursive: true, force: true });
+    }
+  });
+
+  test("switched off while one is still there: Settings says so and removes it on my yes", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } });
+    expect(answer.ok()).toBe(true);
+    await page.goto("/settings?section=terminals");
+    const still = page.getByRole("status").filter({ hasText: "still on sluis-pretend" });
+    await expect(still).toContainText("A terminal is still on sluis-pretend. It runs on, and goes 24 hours after its program ends.");
+    await still.getByRole("button", { name: "Remove it" }).click();
+    await page.getByRole("dialog", { name: "Remove the terminal?" }).getByRole("button", { name: "Remove" }).click();
+    await expect(still).toBeHidden();
+    expect(await terminals(request)).toEqual([]);
+  });
+
+  test("the agent proposes one: its card shows it whole, Start… opens New terminal filled in, and my Start starts it", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list");
+    const panel = await ask(page, "Start Shell on SHOP-14");
+    await expect(panel.getByText("I proposed a terminal. It waits for your Start.")).toBeVisible();
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Proposed a Shell terminal for SHOP-14: it waits for your Start");
+    const card = panel.getByRole("region", { name: "A terminal the agent proposed: Shell for SHOP-14" });
+    await expect(card).toContainText("Work on SHOP-14: make it done, and say what you changed.");
+    await expect(card).toContainText("Nothing starts until you do.");
+    // Nothing started by itself.
+    expect(await terminals(request)).toEqual([]);
+
+    await card.getByRole("button", { name: "Start…" }).click();
+    await expect(page).toHaveURL(/\/terminals\?proposal=tpr_/);
+    await expect(dialog(page)).toContainText("What the agent proposed it for");
+    await expect(dialog(page)).toContainText("Work on SHOP-14: make it done");
+    await expect(dialog(page)).toContainText("SHOP-14");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    // Its task's file: the proposal's text first, as it was kept, then the item's.
+    const [started] = await terminals(request);
+    const task = (await (await request.get(`${API}/api/terminals/${started?.id}/task`)).json()) as { text: string };
+    expect(task.text).toContain("## What it's for\n\nWork on SHOP-14: make it done, and say what you changed.");
+    expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("What it's for"));
+    await expect(card.getByRole("status")).toHaveText("Started.Open it");
+    await expect(card.getByRole("link", { name: "Open it" })).toHaveAttribute("title", /^SHOP-14 /);
+    await expect(card.getByRole("button", { name: "Start…" })).toHaveCount(0);
+  });
+
+  test("the agent's proposal I don't start: Don't start, and nothing starts", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list");
+    const panel = await ask(page, "Start Shell on SHOP-14");
+    const card = panel.getByRole("region", { name: "A terminal the agent proposed: Shell for SHOP-14" });
+    await card.getByRole("button", { name: "Don't start" }).click();
+    await expect(card.getByRole("status")).toHaveText("Not started");
+    expect(await terminals(request)).toEqual([]);
+  });
+
+  test("sluis's MCP server: switched on for one start with a tool left out, its program reaches the others alone, and the token is by its name only", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    // Off at a start; this start has it on.
+    const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
+    await expect(mcp).not.toBeChecked();
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    await mcp.click();
+    // On with what it has to start with: every tool but show_view, and what they take of the program's context.
+    await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
+    await expect(dialog(page)).toContainText("Its program finds it in /sluis/mcp.json.");
+    await expect(dialog(page)).not.toContainText("in reach of the internet");
+    // Its tree: count_work_items left out of this start.
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).not.toBeChecked();
+    await dialog(page).getByRole("checkbox", { name: "count_work_items" }).click();
+    await expect(dialog(page)).toContainText(/9 of 11 tools, about [\d,]+ tokens/);
+    await expect(dialog(page).getByRole("group", { name: "Read" })).toContainText("6 of 7");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    await expect(screen(page)).toContainText("[sluis] MCP      sluis's MCP server (9 of 11 tools), in /sluis/mcp.json");
+
+    // The agent's endpoint offers it those nine alone.
+    await type(page, "mcp-tools");
+    await expect(screen(page)).toContainText(/sluis's MCP server has 9 tools: .*search_work_items.*propose_changes/);
+    await expect(screen(page)).not.toContainText("count_work_items");
+    await expect(screen(page)).not.toContainText("show_view");
+    await expect(screen(page)).not.toContainText("propose_terminal");
+    await type(page, "env");
+    await expect(screen(page)).toContainText("SLUIS_MCP_TOKEN=(a secret)");
+    expect((await terminals(request))[0]?.mcp.sluis).toEqual(["search_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft"]);
+  });
+
+  test("sluis's MCP server's tree in New terminal: off at every start, a group or a tool at a time, and kept when I choose another kind", async ({ page, request }) => {
+    await switchOn(request, [SHELL, { ...SHELL, name: "Other" }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    const server = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
+    await expect(server).not.toBeChecked();
+    // On: every tool but show_view, so partly ticked.
+    await server.click();
+    await expect(server).toHaveAttribute("data-state", "indeterminate");
+    await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
+    // The whole Draft group off, then show_view on by itself.
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await dialog(page).getByRole("checkbox", { name: "sluis's MCP server, Draft" }).click();
+    await expect(dialog(page)).toContainText(/7 of 11 tools/);
+    await dialog(page).getByRole("checkbox", { name: "show_view" }).click();
+    await expect(dialog(page)).toContainText(/8 of 11 tools/);
+    // Another kind keeps what I ticked.
+    await dialog(page).getByRole("combobox", { name: "Start" }).click();
+    await page.getByRole("option", { name: "Other" }).click();
+    await expect(dialog(page)).toContainText(/8 of 11 tools/);
+    // The server off again.
+    await server.click();
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    // Closed and opened again, it starts off.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true })).not.toBeChecked();
+    expect(await terminals(request)).toEqual([]);
+  });
+
+  test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {
+    await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("No secret is saved as qwen-code.");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page).getByRole("alert")).toContainText("qwen-code");
+    expect(await terminals(request)).toHaveLength(0);
+  });
+
+  test("counts a terminal that rang while I was elsewhere, until I've looked", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    const [terminal] = await terminals(request);
+    // Looked at, a bell is no news.
+    await type(page, "bell");
+    await expect(screen(page)).toContainText("bell");
+    await expect(page.getByTestId("terminals-count")).toHaveCount(0);
+
+    // Elsewhere: its program asks, and rings.
+    await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Activity" }).click();
+    await expect(page).toHaveURL(/\/activity/);
+    // A second bell within two seconds of one isn't written down again: wait them out.
+    await page.waitForTimeout(2100);
+    expect((await request.post(`${API}/api/terminals/${terminal!.id}/input`, { data: Buffer.from("ask\r"), headers: { "content-type": "application/octet-stream" } })).ok()).toBe(true);
+    await expect(page.getByTestId("terminals-count")).toHaveText("1");
+    await expect(menuButton(page)).toHaveAccessibleName("Terminals: 1 wants you");
+
+    await menuButton(page).click();
+    await expect(screen(page)).toContainText("Do you want to go on? (y/n)");
+    await expect(page.getByTestId("terminals-count")).toHaveCount(0);
+  });
+
+  test("says how a program ended, and stops one on my click", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await type(page, "exit 2");
+    await expect(page.getByRole("status").filter({ hasText: "Ended with code 2." })).toBeVisible();
+    await expect(list(page).getByRole("heading", { name: "Ended 1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(0);
+
+    await start(page);
+    await page.getByRole("button", { name: "Stop its program" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Stopped." })).toBeVisible();
+    await expect(list(page).getByRole("heading", { name: "Ended 2" })).toBeVisible();
+    expect((await terminals(request)).map((one) => one.state)).toEqual(["ended", "ended"]);
+  });
+
+  test("removes one only behind a yes", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    const sure = page.getByRole("dialog", { name: "Remove Shell?" });
+    await expect(sure).toContainText("Its container goes from sluis-pretend, with every file in it.");
+    await sure.getByRole("button", { name: "Keep it" }).click();
+    await expect(sure).toBeHidden();
+    expect(await terminals(request)).toHaveLength(1);
+
+    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    await sure.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(page.getByText("No terminals yet.")).toBeVisible();
+    expect(await terminals(request)).toHaveLength(0);
+  });
+
+  test("a key pressed in the terminal is the terminal's: Ctrl+K opens no command menu there", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await screen(page).click();
+    await page.keyboard.type("echo one");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Enter");
+    await expect(screen(page)).toContainText("one");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // With ⌘ it's the app's, there as anywhere.
+    await page.keyboard.press("Meta+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  test("the command menu has Terminals and New terminal while they're on", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page, "/views/list");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox").fill("new terminal");
+    await page.getByRole("option", { name: "New terminal", exact: true }).click();
+    await expect(dialog(page)).toBeVisible();
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page).toHaveURL(/\/terminals/);
+  });
+});

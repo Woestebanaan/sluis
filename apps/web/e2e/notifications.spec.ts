@@ -47,6 +47,10 @@ test("Settings › Notifications has every kind on and no comment's words, and s
   await page.goto("/settings?section=notifications");
   await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
   for (const name of ["Assigned to me", "Comments on mine", "The agent finished", "Sync trouble"]) await expect(kind(page, name)).toBeChecked();
+  // Terminals' kind only while terminals are switched on.
+  const kinds = page.getByRole("region", { name: "What sluis tells you about" });
+  await expect(kinds.getByRole("switch", { name: "Sync trouble" })).toHaveCount(1);
+  await expect(kinds.getByRole("switch", { name: "Terminals", exact: true })).toHaveCount(0);
   await expect(kind(page, "A comment's first words")).not.toBeChecked();
 
   await kind(page, "Comments on mine").click();
@@ -55,7 +59,7 @@ test("Settings › Notifications has every kind on and no comment's words, and s
   await expect(kind(page, "A comment's first words")).toBeChecked();
   await expect
     .poll(() => saved(page))
-    .toEqual({ "notifications.assigned": true, "notifications.comment": false, "notifications.agent": true, "notifications.sync": true, "notifications.commentPreview": true });
+    .toEqual({ "notifications.assigned": true, "notifications.comment": false, "notifications.agent": true, "notifications.sync": true, "notifications.terminal": true, "notifications.commentPreview": true });
   // Each is a setting, saved as it's flipped: only the two that differ from the defaults are in settings.jsonc.
   const file = JSON.parse(((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text) as Record<string, unknown>;
   expect(Object.fromEntries(Object.entries(file).filter(([id]) => id.startsWith("notifications.")))).toEqual({ "notifications.comment": false, "notifications.commentPreview": true });

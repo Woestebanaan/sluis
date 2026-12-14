@@ -1,7 +1,7 @@
-import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest } from "@planner/core";
+import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest, type TerminalProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -23,6 +23,8 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     fieldText: async () => ({ error: "No text in this test." }),
     checkFieldValue: async () => ({ error: "No press in this test." }),
     proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: fieldAgentOf(field, null).label, words: `${request.action} at ${field}`, waits: true }),
+    proposeTerminal: async (request) => ({ id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) }),
+    terminalKinds: async () => null,
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);
@@ -84,9 +86,14 @@ describe("edit_draft", () => {
 
 describe("the tool list", () => {
   it("reads and proposes, and has no tool that applies", () => {
-    const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name);
+    const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true }).map((tool) => tool.name);
     expect(names).toEqual([...TOOL_NAMES]);
-    for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide/);
+    for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide|start|stop|remove/);
+  });
+
+  it("has propose_terminal only while terminals are on, and the MCP endpoint's never", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal"));
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("propose_terminal");
   });
 
   it("leaves show_view to the client", () => {
@@ -132,7 +139,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "run_field_agent", "suggest_field"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "run_field_agent", "suggest_field", "propose_terminal"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -497,6 +504,40 @@ describe("remember", () => {
     });
     expect(await remember({ action: "remove", field: "title", entry: 3 })).toEqual({ error: expect.stringMatching(/there's no number 3/) });
     expect(await remember({ action: "show" })).toEqual({ error: expect.stringMatching(/didn't answer/) });
+  });
+});
+
+describe("propose_terminal (PLAN.md M31)", () => {
+  function terminalApi(overrides: Partial<InternalApi> = {}) {
+    const asked: TerminalProposalRequest[] = [];
+    const api = fakeApi({
+      proposeTerminal: async (request) => {
+        asked.push(request);
+        return { id: "tpr_1", kind: "Claude Code", ...(request.itemId ? { item: request.itemId } : {}) };
+      },
+      ...overrides,
+    });
+    return { asked, propose: (input: unknown, threadId?: string) => run([proposeTerminalTool(api, { batchId: "bat_1", threadId })], "propose_terminal", proposeTerminalDef.inputSchema.parse(input)) };
+  }
+
+  it("proposes a terminal, in this conversation, and says that it waits for the person's Start", async () => {
+    const { asked, propose } = terminalApi();
+    const result = await propose({ task: "Fix the rounding in the checkout.", kind: "claude code", itemId: " jira:SHOP-14 " }, "chat_7");
+    expect(asked).toEqual([{ task: "Fix the rounding in the checkout.", kind: "claude code", itemId: "jira:SHOP-14", threadId: "chat_7" }]);
+    expect(result).toEqual({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: expect.stringMatching(/^Proposed, not started: it waits for the person's Start/) });
+  });
+
+  it("names no item when the model filled in nothing, and takes no folder or secret", async () => {
+    const { asked, propose } = terminalApi();
+    await propose({ task: "Look around.", kind: "Shell", itemId: "none" });
+    expect(asked).toEqual([{ task: "Look around.", kind: "Shell" }]);
+    expect(() => proposeTerminalDef.inputSchema.parse({ task: "Look around.", kind: "Shell", folders: ["/Users"] })).toThrow();
+    expect(() => proposeTerminalDef.inputSchema.parse({ task: "Look around.", kind: "Shell", secrets: ["jira.read"] })).toThrow();
+  });
+
+  it("hands back the api's problem for the model to say", async () => {
+    const { propose } = terminalApi({ proposeTerminal: async () => ({ error: "Terminals are switched off, so there's no terminal to propose." }) });
+    expect(await propose({ task: "Look around.", kind: "Shell" })).toEqual({ error: "Terminals are switched off, so there's no terminal to propose." });
   });
 });
 

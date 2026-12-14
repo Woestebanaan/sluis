@@ -25,6 +25,7 @@
  */
 import { serve } from "@hono/node-server";
 import {
+  AGENT_TOKEN_HEADER,
   DUPLICATE_PAIR_SEPARATOR,
   JOB_QUEUES,
   jobCrons,
@@ -51,6 +52,9 @@ import { createApplier, type Writers } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
 import type { ApiEnv } from "./env";
 import { createEventHub } from "./events";
+import { createTerminals } from "./terminals/life";
+import { agentMcp } from "./terminals/mcp";
+import { clustersFor } from "./terminals/routes";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
 import { followSettings } from "./settings-follow";
@@ -341,8 +345,22 @@ await prepare(db);
 const writers: Writers & ReturnType<typeof createFakeWriters> = createFakeWriters(db);
 const applier = createApplier({ db, writers, log: () => {} });
 
+// Terminals on the pretend cluster (PLAN.md M31): nothing is reached, and a start makes one in memory.
+const clusters = clustersFor(true);
+// sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
+const agentUrl = process.env.E2E_AGENT_URL;
+const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}) });
+/** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
+async function removeTerminals(): Promise<void> {
+  for (const terminal of await terminals.list()) await terminals.remove(terminal.id, { forget: true });
+  const cluster = clusters.on([], { name: "sluis-pretend", server: "https://pretend.example.com:6443" });
+  for (const name of await cluster.there()) await cluster.remove(name);
+}
+
 const app = new Hono();
 app.post("/__test/reset", async (c) => {
+  await removeTerminals();
   await prepare(db);
   scanStates.clear();
   waitingJobs.clear();
@@ -410,7 +428,7 @@ app.post("/__test/local-link", async (c) => {
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
 // The settings page saves for real, into this process's settings.jsonc and database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed } }));
+app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed }, terminals: { clusters, life: terminals } }));
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { AGENT_TOKEN_HEADER, changeFieldMemory, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type ReasoningEffort } from "@planner/core";
+import { AGENT_TOKEN_HEADER, changeFieldMemory, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpToolsOf, FIELD_AGENTS, fieldAgentOf, fieldAgentsOf, type AgentDraftsRequest, type FieldMemoryChange, type FieldName, type MemoryProposalRequest, type TerminalProposalRequest, type ReasoningEffort } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
@@ -40,8 +40,10 @@ function createAgentApp(deps: AgentDeps) {
   };
 }
 
-function fakeApi() {
+function fakeApi(options: { terminals?: boolean } = {}) {
   const proposed: AgentDraftsRequest[] = [];
+  /** The terminals propose_terminal proposed. */
+  const terminals: TerminalProposalRequest[] = [];
   const unseen: { batchId: string; threadId: string }[] = [];
   /** The changes to a memory that `remember` proposed. */
   const remembered: { field: FieldName; request: MemoryProposalRequest }[] = [];
@@ -62,6 +64,11 @@ function fakeApi() {
       return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
     },
     checkFieldValue: async () => ({ error: "No press in this test." }),
+    terminalKinds: async () => (options.terminals ? [{ name: "Claude Code", command: "claude" }] : null),
+    proposeTerminal: async (request) => {
+      terminals.push(request);
+      return { id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) };
+    },
     proposeMemoryChange: async (field, request) => {
       remembered.push({ field, request });
       return { id: "mch_1", field, label: FIELD_AGENTS[field].label, words: `Keep in mind for ${FIELD_AGENTS[field].label}: "${request.text ?? ""}"`, waits: true };
@@ -90,7 +97,7 @@ function fakeApi() {
     },
     tags: async () => ({ tags: [] }),
   };
-  return { api, proposed, unseen, remembered };
+  return { api, proposed, unseen, remembered, terminals };
 }
 
 function app(api: InternalApi, overrides: Partial<AgentDeps> = {}) {
@@ -191,6 +198,31 @@ describe("POST /agent/chat", () => {
     expect(said).toMatch(/waits\W+true/);
     // A memory is no draft.
     expect(proposed).toEqual([]);
+  });
+
+  it("proposes a terminal while terminals are on, in this conversation, and says that it waits; and has no such tool while they're off", async () => {
+    const on = fakeApi({ terminals: true });
+    llm.requests.length = 0;
+    const response = await app(on.api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Start Claude Code on SHOP-14")) });
+    const stream = await events(response);
+    expect(stream.find((event) => event.type === "TOOL_CALL_START")).toMatchObject({ toolCallName: "propose_terminal" });
+    expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I proposed a terminal. It waits for your Start.");
+    expect(on.terminals).toEqual([{ task: "Work on SHOP-14: make it done, and say what you changed.", kind: "Claude Code", itemId: "jira:SHOP-14", threadId: "thread-1" }]);
+    const [first] = llm.requests as { messages: { content: string }[]; tools: { function: { name: string } }[] }[];
+    expect(first?.messages[0]?.content).toContain("Terminals:\n- The person can start a terminal");
+    expect(first?.messages[0]?.content).toContain("  - Claude Code: runs claude");
+    expect(first?.tools.at(-1)?.function.name).toBe("propose_terminal");
+    // A terminal is no draft.
+    expect(on.proposed).toEqual([]);
+
+    const off = fakeApi();
+    llm.requests.length = 0;
+    const refused = await app(off.api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Start Claude Code on SHOP-14")) });
+    expect((await events(refused)).filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I can't propose a terminal: terminals are switched off in Settings.");
+    const [asked] = llm.requests as { messages: { content: string }[]; tools: { function: { name: string } }[] }[];
+    expect(asked?.tools.map((tool) => tool.function.name)).not.toContain("propose_terminal");
+    expect(asked?.messages[0]?.content).not.toContain("Terminals:");
+    expect(off.terminals).toEqual([]);
   });
 
   it("drafts through the internal api, in one batch for the turn, and says so", async () => {
@@ -808,8 +840,8 @@ describe("the chat model the settings page names", () => {
 });
 
 describe("/agent/mcp", () => {
-  const rpc = (target: ReturnType<typeof app>, body: unknown) =>
-    target.request("/agent/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
+  const rpc = (target: ReturnType<typeof app>, body: unknown, headers: Record<string, string> = {}) =>
+    target.request("/agent/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify(body) });
 
   it("offers no remember: a field's memory is the chat's to propose, where my click is", async () => {
     const { api, remembered } = fakeApi();
@@ -820,6 +852,17 @@ describe("/agent/mcp", () => {
     };
     expect(called.error !== undefined || called.result?.isError === true).toBe(true);
     expect(remembered).toEqual([]);
+  });
+
+  it("offers no propose_terminal, even while terminals are on: a harness in a terminal can't ask for another", async () => {
+    const { api, terminals } = fakeApi({ terminals: true });
+    const target = app(api);
+    const called = (await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_terminal", arguments: { task: "Start another.", kind: "Claude Code" } } })).json()) as {
+      result?: { isError?: boolean };
+      error?: unknown;
+    };
+    expect(called.error !== undefined || called.result?.isError === true).toBe(true);
+    expect(terminals).toEqual([]);
   });
 
   it("lists the tools about work items, and show_view answers with the view's link", async () => {
@@ -874,6 +917,41 @@ describe("/agent/mcp", () => {
     ).json()) as { result: { content: { text: string }[] } };
     expect(JSON.parse(answer.result.content[0]!.text)).toMatchObject({ drafts: [{ id: "dft_1" }] });
     expect(proposed[0]?.summary).toBe("Drafted through MCP");
+  });
+
+  it("says a terminal's drafts are from that terminal, by the name sluis sends with them (PLAN.md M31)", async () => {
+    const { api, proposed } = fakeApi();
+    const call = { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: encodeURIComponent("SHOP-14 Toon de levertijd") });
+    await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: "%E0%A4%A" });
+    expect(proposed.map((one) => one.summary)).toEqual(["Drafted in the terminal SHOP-14 Toon de levertijd", "Drafted through MCP"]);
+  });
+
+  it("offers a terminal's message the tools that are on for it alone, by the names sluis sends with it (PLAN.md M31)", async () => {
+    const { api, proposed } = fakeApi();
+    const target = app(api);
+    const names = async (headers: Record<string, string>) =>
+      ((await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, headers)).json()) as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name).sort();
+    expect(await names({ [MCP_TOOLS_HEADER]: "search_work_items,get_work_item" })).toEqual(["get_work_item", "search_work_items"]);
+    expect(await names({ [MCP_TOOLS_HEADER]: "show_view" })).toEqual(["show_view"]);
+    // None: no tools to list (sluis sends none such: a server without a tool on is off).
+    const none = (await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { [MCP_TOOLS_HEADER]: "" })).json()) as { result?: { tools: unknown[] }; error?: unknown };
+    expect(none.error !== undefined || none.result?.tools.length === 0).toBe(true);
+    // A tool that isn't on is as unknown as one it never had, called by its name or not.
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const refused = (await (await rpc(target, call, { [MCP_TOOLS_HEADER]: "search_work_items" })).json()) as { result?: { isError?: boolean }; error?: unknown };
+    expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
+    expect(proposed).toEqual([]);
+  });
+
+  it("lists the tools as packages/core's tree has them, each about the size it says (PLAN.md M31)", async () => {
+    const listed = ((await (await rpc(app(fakeApi().api), { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })).json()) as { result: { tools: { name: string }[] } }).result.tools;
+    expect(listed.map((tool) => tool.name).sort()).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).sort());
+    // What the tree says a tool takes of a program's context: put its size right in TERMINAL_MCP_TOOLS when this fails.
+    for (const tool of mcpToolsOf("sluis")) {
+      const size = JSON.stringify(listed.find((one) => one.name === tool.name)).length;
+      expect(Math.abs(size - tool.size) / size, `${tool.name} is ${size} characters now`).toBeLessThan(0.15);
+    }
   });
 });
 

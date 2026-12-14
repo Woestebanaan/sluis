@@ -5,12 +5,13 @@
  * (memoryChangeIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
  * agent started with a question is one as well, with the way to the item (suggest_field). A run
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
- * with the way to the drafts (run_field_agent).
+ * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
+ * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31).
  */
 import { FIELD_AGENTS, fieldNameSchema, fieldRunSchema, fieldSuggestionSchema, isTempId, newItemId, showViewInputSchema, viewSpecFromInput, type FieldRunProgress, type QueryNames } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, TriangleAlert } from "lucide-react";
+import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
@@ -114,6 +115,11 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (running) return { icon: <NotebookPen />, text: "Proposing a change to a memory…" };
       return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${label ?? "a field"}'s memory` : `Proposed a change to ${label ?? "a field"}'s memory`, link: { to: "/settings", search: settingsSearch("memories"), label: "Memories" } };
     }
+    case "propose_terminal": {
+      if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };
+      const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
+      return { icon: <SquareTerminal />, text: `Proposed a ${kind} terminal${typeof output.item === "string" ? ` for ${shortId(output.item)}` : ""}: it waits for your Start` };
+    }
     case "suggest_field": {
       if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };
       const handed = fieldSuggestionSchema.safeParse(output);
@@ -155,6 +161,14 @@ export function memoryChangeIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "remember" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
     return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
+  });
+}
+
+/** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
+export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && output.id.startsWith("tpr_") ? [output.id] : [];
   });
 }
 

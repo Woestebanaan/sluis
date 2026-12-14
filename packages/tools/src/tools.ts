@@ -11,6 +11,10 @@
  * The presses are the agent process's, which has the model (a FieldAgentRunner). The MCP
  * endpoint has none of the three (serverTools is without them).
  *
+ * `propose_terminal` proposes a terminal for a task (PLAN.md M31): it waits in the conversation
+ * for my Start, and starts nothing. The chat has it only while terminals are switched on, and
+ * the MCP endpoint never: a harness in a terminal can't ask for another.
+ *
  * The schemas come from packages/core, so a view the agent opens and a draft it makes
  * are checked by the same definitions as the web app's. The model fills small typed
  * objects; the code here turns them into full drafts (a link's source and raw type, a
@@ -49,6 +53,7 @@ import {
   shortReason,
   suggestFieldInputSchema,
   MEMORY_PROPOSAL_ACTIONS,
+  PROPOSED_TASK_MAX,
   newItemFieldsSchema,
   FIELD_NAMES,
   meansNothing,
@@ -680,12 +685,44 @@ export function serverTools(api: InternalApi, turn: AgentTurn) {
   ] as const;
 }
 
-/** Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. `fieldAgents` presses a field's agent, for run_field_agent. */
-export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: FieldAgentRunner) {
-  return [...serverTools(api, turn), showViewDef, rememberTool(api, turn), runFieldAgentTool(api, turn, fieldAgents)] as const;
+// ---------------------------------------------------------------------------
+// propose_terminal: a terminal for a task, which only the person starts (PLAN.md M31)
+// ---------------------------------------------------------------------------
+
+export const proposeTerminalDef = toolDefinition({
+  name: "propose_terminal",
+  description:
+    "Proposes a terminal for the person to start: a shell in a short-lived container, from one of the kinds of terminal your instructions list, with a task the program in it reads as /sluis/task.md. Only when the person asks for work to be started or done in a terminal, or by one of those programs. It starts nothing: the proposal waits in the conversation for the person's Start, where they also choose the cluster, the folders to copy in and the secrets.",
+  inputSchema: z.strictObject({
+    task: z
+      .string()
+      .max(PROPOSED_TASK_MAX)
+      .describe(`What the program in the terminal is to do, said to that program, in the person's words and language: the work, what done looks like, and what to leave alone. At most ${PROPOSED_TASK_MAX.toLocaleString("en-US")} characters.`),
+    kind: z.string().max(60).describe("The kind of terminal, by its name as your instructions list it."),
+    itemId: said(z.string().max(200).describe("The work item it's about, by its id (jira:SHOP-14), when the person named one or it's the one selected on screen: its text goes in after the task. Left out otherwise.")),
+  }),
+  outputSchema: orProblem(z.object({ id: z.string(), kind: z.string(), item: z.string().optional(), note: z.string() })),
+});
+
+const PROPOSED_TERMINAL = "Proposed, not started: it waits for the person's Start here in the conversation, where they also choose the cluster, the folders to copy in and the secrets. Say in a sentence what you proposed and that it waits for them.";
+
+/** `propose_terminal`, bound to the internal api and this turn's conversation. Not among serverTools: the MCP endpoint doesn't offer it. */
+export function proposeTerminalTool(api: InternalApi, turn: AgentTurn) {
+  return proposeTerminalDef.server(async ({ task, kind, itemId }) => {
+    const result = await api.proposeTerminal({ task, kind, ...(itemId?.trim() ? { itemId: itemId.trim() } : {}), ...(turn.threadId ? { threadId: turn.threadId } : {}) });
+    return isProblem(result) ? result : { ...result, note: PROPOSED_TERMINAL };
+  });
 }
 
-const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, runFieldAgentDef, suggestFieldDef] as const;
+/**
+ * Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. `fieldAgents`
+ * presses a field's agent, for run_field_agent. `terminals`: whether terminals are switched on, and so propose_terminal is there.
+ */
+export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: FieldAgentRunner, options: { terminals?: boolean } = {}) {
+  return [...serverTools(api, turn), showViewDef, rememberTool(api, turn), runFieldAgentTool(api, turn, fieldAgents), ...(options.terminals ? [proposeTerminalTool(api, turn)] : [])] as const;
+}
+
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef] as const;
 
 /**
  * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left
@@ -713,4 +750,5 @@ export const TOOL_NAMES = [
   "show_view",
   "remember",
   "run_field_agent",
+  "propose_terminal",
 ] as const;

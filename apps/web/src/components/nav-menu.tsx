@@ -1,19 +1,20 @@
 /**
- * The menu on the left of every page, under the top bar: the graph, board and list, and the
+ * The menu on the left of every page, under the top bar: the graph, board, list and planning,
+ * the terminals (with how many rang their bell; PLAN.md M31, a prototype so far), and the
  * activity (with how many drafts wait for me), as icons with their names in a tooltip; at its
  * bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected
  * item to every page, so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
-import { isWaitingDraft } from "@planner/core";
-import { ChartGantt, History, List, Network, Settings, SquareKanban, type LucideIcon } from "lucide-react";
+import { isWaitingDraft, terminalsWantingMe } from "@planner/core";
+import { ChartGantt, History, List, Network, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useDrafts } from "@/lib/queries";
+import { useDrafts, useSetting, useTerminals } from "@/lib/queries";
 import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
@@ -80,6 +81,7 @@ export function NavMenu() {
           />
         );
       })}
+      <TerminalsItem focus={focus} current={pathname === "/terminals"} />
       <Separator className="my-1 w-6!" />
       <ActivityItem focus={focus} current={pathname === "/activity"} />
       {/* At the bottom. Install only while the browser offers it. */}
@@ -96,6 +98,33 @@ export function NavMenu() {
         />
       </div>
     </nav>
+  );
+}
+
+/**
+ * Terminals, with how many want me: the ones that rang their bell or ended since I looked at
+ * them. Not there while terminals are switched off (PLAN.md M31). Live updates refresh the
+ * list, so the count follows a bell.
+ */
+function TerminalsItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const on = useSetting("terminals.enabled").value;
+  const wantMe = terminalsWantingMe(useTerminals().data?.terminals ?? []);
+  if (!on) return null;
+  const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;
+  return (
+    <>
+      <Separator className="my-1 w-6!" />
+      <MenuItem
+        label={label}
+        current={current}
+        link={
+          <Link to="/terminals" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+            <SquareTerminal />
+            <MenuCount count={wantMe} testId="terminals-count" />
+          </Link>
+        }
+      />
+    </>
   );
 }
 
