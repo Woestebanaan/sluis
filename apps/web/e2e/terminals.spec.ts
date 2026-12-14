@@ -339,7 +339,7 @@ test.describe("Terminals", () => {
     await switchOn(request);
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
-    // The kind has it off; this start has it on.
+    // Off at a start; this start has it on.
     const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
     await expect(mcp).not.toBeChecked();
     await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
@@ -368,6 +368,37 @@ test.describe("Terminals", () => {
     await type(page, "env");
     await expect(screen(page)).toContainText("SLUIS_MCP_TOKEN=(a secret)");
     expect((await terminals(request))[0]?.mcp.sluis).toEqual(["search_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft"]);
+  });
+
+  test("sluis's MCP server's tree in New terminal: off at every start, a group or a tool at a time, and kept when I choose another kind", async ({ page, request }) => {
+    await switchOn(request, [SHELL, { ...SHELL, name: "Other" }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    const server = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
+    await expect(server).not.toBeChecked();
+    // On: every tool but show_view, so partly ticked.
+    await server.click();
+    await expect(server).toHaveAttribute("data-state", "indeterminate");
+    await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
+    // The whole Draft group off, then show_view on by itself.
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await dialog(page).getByRole("checkbox", { name: "sluis's MCP server, Draft" }).click();
+    await expect(dialog(page)).toContainText(/7 of 11 tools/);
+    await dialog(page).getByRole("checkbox", { name: "show_view" }).click();
+    await expect(dialog(page)).toContainText(/8 of 11 tools/);
+    // Another kind keeps what I ticked.
+    await dialog(page).getByRole("combobox", { name: "Start" }).click();
+    await page.getByRole("option", { name: "Other" }).click();
+    await expect(dialog(page)).toContainText(/8 of 11 tools/);
+    // The server off again.
+    await server.click();
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    // Closed and opened again, it starts off.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true })).not.toBeChecked();
+    expect(await terminals(request)).toEqual([]);
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

@@ -10,8 +10,9 @@
  * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
- * can be added to this start alone; neither changes the kind in Settings. So with the MCP
- * servers sluis passes through: each has its tree of tools, which starts as the kind has it.
+ * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
+ * passes through are chosen here alone, a kind has none (2026-12-14): each has its tree of
+ * tools, off at every start until I tick it, and kept when I choose another kind.
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
@@ -214,7 +215,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
   const [folders, setFolders] = useState<Picked[]>([]);
-  /** The MCP servers for this start with their tools, once one was changed: the kind's until then. */
+  /** The MCP servers for this start with their tools, once one was ticked: none until then. */
   const [mcp, setMcp] = useState<TerminalMcp>();
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
@@ -243,7 +244,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...added] : [];
-  const chosen = mcp ?? kind?.mcp ?? {};
+  const chosen = mcp ?? {};
   const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
   const inReach = [secrets.length > 0 && "its secrets", folders.length > 0 && "the copies", servers.length > 0 && "the work items it reads through sluis's MCP server"].filter((part): part is string => part !== false);
@@ -296,7 +297,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
               <>
-                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setMcp(undefined))}>
+                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]))}>
                   <SelectTrigger id="terminal-kind" className="w-full">
                     <SelectValue />
                   </SelectTrigger>

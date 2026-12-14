@@ -923,13 +923,13 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
    or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
-   **MCP servers** has sluis's own MCP server as a tree of its tools: tick the ones the kind's program may use,
-   and the line says about how many tokens of its context they take. Its program finds it in `/sluis/mcp.json`
-   (`claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs no
-   network and works while sluis runs. Claude Code and Qwen Code start with every tool but `show_view` on.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
-   the MCP servers.
+   the MCP servers. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
+   this start's program may use, and the line says about how many tokens of its context they take. Ticking the
+   server gives every tool but `show_view`. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
+   `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
+   no network and works while sluis runs.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
    gives it the item as `/sluis/task.md`. Its files: the folder button in its bar, each file marked new or
    changed, with **What changed** and **All** as a `.tar`.

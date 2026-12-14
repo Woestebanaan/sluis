@@ -18,6 +18,7 @@ import {
   networkOf,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
+  terminalMcpSchema,
   terminalProfileSchema,
   terminalProfilesSchema,
   terminalSecretsSchema,
@@ -91,7 +92,7 @@ describe("a kind of terminal", () => {
   const shell = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
 
   it("needs a name, an image and a command, and starts with no secret and no network", () => {
-    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [], mcp: {} });
+    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [] });
     expect(terminalProfileSchema.safeParse({ ...shell, image: "debian 13" }).error?.issues[0]?.message).toBe("An image's name has no spaces: docker.io/library/debian:13.");
     expect(terminalProfileSchema.safeParse({ ...shell, command: " " }).success).toBe(false);
   });
@@ -104,21 +105,25 @@ describe("a kind of terminal", () => {
     for (const as of ["SLUIS_KEEP", "sluis_setup", "TERM", "PATH", "1ST", "WITH-DASH", "WITH SPACE"]) expect(terminalSecretsSchema.safeParse([{ as, secret: "claude-code" }]).success, as).toBe(false);
   });
 
-  it("has sluis's MCP server with the tools listed, and no server sluis doesn't pass through", () => {
-    expect(terminalProfileSchema.parse({ ...shell, mcp: { sluis: ["search_work_items"] } }).mcp).toEqual({ sluis: ["search_work_items"] });
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { github: ["search"] } }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: [] } }).error?.issues[0]?.message).toBe("List at least one tool, or leave the server out to switch it off.");
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: ["get_work_item", "get_work_item"] } }).error?.issues[0]?.message).toBe("A tool is listed twice. Leave one out.");
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: { sluis: ["Get Work Item"] } }).success).toBe(false);
-    // The list alone, as the branch's first build saved it, isn't read.
-    expect(terminalProfileSchema.safeParse({ ...shell, mcp: ["sluis"] }).success).toBe(false);
-    // The harnesses' kinds have it on with every tool but show_view, and name the file their program reads it from.
+  it("has no MCP servers, which are ticked at each start, and the harnesses' kinds name the file their program reads them from", () => {
+    // A kind's MCP servers, as this branch saved them until 2026-12-14, aren't read: a kind is strict.
+    expect(terminalProfileSchema.safeParse({ ...shell, mcp: {} }).success).toBe(false);
     for (const name of ["Claude Code", "Qwen Code"]) {
       const kind = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === name);
-      expect(kind?.mcp.sluis, name).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).filter((tool) => tool !== "show_view"));
+      expect(kind && "mcp" in kind, name).toBe(false);
       expect(`${kind?.setup} ${kind?.command}`, name).toContain("/sluis/mcp.json");
     }
-    expect(TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Shell")?.mcp).toEqual({});
+  });
+
+  it("a start's MCP servers: sluis's with the tools listed, and no server sluis doesn't pass through", () => {
+    expect(terminalMcpSchema.parse({ sluis: ["search_work_items"] })).toEqual({ sluis: ["search_work_items"] });
+    expect(terminalMcpSchema.safeParse({ github: ["search"] }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
+    expect(terminalMcpSchema.safeParse({ sluis: [] }).error?.issues[0]?.message).toBe("List at least one tool, or leave the server out to switch it off.");
+    expect(terminalMcpSchema.safeParse({ sluis: ["get_work_item", "get_work_item"] }).error?.issues[0]?.message).toBe("A tool is listed twice. Leave one out.");
+    expect(terminalMcpSchema.safeParse({ sluis: ["Get Work Item"] }).success).toBe(false);
+    expect(terminalMcpSchema.safeParse(["sluis"]).success).toBe(false);
+    // Ticking the server on in New terminal gives every tool but show_view.
+    expect(defaultMcpTools("sluis")).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).filter((tool) => tool !== "show_view"));
   });
 
   it("knows which servers and tools are on: a tool the server doesn't have does nothing, and none switches it off", () => {

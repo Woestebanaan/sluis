@@ -197,7 +197,8 @@ export function withMcpTools(mcp: TerminalMcp, server: TerminalMcpServer, tools:
 /**
  * A kind of terminal, which the plan calls a profile: what New terminal offers under Start. The
  * image it starts from, the lines that set it up, the command that runs, the secrets I added
- * to it, the network it gets, the MCP servers it has, and its limits.
+ * to it, the network it gets, and its limits. Not the MCP servers sluis passes through: those
+ * are chosen at each start, in New terminal alone (2026-12-14).
  */
 export const terminalProfileSchema = z
   .strictObject({
@@ -212,8 +213,6 @@ export const terminalProfileSchema = z
     command: z.string().trim().min(1, { error: "Give the command that runs, such as bash." }).max(4000),
     secrets: terminalSecretsSchema.default([]),
     network: z.enum(TERMINAL_NETWORKS).default("none"),
-    /** The MCP servers sluis passes through to it, each with its tools that are on. */
-    mcp: terminalMcpSchema.default({}),
     addresses: z
       .array(z.string().trim().refine((text) => networkAddressOf(text) !== undefined, { error: NOT_AN_ADDRESS }))
       .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." })
@@ -243,7 +242,7 @@ export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses"
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there.
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
-  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: {} },
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
   {
     name: "Claude Code",
     image: "docker.io/library/node:22",
@@ -253,7 +252,6 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
     network: "internet",
     addresses: [],
-    mcp: { sluis: defaultMcpTools("sluis") },
     longestRunHours: 4,
   },
   {
@@ -266,13 +264,12 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
     network: "internet",
     addresses: [],
-    mcp: { sluis: defaultMcpTools("sluis") },
     longestRunHours: 4,
   },
 ];
 
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: {} };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {

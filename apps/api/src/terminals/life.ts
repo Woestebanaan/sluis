@@ -503,8 +503,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
       if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
 
-      // The MCP servers sluis passes through, each with its tools that are on: the kind's, or what I chose for this start.
-      const mcp = mcpInUse(request.mcp ?? profile.mcp);
+      // The MCP servers sluis passes through, each with its tools that are on: what I ticked for this start, and none unless I did.
+      const mcp = mcpInUse(request.mcp ?? {});
       const mcpOn = mcpServersOn(mcp).length > 0;
       if (mcpOn && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
       if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP server's token with. Switch it off for this start.");

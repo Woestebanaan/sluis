@@ -22,7 +22,7 @@ import { registerTerminalRoutes } from "./routes";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [], mcp: {} };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
 const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
@@ -681,7 +681,9 @@ describe("sluis started again", () => {
 });
 
 describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
-  const WITH_MCP: TerminalProfile = { ...SHELL, name: "With MCP", mcp: { sluis: ["search_work_items", "propose_changes", "gone_tool"] } };
+  const WITH_MCP: TerminalProfile = { ...SHELL, name: "With MCP" };
+  /** What I ticked in New terminal: two tools the server has, and one it doesn't. */
+  const TICKED = { sluis: ["search_work_items", "propose_changes", "gone_tool"] };
   /** sluis's MCP server as the test plays it: two tools, and what it was asked. */
   const server = () => {
     const asked: Parameters<McpAnswer>[0][] = [];
@@ -695,12 +697,12 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     return { asked, answer };
   };
 
-  it("goes in with a kind that has it on: its token in the Secret, /sluis/mcp.json, and a program's session answered, with the terminal's name", async () => {
+  it("goes in with a start I ticked it for: its token in the Secret, /sluis/mcp.json, and a program's session answered, with the terminal's name", async () => {
     settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
-    const terminal = await w.started({ kind: "With MCP" });
+    const terminal = await w.started({ kind: "With MCP", mcp: TICKED });
     // The tools on that the server has, in its order: a name it doesn't have isn't kept.
     expect(terminal.mcp).toEqual({ sluis: ["search_work_items", "propose_changes"] });
     expect(Object.keys(kept.specs[0]?.secrets ?? {})).toEqual(["SLUIS_MCP_TOKEN"]);
@@ -716,16 +718,16 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     expect(asked.every((ask) => ask.server === "sluis" && ask.terminal === "With MCP" && ask.tools.join() === "search_work_items,propose_changes")).toBe(true);
 
     // One token for every terminal.
-    await w.started({ kind: "With MCP" });
+    await w.started({ kind: "With MCP", mcp: TICKED });
     expect(kept.specs[1]?.secrets.SLUIS_MCP_TOKEN).toBe(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN);
   });
 
-  it("is off for one start when I say so: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
+  it("is off for a start I didn't tick it for: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
     settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
-    const terminal = await w.started({ kind: "With MCP", mcp: {} });
+    const terminal = await w.started({ kind: "With MCP" });
     expect(terminal.mcp).toEqual({});
     expect(kept.specs[0]?.secrets).toEqual({});
     await w.until(terminal.id, (now) => now.state === "running");
@@ -734,7 +736,8 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     await w.type(terminal.id, "mcp-tools\r");
     await w.screenUntil(terminal.id, (text) => text.includes("sluis: its MCP server isn't connected to this terminal now."));
     expect(asked).toEqual([]);
-    // And on for one start of a kind that has it off.
+    // Ticked as none is off too, and a start of the same kind can have it on.
+    expect((await w.started({ kind: "With MCP", mcp: {} })).mcp).toEqual({});
     expect((await w.started({ kind: "Shell", mcp: { sluis: ["get_work_item"] } })).mcp).toEqual({ sluis: ["get_work_item"] });
     // A start whose tools are all ones the server doesn't have has it off.
     const none = await w.started({ kind: "Shell", mcp: { sluis: ["gone_tool"] } });
@@ -746,7 +749,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
     const kept = keeping();
     const w = world(kept.clusters);
-    const response = await w.start({ kind: "With MCP" });
+    const response = await w.start({ kind: "With MCP", mcp: TICKED });
     expect(response.status).toBe(409);
     expect(((await response.json()) as { error: string }).error).toMatch(/sluis's MCP server isn't running here/);
     expect(kept.specs).toEqual([]);

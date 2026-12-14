@@ -20,9 +20,9 @@ shown beside it.
   task file, copies of the folders you pick, and the secrets you tick, nothing else. The
   Terminals page, between Planning and Activity, lists them; **Files** gives you back what the
   container changed, and a bell or an end shows as a notification.
-- **sluis's MCP server in a terminal**, for a kind that has it on, with only the tools you tick,
-  so a program in it can read your work items and draft changes. You still review and apply
-  them. The agent can propose a terminal too; it starts only when you select **Start**.
+- **sluis's MCP server in a terminal**, when you tick it in New terminal, with only the tools
+  you tick, so a program in it can read your work items and draft changes. You still review and
+  apply them. The agent can propose a terminal too; it starts only when you select **Start**.
 
 ## 0.63.2 — 2026-12-14
 
