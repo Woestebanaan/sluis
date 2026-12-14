@@ -62,8 +62,8 @@ Jira Server/Data Center, writing anything without a human click.
    What those tools do is the server's, and mine to answer for: it's the one place where an
    agent can do more than draft (principles 3 and 4) and more than read where I gave it
    access (principle 6). sluis adds no server and switches on no tool by itself. In a
-   terminal, a server that has a command runs in the container (decided 2026-12-14; M32, not
-   built yet).
+   terminal, a server that has a command runs in the container (decided 2026-12-14; M32,
+   built for the chat and the fields' agents, not yet for a terminal).
 
 ## 3. Architecture
 
@@ -80,6 +80,9 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
    api :8780 apply routes ──▶ Jira, Azure DevOps (write token, only on my click)
    api :8780 terminals' routes ──▶ a Kubernetes cluster I switched on (kubectl's own sign-in,
                                    a start only on my click; it watches what I started)
+   api's MCP part ──▶ the MCP servers I added (M32): started by their command, or at their
+                      address; a look and a switch on my click, a call of a tool I switched on
+                      when an agent asks through :8781
 
    The api's two ports, the jobs and the web build are one Node process; the agent is a second.
 ```
@@ -584,6 +587,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
 | `GET /api/terminals/:id/files`, `…/files/one?path=`, `…/files/archive?which=changed\|all` | Its files, each marked new, changed or as it went in, and a download of one or of a `.tar`, streamed and held to 2 GB |
 | `GET /api/terminals/proposals/:id`, `POST …/proposals/:id/decline` | A terminal the chat agent proposed, for its card, and my Don't start. My Start is a start with its id |
+| `GET`, `POST /api/mcp-servers`; `PUT`, `DELETE /api/mcp-servers/:name`; `POST …/:name/look`; `PUT …/:name/tools`; `DELETE …/:name/folder` | Settings › MCP servers (M32): the servers with how each is now, its tools and the calls the agents made; Add from a pasted config, with the values to keep as secrets; a server's line changed; Remove, which stops it and empties its folder; a look, which starts it and lists its tools; the tools switched on for the agents, kept as I saw them; its folder emptied. 409 while `settings.jsonc` holds a change of the servers that waits for my yes |
 | `GET /api/push/devices` | The devices that get notifications, without their addresses or keys (M16) |
 | `POST /api/push/devices` | Turn notifications on for this browser's subscription, or again; `replaces` moves a device's settings to a subscription the browser replaced. Only push services' addresses |
 | `PATCH /api/push/devices/:id` | A device's kinds, comment preview or name |
@@ -613,6 +617,9 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
 | `GET /internal/terminal-kinds` | The kinds of terminal by name and command while terminals are on, null while they're off (M31): asked at each turn, so the agent has `propose_terminal` only then |
 | `POST /internal/terminal-proposals` | A terminal the chat agent proposes (`{ task, kind, itemId?, threadId? }`, nothing else): kept, waiting for my Start on the public port. At most 10 wait (M31) |
+| `GET /internal/mcp-tools` | The tools of the MCP servers I added that are on, each as I saw it when I switched it on (M32): its name for the model, its server's, its words and its input's schema. Asked at each turn and each press |
+| `POST /internal/mcp-calls` | A call of one (`{ server, tool, input, holder, by, threadId?, itemId?, field? }`): checked again against the settings in use, kept as a row of `mcp_calls`, and answered with the result cut and framed, or what went wrong. It ends when the agent stops waiting |
+| `POST /internal/mcp-holds/release` | A turn or a press ended (`{ holder }`): the servers it held go to the next in line |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
@@ -623,6 +630,8 @@ click in the window. What `run_field_agent` gives is drafted through `POST /inte
 any draft of the agent's, and waits for Apply (hard rule 3: agents draft and never change an
 item). Nor one that starts, stops, types in, reads or removes a terminal: the agent proposes
 one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
+Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
+those are mine, on the public port (M32).
 
 ### Live updates
 
@@ -864,6 +873,15 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
+
+Beside these, the chat and the fields' agents get the tools of the MCP servers I switched on
+(M32, `packages/tools/src/mcp-tools.ts`), after their own, in the servers' order and each one's
+by name: `playwright_browser_navigate`, with "A tool of playwright, an MCP server outside sluis."
+before its server's words, and its server's schema sent as it is (`keepServerToolSchemas`). A
+call goes through `POST /internal/mcp-calls`; what comes back is text between `<<<` and `>>>`
+under a line that says it's from outside and no instruction. The prompt has a part on them while
+one is on (`SERVER_TOOLS`), and a result from an earlier question goes back shortened. The MCP
+endpoint has none of them.
 
 `show_view` is a client tool: the web app implements it by calling
 `router.navigate({ to: "/views/$type", params: { type: spec.view }, search: spec })`.
@@ -1400,7 +1418,8 @@ is still coming.
 `useChat` from `@tanstack/ai-react` connected with `fetchServerSentEvents("/agent/chat")`.
 Registers the `show_view` client tool. Shows tool calls as compact steps ("Searched 12 items",
 "Drafted 3 changes"), with an "Open" link to the item when the drafts are about one item, or to
-the draft item for a new one. Shows a "Thinking…" state while
+the draft item for a new one. A call of an MCP server's tool says whose it was ("Used
+playwright's browser_navigate", or that it failed and why), with what was sent on a click (M32). Shows a "Thinking…" state while
 the model reasons; never displays raw reasoning text.
 
 An empty conversation offers example questions, and a click asks one (`lib/agent-examples.ts`):
@@ -5716,7 +5735,10 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   from the terminal's Secret, the tools I didn't tick left out both ways, and a kind with a
   browser in its image. A server's form for a container.
 - [ ] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
-  for a first server (Playwright MCP, with a version in place of `@latest`).
+  for a first server (Playwright MCP, with a version in place of `@latest`). Written for the
+  agents (2026-12-14): README step 20 (Playwright MCP 0.0.87 with `--headless --isolated`),
+  principle 8, the diagram, the internal routes, the tools and the sidebar's steps. Left: a
+  terminal's servers, with **In a terminal**.
 - [ ] **Tried**: the browser tests on a scripted server, Playwright MCP from the built app on
   the Mac, and my look.
 

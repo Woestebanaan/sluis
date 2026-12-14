@@ -940,6 +940,39 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 Ask the agent "start Claude Code on SHOP-14" and it proposes one: a card under its answer with **Start…**, which
 opens New terminal filled in, and **Don't start**. It starts nothing itself.
 
+### 20. MCP servers: a first server for the agents
+
+An MCP server you add gives the chat and the fields' agents its tools beside their own (PLAN.md M32, `CLAUDE.md`
+hard rules 3 and 8). It isn't sluis: a tool you switch on does what its server does, at once, when an agent calls
+it, with no draft and without asking you. With a browser signed in to Jira or Azure DevOps, that includes
+changing them. sluis adds no server and switches on no tool by itself. Terminals don't get these servers yet.
+
+1. **Add it**: **Settings**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
+   Playwright MCP, a browser, with a version in place of `@latest` so an update doesn't change its tools under
+   you:
+
+   ```json
+   { "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@0.0.87", "--headless", "--isolated"] } } }
+   ```
+
+   `--isolated` keeps no profile, so nothing stays signed in between questions; `--headless` opens no window.
+   sluis starts it with that command in a folder of its own, beside the data folder, so `npx` and Node have to be
+   on this computer. If the app opened from the Dock says the command wasn't found, give its full path (what
+   `which npx` says in a terminal) as `command`. A value in `env` or `headers` that holds a key is kept under
+   **Secrets**, never in `settings.jsonc`: Add proposes each one as a secret.
+2. **Look at its tools**: the round arrow on its row starts it and lists them. The first start downloads the
+   package and can take a minute or two. Nothing is on yet.
+3. **Switch on a few**: tick the tools the agents may call. Each one costs tokens in every question, and the page
+   says how many; keep them under 4,000. For reading pages, `browser_navigate`, `browser_snapshot` and
+   `browser_find` are enough. Leave `browser_run_code_unsafe` off: it runs a script in the server's own process.
+4. **Ask**: "What does https://example.com/release say about the date?" The step under the answer says "Used
+   playwright's browser_navigate", with **What was sent** on a click. Under **MCP servers**, **The calls the
+   agents made** lists each call for 30 days, with what was sent and never what came back.
+5. **Remove** on its row stops it and empties its folder; the folder button empties the folder alone. Its
+   secrets stay under Secrets.
+
+How well the agent uses a browser hasn't been measured yet (PLAN.md M32, "Does the model use a browser well?").
+
 ### Troubleshooting
 
 | What you see | What to do |
