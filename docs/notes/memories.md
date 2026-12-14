@@ -679,3 +679,10 @@ The one that failed answered right ("The shop (Jira project SHOP) has 9 items th
 done") but counted without SHOP in its where, which the case asked for; the case now checks
 the answer instead. Twice of 14 calls it left `field` out of `remember` and was told so, and
 called again with it. 20 to 40 s a question once the model was loaded.
+
+Then every case, 107, the same way: **106 of 107**, and no `remember` outside the cases about
+memories, so the new part of the prompt doesn't make it keep what it shouldn't. The one that
+failed was `knows-corrected`: it proposed the change rightly but answered "I've updated my
+knowledge: …", for a change that waited for Save. The prompt now says to say it proposed it,
+never that it updated, changed or added it; `knows-corrected`, `talk-knowledge-drop` and
+`knows-told-to-remember` then passed twice each (a third run was cut short).
