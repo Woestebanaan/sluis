@@ -9,12 +9,11 @@
  * the address (?section=ai), so a message that says where to set something can link straight
  * there. On a narrow window the menu lies across the top instead.
  *
- * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, Memories,
- * About and Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
+ * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, About and
+ * Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
  * only names one, and its row is a window on it (secret-slot.tsx). Secrets carries a mark in
  * the menu when one wants looking at (lib/secret-rows.ts), so that shows from any section.
- * Memories carries one for what the chat agent proposed and I haven't decided on, and for what
- * it saved while I had asking switched off and haven't looked at (memory-settings.tsx).
+ * Memories, which were here too, have a page of their own (memories-page.tsx).
  *
  * Above the list, in one row that stays at the top while the page scrolls under it, so a
  * setting can be looked for from anywhere in the list:
@@ -50,7 +49,6 @@
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
  * - Secrets: the tokens and keys by name, which a setting names as ${secret:name}.
- * - Memories: what each field's agent does and keeps in mind (memory-settings.tsx; M30).
  * - About: which version of sluis this page is: the release, its commit and when it was built
  *   (vite.config.ts); in the app's own window, whose shell does the updating, also Check for
  *   updates (or Restart to update) beside the version with how updates are going below it, and
@@ -61,7 +59,7 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, NotebookPen, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -69,7 +67,6 @@ import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
-import { MemorySettings, NewMemoryButton } from "@/components/memory-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
@@ -83,7 +80,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useChangeSettings, useConfirmSettings, useMemories, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
+import { useChangeSettings, useConfirmSettings, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
@@ -188,16 +185,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     words: "token tokens key keys password credentials PAT runs out expires",
     action: () => <NewSecretButton />,
     content: () => <SecretSettings />,
-  },
-  memories: {
-    label: "Memories",
-    icon: NotebookPen,
-    title: "Memories",
-    description:
-      "What each field's agent does and keeps in mind. They aren't settings, and are kept apart from them: the agent in the sidebar can propose a change to one, which is saved when you click Save. A memory changes nothing in Jira or Azure DevOps.",
-    words: "memory memories agent agents field task remember keep in mind title description prompt suggest suggestion",
-    action: () => <NewMemoryButton />,
-    content: () => <MemorySettings />,
   },
   about: { label: "About", icon: Info, title: "About sluis", words: "version release commit built update updates new versions check restart", content: () => <About /> },
   reset: {
@@ -372,11 +359,6 @@ export function SettingsPage() {
   const marked = showingList ? (inView ?? (at === null ? LIST_SECTIONS[0] : current)) : onlyChanged || query ? undefined : current;
   const mind = secrets ? secretsToMind(values, secrets, new Date()) : [];
   const mindId = useId();
-  // What the chat agent proposed for a memory, or saved without asking, and I haven't looked at.
-  const fromAgent = useMemories().data?.fromAgent ?? [];
-  const fromAgentId = useId();
-  const fromAgentWords =
-    fromAgent.length === 1 ? "One change from the agent wants looking at" : `${fromAgent.length} changes from the agent want looking at`;
   const changedId = useId();
   const changed = view ? changedCount(view) : 0;
   const link = "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -436,13 +418,13 @@ export function SettingsPage() {
                 const shown = active && showingList ? (parts?.(values) ?? []) : [];
                 return (
                   <Fragment key={key}>
-                    {/* What isn't a setting is under a line: Secrets, Memories, About and Reset. */}
+                    {/* What isn't a setting is under a line: Secrets, About and Reset. */}
                     {key === FIRST_APART && <li aria-hidden className="mx-1 shrink-0 border-l md:mx-0 md:my-2 md:border-t md:border-l-0" />}
                     <li className="shrink-0">
                       <MenuLink
                         section={key}
                         current={active ? "page" : undefined}
-                        describedBy={key === "secrets" && mind.length > 0 ? mindId : key === "memories" && fromAgent.length > 0 ? fromAgentId : undefined}
+                        describedBy={key === "secrets" && mind.length > 0 ? mindId : undefined}
                         // A section picked while searching or filtering shows: the search is over. One of the list comes into view, also when it's the address's already.
                         onPick={() => {
                           showSection();
@@ -458,18 +440,7 @@ export function SettingsPage() {
                             {mind.length}
                           </span>
                         )}
-                        {/* Nothing is wrong: something waits. So the app's own colour, not the warning's. */}
-                        {key === "memories" && fromAgent.length > 0 && (
-                          <span aria-hidden title={`${fromAgentWords}:\n${fromAgent.map(({ words }) => words).join("\n")}`} className="ml-auto pl-2">
-                            <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-medium text-primary-foreground tabular-nums">{fromAgent.length}</span>
-                          </span>
-                        )}
                       </MenuLink>
-                      {key === "memories" && fromAgent.length > 0 && (
-                        <span id={fromAgentId} className="sr-only">
-                          {fromAgentWords}: {fromAgent.map(({ words }) => words).join(" ")}
-                        </span>
-                      )}
                       {key === "secrets" && mind.length > 0 && (
                         <span id={mindId} className="sr-only">
                           {mind.length === 1 ? "One secret wants looking at" : `${mind.length} secrets want looking at`}: {mind.map(({ why }) => why).join(" ")}

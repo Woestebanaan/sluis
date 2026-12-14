@@ -5,7 +5,7 @@
  * choosing it myself does, and nothing is drafted before that click. For next time adds what I
  * type to what the field's agent keeps in mind, and the next press goes by it.
  *
- * With it: New memory and Remove on Settings › Memories, and "Model calls at a field" under AI.
+ * With it: New memory and Remove on the Memories page, and "Model calls at a field" under AI.
  *
  * The buttons in their other places: the title's in the details, whose title opens in the
  * title's field; the description's in the New item dialog, with a way back to what I wrote;
@@ -64,7 +64,7 @@ const stored = async (request: APIRequestContext) =>
   ((await (await request.get(`${API}/api/drafts`)).json()) as { drafts: { id: string; op: { kind: string; target?: { system: string; project: string; type: string }; fields: Record<string, unknown> } }[] }).drafts;
 
 test("New memory gives Priority its agent: its button suggests a value with a reason, and only Use drafts it", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await page.getByRole("button", { name: "New memory" }).click();
   const dialog = page.getByRole("dialog", { name: "A new memory" });
   // It starts at the first field that has none, with the task proposed for it.
@@ -132,7 +132,7 @@ test("For next time adds to what the field's agent keeps in mind at once, and th
   expect((await memoryOf(request, "priority"))?.entries).toHaveLength(1);
 
   // On Memories it's in the field's form, as mine.
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await expect(rows(page, "Priority")).toContainText("1 thing");
 });
 
@@ -216,7 +216,7 @@ test("Remove, in a memory's form, takes the field's memory and its agent's butto
   await field(page, "priority").hover();
   await expect(field(page, "priority").getByRole("button", { name: "Ask Priority's agent" })).toBeVisible();
 
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await rows(page, "Priority").getByRole("button", { name: "Priority", exact: true }).click();
   const form = memories(page).getByRole("group", { name: "Priority's memory", exact: true });
   await form.getByRole("button", { name: "Remove", exact: true }).click();

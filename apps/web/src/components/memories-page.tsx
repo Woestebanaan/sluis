@@ -1,8 +1,10 @@
 /**
- * Settings › Memories (PLAN.md M30): what each field's agent does and what it keeps in mind
- * (/api/memories). A memory isn't a setting, and the page keeps it apart as it keeps Secrets:
- * under the line in the page's menu, as a table with a row for every field that has one. The
- * settings stay off limits for the agent; a memory is what it may come to improve.
+ * The Memories page (/memories; PLAN.md M30): what each field's agent does and what it keeps in
+ * mind (/api/memories), from the menu on the left, under Terminals. A memory isn't a setting, and
+ * has a page of its own (2026-12-14: "can you move the memory section in the settingspage to a
+ * dedicated memorypage and add a button below the terminal button in the main menu?"): a table
+ * with a row for every field that has one. The settings stay off limits for the agent; a memory
+ * is what it may come to improve.
  *
  * A row says the field, how its task starts, how much it keeps in mind, who changed it last,
  * and whether its agent is on; switching it off takes the field's button away and keeps the
@@ -11,8 +13,8 @@
  * description's memory come with sluis: they can be reset to how they came, not removed, and
  * their form has May ask first, a switch that lets their agent ask one question in place of
  * writing when it has too little to go on (a field I choose or set can always ask). New
- * memory, beside the section's title as New secret is, defines one for a field that has none,
- * starting from the task proposed for it; Remove, in a memory's form, takes it away again.
+ * memory, beside the page's title, defines one for a field that has none, starting from the
+ * task proposed for it; Remove, in a memory's form, takes it away again.
  *
  * What's kept in mind is said to the chat model after the task every time the field's button is
  * pressed, so it's short: the rules and their words are core's (field-agents.ts), and the api
@@ -24,7 +26,7 @@
  * The chat agent can propose a change to a memory (`remember`). What it proposed and I haven't
  * decided on shows above the table, each whole with Save and Don't save (memory-change.tsx),
  * and so does what it saved while I had asking switched off, until I say I saw it. Those are
- * what the mark on Memories in the page's menu counts.
+ * what the count on Memories in the menu on the left says (nav-menu.tsx).
  */
 import { FIELD_MEMORY_LIMITS, type FieldAgent, type FieldAgentsResponse, type FieldMemory, type FieldMemoryChange, type MemoryAuthor } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -451,8 +453,8 @@ function NewMemory({ fields, onSaved }: { fields: FieldAgent[]; onSaved: () => v
   );
 }
 
-/** New memory, beside the section's title as New secret is: for a field that has none yet. The form closes once its memory is in the table. */
-export function NewMemoryButton() {
+/** New memory, beside the page's title: for a field that has none yet. The form closes once its memory is in the table. */
+function NewMemoryButton() {
   const view = useMemories().data;
   const [open, setOpen] = useState(false);
   const without = view?.fields.filter((agent) => !agent.memory) ?? [];
@@ -476,7 +478,29 @@ export function NewMemoryButton() {
   );
 }
 
-export function MemorySettings() {
+export function MemoriesPage() {
+  const titleId = useId();
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <section aria-labelledby={titleId} className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
+        <header className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 id={titleId} className="text-xl font-semibold">
+              Memories
+            </h1>
+            <p className="text-sm text-muted-foreground">What each field's agent does and keeps in mind.</p>
+          </div>
+          <div className="shrink-0">
+            <NewMemoryButton />
+          </div>
+        </header>
+        <MemoryList />
+      </section>
+    </div>
+  );
+}
+
+function MemoryList() {
   const query = useMemories();
   const ai = useAiOn();
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;

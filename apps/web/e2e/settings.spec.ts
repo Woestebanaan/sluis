@@ -880,7 +880,7 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", /^Secrets/, "Memories", "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
@@ -908,7 +908,6 @@ test.describe("the Settings page's sections", () => {
     // What isn't a setting shows on its own, in place of the list.
     for (const [link, region, address] of [
       ["Secrets", "Secrets", /\/settings\?section=secrets$/],
-      ["Memories", "Memories", /\/settings\?section=memories$/],
       ["About", "About sluis", /\/settings\?section=about$/],
     ] as const) {
       await sections(page).getByRole("link", { name: link }).click();

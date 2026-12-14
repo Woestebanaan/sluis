@@ -27,7 +27,6 @@ import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { openingOf } from "@/lib/memory-talk";
 import { queryKeys, useMemories } from "@/lib/queries";
-import { settingsSearch } from "@/lib/settings-sections";
 import { cn } from "@/lib/utils";
 
 /** Under the sidebar's header: the pair of icons, and whose agent the conversation is about. */
@@ -37,8 +36,7 @@ export function MemoryTalkLine({ field }: { field: FieldName }) {
       <AgentPair className="text-muted-foreground" />
       <h3 className="font-medium">{memoryTalkTitle(field)}</h3>
       <Link
-        to="/settings"
-        search={settingsSearch("memories")}
+        to="/memories"
         className="ml-auto rounded-sm text-muted-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         Memories

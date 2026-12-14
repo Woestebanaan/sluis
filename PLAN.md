@@ -1111,9 +1111,11 @@ that drawing. On every route the layout has:
   error pages, which have no top bar, get a
   bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
   `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
-- **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list, planning and
-  activity, each named in a tooltip. Activity carries the number of drafts waiting for me as a
-  badge. At the bottom Settings.
+- **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list and
+  planning, then Terminals (M31, while they're on) and Memories (M30), then activity, each named
+  in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
+  to one want looking at, and Activity the number of drafts waiting for me, each as a badge. At
+  the bottom Settings.
 - **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
 
 **The window itself never scrolls, only what's in it** (said on 2026-12-11: "the sluis window
@@ -1494,8 +1496,8 @@ type a choice too; nothing is outlined there, since all of it is drafted.
 
 The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
 outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
-Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, keeping the filters
-and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
+Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, Memories, keeping the
+filters and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
 that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
 once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from both tools whose title,
@@ -1609,7 +1611,7 @@ pointer over it or the focus in it, a small button that starts a conversation ab
 in the agent's sidebar: a + while it has none, a speech balloon once it has one
 (`components/field-agent.tsx`). Once its memory is on, the field has its **agent's button** left
 of that. The title and the description come with a memory; another field gets one from its +,
-or from New memory on Settings › Memories. None of it shows while AI is off, or while fields
+or from New memory on the Memories page. None of it shows while AI is off, or while fields
 have no agents ("Field agents", under AI).
 
 - **A field I write** (the title, the description). The title's agent writes a title from the
@@ -1645,9 +1647,12 @@ far it got, then what it drafted, with the way to the drafts; what the field's a
 where it had nothing to suggest, are in the answer. The drafts wait for Apply as every draft
 does.
 
-**Settings › Memories** (`components/memory-settings.tsx`) is where a memory is changed by hand.
-It's kept apart from the settings, as Secrets is: the settings are off limits for the agent,
-and a memory is what it may propose to improve. A table has a row for every field with a
+**The Memories page** (`/memories`, `components/memories-page.tsx`, from the menu on the left
+under Terminals) is where a memory is changed by hand. It's kept apart from the settings: the
+settings are off limits for the agent, and a memory is what it may propose to improve. Until
+2026-12-14 it was a section of Settings under the menu's line, beside Secrets ("can you move the
+memory section in the settingspage to a dedicated memorypage and add a button below the terminal
+button in the main menu?"). A table has a row for every field with a
 memory: how its task starts, how much it keeps in mind, who changed it last, and a switch that
 takes the field's button away and keeps the memory. A row opens its form in place: the task,
 what it keeps in mind with who wrote each and when, **May ask first** for the two fields I
@@ -4245,8 +4250,8 @@ dialog at the field.
 - **A memory that's switched off keeps its balloon**: the agent's button goes, and the
   conversation is where it's switched on again.
 
-**Settings › Memories**, a section of its own under the menu's line, like Secrets
-(`secret-settings.tsx`): a table with a row for every field that has a memory. Its task, how
+**The Memories page** (a section of Settings under the menu's line, like Secrets, until
+2026-12-14; above, "A field's agent"): a table with a row for every field that has a memory. Its task, how
 many things it keeps in mind, who changed it last and when, on or off. This is where a
 memory is changed by hand: a row opens its form in place, as a secret's does (the task, the
 entries with who wrote each and when, how full it is, on or off, Remove; the title and the
@@ -4273,7 +4278,7 @@ Saving is a route of the public port (`POST /api/memories/changes/:id/save`, and
 which answers only the app's own window. With `needsApproval` the yes would travel through
 the agent's process, which would then save through a route of its own port: whatever holds
 the agent's token could save a memory without me. This way nothing on the agent's port can,
-while asking is on; the change can be decided in the conversation or on Settings › Memories,
+while asking is on; the change can be decided in the conversation or on the Memories page,
 in another window or after a restart; and "the agent proposes, the window commits" is the
 one shape for drafts and memories both. A change that no longer fits the memory (I changed
 the rule meanwhile) is refused at the click, in words. With asking switched off a proposal is
@@ -4393,7 +4398,9 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   and Remove (a memory for a field I choose or set has no button to show yet), May ask first
   (asking in the sidebar), Talk about it (the conversation), the menu's mark and
   `ai.memories.askBeforeSaving` (`remember`), and `ai.fieldAgents.calls` (the button at a
-  field I choose or set).
+  field I choose or set). Since 2026-12-14 it's a page of its own, `/memories`
+  (`memories-page.tsx`), from the menu on the left under Terminals, whose count there took the
+  place of the mark in Settings' menu.
 - [x] **`remember`, and the click its change waits for** (2026-12-12). The chat agent's tool
   (`rememberDef` in `packages/tools/src/tools.ts`): `show`, and `add`, `change`, `remove`,
   `set_task`, `switch_on`, `switch_off`, `forget` as a proposal. **The click is held by the
@@ -4560,7 +4567,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   beside "What's on screen", and the evals `eval:memories` (with `--ask`) and `eval:fields`.
   Section 15: the two conversations that start at a field, under "Agent sidebar", and a part
   of its own, "A field's agent", for the buttons, what a press gives, where a question goes,
-  the New item dialog, and Settings › Memories. `docs/code-map.md`: the request's path of a
+  the New item dialog, and the Memories page. `docs/code-map.md`: the request's path of a
   press and of a field's question. README: step 12 says how to give a field an agent, press
   it, teach it and let it ask, what a memory may hold and the three settings beside it, and
   the table at the top has M30; the two evals are among its commands.

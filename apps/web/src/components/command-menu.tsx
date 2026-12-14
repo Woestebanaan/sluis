@@ -1,13 +1,13 @@
 /**
  * The command menu, from the search field in the top bar, Ctrl/⌘+K or "/": one place to
  * find work items, to get around and to start every command. Opened with nothing typed, it
- * shows only where to go and what to make: the views, the activity and Settings (Go to), and
- * New item (Create). As you type it offers, in this order:
+ * shows only where to go and what to make: the views, the activity, the memories and Settings
+ * (Go to), and New item (Create). As you type it offers, in this order:
  *
  * - the item with that id, when what's typed is one (SHOP-14, #1207);
- * - commands whose names have the words: Go to and Create (the views and the activity keep the
- *   filters and the selected item, like the menu on the left); Sync now, as the top bar's
- *   button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
+ * - commands whose names have the words: Go to and Create (the views keep the filters and the
+ *   selected item, the activity and the memories the selected item, like the menu on the left);
+ *   Sync now, as the top bar's button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
  *   Settings' sections (Settings: Secrets); Open settings.jsonc, which hands the file to this
  *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
  *   place it's started from, and a row's gear opens it at that setting's line
@@ -27,7 +27,7 @@
  */
 import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
@@ -151,6 +151,7 @@ export function CommandMenu() {
           { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
         ] satisfies MenuCommand[])
       : []),
+    { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
     {
       id: "new-item",
       label: "New item",

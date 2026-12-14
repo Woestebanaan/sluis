@@ -5,7 +5,7 @@
  * answer there, and what the chat agent hands the field (suggest_field) shows at the field with
  * Use, or opens where a field I write is edited. Nothing is drafted before my click.
  *
- * And May ask first, the switch in the form of the two fields I write on Settings › Memories:
+ * And May ask first, the switch in the form of the two fields I write on the Memories page:
  * with it on, the title's and the description's agents ask one question in place of writing
  * when they have too little to go on: in the sidebar from the details, and under the field in
  * the New item dialog, which lies over the sidebar.
@@ -120,7 +120,7 @@ test("a value the field doesn't take goes back to the chat agent, and nothing sh
 });
 
 test("May ask first is a switch in the form of a field I write, and off as sluis comes", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   const memories = page.getByRole("region", { name: "Memories", exact: true });
   await memories.getByRole("rowgroup", { name: "Title", exact: true }).getByRole("button", { name: "Title", exact: true }).click();
   const form = memories.getByRole("group", { name: "Title's memory" });

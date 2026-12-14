@@ -15,7 +15,6 @@ import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, SquareTe
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
-import { settingsSearch } from "@/lib/settings-sections";
 import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
@@ -113,7 +112,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
         return { icon: <NotebookPen />, text: running ? "Looking at the memories…" : one ? `Looked at ${one}'s memory` : "Looked at the memories" };
       }
       if (running) return { icon: <NotebookPen />, text: "Proposing a change to a memory…" };
-      return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${label ?? "a field"}'s memory` : `Proposed a change to ${label ?? "a field"}'s memory`, link: { to: "/settings", search: settingsSearch("memories"), label: "Memories" } };
+      return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${label ?? "a field"}'s memory` : `Proposed a change to ${label ?? "a field"}'s memory`, link: { to: "/memories", label: "Memories" } };
     }
     case "propose_terminal": {
       if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };

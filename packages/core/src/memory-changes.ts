@@ -55,7 +55,7 @@ export type MemoryOp = z.infer<typeof memoryOpSchema>;
 const MEMORY_CHANGE_STATUSES = ["waiting", "saved", "dropped"] as const;
 export type MemoryChangeStatus = (typeof MEMORY_CHANGE_STATUSES)[number];
 
-/** A proposed change as the page reads it, for the conversation it was proposed in and for Settings › Memories. */
+/** A proposed change as the page reads it, for the conversation it was proposed in and for the Memories page. */
 export const memoryChangeSchema = z.object({
   id: z.string(),
   field: fieldNameSchema,

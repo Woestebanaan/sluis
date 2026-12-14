@@ -53,7 +53,7 @@ export function useAiOn(): boolean {
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
 const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
-/** Every field with its agent and its memory, for Settings › Memories. Read again when one changes, here or in another window (live-updates.ts). */
+/** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
   return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
 }

@@ -5,7 +5,7 @@
  * (POST /api/memories/changes/:id/save), as Apply is for a draft. Once decided it says which.
  *
  * It shows in the conversation the agent proposed it in (MemoryChangeCard, by the id the tool
- * answered with) and on Settings › Memories among what wants looking at (MemoryChangeView).
+ * answered with) and on the Memories page among what wants looking at (MemoryChangeView).
  * A memory changes nothing in Jira or Azure DevOps.
  */
 import { memoryOpTitle, type FieldAgentsResponse, type MemoryChange } from "@planner/core";

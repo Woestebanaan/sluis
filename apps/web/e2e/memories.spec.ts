@@ -1,6 +1,6 @@
 /**
- * Settings › Memories (PLAN.md M30): what each field's agent does and keeps in mind, as a table
- * with a row for every field that has a memory. A row opens its form: the task, what it keeps
+ * The Memories page (PLAN.md M30), from the menu on the left: what each field's agent does and
+ * keeps in mind, as a table with a row for every field that has a memory. A row opens its form: the task, what it keeps
  * in mind, and Reset. Off, the field loses its agent's button and its memory waits; the setting
  * "Field agents" under AI takes every field's button away. What a memory holds reaches the
  * model at the next press of the field's button: the e2e agent's model is scripted, and the
@@ -50,7 +50,7 @@ const memoryOf = async (request: import("@playwright/test").APIRequestContext, f
   ((await (await request.get(`${API}/api/memories/${field}`)).json()) as { memory: { task: string; ownTask: boolean; on: boolean; entries: { text: string; by: string }[]; changedBy: string | null } }).memory;
 
 test("lists the fields that have a memory: the title and the description, as sluis comes with them", async ({ page }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await expect(memories(page).getByRole("columnheader")).toHaveText(["Field", "Its task", "Keeps in mind", "Changed", "On"]);
   await expect(memories(page).getByRole("rowgroup").filter({ has: page.getByRole("switch") })).toHaveCount(2);
   for (const [field, task] of [
@@ -67,7 +67,7 @@ test("lists the fields that have a memory: the title and the description, as slu
 });
 
 test("a row opens its form: something to keep in mind is added and removed, and says who wrote it", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await open(page, "Title");
   await expect(form(page, "Title").getByLabel("Its task")).toHaveValue(/^You write titles for work items/);
   await expect(form(page, "Title")).toContainText("398 of 2,000 characters · as sluis came with it");
@@ -105,7 +105,7 @@ test("a row opens its form: something to keep in mind is added and removed, and 
 });
 
 test("the task is changed and saved, put back to the one sluis came with, and the whole memory reset", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await open(page, "Description");
   const task = form(page, "Description").getByLabel("Its task");
   // Nothing to save until it's changed.
@@ -148,7 +148,7 @@ test("the task is changed and saved, put back to the one sluis came with, and th
 });
 
 test("a memory doesn't keep a token: the api's words say where one belongs", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await open(page, "Title");
   // Made up for this test: it opens nothing.
   await form(page, "Title").getByLabel("Something for Title's agent to keep in mind").fill(`Use ghp_${"a1B2".repeat(9)} for Jira.`);
@@ -158,7 +158,7 @@ test("a memory doesn't keep a token: the api's words say where one belongs", asy
 });
 
 test("switching a field's agent off takes its button away, and the memory waits", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   const title = rows(page, "Title").getByRole("switch", { name: "Title's agent" });
   await title.click();
   await expect(title).not.toBeChecked();
@@ -171,7 +171,7 @@ test("switching a field's agent off takes its button away, and the memory waits"
   await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await rows(page, "Title").getByRole("switch", { name: "Title's agent" }).click();
   await expect(rows(page, "Title").getByRole("switch", { name: "Title's agent" })).toBeChecked();
   await page.goto("/views/list");
@@ -186,7 +186,7 @@ test("Field agents, under AI, takes every field's button away and says so on Mem
   await all.click();
   await expect(page.getByRole("main").locator('[data-setting="ai.memories.enabled"]').getByRole("status")).toHaveText("Saved.");
 
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await expect(memories(page).getByRole("status")).toContainText("Field agents are off, so no field shows its agent's button. The memories wait as they are.");
   // The memories are there to look at and to change all the same.
   await expect(rows(page, "Title").getByRole("switch", { name: "Title's agent" })).toBeChecked();
@@ -202,7 +202,7 @@ test("Field agents, under AI, takes every field's button away and says so on Mem
   await expect(details(page).getByRole("button", { name: /^(Give .+ an agent|Talk about .+'s agent)$/ })).toHaveCount(0);
 
   // The note's link goes to the setting, and on again the button is back.
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await memories(page).getByRole("link", { name: "Turn it on under AI" }).click();
   await expect(page).toHaveURL(/section=ai/);
   await page.getByRole("region", { name: "Field agents", exact: true }).getByRole("switch", { name: "Field agents", exact: true }).click();
@@ -227,7 +227,8 @@ async function ask(page: Page, question: string) {
 }
 /** A change to a memory, shown whole: in the conversation or on Memories. */
 const change = (within: ReturnType<typeof agentPanel>, title: string) => within.getByRole("region", { name: title, exact: true });
-const settingsMenu = (page: Page) => page.getByRole("navigation", { name: "Settings" });
+/** Memories in the menu on the left, named with how many of the agent's changes want looking at. */
+const menuLink = (page: Page) => page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Memories/ });
 
 test("the agent proposes something to keep in mind: it shows whole in the conversation, and is saved at my click", async ({ page, request }) => {
   await page.goto("/views/list");
@@ -250,7 +251,7 @@ test("the agent proposes something to keep in mind: it shows whole in the conver
 
   // On Memories it's the title's, written by the agent.
   await panel.getByRole("link", { name: "Memories" }).click();
-  await expect(page).toHaveURL(/section=memories/);
+  await expect(page).toHaveURL(/\/memories$/);
   await expect(rows(page, "Title")).toContainText("1 thing");
   await expect(rows(page, "Title")).toContainText("the agent, today");
   await expect(memories(page).getByRole("region", { name: "From the agent" })).toHaveCount(0);
@@ -270,12 +271,12 @@ test("what the agent proposed waits on Memories too, with a mark in the menu, an
   await expect(change(panel, "Keep in mind for Title").getByRole("status")).toHaveText("Not saved");
   expect((await memoryOf(request, "title")).entries).toEqual([]);
 
-  // The other one waits: the menu says so from any section.
+  // The other one waits: the menu on the left says so from any page.
   await page.goto("/settings");
-  const link = settingsMenu(page).getByRole("link", { name: /^Memories/ });
-  await expect(link).toHaveAccessibleDescription('One change from the agent wants looking at: Keep in mind for Description: "End with open questions."');
-  await expect(link).toContainText("1");
-  await link.click();
+  await expect(menuLink(page)).toHaveAccessibleName("Memories: 1 change from the agent wants looking at");
+  await expect(page.getByTestId("memories-count")).toHaveText("1");
+  await menuLink(page).click();
+  await expect(page).toHaveURL(/\/memories$/);
 
   const waiting = memories(page).getByRole("region", { name: "From the agent" });
   await expect(waiting.getByRole("heading", { name: "The agent proposed a change" })).toBeVisible();
@@ -283,7 +284,8 @@ test("what the agent proposed waits on Memories too, with a mark in the menu, an
   await change(waiting, "Keep in mind for Description").getByRole("button", { name: "Save", exact: true }).click();
   await expect(waiting).toHaveCount(0);
   await expect(rows(page, "Description")).toContainText("1 thing");
-  await expect(settingsMenu(page).getByRole("link", { name: /^Memories/ })).toHaveAccessibleDescription("");
+  await expect(menuLink(page)).toHaveAccessibleName("Memories");
+  await expect(page.getByTestId("memories-count")).toHaveCount(0);
   expect((await memoryOf(request, "description")).entries).toMatchObject([{ text: "End with open questions.", by: "agent" }]);
 
   // The conversation shows what became of it.
@@ -291,7 +293,7 @@ test("what the agent proposed waits on Memories too, with a mark in the menu, an
 });
 
 test("a change that no longer fits says so at my click, and nothing else is taken out in its place", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await open(page, "Title");
   const add = form(page, "Title").getByRole("textbox", { name: "Something for Title's agent to keep in mind" });
   for (const text of ["Titles are in Dutch.", "No abbreviations."]) {
@@ -329,16 +331,15 @@ test("with asking switched off under AI, the agent's change is saved at once and
   await expect(change(panel, "Keep in mind for Title").getByRole("button")).toHaveCount(0);
   expect((await memoryOf(request, "title")).entries).toMatchObject([{ text: "Titles are in Dutch.", by: "agent" }]);
 
-  // It wants looking at: the mark, and the list on Memories with the way back to asking.
-  const link = settingsMenu(page).getByRole("link", { name: /^Memories/ });
-  await expect(link).toHaveAccessibleDescription(/^One change from the agent wants looking at/);
-  await link.click();
+  // It wants looking at: the count, and the list on Memories with the way back to asking.
+  await expect(menuLink(page)).toHaveAccessibleName("Memories: 1 change from the agent wants looking at");
+  await menuLink(page).click();
   const fromAgent = memories(page).getByRole("region", { name: "From the agent" });
   await expect(fromAgent.getByRole("heading", { name: "The agent changed a memory without asking" })).toBeVisible();
   await expect(fromAgent.getByRole("link", { name: "Have the agent ask first, under AI" })).toBeVisible();
   await fromAgent.getByRole("button", { name: "Seen" }).click();
   await expect(fromAgent).toHaveCount(0);
-  await expect(settingsMenu(page).getByRole("link", { name: /^Memories/ })).toHaveAccessibleDescription("");
+  await expect(menuLink(page)).toHaveAccessibleName("Memories");
   // The memory keeps what it changed.
   await expect(rows(page, "Title")).toContainText("1 thing");
 });
@@ -390,7 +391,7 @@ test("a field without a memory has a +: its conversation opens with the task pro
 
   // On Memories it has its row.
   await talkLine(page, "priority").getByRole("link", { name: "Memories" }).click();
-  await expect(page).toHaveURL(/section=memories/);
+  await expect(page).toHaveURL(/\/memories$/);
   await expect(rows(page, "Priority")).toContainText("Say how urgent the item is");
   await expect(rows(page, "Priority")).toContainText("1 thing");
 });
@@ -460,7 +461,7 @@ test("a field with a memory has the balloon: its conversation opens with the tas
 });
 
 test("Talk about it, in a memory's form, starts that conversation from the Memories page", async ({ page, request }) => {
-  await page.goto("/settings?section=memories");
+  await page.goto("/memories");
   await open(page, "Description");
   await form(page, "Description").getByRole("button", { name: "Talk about it" }).click();
 

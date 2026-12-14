@@ -443,6 +443,7 @@ test.describe("opening views from their URLs", () => {
     for (const [name, url] of [
       ["Board", /\/views\/board\?focus=jira(%3A|:)SHOP-14$/],
       ["Activity", /\/activity\?focus=jira(%3A|:)SHOP-14$/],
+      ["Memories", /\/memories\?focus=jira(%3A|:)SHOP-14$/],
       ["Graph", /\/views\/graph\?focus=jira(%3A|:)SHOP-14$/],
     ] as const) {
       await menu.getByRole("link", { name, exact: true }).click();
@@ -1450,7 +1451,7 @@ test.describe("the command menu", () => {
     await page.goto("/views/list");
     await expect(rows(page).first()).toBeVisible();
     const menu = await openCommandMenu(page);
-    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Settings/, /^New item/]);
+    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^New item/]);
     await expect(menu.locator("[cmdk-group-heading]")).toHaveText(["Go to", "Create"]);
     await expect(menu).toContainText("Type for every other command");
 
@@ -1472,7 +1473,7 @@ test.describe("the command menu", () => {
 
     // Emptied again, it's the short list again.
     await menu.getByRole("combobox").fill("");
-    await expect(menu.getByRole("option")).toHaveCount(7);
+    await expect(menu.getByRole("option")).toHaveCount(8);
 
     await menu.getByRole("combobox").fill("settings secrets");
     await page.keyboard.press("Enter");
