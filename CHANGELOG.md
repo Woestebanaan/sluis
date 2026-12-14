@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.63.2 — 2026-12-14
+
 - **Scan every open item for duplicates.** Settings, Background jobs has **Scan every open item**:
   **Run now** scans each open item in turn, as Scan for duplicates does, the AI judge included. With
   the judge that takes a few seconds an item, so hours for a big project; it says how far it got,
