@@ -62,6 +62,8 @@ export interface CallOptions {
   timeoutMs?: number;
   /** An answer bigger than this is cut off and refused. */
   maxBytes?: number;
+  /** Only the answer's last this many bytes are kept, from the first line that starts in them: a log's newest lines. Read as it comes, so no more is held. */
+  keepLast?: number;
 }
 
 /** A stream to a container: an attached terminal, or a program run in it. */
@@ -170,12 +172,18 @@ function send(signIn: SignIn, method: string, path: string, options: CallOptions
       (response) => {
         const chunks: Buffer[] = [];
         let size = 0;
+        let held = 0;
         response.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > maxBytes) {
             request.destroy();
             failed(new ClusterError("failed", "The cluster's answer was bigger than sluis takes."));
-          } else chunks.push(chunk);
+            return;
+          }
+          chunks.push(chunk);
+          held += chunk.length;
+          // Only the last bytes are wanted: what's before them is let go as the rest comes.
+          if (options.keepLast !== undefined) while (chunks.length > 1 && held - (chunks[0]?.length ?? 0) >= options.keepLast) held -= chunks.shift()?.length ?? 0;
         });
         response.on("end", () => done({ status: response.statusCode ?? 0, body: Buffer.concat(chunks) }));
         response.on("error", () => failed(new ClusterError("silent", SILENT)));
@@ -280,6 +288,17 @@ function open(signIn: Promise<SignIn>, path: string): ContainerStream {
   };
 }
 
+/** The last `bytes` of an answer, from the first line that starts in them, so none is cut in two; without a line's end there, from a character's start. */
+function lastLines(body: Buffer, bytes: number): Buffer {
+  if (body.length <= bytes) return body;
+  const rest = body.subarray(body.length - bytes);
+  const feed = rest.indexOf(0x0a);
+  if (feed !== -1) return rest.subarray(feed + 1);
+  let start = 0;
+  while (start < rest.length && ((rest[start] ?? 0) & 0xc0) === 0x80) start += 1;
+  return rest.subarray(start);
+}
+
 /** Channel 3's last word: Success, or a failure whose cause names the exit code. */
 function endOf(data: Buffer): { code?: number; said?: string } {
   try {
@@ -324,7 +343,10 @@ export function connect(signIn: () => Promise<SignIn>, wire: Wire = { send, open
       if (!parsed.success) throw new ClusterError("failed", "The cluster's answer wasn't of the shape its API gives. Check the address in kubectl's file, and the cluster's version.");
       return parsed.data;
     },
-    text: async (path, options = {}) => (await answered("GET", path, options)).toString("utf8"),
+    text: async (path, options = {}) => {
+      const body = await answered("GET", path, options);
+      return (options.keepLast === undefined ? body : lastLines(body, options.keepLast)).toString("utf8");
+    },
     stream: (path) => wire.open(signIn(), path),
   };
 }

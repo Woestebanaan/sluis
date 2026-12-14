@@ -901,3 +901,32 @@ different features of the mcp like different tools." Prototyped, shown, and "It 
   sluis never sends an empty list: a server without a tool on is off, and gets no session.
 - **A name the server doesn't have** (a tool renamed or gone) stays in a kind's line and does
   nothing; the tree shows the tools there are, and saving from it keeps those.
+
+## A terminal that never comes up, and the log's last lines (2026-12-14)
+
+From the review of the branch's pull request. Tried on Minikube (Kubernetes v1.37.0), with
+kubectl as Minikube's admin and then through `packages/clusters` signed in as the namespace's
+`sluis` account.
+
+- **A Job's `activeDeadlineSeconds` can be taken away while it runs.** A Job made held back with
+  20 seconds, let go, and then patched with `{"spec":{"activeDeadlineSeconds":null}}` as a merge
+  patch: its pod still ran 36 seconds after the Job's start, and the field was gone. A second
+  patch with null answered "no change". The account's `patch` on Jobs, which the namespace's
+  file gives for letting a Job go, is enough.
+- **A Job that never comes up is ended at that time.** One with 15 seconds and an image that
+  doesn't exist: after the deadline the Job had `Failed` with the reason `DeadlineExceeded`,
+  and its pod was gone. `ttlSecondsAfterFinished` then takes the Job. So sluis gives each Job
+  a time to come up (as long as an ended terminal stays, an hour at least) and takes it away
+  right before it tells the lines to go on: a terminal whose image doesn't come, whose pod
+  finds no place, or whose start sluis's stop cut short is ended by the cluster, since sluis
+  removes nothing by itself (rule 9). Through the package, a Job was made with 3600 and the
+  field was empty after `cameUp`.
+- **A pod's log from its end** is `tailLines`, "the number of lines from the end of the logs to
+  show"; `limitBytes` is "the number of bytes to read from the server before terminating the
+  log output", so from its start. A container that wrote `line 1` to `line 3000` gave, for its
+  last 60 bytes from a line's start, `line 2996` to `line 3000`.
+
+Sources: <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/job-v1/>,
+<https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/> ("Get log of
+the specified Pod", its parameters); the quotes as Minikube's own OpenAPI gives them
+(`kubectl get --raw /openapi/v3/api/v1` and `/openapi/v3/apis/batch/v1`).

@@ -4910,14 +4910,20 @@ nowhere: not in the database, not in the log, not in an error.
 
 **A start, in the order that held on Minikube** (the first box). The Job is made held back
 (`suspend: true`); its Secret and its NetworkPolicy are made as belonging to it, so the cluster
-takes them when it takes the Job; then the Job is let go. The copies go in through `tar` in the
+takes them when it takes the Job; then the Job is let go. It has a time to come up in
+(`activeDeadlineSeconds`: as long as an ended terminal stays, and an hour at least), which sluis
+takes away just before it tells the lines to go on. So a terminal that never comes up, whose
+image doesn't come, whose pod finds no place, or whose start sluis's stop cut short, is ended and
+removed by the cluster at that time, since sluis removes nothing by itself; the lines end too
+when no word to go on came in it. A start that's under way when terminals or its context are
+switched off goes no further and asks its cluster nothing more. The copies go in through `tar` in the
 pod while sluis's lines wait for the word to go on, with root in the container as their owner
 and not my Mac's user. Stop ends every program in the pod but the lines, which note how it ended
 and wait: it asks first (`kill -TERM -1`, and `-HUP`, since a shell at its prompt doesn't listen
 to the first), gives three seconds, and then ends what's left (`-KILL`), which the system keeps
 from the pod's first program. Attaching again shows nothing of before, so while sluis runs it
-keeps the screen itself, and after a restart it asks the cluster's log, which has the lines
-without their carriage returns. A rule of the namespace's file takes a few seconds to hold after
+keeps the screen itself, and after a restart it asks the cluster's log for its last lines
+(`tailLines`; `limitBytes` would be its first bytes), which have no carriage returns. A rule of the namespace's file takes a few seconds to hold after
 it's applied.
 
 How far the lines are is in files of their own in the container: one that says the command was

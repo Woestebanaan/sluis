@@ -16,7 +16,7 @@ import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventHub } from "../events";
-import { createTerminals, type Terminals } from "./life";
+import { createTerminals, TERMINALS_OFF, type Terminals } from "./life";
 import type { McpAnswer } from "./mcp";
 import { registerTerminalRoutes } from "./routes";
 
@@ -88,7 +88,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -328,6 +328,35 @@ describe("a start", () => {
     const response = await start();
     expect([response.status, await response.json()]).toEqual([409, { error: "The cluster said: exceeded quota: sluis-terminals" }]);
     expect(await list()).toEqual([]);
+  });
+
+  it("from a proposal the cluster refused: it waits again, and two Starts at once start one terminal", async () => {
+    const pretend = pretendClusters();
+    let refuse = true;
+    const sometimes: Clusters = {
+      read: pretend.read,
+      on: (files, context) => {
+        const cluster = pretend.on(files, context);
+        return { ...cluster, start: async (spec) => (refuse ? Promise.reject(new ClusterError("rejected", "The cluster said: exceeded quota: sluis-terminals", 403)) : cluster.start(spec)) };
+      },
+    };
+    const { start, list } = world(sometimes);
+    const made = await proposeTerminal(db, { task: "Look around.", kind: "Shell" }, new Date());
+    if (!("proposal" in made)) throw new Error(made.problem);
+    const { id } = made.proposal;
+
+    expect((await start({ proposal: id })).status).toBe(409);
+    const waiting = await readTerminalProposal(db, id);
+    expect(waiting).toMatchObject({ status: "waiting" });
+    expect(waiting).not.toHaveProperty("terminalId");
+    expect(waiting).not.toHaveProperty("decidedAt");
+
+    refuse = false;
+    const both = await Promise.all([start({ proposal: id }), start({ proposal: id })]);
+    expect(both.map((response) => response.status).sort()).toEqual([201, 409]);
+    const terminals = await list();
+    expect(terminals).toHaveLength(1);
+    expect(await readTerminalProposal(db, id)).toMatchObject({ status: "started", terminalId: terminals[0]?.id });
   });
 });
 
@@ -608,6 +637,27 @@ describe("a context I switched off, and terminals switched off", () => {
     expect(life.session(terminal.id)).toBeDefined();
   });
 
+  it("end a start that's under way: it asks its cluster nothing more, and says why", async () => {
+    const pretend = pretendClusters();
+    let looks = 0;
+    const fetching: Clusters = { read: pretend.read, on: (files, context) => ({ ...pretend.on(files, context), lookAt: async () => (looks++, { stage: "fetching" as const }) }) };
+    const { started, until } = world(fetching);
+    const terminal = await started();
+    await until(terminal.id, (now) => now.stage === "fetching");
+    settings = { ...ON, "terminals.enabled": false };
+    expect((await until(terminal.id, (now) => now.state === "failed")).said).toBe(TERMINALS_OFF);
+    const asked = looks;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(looks).toBe(asked);
+
+    // The same for its context alone.
+    settings = { ...ON };
+    const other = await started();
+    await until(other.id, (now) => now.stage === "fetching");
+    settings = { ...ON, "terminals.contexts": [] };
+    expect((await until(other.id, (now) => now.state === "failed")).said).toMatch(/^The context sluis-pretend isn't switched on/);
+  });
+
   it("are still listed while terminals are off, and Remove reaches their clusters then, and nothing else does", async () => {
     const { started, until, list, json, app } = world();
     const terminal = await started();
@@ -644,6 +694,29 @@ describe("sluis started again", () => {
     // And it goes on from there.
     await second.type(terminal.id, "exit\r");
     expect((await second.until(terminal.id, (now) => now.state === "ended")).exitCode).toBe(0);
+  });
+
+  it("asks again later when its cluster answers the first question but not the next, and takes hold of it then", async () => {
+    const pretend = pretendClusters();
+    const first = world(pretend);
+    const terminal = await first.started();
+    await first.until(terminal.id, (now) => now.state === "running");
+    first.life.close();
+
+    let fails = 1;
+    const blip: Clusters = {
+      read: pretend.read,
+      on: (files, context) => {
+        const cluster = pretend.on(files, context);
+        return { ...cluster, progress: async (pod) => (fails-- > 0 ? Promise.reject(new ClusterError("silent", "The cluster took too long to answer.")) : cluster.progress(pod)) };
+      },
+    };
+    const second = world(blip);
+    await second.life.resume();
+    expect(second.life.session(terminal.id)).toBeUndefined();
+    for (let tries = 0; tries < 200 && !second.life.session(terminal.id); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(second.life.session(terminal.id)).toBeDefined();
+    expect((await second.one(terminal.id))?.state).toBe("running");
   });
 
   it("says what became of one that ended, or went, while sluis wasn't there", async () => {
@@ -743,6 +816,34 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     const none = await w.started({ kind: "Shell", mcp: { sluis: ["gone_tool"] } });
     expect(none.mcp).toEqual({});
     expect(kept.specs.at(-1)?.secrets).toEqual({});
+  });
+
+  it("isn't held again and again when its hold ends before it's ready, and not at all when the container can never take it", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
+    const { answer } = server();
+    const pretend = pretendClusters();
+    let said = "The hold on its MCP servers ended.";
+    /** The holds asked for, by pod. */
+    const holds = new Map<string, number>();
+    const failing: Clusters = {
+      read: pretend.read,
+      on: (files, context) => ({ ...pretend.on(files, context), holdMcp: (pod: string) => (holds.set(pod, (holds.get(pod) ?? 0) + 1), { ready: Promise.resolve(said), ended: Promise.resolve(), stop: () => undefined }) }),
+    };
+    const w = world(failing, 60_000, answer);
+    const terminal = await w.started({ kind: "With MCP", mcp: TICKED });
+    await w.until(terminal.id, (now) => now.state === "running");
+    // Each next hold later: at 20, 60 and then every 400 ms, where it was every 5 before.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const tried = holds.get(`sluis-${terminal.id}-pod`) ?? 0;
+    expect(tried).toBeGreaterThanOrEqual(2);
+    expect(tried).toBeLessThanOrEqual(5);
+
+    said = "The container's /sluis couldn't take the MCP servers' pipes.";
+    const never = await w.started({ kind: "With MCP", mcp: TICKED });
+    await w.until(never.id, (now) => now.state === "running");
+    await w.screenUntil(never.id, (text) => text.includes("couldn't take the MCP servers' pipes. The program runs without them."));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(holds.get(`sluis-${never.id}-pod`)).toBe(1);
   });
 
   it("is refused at a start where sluis has no MCP server to pass through, and nothing starts", async () => {

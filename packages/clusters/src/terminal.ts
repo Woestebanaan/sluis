@@ -6,6 +6,11 @@
  * wait so the files can still be fetched. Then they end, and the cluster removes the Job with
  * all that belongs to it.
  *
+ * A terminal that never comes up is ended by the cluster too, since sluis removes nothing by
+ * itself (hard rule 9): the Job has a time to come up in (`startAllowance`), which sluis lifts
+ * only when it tells the lines to go on (`cameUp`). Until then, an image that doesn't come, a
+ * pod with no place, or a start that sluis's stop cut short all end at that time.
+ *
  * What every pod is made with, whatever its profile says (CLAUDE.md, hard rule 9): no token of
  * the cluster, a user namespace of its own, no volume, and nothing of this machine mounted. Its
  * secrets are a Secret that belongs to the Job, and its network a NetworkPolicy that does.
@@ -42,7 +47,11 @@ const END_ALL = "trap '' TERM HUP; kill -TERM -1; kill -HUP -1; sleep 3; kill -K
  */
 export const LINES = `
 mkdir -p ${SLUIS_FOLDER} ${WORKSPACE}
-until [ -e ${SLUIS_FOLDER}/go ]; do sleep 0.2 2>/dev/null || sleep 1; done
+began=$(date +%s)
+until [ -e ${SLUIS_FOLDER}/go ]; do
+  if [ $(( $(date +%s) - began )) -ge "$SLUIS_START" ]; then printf '\\n[sluis] Ended: sluis never told it to go on.\\n'; exit 1; fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 cd ${WORKSPACE}
 if [ -n "\${SLUIS_SETUP:-}" ]; then sh -c "$SLUIS_SETUP"; code=$?; else code=0; fi
 if [ "$code" -eq 0 ]; then
@@ -80,6 +89,12 @@ export interface TerminalSpec {
 
 const NAME = /^[a-z]([-a-z0-9]{0,50}[a-z0-9])?$/;
 
+/**
+ * How long a terminal has to come up, in seconds: as long as an ended one stays, and an hour at
+ * least, for a big image on a slow line. The Job ends at that time unless sluis told it to go on.
+ */
+export const startAllowance = (spec: Pick<TerminalSpec, "keepSeconds">): number => Math.max(3600, Math.round(spec.keepSeconds));
+
 /** The Job, made held back: nothing runs until its Secret and its NetworkPolicy are there. */
 export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, unknown> {
   if (!NAME.test(spec.name)) throw new ClusterError("rejected", "A terminal's name on the cluster is small letters, digits and dashes.");
@@ -93,6 +108,8 @@ export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, un
       backoffLimit: 0,
       // The lines keep an ended terminal; this is only how soon after them the cluster tidies up.
       ttlSecondsAfterFinished: 60,
+      // One that never comes up ends here: sluis lifts this when it tells the lines to go on (`cameUp`).
+      activeDeadlineSeconds: startAllowance(spec),
       template: {
         metadata: { labels: { ...MANAGED, [LABEL]: spec.name } },
         spec: {
@@ -112,6 +129,7 @@ export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, un
                 { name: "SLUIS_SETUP", value: spec.setup },
                 { name: "SLUIS_COMMAND", value: spec.command },
                 { name: "SLUIS_KEEP", value: String(Math.max(0, Math.round(spec.keepSeconds))) },
+                { name: "SLUIS_START", value: String(startAllowance(spec)) },
                 ...(spec.longestRunSeconds ? [{ name: "SLUIS_LONGEST", value: String(Math.round(spec.longestRunSeconds)) }] : []),
                 { name: "TERM", value: "xterm-256color" },
               ],
@@ -295,7 +313,7 @@ export interface TerminalCluster {
   there(): Promise<string[]>;
   /** The stream to a terminal's TTY. What it wrote before isn't sent again: see `writtenBefore`. */
   attach(pod: string): ContainerStream;
-  /** What a terminal wrote so far, as the cluster's own machine kept it: its last bytes, with a line's end as a line feed alone. */
+  /** What a terminal wrote so far, as the cluster's own machine kept it: its last bytes, from a line's start, with a line's end as a line feed alone. */
   writtenBefore(pod: string, bytes: number): Promise<string>;
   /** Writes the task's file into the container, where its programs find it (core's TASK_FILE_PATH). */
   writeTask(pod: string, text: string): Promise<void>;
@@ -321,6 +339,8 @@ export interface TerminalCluster {
   archiveOut(pod: string, paths: readonly string[] | undefined, onPiece: (piece: Buffer) => Promise<void>): Promise<{ said?: string }>;
   /** Passes on one file's bytes, piece by piece, as the container's cat reads them. */
   fileOut(pod: string, path: string, onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
+  /** Lifts the time a terminal had to come up (`startAllowance`), by its Job's name: right before `go`, so the cluster doesn't end it at that time while it runs. */
+  cameUp(name: string): Promise<void>;
   /** Tells sluis's lines that the copies are in, so the setup and the command start. */
   go(pod: string): Promise<void>;
   /** How far the lines are, asked once. */
@@ -378,6 +398,10 @@ find . -name .git -prune -o -type f -exec stat -c '%s %Y %n' {} + | head -n ${MO
 /** The SHA-256 of each file named on its input, the names apart by a zero byte. */
 const SUMS = `command -v sha256sum >/dev/null 2>&1 && command -v xargs >/dev/null 2>&1 || { echo no-sum; exit 0; }
 cd ${WORKSPACE} && xargs -0 sha256sum`;
+
+/** How many of the log's last lines are asked for when a screen is drawn again, and the most sluis reads of them before it gives up. */
+const WRITTEN_BEFORE_LINES = 10_000;
+const WRITTEN_BEFORE_MOST_BYTES = 64 * 1024 * 1024;
 
 const exitOf = (text: string): number | undefined => (/^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : undefined);
 
@@ -482,7 +506,8 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
 
     attach: (pod) => deferred(cluster.namespace().then((namespace) => cluster.stream(`${pods(namespace)}/${q(pod)}/attach?container=${CONTAINER}&stdin=true&stdout=true&tty=true`))),
 
-    writtenBefore: async (pod, bytes) => cluster.text(`${pods(await cluster.namespace())}/${q(pod)}/log?container=${CONTAINER}&limitBytes=${bytes}`, { maxBytes: bytes + 4096 }),
+    // The log's newest part: `tailLines` picks its last lines on the cluster's side (`limitBytes` would be its first bytes), and of those the last `bytes` are kept.
+    writtenBefore: async (pod, bytes) => cluster.text(`${pods(await cluster.namespace())}/${q(pod)}/log?container=${CONTAINER}&tailLines=${WRITTEN_BEFORE_LINES}`, { keepLast: bytes, maxBytes: WRITTEN_BEFORE_MOST_BYTES, timeoutMs: 30_000 }),
 
     writeTask: async (pod, text) => {
       // The path is the script's own first word, so nothing of it is read as a command.
@@ -557,7 +582,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       let rest = "";
       const ended = (async () => {
         const namespace = await cluster.namespace();
-        if (stopped) return;
+        if (stopped) {
+          // Let go before it opened: whoever waits for it to be ready is told, and doesn't wait on.
+          settle("The hold on its MCP servers was let go.");
+          return;
+        }
         // Its input stays open and empty: its end is what tells the hold that sluis let go.
         stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(HOLD)}&stdin=true&stdout=true&stderr=true`);
         stream.onOutput((channel, data) => {
@@ -595,6 +624,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     refuseMcp: async (pod, session, words) => {
       if (!isSessionName(session)) throw new ClusterError("rejected", "That isn't the name of an MCP session.");
       await run(pod, ["sh", "-c", REFUSE, session], { input: `${words.replace(/\s+/g, " ").slice(0, 1000)}\n` });
+    },
+
+    cameUp: async (name) => {
+      // Null takes the field away, and takes nothing from a Job that has none.
+      await cluster.call("PATCH", `${jobs(await cluster.namespace())}/${q(name)}`, anything, { body: { spec: { activeDeadlineSeconds: null } }, contentType: "application/merge-patch+json" });
     },
 
     go: async (pod) => {

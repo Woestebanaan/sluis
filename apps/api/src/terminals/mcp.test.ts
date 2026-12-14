@@ -12,8 +12,8 @@ import { agentMcp, relayMcp, type McpAnswer } from "./mcp";
 const TOKEN = "a".repeat(64);
 
 interface FakeStream extends ContainerStream {
-  /** What the program writes, as the session's exec passes it on. */
-  say(channel: 1 | 2, text: string): void;
+  /** What the program writes, as the session's exec passes it on: text, or bytes as they came. */
+  say(channel: 1 | 2, text: string | Buffer): void;
   written: string[];
   inputEnded: boolean;
   wasClosed: boolean;
@@ -31,7 +31,7 @@ function fakeStream(): FakeStream {
     pause: () => undefined,
     resume: () => undefined,
     close: () => void (stream.wasClosed = true),
-    say: (channel, text) => listener(channel, Buffer.from(text)),
+    say: (channel, text) => listener(channel, Buffer.isBuffer(text) ? text : Buffer.from(text)),
     written: [],
     inputEnded: false,
     wasClosed: false,
@@ -97,6 +97,23 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
     // A notification has no answer; each request has one line back.
     expect(sent(stream).map((message) => message.id)).toEqual([1, 2]);
     expect(container.refused).toEqual([]);
+  });
+
+  it("reads a character whose bytes come in two pieces whole", async () => {
+    const container = fakeContainer();
+    const asked: string[] = [];
+    relayMcp(container.cluster, "pod", { mcp: { sluis: ["propose_changes"] }, token: TOKEN, answer: async (ask) => (asked.push(ask.message), { status: 202, body: "" }), terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "sluis", token: TOKEN });
+    const stream = container.sessions.get("s.Ab12Cd34");
+    if (!stream) throw new Error("The session wasn't taken.");
+    const title = "Toon de levertijd – één regel";
+    const bytes = Buffer.from(line({ jsonrpc: "2.0", method: "notifications/message", params: { title } }));
+    // Cut inside the first é, between its two bytes.
+    const cut = bytes.indexOf(Buffer.from("é")) + 1;
+    stream.say(1, bytes.subarray(0, cut));
+    stream.say(1, bytes.subarray(cut));
+    await settle();
+    expect(asked.map((message) => (JSON.parse(message) as { params: { title: string } }).params.title)).toEqual([title]);
   });
 
   it("refuses a session with another token, for a server that's off, or past the most at once, in words the program shows", async () => {

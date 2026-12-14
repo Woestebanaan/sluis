@@ -159,6 +159,20 @@ describe("the copies' archive", () => {
     expect(withThem.get("shop/.git/config")?.text).toBe(readFileSync(path.join(shop, ".git/config"), "utf8"));
   });
 
+  it("leaves out a .git/config too big to take the sign-ins out of, unless I said they go in", async () => {
+    const big = path.join(top, "big");
+    mkdirSync(path.join(big, ".git"), { recursive: true });
+    writeFileSync(path.join(big, "readme.md"), "# Big\n");
+    const config = `[remote "origin"]\n\turl = https://ghp_secret123@github.com/me/big.git\n${"# padding\n".repeat(120_000)}`;
+    writeFileSync(path.join(big, ".git", "config"), config);
+    const folder = await readFolder(big, GUARDED());
+    const without = await unpacked(copiesArchive([{ folder, name: "big", withSignIns: false }], []));
+    expect(without.has("big/.git/config")).toBe(false);
+    expect(without.get("big/readme.md")?.text).toBe("# Big\n");
+    const withThem = await unpacked(copiesArchive([{ folder, name: "big", withSignIns: true }], []));
+    expect(withThem.get("big/.git/config")?.text).toBe(config);
+  });
+
   it("is held to the limit again as it's written", async () => {
     const folder = await readFolder(shop, GUARDED());
     await expect(unpacked(copiesArchive([{ folder, name: "shop", withSignIns: false }], [], 20))).rejects.toThrow("grew past");

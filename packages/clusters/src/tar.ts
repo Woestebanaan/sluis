@@ -282,11 +282,13 @@ export function readTar(sink: TarSink): { write(chunk: Buffer): void; finish(): 
 /**
  * A path from a container, as one that's safe in an archive I unpack on this machine: with `/`
  * between its parts, none at its start, and no part that climbs out. Nothing when it isn't one:
- * a path that's empty, climbs, or holds a character a name can't.
+ * a path that's empty, climbs, or holds a character a name can't. A `\` or a drive at its start
+ * is refused too: on Windows, an unpacking program may read them as a way out of the folder.
  */
 export function pathInside(path: string): string | undefined {
   const parts = path.split("/").filter((part) => part !== "" && part !== ".");
   if (parts.length === 0 || parts.some((part) => part === "..")) return undefined;
+  if (path.includes("\\") || /^[A-Za-z]:/.test(parts[0] ?? "")) return undefined;
   const joined = parts.join("/");
   const control = (character: string) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f;
   if ([...joined].some(control) || Buffer.byteLength(joined) > MOST_NAME_BYTES) return undefined;

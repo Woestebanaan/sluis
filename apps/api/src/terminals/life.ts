@@ -31,6 +31,7 @@ import {
   readTaskSource,
   readTerminalProposal,
   readTerminal,
+  reopenTerminalProposal,
   readTerminalSecrets,
   readTerminalManifest,
   readTerminalTask,
@@ -63,6 +64,8 @@ export interface TerminalsDeps {
   underWay?: (work: Promise<unknown>) => void;
   /** How long between two looks at a terminal that's coming up. A test's. */
   lookEveryMs?: number;
+  /** How long until each next try at a cluster that didn't answer. A test's. */
+  tryAgainMs?: readonly number[];
   /** What never goes into a container besides kubectl's files: sluis's data folder and the copies kept beside it (apps/desktop). */
   guarded?: () => Guarded[];
   /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
@@ -123,6 +126,8 @@ const CUT_SHORT = "sluis stopped while this terminal was starting, so it never g
 const WRITTEN_BEFORE_BYTES = 256 * 1024;
 /** How long until the next try at a cluster that didn't answer: longer each time. */
 const TRY_AGAIN_MS = [5000, 15_000, 60_000];
+/** What a hold on the MCP servers says when its container can never take them: no program they need, or a /sluis they can't write in (packages/clusters' holdMcp). */
+const CANT_EVER = /^Its image has no|couldn't take the MCP servers' pipes/;
 /** A bell is written down at most this often: a program can ring many in a second. */
 const BELL_EVERY_MS = 2000;
 
@@ -144,6 +149,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
   const lookEvery = deps.lookEveryMs ?? 1000;
+  const tryAgain = deps.tryAgainMs ?? TRY_AGAIN_MS;
+  /** How long until the next try after this many in a row: longer each time, up to the last. */
+  const tryAgainAfter = (count: number) => tryAgain[Math.min(count, tryAgain.length - 1)] ?? lookEvery;
   const sessions = new Map<string, Session>();
   const watches = new Map<string, ProgressWatch>();
   /** Being brought up right now, by this process. */
@@ -157,6 +165,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   /** The holds on the MCP servers of the running terminals that have them, and the terminals whose image can't take them. */
   const relays = new Map<string, McpRelay>();
   const mcpCant = new Set<string>();
+  /** How many holds in a row ended before they were ready, by terminal: the next is tried later each time. */
+  const relayMisses = new Map<string, number>();
   // One token for every terminal's MCP servers: made from the settings' key, so it's the same after a restart and kept nowhere.
   const mcpToken = deps.keys.settings ? createHmac("sha256", deps.keys.settings).update("sluis: the token of the MCP servers in terminals").digest("hex") : undefined;
   let closing = false;
@@ -175,6 +185,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
   const letGo = (id: string) => {
     stopRelay(id);
+    relayMisses.delete(id);
     watches.get(id)?.stop();
     watches.delete(id);
     sessions.get(id)?.close();
@@ -183,17 +194,35 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     if (again) clearTimeout(again.timer);
     tries.delete(id);
   };
+  /** A look again later, longer each time: for a cluster that didn't answer, or a call to it that failed. */
+  const tryAgainLater = (id: string) => {
+    const before = tries.get(id);
+    if (before) clearTimeout(before.timer);
+    const count = before?.count ?? 0;
+    const timer = setTimeout(() => void lookAgain(id), tryAgainAfter(count)).unref();
+    tries.set(id, { count: count + 1, timer });
+  };
 
+  /**
+   * The settings, while they let sluis reach this terminal's cluster; a refusal when they don't.
+   * Also asked between the steps of a start, so one whose terminals or context were switched off
+   * meanwhile goes no further and asks its cluster nothing more: its container then ends by
+   * itself at the time it had to come up.
+   */
+  const stillOn = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): SettingsValues => {
+    const values = deps.values();
+    if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
+    const enabled = values["terminals.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
+    if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
+    return values;
+  };
   /**
    * The cluster a terminal is on, while its context is still switched on at the address it was
    * started on. With terminals switched off only for a removal, on my click in Settings (rule 9:
    * off, none starts; what I started I can still take away).
    */
   const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): TerminalCluster => {
-    const values = deps.values();
-    if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
-    const enabled = values["terminals.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
-    if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
+    const values = stillOn(terminal, removing);
     return deps.clusters.on(values["terminals.kubeconfig"], { name: terminal.context, server: terminal.server });
   };
 
@@ -234,10 +263,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
   };
 
-  const lookSoon = (id: string) => {
+  const lookIn = (id: string, ms: number) => {
     if (closing || removed.has(id)) return;
-    void sleep(lookEvery).then(() => lookAgain(id));
+    void sleep(ms).then(() => lookAgain(id));
   };
+  const lookSoon = (id: string) => lookIn(id, lookEvery);
 
   /** Takes hold of a terminal's stream. When it's over without sluis having let go, the cluster is asked what became of it. */
   const hold = (id: string, cluster: TerminalCluster, pod: string, before?: string): Session => {
@@ -270,7 +300,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
   /**
    * Holds the MCP servers of a running terminal that has them, once its files are in. A hold
-   * that ends while the terminal runs has the cluster asked again; one whose image can't take
+   * that ends while the terminal runs has the cluster asked again: soon after one that held,
+   * later each time after one that ended before it was ready. One whose container can't take
    * them says so on its screen and isn't tried again.
    */
   const relay = async (id: string, cluster: TerminalCluster, pod: string, mcp: StoredTerminal["mcp"]): Promise<void> => {
@@ -280,17 +311,24 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     if (!row) return;
     const held = relayMcp(cluster, pod, { mcp, token: mcpToken, answer: deps.mcp, terminal: terminalName(terminalView(row)) });
     relays.set(id, held);
+    const cant = await held.ready;
+    if (relays.get(id) !== held) return;
+    if (cant && CANT_EVER.test(cant)) {
+      mcpCant.add(id);
+      relayMisses.delete(id);
+      stopRelay(id);
+      sessions.get(id)?.say([`[sluis] MCP     ${cant} The program runs without them.`]);
+      return;
+    }
+    if (cant) relayMisses.set(id, (relayMisses.get(id) ?? 0) + 1);
+    else relayMisses.delete(id);
     void held.ended.then(() => {
       if (relays.get(id) !== held) return;
       relays.delete(id);
-      lookSoon(id);
+      const misses = relayMisses.get(id) ?? 0;
+      if (misses === 0) lookSoon(id);
+      else lookIn(id, tryAgainAfter(misses - 1));
     });
-    const cant = await held.ready;
-    if (cant && /^Its image has no/.test(cant)) {
-      mcpCant.add(id);
-      stopRelay(id);
-      sessions.get(id)?.say([`[sluis] MCP     ${cant} The program runs without them.`]);
-    }
   };
 
   /** Whether the cluster holds this terminal to its network, tried once and written down. */
@@ -308,6 +346,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
    * or up, in which case sluis takes hold of its stream and hears how far its lines are.
    */
   const look = async (id: string): Promise<void> => {
+    // A look that was waiting for its time when sluis let go of everything asks nothing.
+    if (closing || removed.has(id)) return;
     const row = await readTerminal(db, id);
     if (!row || row.state === "gone" || closing || removed.has(id) || comingUp.has(id)) return;
     let cluster: TerminalCluster;
@@ -323,23 +363,30 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       seen = await cluster.lookAt(jobName(id));
     } catch (error) {
       if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
-      const count = tries.get(id)?.count ?? 0;
-      const timer = setTimeout(() => void lookAgain(id), TRY_AGAIN_MS[Math.min(count, TRY_AGAIN_MS.length - 1)]).unref();
-      tries.set(id, { count: count + 1, timer });
+      tryAgainLater(id);
       return;
     }
-    tries.delete(id);
     if (seen.stage === "gone" || seen.stage === "over") {
       letGo(id);
       await change(id, { state: "gone", stage: null, goneAt: now() });
       return;
     }
     if (seen.stage !== "up" || !seen.pod) {
+      tries.delete(id);
       if (row.state === "starting") await fail(id, CUT_SHORT);
       return;
     }
     const { pod } = seen;
-    const progress = await cluster.progress(pod);
+    let progress: Progress;
+    try {
+      progress = await cluster.progress(pod);
+    } catch (error) {
+      // Up, but the question didn't get through: asked again later, as a cluster that didn't answer is, so a running terminal isn't left unheld.
+      if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
+      tryAgainLater(id);
+      return;
+    }
+    tries.delete(id);
     if (!sessions.has(id)) {
       // The screen again, from what's left of it: sluis's own first lines, which no cluster kept, and then what the cluster's log has.
       const given = firstLines(terminalView(row), (await readTerminalTask(db, id))?.cut).join("\n");
@@ -366,11 +413,13 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
 
   /** Waits until the cluster has the container up, saying where it is meanwhile. Nothing when it failed, or was removed while waiting. */
-  const untilUp = async (id: string, cluster: TerminalCluster): Promise<string | undefined> => {
+  const untilUp = async (terminal: StoredTerminal, cluster: TerminalCluster): Promise<string | undefined> => {
+    const { id } = terminal;
     let last = "";
     let silent = 0;
     for (;;) {
       if (closing || removed.has(id)) return undefined;
+      stillOn(terminal);
       let seen: PodLook;
       try {
         seen = await cluster.lookAt(jobName(id));
@@ -439,32 +488,50 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
+    // Before each step: terminals, or this one's context, may have been switched off meanwhile.
+    const on = () => stillOn(terminal);
     try {
-      const pod = await untilUp(id, cluster);
+      const pod = await untilUp(terminal, cluster);
       if (!pod) return;
+      on();
       const session = hold(id, cluster, pod);
       await session.opened;
       session.say(firstLines(terminalView(terminal), task?.cut));
       await change(id, { stage: "copying" });
       if (copies.length > 0) {
+        on();
         const manifest: Manifest = [];
         await cluster.copyIn(pod, copiesArchive(copies, manifest));
         await change(id, { manifest });
       }
+      on();
       if (task) await cluster.writeTask(pod, task.text);
       // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
       await cluster.writeMcp(pod, mcpServersOn(terminal.mcp)).catch((error: unknown) => {
         if (mcpServersOn(terminal.mcp).length > 0) throw error;
       });
+      on();
       await relay(id, cluster, pod, terminal.mcp);
+      on();
+      // From here it runs as long as its kind lets it: the cluster no longer ends it at the time it had to come up.
+      await cluster.cameUp(jobName(id));
       await cluster.go(pod);
       await change(id, { stage: "settingUp" });
+      // Told to go on, it runs: switched off just now, sluis holds nothing of it until they're on again.
+      try {
+        on();
+      } catch {
+        letGo(id);
+        return;
+      }
       follow(id, cluster, pod);
       void tryNetwork(id, cluster, pod);
     } catch (error) {
       // A stop of sluis isn't the terminal's failure: the next start of sluis looks at it and says what became of it.
       if (!removed.has(id) && !closing) await fail(id, wordsOf(error)).catch(() => undefined);
-      if (!(error instanceof ClusterError || error instanceof KubeconfigError)) log.error(`A terminal's start failed: ${safeErrorText(error)}`);
+      // Switched off meanwhile: nothing of it stays held.
+      if (error instanceof TerminalRefusal) letGo(id);
+      else if (!(error instanceof ClusterError || error instanceof KubeconfigError)) log.error(`A terminal's start failed: ${safeErrorText(error)}`);
     } finally {
       comingUp.delete(id);
     }
@@ -549,22 +616,34 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (opened.problems.length > 0) throw new TerminalRefusal(409, `${opened.problems.join(" ")} Nothing was started.`);
 
       const id = newTerminalId();
+      // A proposal starts once: it's taken here, in one step, before anything reaches the cluster, so a second Start at the same moment is refused. A start the cluster doesn't take gives it back.
+      if (proposal && !(await decideTerminalProposal(db, proposal.id, { status: "started", terminalId: id }, now()))) {
+        throw new TerminalRefusal(409, "That proposed terminal isn't waiting any more: it was started or declined meanwhile. The list of terminals has it if it started.");
+      }
+      const giveBack = async () => {
+        if (proposal) await reopenTerminalProposal(db, proposal.id, id).catch(() => undefined);
+      };
       const keepSeconds = Math.round(values["terminals.removeAfterHours"] * 3600);
-      const row = await insertTerminal(db, {
-        id,
-        profile,
-        secrets,
-        mcp,
-        context: context.name,
-        server: context.server,
-        namespace,
-        folders: copies.map(({ folder, name }) => ({ name, path: folder.path, files: folder.files, bytes: folder.bytes })),
-        keepSeconds,
-        startedAt: now(),
-        ...(item ? { item } : {}),
-        ...(task ? { task: task.text, taskCut: task.cut } : {}),
-      });
-      if (proposal) await decideTerminalProposal(db, proposal.id, { status: "started", terminalId: id }, now());
+      let row: StoredTerminal;
+      try {
+        row = await insertTerminal(db, {
+          id,
+          profile,
+          secrets,
+          mcp,
+          context: context.name,
+          server: context.server,
+          namespace,
+          folders: copies.map(({ folder, name }) => ({ name, path: folder.path, files: folder.files, bytes: folder.bytes })),
+          keepSeconds,
+          startedAt: now(),
+          ...(item ? { item } : {}),
+          ...(task ? { task: task.text, taskCut: task.cut } : {}),
+        });
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
       // The only place a secret's value is: handed to the cluster here, and dropped with this object.
       const spec: TerminalSpec = {
         name: jobName(id),
@@ -582,6 +661,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await cluster.start(spec);
       } catch (error) {
         await deleteTerminal(db, id);
+        await giveBack();
         throw refusalOf(error);
       }
       announce();

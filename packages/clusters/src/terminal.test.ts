@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { ClusterError } from "./client";
 import { replay, type ScriptedStream } from "./replay";
-import { jobOf, LINES, networkPolicyOf, secretOf, terminalsOn, type TerminalSpec } from "./terminal";
+import { jobOf, LINES, networkPolicyOf, secretOf, startAllowance, terminalsOn, type TerminalSpec } from "./terminal";
 
 const SPEC: TerminalSpec = {
   name: "sluis-fixture",
@@ -40,11 +40,19 @@ describe("what every pod is made with", () => {
     expect(job.spec).toMatchObject({ suspend: true, backoffLimit: 0, ttlSecondsAfterFinished: 60 });
   });
 
+  it("is ended by the cluster if it never comes up: as long as an ended one stays, and an hour at least", () => {
+    expect(job.spec.activeDeadlineSeconds).toBe(86_400);
+    expect(container.env).toContainEqual({ name: "SLUIS_START", value: "86400" });
+    expect(startAllowance({ keepSeconds: 600 })).toBe(3600);
+    expect((jobOf({ ...SPEC, keepSeconds: 600 }, false) as Json).spec.activeDeadlineSeconds).toBe(3600);
+  });
+
   it("has the setup, the command and how long it stays as text for the lines, and its secrets only by the Secret's name", () => {
     expect(container.env).toEqual([
       { name: "SLUIS_SETUP", value: SPEC.setup },
       { name: "SLUIS_COMMAND", value: SPEC.command },
       { name: "SLUIS_KEEP", value: "86400" },
+      { name: "SLUIS_START", value: "86400" },
       { name: "TERM", value: "xterm-256color" },
     ]);
     expect(container.envFrom).toEqual([{ secretRef: { name: SPEC.name } }]);
@@ -110,6 +118,11 @@ describe("sluis's lines", () => {
 
   it("never wait by spinning: a sleep that takes no part of a second falls back to a whole one", () => {
     expect(LINES).toContain("sleep 0.2 2>/dev/null || sleep 1");
+  });
+
+  it("end, and say so, when they're never told to go on in the time to come up", () => {
+    const waiting = LINES.slice(0, LINES.indexOf("cd /workspace"));
+    expect(waiting).toContain('-ge "$SLUIS_START" ]; then printf \'\\n[sluis] Ended: sluis never told it to go on.\\n\'; exit 1; fi');
   });
 });
 
@@ -201,6 +214,24 @@ describe("in a terminal's container", () => {
   };
   const later = (work: () => void) => void setTimeout(work, 0);
   const commandOf = (stream: ScriptedStream) => new URL(`https://cluster${stream.path}`).searchParams.getAll("command");
+
+  it("lifts the time to come up from its Job, with a null that takes the field away", async () => {
+    const { terminals, calls } = withStreams(() => undefined, [[/^PATCH /, "jobHeld"]]);
+    await terminals.cameUp("sluis-fixture");
+    expect(calls).toEqual([{ method: "PATCH", path: `${JOBS}/sluis-fixture`, body: { spec: { activeDeadlineSeconds: null } }, contentType: "application/merge-patch+json" }]);
+  });
+
+  it("reads what a terminal wrote before from the log's last lines, and keeps their last bytes from a line's start", async () => {
+    const log = `${"an old line\n".repeat(50)}the line before\nthe newest line\n`;
+    const { terminals, calls } = withStreams(() => undefined, [[/^GET .*\/log\?/, { status: 200, body: log }]]);
+    expect(await terminals.writtenBefore("the-pod", 30)).toBe("the newest line\n");
+    expect(calls[0]?.path).toBe("/api/v1/namespaces/sluis/pods/the-pod/log?container=terminal&tailLines=10000");
+    // Without a line's end in them, from a character's start.
+    const wide = withStreams(() => undefined, [[/^GET .*\/log\?/, { status: 200, body: `aaaa${"é".repeat(10)}` }]]);
+    expect(await wide.terminals.writtenBefore("the-pod", 7)).toBe("ééé");
+    // All of it when it's shorter.
+    expect(await withStreams(() => undefined, [[/^GET .*\/log\?/, { status: 200, body: "short\n" }]]).terminals.writtenBefore("the-pod", 30)).toBe("short\n");
+  });
 
   it("tells the lines to go on, and says so when that failed", async () => {
     const went = withStreams((stream) => later(() => stream.ends({ code: 0 })));

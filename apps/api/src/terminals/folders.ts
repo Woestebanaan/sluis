@@ -284,12 +284,12 @@ export async function* copiesArchive(copies: readonly CopyOf[], manifest: Manife
       const runs = (about.mode & 0o111) !== 0;
       if (entry.gitConfig && !withSignIns) {
         const text = await smallText(entry.from);
-        if (text !== undefined) {
-          const bytes = Buffer.from(withoutSignIns(text).text, "utf8");
-          total += bytes.length;
-          yield Buffer.concat([tarHeader({ path: at, type: "file", size: bytes.length, runs, mtime }), bytes, tarPadding(bytes.length)]);
-          continue;
-        }
+        // One too big to read and clean may hold sign-ins: it's left out rather than copied as it is.
+        if (text === undefined) continue;
+        const bytes = Buffer.from(withoutSignIns(text).text, "utf8");
+        total += bytes.length;
+        yield Buffer.concat([tarHeader({ path: at, type: "file", size: bytes.length, runs, mtime }), bytes, tarPadding(bytes.length)]);
+        continue;
       }
       const size = about.size;
       total += size;

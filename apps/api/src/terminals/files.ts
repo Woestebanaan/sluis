@@ -65,7 +65,7 @@ export function rewriter(write: (piece: Buffer) => Promise<void>, limit = DOWNLO
       // The archive's own top, which tar writes as `./`.
       if (!at && entry.path.split("/").every((part) => part === "" || part === ".")) return false;
       if (!at) {
-        leftOut.push(`${JSON.stringify(entry.path.slice(0, 300))}: a name that climbs out of its folder or holds a control character.`);
+        leftOut.push(`${JSON.stringify(entry.path.slice(0, 300))}: a name that climbs out of its folder, holds a control character or a backslash, or starts with a drive.`);
         return false;
       }
       if (at === LEFT_OUT_NOTE) {

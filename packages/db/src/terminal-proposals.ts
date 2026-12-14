@@ -63,3 +63,11 @@ export async function decideTerminalProposal(db: Db, id: string, decided: { stat
     .returning();
   return row ? proposalOf(db, row) : null;
 }
+
+/** A Start that the cluster didn't take: the proposal waits again, if it's still the one that start took. */
+export async function reopenTerminalProposal(db: Db, id: string, terminalId: string): Promise<void> {
+  await db
+    .update(terminalProposals)
+    .set({ status: "waiting", terminalId: null, decidedAt: null })
+    .where(and(eq(terminalProposals.id, id), eq(terminalProposals.status, "started"), eq(terminalProposals.terminalId, terminalId)));
+}

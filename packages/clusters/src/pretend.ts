@@ -339,6 +339,8 @@ export function pretendClusters(): Clusters {
       for await (const piece of archive) reader.write(piece);
       reader.finish();
     },
+    // A pretend Job has no time to come up in.
+    cameUp: async () => undefined,
     go: async (pod) => {
       const terminal = byPod(pod);
       if (terminal.progress.running) return;

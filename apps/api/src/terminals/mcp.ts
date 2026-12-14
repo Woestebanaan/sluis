@@ -12,6 +12,7 @@
  * the server offers alone. Nothing here keeps or logs what a session says.
  */
 import { timingSafeEqual } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import { SESSION_END, type ContainerStream, type McpHold, type McpOpening, type TerminalCluster } from "@planner/clusters";
 import { MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpServersOn, mcpToolsOn, TERMINAL_MCP_SERVERS, TERMINAL_MCP_WORDS, type TerminalMcp, type TerminalMcpServer } from "@planner/core";
 
@@ -72,6 +73,8 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { mcp: 
   /** One session: its lines to the server, one at a time or several at once, and each answer back as it comes. */
   const serve = (server: TerminalMcpServer, tools: readonly string[], stream: ContainerStream) => {
     sessions.add(stream);
+    // One decoder for the session: a character whose bytes come in two pieces is read whole.
+    const decoder = new StringDecoder("utf8");
     let rest = "";
     let underWay = 0;
     let version: string | undefined;
@@ -128,7 +131,7 @@ export function relayMcp(cluster: TerminalCluster, pod: string, options: { mcp: 
 
     stream.onOutput((channel, data) => {
       if (channel !== 1) return;
-      rest += data.toString("utf8");
+      rest += decoder.write(data);
       if (rest.length > LONGEST_LINE) {
         send(errorLine(null, -32600, `A message was longer than the ${LONGEST_LINE / 1024 / 1024} MB sluis takes, so this session ended.`));
         void writing.then(() => stream.close());

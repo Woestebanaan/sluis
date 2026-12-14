@@ -109,6 +109,9 @@ describe("a path from a container", () => {
     expect(pathInside("shop//b/./c")).toBe("shop/b/c");
     expect(pathInside("/etc/passwd")).toBe("etc/passwd");
     for (const bad of ["", ".", "../x", "shop/../../x", "a\nb", "a\u0000b", "a\u007fb"]) expect(pathInside(bad)).toBeUndefined();
+    // What an unpacking program on Windows may read as a way out of the folder.
+    for (const bad of ["..\\..\\AppData\\x.bat", "shop/a\\b", "C:/Users/me/x", "/c:/x", "d:x"]) expect(pathInside(bad)).toBeUndefined();
+    expect(pathInside("shop/a:b")).toBe("shop/a:b");
   });
 
   it("knows a link that points inside from one that points out", () => {
