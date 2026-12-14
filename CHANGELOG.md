@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.64.0 — 2026-12-14
+
 - **Terminals.** A short-lived container on a Kubernetes cluster for a task, with a shell in it
   in sluis's window, for Claude Code, Qwen Code or anything else. They're off until you switch
   them on in Settings, Terminals, where you also choose which of kubectl's contexts sluis may use
