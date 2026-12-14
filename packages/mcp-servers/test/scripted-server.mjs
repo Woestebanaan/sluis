@@ -2,7 +2,8 @@
  * A scripted MCP server over stdio, for packages/mcp-servers' tests (PLAN.md M32): never a real
  * one. Its tools do what a test needs of a server: answer, take long, end the process, show what
  * it was started with, write to its error output, and change its list. SCRIPT_FAIL_START makes it
- * end before it answers, as a server that can't start does.
+ * end before it answers, as a server that can't start does. SCRIPT_PREFIX goes before each
+ * tool's name, so two servers' tools can have one name for the model.
  */
 import { setTimeout } from "node:timers";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -25,11 +26,12 @@ const tools = [
 ];
 
 const server = new Server({ name: "scripted", version: "1.2.3" }, { capabilities: { tools: { listChanged: true } }, instructions: "Use echo first." });
-server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+const prefix = process.env.SCRIPT_PREFIX ?? "";
+server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => ({ ...tool, name: `${prefix}${tool.name}` })) }));
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const input = request.params.arguments ?? {};
   const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] });
-  switch (request.params.name) {
+  switch (request.params.name.startsWith(prefix) ? request.params.name.slice(prefix.length) : request.params.name) {
     case "echo":
       return text(String(input.text ?? ""));
     case "slow":

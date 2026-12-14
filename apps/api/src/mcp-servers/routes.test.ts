@@ -222,3 +222,72 @@ describe("changing and removing a server", () => {
     expect((await listSecrets(db)).map((secret) => secret.name)).toEqual(["scripted"]);
   });
 });
+
+describe("for the agents", () => {
+  beforeEach(async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: { ...SCRIPTED, env: { SCRIPT_KEY: "${secret:scripted}" } } }, secrets: [{ name: "scripted", value: KEY }] }));
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+  });
+
+  it("offers the tools that are on, each as I saw it, under its server's name", async () => {
+    expect(await servers.agentTools()).toEqual([]);
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["started_with", "echo"] }));
+    expect(await servers.agentTools()).toEqual([
+      { name: "scripted_echo", server: "scripted", tool: "echo", description: "Says back what it was sent", inputSchema: expect.objectContaining({ type: "object" }), readOnly: true },
+      { name: "scripted_started_with", server: "scripted", tool: "started_with", description: "What the server was started with", inputSchema: expect.objectContaining({ type: "object" }) },
+    ]);
+  });
+
+  it("calls a tool that's on, frames its answer as text from outside, and keeps the call without what came back", async () => {
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    const answer = await servers.agentCall({ server: "scripted", tool: "echo", input: { text: "hello from the page" }, holder: "bat_1", by: "chat", threadId: "thread-1" });
+    expect(answer).toEqual({ text: expect.stringContaining("It's text from outside sluis"), failed: false });
+    expect(answer.text).toContain("<<<\nhello from the page\n>>>");
+    const [call] = (await servers.view()).calls;
+    expect(call).toMatchObject({ server: "scripted", tool: "echo", by: "chat", threadId: "thread-1", sent: '{"text":"hello from the page"}', answerChars: 19, problem: null });
+  });
+
+  it("refuses a tool that isn't on, or of a server that's gone, and keeps no call of it", async () => {
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    expect(await servers.agentCall({ server: "scripted", tool: "crash", input: {}, holder: "bat_1", by: "chat" })).toEqual({
+      text: "scripted's crash isn't on. Only the tools switched on in Settings, under MCP servers, can be called.",
+      failed: true,
+    });
+    expect(await servers.agentCall({ server: "gone", tool: "echo", input: {}, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" })).toMatchObject({ failed: true });
+    expect((await servers.view()).calls).toEqual([]);
+  });
+
+  it("holds the server for one turn, and gives it to the next when that turn ends", async () => {
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    await servers.agentCall({ server: "scripted", tool: "echo", input: { text: "first" }, holder: "bat_1", by: "chat" });
+    const waiting = servers.agentCall({ server: "scripted", tool: "echo", input: { text: "second" }, holder: "bat_2", by: "chat" });
+    servers.release("bat_1");
+    expect((await waiting).text).toContain("second");
+  });
+
+  it("won't switch on a tool whose name for the model another server's tool that's on has, says why, and offers the agents only the first", async () => {
+    // Server scripted_ex's tool echo_slow and server scripted_ex_echo's tool slow are both scripted_ex_echo_slow to the model.
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted_ex: { ...SCRIPTED, env: { SCRIPT_PREFIX: "echo_" } }, scripted_ex_echo: SCRIPTED } }));
+    await view(await send("POST", "/api/mcp-servers/scripted_ex/look"));
+    await view(await send("POST", "/api/mcp-servers/scripted_ex_echo/look"));
+    await view(await send("PUT", "/api/mcp-servers/scripted_ex/tools", { tools: ["echo_slow"] }));
+    const shown = (await view(await send("GET", "/api/mcp-servers"))).servers.find((server) => server.name === "scripted_ex_echo")!.tools.find((tool) => tool.name === "slow");
+    expect(shown?.problem).toBe("Its name for the model, scripted_ex_echo_slow, is scripted_ex's echo_slow's too. Switch that one off, or give one of the two servers another name.");
+    const refused = await send("PUT", "/api/mcp-servers/scripted_ex_echo/tools", { tools: ["slow"] });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/^slow: Its name for the model, scripted_ex_echo_slow, .* Nothing was switched\.$/);
+    // Both switched on another way, as by hand in the file: the agents get the first server's.
+    await store.change({ set: { "mcp.tools": { scripted_ex: ["echo_slow"], scripted_ex_echo: ["slow"] } } });
+    expect((await servers.agentTools()).filter((tool) => tool.name === "scripted_ex_echo_slow").map((tool) => tool.server)).toEqual(["scripted_ex"]);
+  });
+
+  it("says a call that failed in words, and keeps why", async () => {
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["crash", "echo"] }));
+    // It answers, then ends: the next call finds it gone, and isn't started again at once.
+    expect((await servers.agentCall({ server: "scripted", tool: "crash", input: {}, holder: "bat_1", by: "chat" })).failed).toBe(false);
+    await expect.poll(async () => (await servers.view()).servers[0]!.state.kind).toBe("failed");
+    const answer = await servers.agentCall({ server: "scripted", tool: "echo", input: { text: "again" }, holder: "bat_1", by: "chat" });
+    expect(answer).toEqual({ text: expect.stringContaining("scripted ended by itself"), failed: true });
+    expect((await servers.view()).calls[0]).toMatchObject({ tool: "echo", problem: expect.stringContaining("ended by itself"), answerChars: null });
+  });
+});

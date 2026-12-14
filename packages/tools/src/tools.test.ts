@@ -1,6 +1,7 @@
 import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, SLUIS_TOOL_NAMES, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest, type TerminalProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
+import { mcpServerTools } from "./mcp-tools";
 import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
@@ -50,6 +51,9 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
       return { draft: { id, summary: "New User Story: Export the report, parent #2001." } };
     },
     turnUnseen: async () => ({ notified: false }),
+    mcpTools: async () => [],
+    mcpCall: async () => ({ error: "No MCP server in this test." }),
+    mcpRelease: async () => {},
     tags: async () => ({
       tags: [
         { name: "payments", source: "azure-devops", project: "Phoenix", items: 4, openItems: 4, color: { background: "#fbfd52" } },
@@ -69,6 +73,31 @@ const run = async (tools: readonly { name: string }[], name: string, input: unkn
   if (!tool?.execute) throw new Error(`No server tool ${name}`);
   return tool.execute(input);
 };
+
+describe("an MCP server's tools (PLAN.md M32)", () => {
+  const tool = (name: string) => ({ name: `playwright_${name}`, server: "playwright", tool: name, description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } });
+
+  it("ask the api for each call, with who makes it, and hand back its text, or what went wrong in words", async () => {
+    const calls: Parameters<InternalApi["mcpCall"]>[0][] = [];
+    const api = fakeApi({
+      mcpCall: async (call) => {
+        calls.push(call);
+        return call.tool === "browser_close" ? { error: "The planner's api didn't answer." } : { text: "framed text", failed: false };
+      },
+    });
+    const tools = mcpServerTools(api, [tool("browser_navigate"), tool("browser_close")], { holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" });
+    expect(tools.map((one) => [one.name, one.description])).toEqual([
+      ["playwright_browser_navigate", "A tool of playwright, an MCP server outside sluis. Navigate to a URL"],
+      ["playwright_browser_close", "A tool of playwright, an MCP server outside sluis. Navigate to a URL"],
+    ]);
+    expect(await run(tools, "playwright_browser_navigate", { url: "https://example.com" })).toBe("framed text");
+    expect(await run(tools, "playwright_browser_close", undefined)).toEqual({ error: "The planner's api didn't answer." });
+    expect(calls).toEqual([
+      { server: "playwright", tool: "browser_navigate", input: { url: "https://example.com" }, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" },
+      { server: "playwright", tool: "browser_close", input: {}, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" },
+    ]);
+  });
+});
 
 describe("edit_draft", () => {
   it("changes a draft that waits, leaving out what the model left empty", async () => {

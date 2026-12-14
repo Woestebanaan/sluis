@@ -1,0 +1,39 @@
+/**
+ * The tools of the MCP servers I added that are on (PLAN.md M32), as the chat's and the fields'
+ * agents get them: each as I saw it when I switched it on, under its server's name
+ * (`playwright_browser_navigate`). A call goes to the api's internal port, which checks at each
+ * call that the tool is still on, makes it, keeps a record of it, and answers with the result cut
+ * and framed as text from outside. Nothing here starts or reaches a server: the agent can't
+ * (CLAUDE.md, hard rules 3 and 8; `.dependency-cruiser.cjs`).
+ *
+ * A tool of a server does what that server does, at once, with no draft: that's mine to answer
+ * for, since I switched it on (hard rule 3). sluis switches none on.
+ */
+import type { AgentMcpTool, McpCallBy } from "@planner/core";
+import { toolDefinition, type JSONSchema } from "@tanstack/ai";
+import type { InternalApi } from "./internal-api";
+
+/** Who makes the calls, for the hold on a server and for the record of each call. */
+export interface McpCallsFor {
+  /** One turn of the chat, or one press of a field's agent: it holds a server from its first call to its end. */
+  holder: string;
+  by: McpCallBy;
+  threadId?: string;
+  itemId?: string;
+  field?: string;
+}
+
+/** The tools, bound to the internal api and to who calls them. A problem is handed back in words, as the other tools do. */
+export function mcpServerTools(api: InternalApi, tools: readonly AgentMcpTool[], calls: McpCallsFor) {
+  return tools.map((tool) =>
+    toolDefinition({
+      name: tool.name,
+      // Where it's from, then what its server said of it when I switched it on.
+      description: `A tool of ${tool.server}, an MCP server outside sluis. ${tool.description}`.trim(),
+      inputSchema: tool.inputSchema as JSONSchema,
+    }).server(async (input, context) => {
+      const answer = await api.mcpCall({ server: tool.server, tool: tool.tool, input: (input ?? {}) as Record<string, unknown>, ...calls }, context?.abortSignal);
+      return "error" in answer ? answer : answer.text;
+    }),
+  );
+}

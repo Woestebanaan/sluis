@@ -4,4 +4,5 @@
  * There is no apply tool and none may be added (CLAUDE.md, hard rule 3).
  */
 export * from "./internal-api";
+export * from "./mcp-tools";
 export * from "./tools";

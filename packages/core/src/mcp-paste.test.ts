@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { pastedConfigOf, pastedLine, readPastedMcpServers, type PastedMcpServer } from "./mcp-paste";
-import { mcpToolProblem } from "./mcp-servers";
 
 const read = (text: string, existing?: Parameters<typeof readPastedMcpServers>[1]): PastedMcpServer[] => {
   const pasted = readPastedMcpServers(text, existing);
@@ -109,16 +108,5 @@ describe("a pasted config", () => {
 
   it("is shown again for a change, as a config", () => {
     expect(JSON.parse(pastedConfigOf("playwright", { command: "npx", args: ["@playwright/mcp@0.0.87"] }))).toEqual({ mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } } });
-  });
-});
-
-describe("a tool that can't be switched on", () => {
-  it("has a name the model doesn't take, one of sluis's own, or an input that isn't an object", () => {
-    const object = { type: "object", properties: {} };
-    expect(mcpToolProblem("playwright", { name: "browser_navigate", inputSchema: object })).toBeUndefined();
-    expect(mcpToolProblem("search", { name: "web.search", inputSchema: object })).toContain("has characters a model doesn't take");
-    expect(mcpToolProblem("a-very-long-server-name-indeed", { name: "and_a_very_long_tool_name_that_goes_on_and_on", inputSchema: object })).toContain("longer than the 64 characters");
-    expect(mcpToolProblem("propose", { name: "changes", inputSchema: object })).toBe("propose_changes is the name of one of sluis's own tools. Give the server another name.");
-    expect(mcpToolProblem("s", { name: "t", inputSchema: { type: "string" } })).toBe("Its input isn't an object, which is what a model's tool call sends.");
   });
 });

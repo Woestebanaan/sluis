@@ -441,4 +441,4 @@ serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, notifications, scans, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

@@ -56,6 +56,9 @@ function fakeApi(given: { agent?: FieldAgentPress | null; text?: { title: string
     proposeDrafts: notUsed,
     editDraft: notUsed,
     turnUnseen: notUsed,
+    mcpTools: async () => [],
+    mcpCall: notUsed,
+    mcpRelease: async () => {},
     fieldAgent: async (field) => {
       if (given.agent === null) throw new Error("The api didn't answer.");
       return given.agent ?? agentOf(field, null);

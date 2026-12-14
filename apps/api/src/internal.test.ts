@@ -296,6 +296,9 @@ describe("the internal port's route table", () => {
         "GET /internal/settings/model",
         "GET /internal/tags",
         "GET /internal/terminal-kinds",
+        "GET /internal/mcp-tools",
+        "POST /internal/mcp-calls",
+        "POST /internal/mcp-holds/release",
         "POST /internal/analyze",
         "POST /internal/count",
         "POST /internal/drafts",
@@ -318,6 +321,9 @@ describe("the internal port's route table", () => {
     expect(routes.filter((route) => route.includes("memories") && !route.startsWith("GET "))).toEqual(["POST /internal/memories/:field/proposals"]);
     // A press of a field's agent is handed its item, or its text, and has its value checked; using it is my click on the public port, or a draft of the agent's (M30).
     expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press", "POST /internal/field-agents/:field/text"]);
+    // The tools of the MCP servers that are on, a call of one and the release of a hold: adding a server, looking at one or switching a tool on is mine, on the public port (M32).
+    expect(routes.filter((route) => route.includes("mcp"))).toEqual(["GET /internal/mcp-tools", "POST /internal/mcp-calls", "POST /internal/mcp-holds/release"]);
+    for (const route of routes) expect(route).not.toMatch(/servers|look|switch|secret/);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });

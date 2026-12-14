@@ -15,11 +15,19 @@
  * - **Each server has a folder of its own**, `<data folder>-mcp-servers/<name>`: outside the data
  *   folder, so a server never reads the database or the keys (hard rule 8), and what it keeps
  *   there (a browser's profile, its snapshots) stays when the data folder is reset.
+ * - **For the agents** (handed to the agent's port, which can't import this): the tools that are
+ *   on, each as I saw it, and a call, which is checked at each call against the settings in use:
+ *   a tool I switched off, or of a server I removed, isn't called. One turn of the chat, or one
+ *   press of a field's agent, holds a server while it runs (packages/mcp-servers' hold.ts), and
+ *   gives it back at its end (`release`). Each call is kept in `mcp_calls`, with what was sent
+ *   and never what came back, and its result reaches the model cut and framed (core's
+ *   `mcpResultText`). A server's `instructions` are never given to the model.
  * - **What follows the settings**: a server removed, or whose line changed, is stopped; after a
  *   secret changed, so is every server that names one (settings-follow.ts calls `follow`).
  */
 import path from "node:path";
 import {
+  agentToolNameOf,
   checkMcpServer,
   isCommandServer,
   mcpServersAddSchema,
@@ -27,6 +35,10 @@ import {
   secretNameSchema,
   secretsOfMcpServer,
   serverNameProblem,
+  mcpResultText,
+  type AgentMcpAnswer,
+  type AgentMcpCall,
+  type AgentMcpTool,
   type McpLook,
   type McpServer,
   type McpServersView,
@@ -35,7 +47,8 @@ import {
   type McpToolView,
   type SettingsValues,
 } from "@planner/core";
-import { listMcpCalls, listSecrets, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, removeNamedSecret, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
+import { listMcpCalls, listSecrets, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, recordMcpCall, removeNamedSecret, safeErrorText, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
+import { log } from "@planner/telemetry";
 import { ServerPool, type PoolOptions } from "@planner/mcp-servers";
 import type { SettingsStore } from "@planner/settings";
 import type { z } from "zod";
@@ -82,6 +95,12 @@ export interface McpServers {
   remove(name: string): Promise<McpServersView>;
   /** The settings changed (settings-follow.ts). */
   follow(how?: { secretsChanged?: boolean }): Promise<void>;
+  /** The tools that are on for the agents, each as I saw it when I switched it on, in a fixed order. */
+  agentTools(): Promise<AgentMcpTool[]>;
+  /** A call an agent asked for, if that tool is on now. Never throws: a problem is the answer the model reads. */
+  agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
+  /** A turn or a press ended: the servers it held go to the next in line. */
+  release(holder: string): void;
   close(): Promise<void>;
 }
 
@@ -118,11 +137,28 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     }
   };
   const iso = (ms: number) => new Date(ms).toISOString();
+  /**
+   * The names for the model that the tools of the other servers that are on have: server a_b's
+   * tool c and server a's b_c would both be a_b_c. A second one can't be switched on.
+   */
+  const namesTakenBeside = (server: string): Map<string, string> => {
+    const taken = new Map<string, string>();
+    for (const [other, tools] of Object.entries(toolsOn())) {
+      if (other === server || !servers()[other]) continue;
+      for (const tool of tools) taken.set(agentToolNameOf(other, tool), `${other}'s ${tool}`);
+    }
+    return taken;
+  };
+  const sameNameProblem = (server: string, tool: string, taken: Map<string, string>): string | undefined => {
+    const holder = taken.get(agentToolNameOf(server, tool));
+    return holder ? `Its name for the model, ${agentToolNameOf(server, tool)}, is ${holder}'s too. Switch that one off, or give one of the two servers another name.` : undefined;
+  };
 
   const serverView = (name: string, line: McpServer, look: McpLook | undefined, seen: Record<string, McpToolSeen>, on: readonly string[]): McpServerView => {
     const state = pool.state(name);
+    const taken = namesTakenBeside(name);
     const tools: McpToolView[] = (look?.tools ?? []).map((tool) => {
-      const problem = mcpToolProblem(name, tool);
+      const problem = mcpToolProblem(name, tool) ?? (on.includes(tool.name) ? undefined : sameNameProblem(name, tool.name, taken));
       const isOn = on.includes(tool.name);
       const kept = seen[tool.name];
       return {
@@ -257,7 +293,13 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       const problems: string[] = [];
       const seen: Record<string, McpToolSeen> = {};
       const at = now().toISOString();
+      const taken = namesTakenBeside(name);
       for (const tool of wanted) {
+        const clash = sameNameProblem(name, tool, taken);
+        if (clash) {
+          problems.push(`${tool}: ${clash}`);
+          continue;
+        }
         const listed = look?.tools.find((candidate) => candidate.name === tool);
         if (!listed) {
           // One that's on already and that the last look didn't see stays as I saw it; a new one has to be looked at first.
@@ -310,5 +352,49 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
 
     follow: (how = {}) => pool.follow(servers(), how),
     close: () => pool.close(),
+
+    async agentTools() {
+      const seen = await readMcpToolsSeen(db);
+      const on = toolsOn();
+      const offered = new Set<string>();
+      return Object.keys(servers()).flatMap((server) =>
+        [...(on[server] ?? [])].sort().flatMap((tool): AgentMcpTool[] => {
+          const kept = seen[server]?.[tool];
+          // One switched on in the file and never looked at, or that can't be a model's tool, isn't offered; nor a second of one name, switched on in the file.
+          if (!kept || mcpToolProblem(server, { name: tool, inputSchema: kept.inputSchema }) || offered.has(agentToolNameOf(server, tool))) return [];
+          offered.add(agentToolNameOf(server, tool));
+          return [{ name: agentToolNameOf(server, tool), server, tool, description: kept.description, inputSchema: kept.inputSchema, ...(kept.readOnly !== undefined ? { readOnly: kept.readOnly } : {}) }];
+        }),
+      );
+    },
+
+    async agentCall(call, signal) {
+      const line = servers()[call.server];
+      const seen = line ? (await readMcpToolsSeen(db))[call.server]?.[call.tool] : undefined;
+      if (!line || !(toolsOn()[call.server] ?? []).includes(call.tool) || !seen) {
+        return { text: `${call.server}'s ${call.tool} isn't on. Only the tools switched on in Settings, under MCP servers, can be called.`, failed: true };
+      }
+      const answer = await pool.call(call.server, line, call.tool, call.input, { holder: call.holder, ...(signal ? { signal } : {}) });
+      const said = answer.ok ? mcpResultText(call.server, call.tool, answer.result) : undefined;
+      await recordMcpCall(
+        db,
+        {
+          server: call.server,
+          tool: call.tool,
+          by: call.by,
+          ...(call.threadId ? { threadId: call.threadId } : {}),
+          ...(call.itemId ? { itemId: call.itemId } : {}),
+          ...(call.field ? { field: call.field } : {}),
+          input: call.input,
+          ms: answer.ms,
+          outcome: said ? (said.failed ? { problem: `It answered that it failed (${said.chars.toLocaleString("en-US")} characters).` } : { answerChars: said.chars }) : { problem: answer.ok ? "" : answer.problem },
+        },
+        now(),
+      ).catch((error: unknown) => log.warn(`A call of ${call.server}'s ${call.tool} couldn't be kept in the list of calls: ${safeErrorText(error)}`));
+      if (said) return { text: said.text, failed: said.failed };
+      return { text: answer.ok ? "" : answer.problem, failed: true };
+    },
+
+    release: (holder) => pool.release(holder),
   };
 }

@@ -5,6 +5,8 @@
  * token (CLAUDE.md, hard rule 3).
  */
 import {
+  agentMcpAnswerSchema,
+  agentMcpToolsSchema,
   agentModelSchema,
   type AgentModel,
   AGENT_TOKEN_HEADER,
@@ -29,6 +31,9 @@ import {
   terminalProposalResponseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
+  type AgentMcpAnswer,
+  type AgentMcpCall,
+  type AgentMcpTool,
   type AgentDraftEditResponse,
   type AgentDraftList,
   type AgentDraftsRequest,
@@ -127,6 +132,15 @@ export interface InternalApi {
    * whether I get a notification. Not a tool: the agent's app calls it, never the model.
    */
   turnUnseen(turn: UnseenTurn): Promise<{ notified: boolean } | ApiProblem>;
+  /**
+   * The tools of the MCP servers that are on, each as I saw it (PLAN.md M32). None when the api
+   * can't say. Not a tool: the agent asks at each turn and press, and makes tools of them.
+   */
+  mcpTools(): Promise<AgentMcpTool[]>;
+  /** A call of one of those, which the api checks is still on. Ends when `signal` does: Stop, or the turn ended. */
+  mcpCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer | ApiProblem>;
+  /** A turn or a press ended: the servers it held go to the next in line. Not a tool. */
+  mcpRelease(holder: string): Promise<void>;
 }
 
 export interface InternalApiOptions {
@@ -144,13 +158,19 @@ const errorSchema = z.object({ error: z.string() });
 /** A scan with the judge takes about 10 s, more while the chat model is busy; the api gives up waiting at 45 s. */
 const ANALYZE_WAIT_MS = 50_000;
 
+/**
+ * A call of an MCP server's tool: the wait for a server another question holds (60 s), a start
+ * (up to 120 s, a first npx downloads its package) and the call itself (60 s), and a little more.
+ */
+const MCP_CALL_WAIT_MS = 250_000;
+
 export function createInternalApi(options: InternalApiOptions): InternalApi {
   const base = options.baseUrl.replace(/\/+$/, "");
   const send = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 20_000;
 
   /** One request: what the api answered, or what went wrong, with the api's status when it's the api that said no. */
-  async function ask<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<{ value: T } | ApiRefusal> {
+  async function ask<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs, stop?: AbortSignal): Promise<{ value: T } | ApiRefusal> {
     let response: Response;
     try {
       response = await send(`${base}${path}`, {
@@ -158,9 +178,10 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
         // OpenTelemetry's fetch instrumentation adds `traceparent`, so the api's span joins the agent's trace.
         headers: { [AGENT_TOKEN_HEADER]: options.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(waitMs),
+        signal: stop ? AbortSignal.any([AbortSignal.timeout(waitMs), stop]) : AbortSignal.timeout(waitMs),
       });
     } catch {
+      if (stop?.aborted) return { error: "Stopped." };
       return { error: "The planner's api didn't answer. Say so, and don't guess what it would have said." };
     }
     const json: unknown = await response.json().catch(() => undefined);
@@ -215,5 +236,16 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     proposeDrafts: (request) => call("POST", "/internal/drafts", agentDraftsResponseSchema, request),
     editDraft: (id, change) => call("PATCH", `/internal/drafts/${encodeURIComponent(id)}`, agentDraftEditResponseSchema, change),
     turnUnseen: (turn) => call("POST", "/internal/turns/unseen", unseenTurnResponseSchema, turn),
+    async mcpTools() {
+      const result = await call("GET", "/internal/mcp-tools", agentMcpToolsSchema);
+      return "error" in result ? [] : result.tools;
+    },
+    async mcpCall(request, signal) {
+      const answer = await ask("POST", "/internal/mcp-calls", agentMcpAnswerSchema, request, MCP_CALL_WAIT_MS, signal);
+      return "value" in answer ? answer.value : { error: answer.error };
+    },
+    async mcpRelease(holder) {
+      await ask("POST", "/internal/mcp-holds/release", z.unknown(), { holder });
+    },
   };
 }

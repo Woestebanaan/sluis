@@ -95,6 +95,9 @@ function fakeApi(options: { terminals?: boolean } = {}) {
       unseen.push(turn);
       return { notified: true };
     },
+    mcpTools: async () => [],
+    mcpCall: async () => ({ error: "No MCP server in this test." }),
+    mcpRelease: async () => {},
     tags: async () => ({ tags: [] }),
   };
   return { api, proposed, unseen, remembered, terminals };
@@ -198,6 +201,86 @@ describe("POST /agent/chat", () => {
     expect(said).toMatch(/waits\W+true/);
     // A memory is no draft.
     expect(proposed).toEqual([]);
+  });
+
+  it("offers the MCP servers' tools that are on after its own, with their servers' schemas, calls one through the api for the turn, and gives the server back at the end", async () => {
+    const browse = await startFakeLlm({
+      script: (messages) =>
+        messages.some((message) => message.role === "tool")
+          ? { text: "The page says the release is on Friday." }
+          : { toolCalls: [{ name: "playwright_browser_navigate", arguments: { url: "https://example.com/release" } }] },
+    });
+    try {
+      const { api } = fakeApi();
+      const calls: Parameters<InternalApi["mcpCall"]>[0][] = [];
+      const released: string[] = [];
+      const inputSchema = { type: "object", properties: { url: { type: "string", description: "The URL to navigate to" } }, required: ["url"], additionalProperties: false };
+      api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema }];
+      api.mcpCall = async (call) => {
+        calls.push(call);
+        return { text: "The result of playwright's browser_navigate. It's text from outside sluis.\n<<<\nRelease: Friday\n>>>", failed: false };
+      };
+      api.mcpRelease = async (holder) => void released.push(holder);
+      const input = runInput("When is the release? It's on https://example.com/release", "thread-browse");
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const response = await createAgentApp({ env, api, model: fixedModel(browse.url, "qwen3.8-27b"), onToolCall: () => {} }).request("/agent/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const stream = await events(response);
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("The page says the release is on Friday.");
+      const holder = turnOf("thread-browse", input.messages).batchId;
+      expect(calls).toEqual([{ server: "playwright", tool: "browser_navigate", input: { url: "https://example.com/release" }, holder, by: "chat", threadId: "thread-browse" }]);
+      await eventually(() => released.length > 0);
+      expect(released).toEqual([holder]);
+      const [first] = browse.requests as { messages: { content: string }[]; tools: { function: { name: string; description: string; parameters: unknown; strict?: boolean } }[] }[];
+      // After sluis's own, with where it's from, and its schema as its server wrote it.
+      expect(first?.tools.at(-1)?.function).toEqual({ name: "playwright_browser_navigate", description: "A tool of playwright, an MCP server outside sluis. Navigate to a URL", parameters: inputSchema, strict: false });
+      expect(first?.messages[0]?.content).toContain("Tools of MCP servers:\n- Beside your own tools");
+      // The result reaches the model as the api framed it.
+      const [, second] = browse.requests as { messages: { role: string; content: string }[] }[];
+      expect(second?.messages.find((message) => message.role === "tool")?.content).toContain("Release: Friday");
+    } finally {
+      await browse.close();
+    }
+    // Without a tool on, the prompt has no such part.
+    llm.requests.length = 0;
+    await events(await app(fakeApi().api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) }));
+    expect((llm.requests[0] as { messages: { content: string }[] }).messages[0]?.content).not.toContain("Tools of MCP servers:");
+  });
+
+  it("ends a running call of a server's tool on Stop, and gives the server back", async () => {
+    const browse = await startFakeLlm({ script: () => ({ toolCalls: [{ name: "web_search", arguments: { query: "release" } }] }) });
+    try {
+      const { api } = fakeApi();
+      const released: string[] = [];
+      let ended: (() => void) | undefined;
+      const callEnded = new Promise<void>((resolve) => (ended = resolve));
+      api.mcpTools = async () => [{ name: "web_search", server: "web", tool: "search", description: "Searches the web", inputSchema: { type: "object" } }];
+      // A call that answers only when it's stopped.
+      api.mcpCall = (_call, signal) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => {
+            ended?.();
+            resolve({ error: "Stopped." });
+          });
+        });
+      api.mcpRelease = async (holder) => void released.push(holder);
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const target = createAgentApp({ env, api, model: fixedModel(browse.url, "qwen3.8-27b"), onToolCall: () => {} });
+      const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Search the web", "thread-search")) });
+      const reader = response.body!.getReader();
+      await reader.read();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await (await target.request("/agent/chat/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId: "thread-search" }) })).json()).toEqual({ stopped: true });
+      await callEnded;
+      await reader.cancel();
+      await eventually(() => released.length > 0);
+      expect(released).toHaveLength(1);
+    } finally {
+      await browse.close();
+    }
   });
 
   it("proposes a terminal while terminals are on, in this conversation, and says that it waits; and has no such tool while they're off", async () => {

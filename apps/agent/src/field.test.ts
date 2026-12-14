@@ -47,6 +47,8 @@ const notUsed = async (): Promise<never> => {
 
 interface Given {
   press?: Partial<FieldPress> | ApiRefusal;
+  /** The MCP servers' tools that are on (M32). */
+  serverTools?: Awaited<ReturnType<InternalApi["mcpTools"]>>;
   /** What the api's check says of each value, in the order they come. */
   checks?: (FieldCheck | ApiRefusal)[];
 }
@@ -57,6 +59,8 @@ function fakeApi(given: Given = {}) {
   /** The item each press and each check was about, as the api was sent it. */
   const about: unknown[] = [];
   const searched: unknown[] = [];
+  const serverCalls: unknown[] = [];
+  const released: string[] = [];
   const checks = [...(given.checks ?? [])];
   const api: InternalApi = {
     meta: notUsed,
@@ -76,6 +80,12 @@ function fakeApi(given: Given = {}) {
     proposeDrafts: notUsed,
     editDraft: notUsed,
     turnUnseen: notUsed,
+    mcpTools: async () => given.serverTools ?? [],
+    mcpCall: async (call) => {
+      serverCalls.push(call);
+      return { text: "The result of web's search. It's text from outside sluis.\n<<<\nCoupons: a known fraud pattern.\n>>>", failed: false };
+    },
+    mcpRelease: async (holder) => void released.push(holder),
     query: async (query) => {
       searched.push(query);
       return { rows: [{ id: "jira:SHOP-18", kind: "bug", title: "Coupon field accepts expired codes", state: "In Progress", status: "in_progress", project: "SHOP", type: "Bug" }], truncated: false };
@@ -91,7 +101,7 @@ function fakeApi(given: Given = {}) {
       return "error" in next ? next : { value: next };
     },
   };
-  return { api, checked, searched, about };
+  return { api, checked, searched, about, serverCalls, released };
 }
 
 interface Sent {
@@ -164,6 +174,28 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     expect(searched).toEqual([{ text: "coupon" }]);
     // The call for the answer is sent what was read. What the model wrote to end its reading isn't: TanStack AI leaves it out.
     expect(sent()[2]?.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "tool"]);
+  });
+
+  it("calls the MCP servers' tools that are on after its reads, for this item and field, and gives the server back at the end", async () => {
+    const serverTools = [{ name: "web_search", server: "web", tool: "search", description: "Searches the web", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }];
+    const { press, sent, serverCalls, released } = await agent({ serverTools, reading: [{ toolCalls: [{ name: "web_search", arguments: { query: "expired coupon fraud" } }] }], answers: [value("Critical")] });
+    expect(fieldPressResponseSchema.parse((await press()).body)).toMatchObject({ answer: { kind: "value", shown: "Critical" }, reads: ["web_search"] });
+    const [first] = sent();
+    expect(first?.tools?.map((tool) => tool.function.name)).toEqual([...READS, "web_search"]);
+    expect(first?.messages[0]?.content).toContain("Tools of MCP servers:");
+    expect(serverCalls).toEqual([{ server: "web", tool: "search", input: { query: "expired coupon fraud" }, holder: expect.stringMatching(/^field-/), by: "field", field: "priority", itemId: ITEM.id }]);
+    expect(released).toEqual([(serverCalls[0] as { holder: string }).holder]);
+    // What it read reaches the call for the answer as the api framed it.
+    expect(JSON.stringify(sent()[2]?.messages)).toContain("Coupons: a known fraud pattern.");
+  });
+
+  it("has no server's tool when the setting leaves it no calls to read with", async () => {
+    const serverTools = [{ name: "web_search", server: "web", tool: "search", description: "Searches the web", inputSchema: { type: "object" } }];
+    const { press, sent, released } = await agent({ press: { calls: 2 }, serverTools, answers: [value("High")] });
+    expect((await press()).status).toBe(200);
+    expect(sent()[0]?.tools).toBeUndefined();
+    expect(sent()[0]?.messages[0]?.content).not.toContain("Tools of MCP servers:");
+    expect(released).toEqual([]);
   });
 
   it("stops reading in time to answer: with 4 calls, two rounds of reads and then the answer", async () => {

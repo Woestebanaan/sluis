@@ -22,6 +22,12 @@
  * While terminals are switched on, the agent may propose one (M31): the proposal is kept, and
  * waits for my Start on the public port. Nothing here starts, stops or reads a terminal, or
  * imports the code that reaches a cluster (CLAUDE.md, hard rule 9; dependency-cruiser holds it).
+ *
+ * The MCP servers I added (M32): the agent gets the tools I switched on, each as I saw it, and
+ * asks for a call of one, which the api checks at each call against the settings in use. It's
+ * handed those two, and the release of a turn's hold, as functions: nothing here imports the
+ * code that starts or calls a server (dependency-cruiser holds it), and no route adds a server,
+ * looks at one or switches a tool on. What a tool of a server does is that server's (hard rule 3).
  */
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -29,6 +35,7 @@ import {
   myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
+  agentMcpCallSchema,
   agentQuerySchema,
   analyzeRequestSchema,
   countRequestSchema,
@@ -41,11 +48,15 @@ import {
   isSuggestedField,
   isTempId,
   memoryProposalRequestSchema,
+  mcpReleaseSchema,
   queryOfAgent,
   QueryTextError,
   targetItemId,
   unseenTurnSchema,
   traverseRequestSchema,
+  type AgentMcpAnswer,
+  type AgentMcpCall,
+  type AgentMcpTool,
   type AgentQuery,
   type Query,
   type SettingsValues,
@@ -114,6 +125,15 @@ export interface InternalDeps {
   log?: (message: string) => void;
   /** Queues the agent kind's notification. Without it, an unseen turn is noted and nothing is sent. */
   notifications?: NotificationQueue;
+  /**
+   * The MCP servers' tools that are on, and a call of one (PLAN.md M32): apps/api/src/mcp-servers'
+   * own, handed in, since this port may not reach that part. Without it, the agent has none.
+   */
+  mcp?: {
+    agentTools(): Promise<AgentMcpTool[]>;
+    agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
+    release(holder: string): void;
+  };
 }
 
 function requireAgentToken(expected: string): MiddlewareHandler {
@@ -150,6 +170,23 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
     return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+  });
+
+  // The MCP servers' tools I switched on, each as I saw it, for the chat's and the fields' agents (M32).
+  app.get("/internal/mcp-tools", async (c) => c.json({ tools: deps.mcp ? await deps.mcp.agentTools() : [] }));
+  // A call of one, if it's on now. The call ends when the agent stops waiting for it (Stop, or its turn ended).
+  app.post("/internal/mcp-calls", async (c) => {
+    const body = await jsonBody(c, agentMcpCallSchema, "call");
+    if ("response" in body) return body.response;
+    if (!deps.mcp) return c.json({ text: `${body.value.server}'s ${body.value.tool} isn't on. Only the tools switched on in Settings, under MCP servers, can be called.`, failed: true });
+    return c.json(await deps.mcp.agentCall(body.value, c.req.raw.signal));
+  });
+  // A turn or a press ended: the servers it held go to the next in line.
+  app.post("/internal/mcp-holds/release", async (c) => {
+    const body = await jsonBody(c, mcpReleaseSchema, "release");
+    if ("response" in body) return body.response;
+    deps.mcp?.release(body.value.holder);
+    return c.json({ released: true });
   });
 
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how

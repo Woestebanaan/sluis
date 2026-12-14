@@ -7,8 +7,9 @@
  *   The item is named by its id, or sent as it stands in the New item dialog while it isn't
  *   saved; either way this process passes it on to the api and keeps nothing of it. What an
  *   earlier press asked and the person answered under the field is said with it.
- * - It may read what the chat reads of items and tags (fieldAgentTools) and nothing else: it has
- *   no tool that drafts, proposes or remembers.
+ * - It may read what the chat reads of items and tags (fieldAgentTools), and call the tools of
+ *   the MCP servers I switched on, after those (M32): it has no tool that drafts, proposes or
+ *   remembers. The press holds a server from its first call to its end, then gives it back.
  * - Its answer is one of three in a form the model's server holds it to (TanStack AI's
  *   `outputSchema`, as the duplicate judge's): a value, a question, or nothing to suggest.
  * - A value is checked by the api with the check a draft gets. One the field doesn't take goes
@@ -41,8 +42,9 @@ import {
   type SuggestedField,
 } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
-import { fieldAgentTools, type InternalApi } from "@planner/tools";
-import { chatModelOptions } from "./model";
+import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
+import { chatModelOptions, keepServerToolSchemas } from "./model";
+import { SERVER_TOOLS } from "./prompt";
 import { refusedInputInWords } from "./refused-input";
 import { toolCallTracing, type ToolCallRecord } from "./tracing";
 
@@ -126,11 +128,15 @@ export async function pressField(
     ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
   ];
 
-  const system = fieldPressPrompt(field, memory);
-  const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
   const reading = press.calls - CALLS_AFTER_READING;
   // Its own thread each time: a press isn't part of a conversation.
   const threadId = `field-${randomUUID()}`;
+  // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.
+  const onServers = reading > 0 ? await api.mcpTools().catch(() => []) : [];
+  keepServerToolSchemas(onServers);
+  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) });
+  const system = `${fieldPressPrompt(field, memory)}${external.length > 0 ? `\n\n${SERVER_TOOLS.trim()}` : ""}`;
+  const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
   const form = modelFieldAnswerSchema(press.takes);
   const ask = async (messages: ModelMessage[], read: boolean): Promise<ModelFieldAnswer> =>
     // Read here once more by the same form: what a model wrote is checked where it comes in.
@@ -142,7 +148,7 @@ export async function pressField(
         systemPrompts: [system],
         outputSchema: form,
         // Only the reads, and only while there are calls for them. With none, the answer is the one call.
-        ...(read && reading > 0 ? { tools: [...fieldAgentTools(api)], agentLoopStrategy: maxIterations(reading) } : {}),
+        ...(read && reading > 0 ? { tools: [...fieldAgentTools(api), ...external], agentLoopStrategy: maxIterations(reading) } : {}),
         // A suggestion needs little thought, as the writing buttons do: the least the model has.
         modelOptions: chatModelOptions("low"),
         middleware,
@@ -190,5 +196,6 @@ export async function pressField(
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", stop);
+    if (external.length > 0) await api.mcpRelease(threadId).catch(() => undefined);
   }
 }

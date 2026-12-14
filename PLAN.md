@@ -5380,8 +5380,10 @@ otherwise: an ended terminal stays a day, and a profile may set a longest run an
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
-`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and two boxes are built:
-the package with the settings, and Settings › MCP servers. No agent has a server's tool yet.**
+`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and five boxes are built:
+the package with the settings, Settings › MCP servers, what else a config says, and the
+chat's and the fields' agents' tools. The panel shows a server's call by its name alone, and
+no terminal gets a server yet.**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5615,7 +5617,10 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   answer the model reads and a step that says so. A server that ended is started again at the
   next call, and not again and again. Stop in the chat, and a newer question, end the call
   that's running and give the hold back. Proposed: **Try it** on a server's row, one call of
-  a tool I choose.
+  a tool I choose. Built with the chat's tools (2026-12-14): a failed call is framed as "What
+  went wrong in …" for the model; Stop, and a newer question in the conversation, which stops
+  the turn the way Stop does, end the call, and the turn's end gives the hold back; a server
+  that ended isn't started again by a call for 60 seconds. Still open: the step, and Try it.
 - [x] **Settings › MCP servers** (2026-12-14): the section, Add from a pasted config, a
   server's row and its tree, and the calls under them; the public port's routes (add, look,
   switch, remove). A look is my click, and it starts the server. Seen as pictures on
@@ -5638,21 +5643,34 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   write over. A server removed or whose line changed is stopped at once, and after a secret
   changed so is every server that names one (`follows: "mcp"`). Its folder is
   `<data folder>-mcp-servers/<name>`, beside the data folder.
-- [ ] **What else a config and a server say.** `type`, `cwd`, `disabled`, `timeout`,
+- [x] **What else a config and a server say.** `type`, `cwd`, `disabled`, `timeout`,
   `autoApprove` and `alwaysAllow` in a pasted config: Add says which it leaves out, and never
   takes the last two, since sluis switches on no tool. A server's own `instructions` aren't
   given to the model. Done for Add (2026-12-14, with the Settings box): each of those, and
   `envFile`, `description` and any other field, is left out with a line that says so; `type`
-  is kept when it's stdio or http, and `serverUrl` taken as `url`. What's left is the
-  instructions, with the chat's tools.
+  is kept when it's stdio or http, and `serverUrl` taken as `url`. With the chat's tools
+  (2026-12-14): a server's `instructions` reach no model, nor anything else the pool reads.
 - [ ] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
   without `--isolated`, a profile with my sign-ins. It's `<data folder>-mcp-servers/<name>`
   (2026-12-14), beside the data folder, so Reset doesn't reach it. Proposed: emptied when its server is
   removed and from a button on its row, and Reset says what it leaves.
-- [ ] **The chat's tools**: the internal port's two routes (the tools that are on, and a
+- [x] **The chat's tools** (2026-12-14): the internal port's two routes (the tools that are on, and a
   call), the tools made from them at each turn after sluis's own in a fixed order, their own
   schemas on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's
-  part.
+  part. As built: `GET /internal/mcp-tools`, `POST /internal/mcp-calls` and a third,
+  `POST /internal/mcp-holds/release`, for the end of a turn; `internal.ts` is handed the three
+  as functions. The api offers a tool only while it's on and was seen, checks that again at
+  each call, and keeps each call's row; a tool is offered under its server's name
+  (`playwright_browser_navigate`), the servers in the file's order and each one's tools by
+  name, its description after "A tool of playwright, an MCP server outside sluis." A tool
+  whose name for the model another server's tool that's on has can't be switched on, and the
+  page says why; two switched on by hand, the agents get the first. A result is its text
+  (images, sounds and files left out with a line each; the data when there's no text), cut at
+  20,000 characters with a line on how to ask for less, between `<<<` and `>>>` under a line
+  that says where it's from and that it's no instruction (core's `mcpResultText`). The
+  prompt's part (`prompt.ts`, `SERVER_TOOLS`) is there only while a tool is on. The turn holds
+  a server under its batch id and gives it back when it ends; Stop ends a call that's running
+  (the tool's abort signal, the request's, the pool's).
 - [ ] **Earlier results in a conversation.** Nothing shortens an earlier tool result today,
   and one from a server is up to 20,000 characters, sent again with every later question:
   about eight fill the context. Proposed: once its turn has ended, a result from outside goes
@@ -5663,8 +5681,12 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   question while that tool is on. The first box tries Playwright MCP's. For a server added
   later, to settle: one request that offers the tool when it's switched on, and a tool the
   model server refuses can't be switched on, with the reason.
-- [ ] **The fields' agents' tools**: the same list beside the five a press reads with
-  (`fieldAgentTools`).
+- [x] **The fields' agents' tools** (2026-12-14): the same list beside the five a press reads with
+  (`fieldAgentTools`). As built: after the five, only while the press has calls to read with,
+  with the prompt's part after the field's; a press holds a server under its own thread and
+  gives it back at its end, and each call is kept with its item and field. A press gives up
+  after 60 seconds as before, which a first start of a server with `npx` can take on its own:
+  to measure with **How many model calls**.
 - [ ] **The panel's words**: a call as a step ("Opened … with Playwright"), with what was
   sent on a click.
 - [ ] **How many model calls a question and a press get**: six and three today. Measured with

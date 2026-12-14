@@ -27,6 +27,17 @@ export function chatModelOptions(effort: ReasoningEffort) {
   };
 }
 
+/**
+ * The MCP servers' tools' schemas, by the tool's name for the model, as each turn made them
+ * (app.ts, PLAN.md M32): they go out as their servers wrote them, as the agent's own do.
+ */
+const serverToolSchemas = new Map<string, Record<string, unknown>>();
+
+/** Keeps the schemas of the MCP servers' tools a turn has, for the requests that offer them. */
+export function keepServerToolSchemas(tools: readonly { name: string; inputSchema: Record<string, unknown> }[]): void {
+  for (const tool of tools) serverToolSchemas.set(tool.name, tool.inputSchema);
+}
+
 /** A request to the chat model that carries tools, as far as this file reads it. */
 const requestWithTools = z.looseObject({ tools: z.array(z.looseObject({ function: z.looseObject({ name: z.string() }) })).min(1) });
 
@@ -39,8 +50,9 @@ const requestWithTools = z.looseObject({ tools: z.array(z.looseObject({ function
  * refuses or, worse, takes (a null assignee in a draft clears it). Measured in
  * docs/notes/llama-settings.md, "The tools go out with their own schemas".
  *
- * The adapter has no switch for it, so the request's body is rewritten on its way out. A tool
- * that isn't the agent's stays as the adapter wrote it, and so does a request without tools.
+ * The adapter has no switch for it, so the request's body is rewritten on its way out. A tool of
+ * an MCP server goes out with the schema its server wrote, kept when its turn made it. Any other
+ * tool stays as the adapter wrote it, and so does a request without tools.
  */
 export function withOwnToolSchemas(inner: typeof fetch = fetch, parameters: Record<string, Record<string, unknown>> = toolParameters()): typeof fetch {
   return async (input, init) => {
@@ -54,7 +66,7 @@ export function withOwnToolSchemas(inner: typeof fetch = fetch, parameters: Reco
     const request = requestWithTools.safeParse(body);
     if (!request.success) return inner(input, init);
     const tools = request.data.tools.map((tool) => {
-      const own = parameters[tool.function.name];
+      const own = parameters[tool.function.name] ?? serverToolSchemas.get(tool.function.name);
       return own ? { ...tool, function: { ...tool.function, parameters: own, strict: false } } : tool;
     });
     return inner(input, { ...init, body: JSON.stringify({ ...request.data, tools }) });

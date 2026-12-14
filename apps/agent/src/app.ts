@@ -23,7 +23,7 @@
  * which only reads and drafts, and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
-import { agentTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
+import { agentTools, mcpServerTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
 import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
@@ -36,7 +36,7 @@ import type { AgentEnv } from "./env";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
-import { AI_OFF, chatModelOptions, type ModelSource } from "./model";
+import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
@@ -99,12 +99,15 @@ export function createAgentApp(deps: AgentDeps): Hono {
     }
     let prompt: string;
     let terminals: boolean;
+    let onServers: Awaited<ReturnType<InternalApi["mcpTools"]>>;
     try {
       // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
-      const [known, kinds] = await Promise.all([meta(), deps.api.terminalKinds()]);
+      // And the MCP servers' tools that are on, each as I saw it (M32): none when the api can't say.
+      const [known, kinds, external] = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.mcpTools()]);
       // The day in UTC: around midnight it can be a day off from the person's own.
-      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds);
+      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds, external.length > 0);
       terminals = kinds !== null;
+      onServers = external;
     } catch {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
     }
@@ -121,6 +124,9 @@ export function createAgentApp(deps: AgentDeps): Hono {
     // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
     // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
     const fieldQuestion = fieldQuestionOf(params.messages) !== null;
+    // The MCP servers' tools come after sluis's own, in a fixed order, with their own schemas on the way out. The turn holds a server from its first call to its end.
+    keepServerToolSchemas(onServers);
+    const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId });
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
@@ -134,7 +140,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: fieldQuestion ? [...agentTools(deps.api, turn, fieldAgents, { terminals }), suggestFieldTool(deps.api)] : agentTools(deps.api, turn, fieldAgents, { terminals }),
+      tools: [...agentTools(deps.api, turn, fieldAgents, { terminals }), ...(fieldQuestion ? [suggestFieldTool(deps.api)] : []), ...external],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // The last model call answers without tools, and a refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
@@ -145,6 +151,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
       onUnseen: tracked.unseen,
       onEnd: async ({ unseen, error }) => {
         tracked.end();
+        // The servers this turn held go to the next in line.
+        if (external.length > 0) await deps.api.mcpRelease(turn.batchId).catch(() => undefined);
         if (!unseen || tracked.stopped()) return;
         // The api reads the turn's drafts and decides whether I hear about them.
         const reported = await deps.api.turnUnseen({ batchId: turn.batchId, threadId: params.threadId });
