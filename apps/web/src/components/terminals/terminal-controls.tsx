@@ -388,19 +388,23 @@ function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets
 }
 
 /** One kind of terminal. Closed, it's a line. */
-function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (next: TerminalProfile, saved?: () => void) => void; onRemove: () => void }) {
+/** A kind's change, made to the kind as it's last been saved or is being saved. */
+type KindChange = (latest: TerminalProfile) => TerminalProfile;
+
+function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
   // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
   const [listing, setListing] = useState(false);
   const network = listing ? "addresses" : kind.network;
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
-  const set = (change: Partial<TerminalProfile>) => onSave({ ...kind, ...change });
+  const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all when it's emptied: the file has no line that says nothing. */
-  const without = (key: "memoryGb" | "processors" | "longestRunHours", value: number | undefined) => {
-    const { [key]: _gone, ...rest } = kind;
-    onSave(value === undefined ? rest : { ...rest, [key]: value });
-  };
+  const without = (key: "memoryGb" | "processors" | "longestRunHours", value: number | undefined) =>
+    onSave((latest) => {
+      const { [key]: _gone, ...rest } = latest;
+      return value === undefined ? rest : { ...rest, [key]: value };
+    });
   return (
     <li className="rounded-lg border" data-kind={kind.name}>
       <button type="button" aria-expanded={open} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => setOpen(!open)}>
@@ -464,7 +468,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
                     .filter(Boolean);
                   if (addresses.length === 0) return;
                   // Still listing until it's saved: a refused address is there to be put right.
-                  onSave({ ...kind, network: "addresses", addresses }, () => setListing(false));
+                  onSave((latest) => ({ ...latest, network: "addresses", addresses }), () => setListing(false));
                 }}
               />
             )}
@@ -501,8 +505,10 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
 }
 
 /** The kinds of terminal, each opening to its lines, and Add a kind, which starts from one of a few as text to change. */
-export function ProfilesControl({ value, save }: SettingControlProps) {
+export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
+  // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
+  const latest = (pending?.value ?? value) as TerminalProfile[];
   // The kind added last opens by itself.
   const [added, setAdded] = useState<string>();
   const add = (from: TerminalProfile) => {
@@ -521,17 +527,19 @@ export function ProfilesControl({ value, save }: SettingControlProps) {
               key={`${index}:${kind.name}`}
               kind={kind}
               open={kind.name === added}
-              onSave={(next, saved) =>
+              onSave={(change, saved) => {
+                const base = latest[index]?.name === kind.name ? latest : kinds;
+                const next = change(base[index]!);
                 save(
-                  kinds.map((one, at) => (at === index ? next : one)),
+                  base.map((one, at) => (at === index ? next : one)),
                   {
                     onSuccess: () => {
                       if (next.name !== kind.name) setAdded(next.name);
                       saved?.();
                     },
                   },
-                )
-              }
+                );
+              }}
               onRemove={() => save(kinds.filter((_one, at) => at !== index))}
             />
           ))}
