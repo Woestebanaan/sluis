@@ -435,7 +435,7 @@ test.describe("Terminals", () => {
     await expect(page.getByTestId("terminals-count")).toHaveCount(0);
   });
 
-  test("says how a program ended, and stops one on my click", async ({ page, request }) => {
+  test("says how a program ended, and stops one from its row in the list", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
     await start(page);
@@ -445,24 +445,43 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(0);
 
     await start(page);
-    await page.getByRole("button", { name: "Stop its program" }).click();
+    // The row's own button, shown while the pointer is on it; the bar over the terminal has none.
+    const running = list(page).getByRole("listitem").filter({ has: page.getByRole("img", { name: "Running" }) });
+    const stop = running.getByRole("button", { name: "Stop its program" });
+    await expect(stop).toHaveCSS("opacity", "0");
+    await running.hover();
+    await expect(stop).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(1);
+    await stop.click();
     await expect(page.getByRole("status").filter({ hasText: "Stopped." })).toBeVisible();
     await expect(list(page).getByRole("heading", { name: "Ended 2" })).toBeVisible();
     expect((await terminals(request)).map((one) => one.state)).toEqual(["ended", "ended"]);
   });
 
-  test("removes one only behind a yes", async ({ page, request }) => {
+  test("removes an ended one from its row, only behind a yes", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
     await start(page);
-    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    // While it runs, its row offers Stop and no Remove, and the bar over it offers neither.
+    await expect(page.getByRole("button", { name: "Remove, with its container and its files" })).toHaveCount(0);
+    await type(page, "exit 0");
+    await expect(list(page).getByRole("heading", { name: "Ended 1" })).toBeVisible();
+
+    const row = list(page).getByRole("listitem");
+    const remove = row.getByRole("button", { name: "Remove, with its container and its files" });
+    await expect(remove).toHaveCSS("opacity", "0");
+    await row.hover();
+    await expect(remove).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("button", { name: "Remove, with its container and its files" })).toHaveCount(1);
+    await remove.click();
     const sure = page.getByRole("dialog", { name: "Remove Shell?" });
     await expect(sure).toContainText("Its container goes from sluis-pretend, with every file in it.");
     await sure.getByRole("button", { name: "Keep it" }).click();
     await expect(sure).toBeHidden();
     expect(await terminals(request)).toHaveLength(1);
 
-    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    await row.hover();
+    await remove.click();
     await sure.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No terminals yet.")).toBeVisible();
     expect(await terminals(request)).toHaveLength(0);

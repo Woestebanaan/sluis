@@ -3,9 +3,10 @@
  * and the selected one beside them. A terminal is a shell in a short-lived container on a
  * Kubernetes cluster, started for a task. The selected one is in the address.
  *
- * Every button here is my own click: New terminal's Start, Stop, and Remove, which takes its
- * container off the cluster with the files in it (CLAUDE.md, hard rule 9). While terminals are
- * switched off the page says so and asks the api nothing.
+ * Every button here is my own click: New terminal's Start, and the list's Stop and Remove, which
+ * show on a row the pointer is on; Remove takes its container off the cluster with the files in
+ * it (CLAUDE.md, hard rule 9). While terminals are switched off the page says so and asks the api
+ * nothing.
  */
 import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere, terminalName, terminalTakesInput, type Terminal, type TerminalItem } from "@planner/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,21 +96,62 @@ function underName(terminal: Terminal, now: number): string {
   return `Gone from ${terminal.context} · ${ago}`;
 }
 
-function TerminalRow({ terminal, selected, now }: { terminal: Terminal; selected: boolean; now: number }) {
+/**
+ * The button a row shows while the pointer is on it, or while it has the keyboard's focus: Stop
+ * while its program runs, and Remove otherwise (a start that hasn't come up has no program to
+ * stop, so Remove is what ends it). Beside the row's link, not in it: a button can't sit in a link.
+ */
+function RowButton({ terminal, onRemove }: { terminal: Terminal; onRemove: () => void }) {
+  const client = useQueryClient();
+  const stop = useMutation({ mutationFn: () => api.stopTerminal(terminal.id), onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.terminals }) });
+  const stops = terminal.state === "running" && !terminal.stopped;
+  const label = stops ? "Stop its program" : terminalIsThere(terminal.state) ? "Remove, with its container and its files" : "Take off the list";
+  const Icon = stops ? Square : Trash2;
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            disabled={stop.isPending}
+            onClick={() => (stops ? stop.mutate() : onRemove())}
+            className={cn(
+              "absolute top-1 right-1 bg-accent text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100 disabled:opacity-0 group-hover/row:disabled:opacity-50",
+              stops ? "hover:text-foreground" : "hover:text-destructive",
+            )}
+          >
+            <Icon />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="right">{label}</TooltipContent>
+      </Tooltip>
+      {stop.isError && (
+        <p role="alert" className="px-2 pt-0.5 pl-6 text-xs text-destructive">
+          {errorMessage(stop.error)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function TerminalRow({ terminal, selected, now, onRemove }: { terminal: Terminal; selected: boolean; now: number; onRemove: () => void }) {
   const over = terminal.state !== "starting" && terminal.state !== "running";
   return (
-    <li>
+    <li className="group/row relative">
       <Link
         to="/terminals"
         search={(before) => ({ ...before, terminal: terminal.id })}
         aria-current={selected ? "true" : undefined}
         className={cn(
-          "flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm outline-none group-hover/row:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
           selected && "bg-accent",
           over && !terminal.wantsMe && "text-muted-foreground",
         )}
       >
-        <span className="flex items-center gap-2">
+        {/* Room for the row's button while it shows, so the name ends before it. */}
+        <span className="flex items-center gap-2 group-focus-within/row:pr-6 group-hover/row:pr-6">
           <StateDot terminal={terminal} />
           <span className="min-w-0 flex-1">
             <TerminalName terminal={terminal} />
@@ -118,11 +160,12 @@ function TerminalRow({ terminal, selected, now }: { terminal: Terminal; selected
         </span>
         <span className="truncate pl-4 text-xs text-muted-foreground">{underName(terminal, now)}</span>
       </Link>
+      <RowButton terminal={terminal} onRemove={onRemove} />
     </li>
   );
 }
 
-function Group({ title, terminals, selected, now }: { title: string; terminals: Terminal[]; selected: string | undefined; now: number }) {
+function Group({ title, terminals, selected, now, onRemove }: { title: string; terminals: Terminal[]; selected: string | undefined; now: number; onRemove: (terminal: Terminal) => void }) {
   if (terminals.length === 0) return null;
   return (
     <section className="flex flex-col gap-1">
@@ -131,18 +174,18 @@ function Group({ title, terminals, selected, now }: { title: string; terminals: 
       </h2>
       <ul className="flex flex-col gap-0.5">
         {terminals.map((terminal) => (
-          <TerminalRow key={terminal.id} terminal={terminal} selected={terminal.id === selected} now={now} />
+          <TerminalRow key={terminal.id} terminal={terminal} selected={terminal.id === selected} now={now} onRemove={() => onRemove(terminal)} />
         ))}
       </ul>
     </section>
   );
 }
 
-function BarButton({ label, icon: Icon, destructive = false, disabled, onClick }: { label: string; icon: LucideIcon; destructive?: boolean; disabled?: boolean; onClick: () => void }) {
+function BarButton({ label, icon: Icon, onClick }: { label: string; icon: LucideIcon; onClick: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick} className={cn("text-muted-foreground", destructive && "hover:text-destructive")}>
+        <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} className="text-muted-foreground">
           <Icon />
         </Button>
       </TooltipTrigger>
@@ -231,14 +274,9 @@ function RemoveDialog({ terminal, open, onOpenChange, onRemoved }: { terminal: T
   );
 }
 
-/** The line over a terminal: what it's for, where it runs, and what I can do with it. */
-function TerminalBar({ terminal, onRemoved, onFiles }: { terminal: Terminal; onRemoved: () => void; onFiles: () => void }) {
-  const client = useQueryClient();
+/** The line over a terminal: what it's for, where it runs, its task and its files. Stop and Remove are on its row in the list. */
+function TerminalBar({ terminal, onFiles }: { terminal: Terminal; onFiles: () => void }) {
   const [task, setTask] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const stop = useMutation({ mutationFn: () => api.stopTerminal(terminal.id), onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.terminals }) });
-  const { reset } = stop;
-  useEffect(() => reset(), [terminal.id, reset]);
   return (
     <>
       <header className="flex items-center gap-3 border-b px-3 py-1.5 text-sm">
@@ -262,17 +300,9 @@ function TerminalBar({ terminal, onRemoved, onFiles }: { terminal: Terminal; onR
         <div className="flex shrink-0 items-center">
           {terminal.hasTask && <BarButton label="Show the task it was given" icon={FileText} onClick={() => setTask(true)} />}
           {terminalIsThere(terminal.state) && terminal.state !== "starting" && <BarButton label="Its files, to download" icon={FolderOpen} onClick={onFiles} />}
-          {terminal.state === "running" && <BarButton label="Stop its program" icon={Square} disabled={stop.isPending || terminal.stopped} onClick={() => stop.mutate()} />}
-          <BarButton label={terminalIsThere(terminal.state) ? "Remove, with its container and its files" : "Take off the list"} icon={Trash2} destructive onClick={() => setRemoving(true)} />
         </div>
       </header>
-      {stop.isError && (
-        <p role="alert" className="border-b bg-destructive/5 px-3 py-1.5 text-sm text-destructive">
-          {errorMessage(stop.error)}
-        </p>
-      )}
       <TaskDialog terminal={terminal} open={task} onOpenChange={setTask} />
-      <RemoveDialog terminal={terminal} open={removing} onOpenChange={setRemoving} onRemoved={onRemoved} />
     </>
   );
 }
@@ -368,6 +398,8 @@ export function TerminalsPage() {
   useSeen(terminal);
   /** Whether the files are open beside the terminal. Before any return, as every hook is. */
   const [filesOpen, setFilesOpen] = useState(false);
+  /** The terminal whose Remove was clicked in the list: kept after its dialog closes, so the dialog can close as it opened. */
+  const [removing, setRemoving] = useState<{ id: string; open: boolean }>();
 
   const starting = search.new === true || search.for !== undefined || search.proposal !== undefined;
   const setStarting = (open: boolean) => void navigate({ to: "/terminals", search: (before) => ({ ...before, new: open ? true : undefined, for: undefined, proposal: undefined }), replace: true });
@@ -392,6 +424,8 @@ export function TerminalsPage() {
   const anyCluster = clusters === undefined || clusters.contexts.some((row) => row.enabled && !row.moved);
   /** Whether its screen can be drawn: its container is up, as far as sluis knows. */
   const drawn = terminal !== undefined && terminalIsThere(terminal.state) && !(terminal.state === "starting" && (terminal.stage === "waiting" || terminal.stage === "fetching"));
+  const toRemove = removing && terminals.find((one) => one.id === removing.id);
+  const remove = (one: Terminal) => setRemoving({ id: one.id, open: true });
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -404,8 +438,8 @@ export function TerminalsPage() {
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-2">
-          <Group title="Running" terminals={live} selected={terminal?.id} now={now} />
-          <Group title="Ended" terminals={over} selected={terminal?.id} now={now} />
+          <Group title="Running" terminals={live} selected={terminal?.id} now={now} onRemove={remove} />
+          <Group title="Ended" terminals={over} selected={terminal?.id} now={now} onRemove={remove} />
           {list.isError && (
             <p role="alert" className="px-2 text-sm text-destructive">
               {errorMessage(list.error)}
@@ -416,7 +450,7 @@ export function TerminalsPage() {
       </aside>
       {terminal ? (
         <section aria-label={terminalName(terminal)} className="flex min-w-0 flex-1 flex-col">
-          <TerminalBar terminal={terminal} onRemoved={() => select(undefined)} onFiles={() => setFilesOpen(!filesOpen)} />
+          <TerminalBar terminal={terminal} onFiles={() => setFilesOpen(!filesOpen)} />
           <StateLines terminal={terminal} />
           <div className="flex min-h-0 flex-1">
             {drawn ? (
@@ -450,6 +484,16 @@ export function TerminalsPage() {
         itemPending={search.proposal !== undefined ? proposal?.id !== search.proposal : search.for !== undefined && !taskItem}
         onStarted={select}
       />
+      {toRemove && (
+        <RemoveDialog
+          terminal={toRemove}
+          open={removing?.open ?? false}
+          onOpenChange={(open) => setRemoving({ id: toRemove.id, open })}
+          onRemoved={() => {
+            if (toRemove.id === terminal?.id) select(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }
