@@ -21,6 +21,7 @@ import {
   duplicateCandidates,
   embeddings,
   itemScans,
+  mcpCalls,
   fieldMemories,
   memoryChanges,
   jobRuns,
@@ -52,7 +53,8 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   items: [workItems, workItemVersions, workItemComments, workItemAttachments, relations, placements, embeddings, people, sprints, boards, workItemTypes, tags, syncState],
   drafts: [appliedChanges, drafts, draftBatches, attachmentFiles, localLinks],
   duplicates: [duplicateCandidates, itemScans],
-  chats: [chatThreads],
+  // The calls the agents made to the MCP servers belong to the conversations they were in.
+  chats: [chatThreads, mcpCalls],
   // The title's and the description's are then as sluis comes with them: that's a field without a row (core's field-agents.ts).
   memories: [fieldMemories, memoryChanges],
   // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them.

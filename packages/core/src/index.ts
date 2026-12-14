@@ -42,6 +42,7 @@ export * from "./notifications";
 export * from "./labels";
 export * from "./mapping";
 export * from "./settings";
+export * from "./mcp-servers";
 export * from "./secrets";
 export * from "./task-file";
 export * from "./terminal";

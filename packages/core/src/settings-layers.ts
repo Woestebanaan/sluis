@@ -194,10 +194,13 @@ export function effectsOf(list: SettingList, ids: readonly string[]): SettingEff
   return [...new Set(ids.flatMap((id) => (Object.hasOwn(list, id) ? (list[id]?.follows ?? []) : [])))];
 }
 
-/** Which secret each setting that takes one names, with the use it needs of it, in the list's order. */
+/** Which secret each setting that takes one names, and those named inside a value (an MCP server's), with the use it needs of it, in the list's order. */
 export function secretsUsed<List extends SettingList>(list: List, values: ValuesOf<List>): SecretUsage[] {
   return Object.entries<Setting>(list).flatMap(([id, setting]) => {
-    const name = setting.secret ? secretNameOf((values as Record<string, unknown>)[id]) : undefined;
-    return setting.secret && name !== undefined ? [{ name, id, title: setting.title, use: setting.secret }] : [];
+    const value = (values as Record<string, unknown>)[id];
+    const name = setting.secret ? secretNameOf(value) : undefined;
+    const whole = setting.secret && name !== undefined ? [{ name, id, title: setting.title, use: setting.secret }] : [];
+    const inside = (setting.secretsIn?.(value) ?? []).map((inner) => ({ name: inner, id, title: setting.title, use: "read" as const }));
+    return [...whole, ...inside];
   });
 }

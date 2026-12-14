@@ -326,6 +326,33 @@ export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: rea
   return { values, problems };
 }
 
+/**
+ * The secrets an MCP server I added names (PLAN.md M32; CLAUDE.md, hard rule 7), each by its
+ * name under Secrets, for the agents' side alone: only one saved for reading is opened, with the
+ * key for those, so the agent's port can't open one saved for changing (hard rule 2). They go
+ * into that server's environment, headers or address, and nowhere else. A name that can't be
+ * opened is a problem in words, and no value comes back for it.
+ */
+export async function readMcpServerSecrets(db: Db, keys: Pick<SettingsKeys, "settings">, names: readonly string[]): Promise<{ values: Map<string, string>; problems: string[] }> {
+  const values = new Map<string, string>();
+  const problems: string[] = [];
+  const wanted = [...new Set(names)];
+  if (wanted.length === 0) return { values, problems };
+  const rows = await db.select().from(appSecrets).where(inArray(appSecrets.name, wanted));
+  for (const name of wanted) {
+    const row = rows.find((candidate) => candidate.name === name);
+    if (!row) problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, for reading.`);
+    else if (row.key !== "settings") problems.push(`The secret ${name} is saved for changing, and an MCP server gets only one saved for reading. Save it again in ${SETTINGS_SECRETS}, for reading.`);
+    else if (!keys.settings) problems.push(`The secret ${name} is saved, but this part of sluis has no key to open it.`);
+    else {
+      const value = openSecret(keys.settings, name, row);
+      if (value === undefined) problems.push(`The secret ${name} was sealed with another key than this data folder's, so it can't be opened. Save it again in ${SETTINGS_SECRETS}.`);
+      else values.set(name, value);
+    }
+  }
+  return { values, problems };
+}
+
 /** The model servers' keys, each from the secret its setting names. */
 async function modelKeys(db: Db, keys: SettingsKeys, values: SettingsValues, models: readonly ("chat" | "embeddings")[]): Promise<Record<"chat" | "embeddings", Opened>> {
   const named = models.flatMap((model) => {

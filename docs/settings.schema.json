@@ -672,6 +672,140 @@
         24
       ]
     },
+    "mcp.servers": {
+      "title": "Servers",
+      "description": "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http",
+              "streamable-http",
+              "sse"
+            ]
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "args": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "headers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          "container": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "args": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8000
+                }
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "examples": [
+        {
+          "playwright": {
+            "command": "npx",
+            "args": [
+              "@playwright/mcp@0.0.87"
+            ]
+          }
+        }
+      ]
+    },
+    "mcp.tools": {
+      "title": "Tools that are on",
+      "description": "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "maxItems": 256,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$"
+        }
+      },
+      "examples": [
+        {
+          "playwright": [
+            "browser_navigate",
+            "browser_find",
+            "browser_snapshot"
+          ]
+        }
+      ]
+    },
     "planning.days": {
       "title": "Count the critical path in",
       "description": "How the Planning view's critical path counts the room between two items.",

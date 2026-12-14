@@ -42,6 +42,8 @@ describe("controlOf", () => {
       "terminals.contexts",
       "terminals.profiles",
       "terminals.removeAfterHours",
+      "mcp.servers",
+      "mcp.tools",
     ]);
   });
 

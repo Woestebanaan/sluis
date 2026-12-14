@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -645,6 +645,42 @@ export const terminalProposals = pgTable(
     decidedAt: timestamptz("decided_at"),
   },
   (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// MCP servers
+// ---------------------------------------------------------------------------
+
+/**
+ * The calls the chat's and the fields' agents made to an MCP server I added (PLAN.md M32, "And a
+ * call is kept"): when, for which conversation or field's press, the server, the tool, what was
+ * sent, how long it took and how much came back, or why it failed. Never what came back. A turn
+ * goes on after its window closed, and its answer isn't kept then, so this is where I see what an
+ * agent opened. Kept MCP_CALLS_KEPT_DAYS days: what's older is cleared away when a call is
+ * written (mcp-calls.ts). A terminal's calls aren't here: its program isn't sluis's agent.
+ */
+export const mcpCalls = pgTable(
+  "mcp_calls",
+  {
+    id: text("id").primaryKey(),
+    at: timestamptz("at").notNull(),
+    server: text("server").notNull(),
+    tool: text("tool").notNull(),
+    by: text("by").$type<McpCallBy>().notNull(),
+    /** The conversation it was in, for the chat's. */
+    threadId: text("thread_id"),
+    /** The item and the field of a field's press. */
+    itemId: text("item_id"),
+    field: text("field"),
+    /** What was sent, as JSON, cut to MCP_CALL_SENT_MAX characters. */
+    sent: text("sent").notNull(),
+    ms: integer("ms").notNull(),
+    /** How many characters came back. Null when it failed. */
+    answerChars: integer("answer_chars"),
+    /** Why it failed, in words. Null when it didn't. */
+    problem: text("problem"),
+  },
+  (t) => [index("mcp_calls_at_idx").on(t.at)],
 );
 
 // ---------------------------------------------------------------------------

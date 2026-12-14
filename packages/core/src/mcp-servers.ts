@@ -1,0 +1,268 @@
+/**
+ * External MCP servers (PLAN.md M32): what the settings say of them, and what sluis kept of
+ * their tools. A server is a line of `mcp.servers`, in the shape every other MCP client keeps
+ * under `mcpServers`: a name to a command with its arguments and environment, which sluis starts,
+ * or to an address with its headers. Which of its tools the chat's and the fields' agents have
+ * is `mcp.tools`. Both are restricted settings: a line another program wrote isn't used until I
+ * said yes in the app's own window, and sluis adds no server and switches on no tool by itself
+ * (CLAUDE.md, hard rule 3).
+ *
+ * A key is never written in settings.jsonc (hard rule 7). It stands in a server's environment,
+ * its headers or its address as `${secret:name}`, which sluis fills in from Secrets when it
+ * starts or reaches the server, and never in a command's arguments, which every program on the
+ * machine can read. A value whose name says it holds a key has to name one.
+ *
+ * What the model reads of a tool is what I saw when I switched it on (`McpToolSeen`): its name,
+ * description and input as they were then, so a server that rewrites a description changes
+ * nothing the model reads.
+ */
+import { z } from "zod";
+
+// ---------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------
+
+/** The name of sluis's own server in a terminal's tree (TERMINAL_MCP_SERVERS), so no server I add may have it. */
+const SLUIS_OWN = "sluis";
+
+/**
+ * A server's name: the key in `mcpServers`, and what the model sees in front of each of its
+ * tools (`playwright_browser_navigate`). Letters, digits, dashes and underscores, as a tool's
+ * name for the model takes.
+ */
+function serverNameProblem(name: string): string | undefined {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)) return `${name === "" ? "A server's name" : `"${name}"`} isn't a server's name: letters, digits, dashes and underscores, at most 32, such as playwright.`;
+  if (name.toLowerCase() === SLUIS_OWN) return "sluis is the name of sluis's own MCP server. Give this one another.";
+  return undefined;
+}
+
+/**
+ * A record by server name, with each name checked where it's written: a record's own check of
+ * its keys says only "Invalid key in record", which tells me nothing.
+ */
+const byServerName = <Value extends z.ZodType>(value: Value) =>
+  z.record(z.string(), value).superRefine((record, ctx) => {
+    for (const name of Object.keys(record)) {
+      const problem = serverNameProblem(name);
+      if (problem) ctx.addIssue({ code: "custom", message: problem, path: [name] });
+    }
+  });
+
+/** A tool's name as its server gives it. The protocol asks for at most 128 of letters, digits, `_`, `-` and `.`; a little more is taken, never a space. */
+const mcpToolNameSchema = z
+  .string()
+  .min(1)
+  .max(128, { error: "A tool's name is at most 128 characters." })
+  .regex(/^\S+$/, { error: "A tool's name has no spaces." });
+
+/** A tool as the chat's and the fields' agents get it: the server's name in front, so two servers' tools can't meet. */
+export const agentToolNameOf = (server: string, tool: string): string => `${server}_${tool}`;
+
+/** Whether a name is one the model's tool calls can carry: letters, digits, `_` and `-`, at most 64. */
+export const fitsModelToolName = (name: string): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(name);
+
+// ---------------------------------------------------------------------------
+// Secrets in a server's line
+// ---------------------------------------------------------------------------
+
+const SECRET_NAME = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
+const SECRET_IN_TEXT = new RegExp(`\\$\\{secret:(${SECRET_NAME})\\}`, "g");
+
+/** The secrets a text names, each once, in their order. */
+export function secretsNamedIn(text: string): string[] {
+  return [...new Set([...text.matchAll(SECRET_IN_TEXT)].map((match) => match[1]!))];
+}
+
+/** A text with each secret it names filled in. A name that isn't among the values is left as it's written, which a caller checks before. */
+export function fillSecrets(text: string, values: ReadonlyMap<string, string>): string {
+  return text.replace(SECRET_IN_TEXT, (written, name: string) => values.get(name) ?? written);
+}
+
+/** A text with each value that came from a secret put back as its name: for what a server writes, which sluis shows. */
+export function hideSecrets(text: string, values: ReadonlyMap<string, string>): string {
+  let hidden = text;
+  for (const [name, value] of values) if (value.length >= 4) hidden = hidden.split(value).join(`\${secret:${name}}`);
+  return hidden;
+}
+
+/** `${secret:` that isn't a whole reference: a mistyped name, or one left open. */
+const brokenReference = (text: string) => text.replaceAll(SECRET_IN_TEXT, "").includes("${secret:");
+
+/** Whether a variable, a header or an address's parameter is by its name one that holds a key. */
+export const holdsKey = (name: string): boolean => /token|secret|passw|pwd|credential|api[-_.]?key|access[-_.]?key|private[-_.]?key|(^|[-_.])key$|authorization|cookie|bearer/i.test(name);
+
+const KEY_WRITTEN_OUT = (what: string) =>
+  `${what} looks like it holds a key, and a key is never written in settings.jsonc. Save it in Settings, under Secrets, for reading, and name it here as \${secret:name}.`;
+
+/** A value of a server's environment or of its headers: text, which may name secrets. */
+const valueSchema = z
+  .string()
+  .max(8000, { error: "A value is at most 8,000 characters." })
+  .refine((value) => !brokenReference(value), { error: "Name a secret as ${secret:name}, with a name as it's saved under Secrets." });
+
+const environmentSchema = z
+  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, { error: "A variable's name is letters, digits and underscores, such as BRAVE_API_KEY." }), valueSchema)
+  .refine((env) => Object.keys(env).length <= 64, { error: "That's more variables than a server takes: give at most 64." });
+
+const headersSchema = z
+  .record(z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/, { error: "A header's name is letters, digits and dashes, such as Authorization." }), valueSchema)
+  .refine((headers) => Object.keys(headers).length <= 64, { error: "That's more headers than a server takes: give at most 64." });
+
+const NOT_IN_A_COMMAND = "A secret is never given in a command or its arguments, which every program on this computer can read. Give it in env, and have the server read it from there.";
+
+/** How sluis starts a server: a program without a shell, its arguments, and what its environment adds. */
+const commandFields = {
+  command: z
+    .string()
+    .trim()
+    .min(1, { error: "Give the command that starts the server, such as npx." })
+    .max(1000)
+    .refine((command) => !command.includes("${secret:"), { error: NOT_IN_A_COMMAND }),
+  args: z
+    .array(z.string().max(4000, { error: "An argument is at most 4,000 characters." }).refine((arg) => !arg.includes("${secret:"), { error: NOT_IN_A_COMMAND }))
+    .max(64, { error: "That's more arguments than a server takes: give at most 64." })
+    .optional(),
+  env: environmentSchema.optional(),
+};
+
+/** What a server's line says in place of its command in a terminal's container, where a path on this computer isn't one. */
+const containerFormSchema = z.strictObject(commandFields);
+
+/** A text that's an address once its secrets are filled in: http or https, with no sign-in in it and no key written out in its query. */
+function addressProblem(url: string): string | undefined {
+  const plain = url.replaceAll(SECRET_IN_TEXT, "x");
+  const parts = /^(https?):\/\/([^\s/?#]+)([^\s?#]*)(\?[^\s#]*)?(#\S*)?$/i.exec(plain);
+  if (!parts) return /^[a-z][a-z0-9+.-]*:\/\//i.test(plain) && !/^https?:/i.test(plain) ? "A server's address starts with http:// or https://." : "Give the server's address, such as http://localhost:8931/mcp.";
+  if (parts[2]!.includes("@")) return "Give a server's sign-in in its headers, as a secret, not in its address.";
+  const query = url.split("#")[0]!.split("?").slice(1).join("?");
+  for (const pair of query === "" ? [] : query.split("&")) {
+    const [rawName = "", ...rest] = pair.split("=");
+    let name = rawName;
+    try {
+      name = decodeURIComponent(rawName.replaceAll("+", " "));
+    } catch {
+      // A name that isn't encoded right is checked as it's written.
+    }
+    const value = rest.join("=");
+    if (holdsKey(name) && value !== "" && secretsNamedIn(value).length === 0) return KEY_WRITTEN_OUT(`The address's ${name}`);
+  }
+  return undefined;
+}
+
+/**
+ * One server, as other clients keep it under `mcpServers`: `command`, `args` and `env`, or
+ * `url` and `headers`. `type` is taken when it agrees ("stdio" for a command, "http" for an
+ * address). `container` is sluis's own: the command, arguments and environment a terminal's
+ * container starts it with, where they differ from this computer's.
+ */
+const mcpServerSchema = z
+  .strictObject({
+    type: z.enum(["stdio", "http", "streamable-http", "sse"]).optional(),
+    ...commandFields,
+    command: commandFields.command.optional(),
+    url: z.string().trim().max(2000, { error: "An address is at most 2,000 characters." }).optional(),
+    headers: headersSchema.optional(),
+    container: containerFormSchema.optional(),
+  })
+  .superRefine((server, ctx) => {
+    const issue = (message: string, path: (string | number)[] = []) => ctx.addIssue({ code: "custom", message, path });
+    if (server.type === "sse") return issue("sluis talks to a server at an address over Streamable HTTP. One that has only the older SSE isn't taken: run a newer version of it, or start it by its command.", ["type"]);
+    if (server.command === undefined && server.url === undefined) return issue("Give the command that starts the server, or its address as url.");
+    if (server.command !== undefined && server.url !== undefined) return issue("A server is started by its command or reached at its address, not both. Keep one.");
+    if (server.command !== undefined) {
+      if (server.type !== undefined && server.type !== "stdio") issue(`A server with a command is of type stdio, not ${server.type}.`, ["type"]);
+      if (server.headers !== undefined) issue("Headers are for a server at an address. One that sluis starts gets what it needs in env.", ["headers"]);
+    } else {
+      if (server.type === "stdio") issue("A server at an address is of type http. One of type stdio has a command.", ["type"]);
+      for (const key of ["args", "env", "container"] as const) {
+        if (server[key] !== undefined) issue(`${key} is for a server that sluis starts by its command. One at an address gets what it needs in headers.`, [key]);
+      }
+      const problem = addressProblem(server.url!);
+      if (problem) issue(problem, ["url"]);
+    }
+    for (const [part, values] of [
+      ["env", server.env],
+      ["headers", server.headers],
+    ] as const) {
+      for (const [name, value] of Object.entries(values ?? {})) {
+        if (holdsKey(name) && value.trim() !== "" && secretsNamedIn(value).length === 0) issue(KEY_WRITTEN_OUT(name), [part, name]);
+      }
+    }
+    for (const [name, value] of Object.entries(server.container?.env ?? {})) {
+      if (holdsKey(name) && value.trim() !== "" && secretsNamedIn(value).length === 0) issue(KEY_WRITTEN_OUT(name), ["container", "env", name]);
+    }
+  });
+export type McpServer = z.infer<typeof mcpServerSchema>;
+
+/** The servers, by name: `mcp.servers`. */
+export const mcpServersSchema = byServerName(mcpServerSchema)
+  .refine((servers) => Object.keys(servers).length <= 32, { error: "That's more servers than sluis takes: keep at most 32." })
+  .refine((servers) => new Set(Object.keys(servers).map((name) => name.toLowerCase())).size === Object.keys(servers).length, {
+    error: "Two servers have the same name but for capitals. Give each its own.",
+  });
+
+/** The tools that are on for the chat's and the fields' agents, by server: `mcp.tools`. A server or a tool that isn't here is off. */
+export const mcpToolsSchema = byServerName(
+  z
+    .array(mcpToolNameSchema)
+    .max(256, { error: "That's more tools than sluis takes of one server: switch on at most 256." })
+    .refine((tools) => new Set(tools).size === tools.length, { error: "A tool is named twice. Name each once." }),
+);
+
+/** Every secret a server's line names, each once: in its environment, its headers, its address and its form for a container. */
+export function secretsOfMcpServer(server: McpServer): string[] {
+  const texts = [
+    ...Object.values(server.env ?? {}),
+    ...Object.values(server.headers ?? {}),
+    ...(server.url ? [server.url] : []),
+    ...Object.values(server.container?.env ?? {}),
+  ];
+  return [...new Set(texts.flatMap(secretsNamedIn))];
+}
+
+/** Every secret the servers name, each once, in their order: for Secrets, which lists what uses each. */
+export const secretsOfMcpServers = (servers: unknown): string[] => {
+  const parsed = mcpServersSchema.safeParse(servers);
+  return parsed.success ? [...new Set(Object.values(parsed.data).flatMap(secretsOfMcpServer))] : [];
+};
+
+/** How a server is reached, in a word for the page. */
+export const isCommandServer = (server: McpServer): server is McpServer & { command: string } => server.command !== undefined;
+
+// ---------------------------------------------------------------------------
+// What I saw of a tool
+// ---------------------------------------------------------------------------
+
+/**
+ * A tool as it was when I switched it on: what the model reads of it from then on. `readOnly`
+ * and `destructive` are the server's own word on it, which sluis can't check. `size` is how
+ * many characters it takes of every request it's offered in.
+ */
+const mcpToolSeenSchema = z.object({
+  title: z.string().optional(),
+  description: z.string(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  readOnly: z.boolean().optional(),
+  destructive: z.boolean().optional(),
+  size: z.number().int().nonnegative(),
+  seenAt: z.string(),
+});
+export type McpToolSeen = z.infer<typeof mcpToolSeenSchema>;
+
+/** What I saw of each tool I switched on, by server and tool. Kept in the database, beside the settings. */
+export const mcpToolsSeenSchema = z.record(z.string(), z.record(z.string(), mcpToolSeenSchema));
+export type McpToolsSeen = z.infer<typeof mcpToolsSeenSchema>;
+
+/** How many characters a tool takes of a request: its name, description and input as the model gets them. */
+export const mcpToolSize = (name: string, tool: { description?: string; inputSchema: unknown }): number =>
+  JSON.stringify({ type: "function", function: { name, description: tool.description ?? "", parameters: tool.inputSchema } }).length;
+
+// ---------------------------------------------------------------------------
+// The calls the agents made
+// ---------------------------------------------------------------------------
+
+/** How long a call's record is kept. */
+export const MCP_CALLS_KEPT_DAYS = 30;
+
+/** Which agent made a call: the chat's, or a field's at a press. */
+export type McpCallBy = "chat" | "field";

@@ -287,6 +287,22 @@
   // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
   // "terminals.removeAfterHours": 24,
 
+  // ── MCP servers ────────────────────────────────────────────────────────────────────────────
+
+  // Servers
+  // The MCP servers sluis knows, each by its name, as other programs keep them under
+  // mcpServers: the command sluis starts it with, its arguments and its env, or its url and
+  // headers. A key is named as ${secret:name}, never written here, and never in the arguments.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.servers": {},
+
+  // Tools that are on
+  // For each server, the tools the chat's and the fields' agents have, which they use without
+  // asking you. A tool that isn't here is off. A terminal gets the ones you tick in New
+  // terminal instead.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.tools": {},
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in

@@ -59,7 +59,7 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Server, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -155,6 +155,25 @@ const SECTIONS: Record<SettingsSection, Section> = {
       { key: "kinds", label: "Kinds of terminal" },
     ],
     content: () => <TerminalSettings />,
+  },
+  mcp: {
+    label: SETTING_SECTION_LABELS.mcp,
+    icon: Server,
+    title: "MCP servers",
+    description:
+      "Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. A tool that's on is the agents' to use without asking you: it does what its server can, at once, with no draft and no Apply. sluis adds no server and switches on no tool.",
+    words: "mcp model context protocol server servers tools playwright browser search",
+    // For now each is changed in settings.jsonc itself; the section's own page comes with PLAN.md M32's Settings box.
+    content: () => (
+      <section aria-label="MCP servers" className="flex flex-col divide-y rounded-lg border">
+        <div className="p-4">
+          <Setting id="mcp.servers" />
+        </div>
+        <div className="p-4">
+          <Setting id="mcp.tools" />
+        </div>
+      </section>
+    ),
   },
   planning: {
     label: SETTING_SECTION_LABELS.planning,

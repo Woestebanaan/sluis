@@ -26,10 +26,11 @@ import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
+import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers } from "./mcp-servers";
 import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
-type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "planning" | "notifications" | "jobs";
+type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "mcp" | "planning" | "notifications" | "jobs";
 
 /** What each of those sections is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
 export const SETTING_SECTION_LABELS = {
@@ -37,6 +38,7 @@ export const SETTING_SECTION_LABELS = {
   mapping: "Mapping",
   ai: "AI",
   terminals: "Terminals",
+  mcp: "MCP servers",
   planning: "Planning",
   notifications: "Notifications",
   jobs: "Background jobs",
@@ -70,6 +72,11 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
    * models open, "write" for what only an Apply may.
    */
   secret?: SecretUse;
+  /**
+   * Its value names secrets inside it, each as `${secret:name}` among other text, all of them for
+   * reading: the MCP servers' environments, headers and addresses. Secrets lists what uses each.
+   */
+  secretsIn?: (value: unknown) => readonly string[];
   /** The ids it had before. The file is still read by them. */
   was?: readonly string[];
   /** A value or two, for the schema and for an empty field. */
@@ -462,6 +469,30 @@ export const SETTINGS = {
     description: "How many hours an ended terminal's container stays on its cluster, for its files. Then the cluster removes it, also while sluis isn't running, and its files and secrets go with it.",
     schema: removeAfterHoursSchema.default(DEFAULT_REMOVE_AFTER_HOURS),
     examples: [24],
+  }),
+
+  // -------------------------------------------------------------------------
+  // MCP servers (PLAN.md M32): servers whose tools the chat's and the fields' agents may use, and
+  // that New terminal can give a terminal. sluis adds none and switches on no tool by itself.
+  // -------------------------------------------------------------------------
+  "mcp.servers": setting({
+    section: "mcp",
+    title: "Servers",
+    description:
+      "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
+    schema: mcpServersSchema.default({}),
+    restricted: true,
+    secretsIn: secretsOfMcpServers,
+    examples: [{ playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } }],
+  }),
+  "mcp.tools": setting({
+    section: "mcp",
+    title: "Tools that are on",
+    description:
+      "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
+    schema: mcpToolsSchema.default({}),
+    restricted: true,
+    examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
   }),
 
   "planning.days": setting({

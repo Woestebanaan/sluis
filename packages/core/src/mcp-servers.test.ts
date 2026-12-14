@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import {
+  agentToolNameOf,
+  fillSecrets,
+  fitsModelToolName,
+  hideSecrets,
+  holdsKey,
+  mcpServersSchema,
+  mcpToolSize,
+  mcpToolsSchema,
+  secretsNamedIn,
+  secretsOfMcpServer,
+  secretsOfMcpServers,
+} from "./mcp-servers";
+import { resolveSettings, secretsUsed } from "./settings-layers";
+import { SETTINGS } from "./settings-list";
+
+/** What the check says of one server's line, or nothing when it's taken. */
+function problems(server: unknown): string[] {
+  const parsed = mcpServersSchema.safeParse({ one: server });
+  return parsed.success ? [] : parsed.error.issues.map((issue) => `${issue.path.slice(1).join(".")}: ${issue.message}`);
+}
+
+describe("an MCP server's line", () => {
+  it("is taken as other clients write it: a command with its arguments, or an address", () => {
+    expect(problems({ command: "npx", args: ["@playwright/mcp@latest"] })).toEqual([]);
+    expect(problems({ type: "stdio", command: "/opt/homebrew/bin/npx", args: ["-y", "@brave/brave-search-mcp-server"], env: { BRAVE_API_KEY: "${secret:brave}" } })).toEqual([]);
+    expect(problems({ url: "http://localhost:8931/mcp" })).toEqual([]);
+    expect(problems({ type: "http", url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ${secret:example}" } })).toEqual([]);
+    expect(problems({ command: "npx", args: ["@playwright/mcp@0.0.87"], container: { command: "npx", args: ["@playwright/mcp@0.0.87", "--no-sandbox"] } })).toEqual([]);
+  });
+
+  it("is a command or an address, and says which part doesn't belong", () => {
+    expect(problems({})).toEqual([": Give the command that starts the server, or its address as url."]);
+    expect(problems({ command: "npx", url: "http://localhost:8931/mcp" })).toEqual([": A server is started by its command or reached at its address, not both. Keep one."]);
+    expect(problems({ command: "npx", headers: { Accept: "x" } })).toEqual(["headers: Headers are for a server at an address. One that sluis starts gets what it needs in env."]);
+    expect(problems({ url: "http://localhost:8931/mcp", args: ["--port"] })).toEqual(["args: args is for a server that sluis starts by its command. One at an address gets what it needs in headers."]);
+    expect(problems({ type: "http", command: "npx" })).toEqual(["type: A server with a command is of type stdio, not http."]);
+    expect(problems({ command: "npx", cwd: "/tmp" })[0]).toMatch(/^: Unrecognized key/);
+  });
+
+  it("refuses the older SSE, which sluis doesn't talk", () => {
+    expect(problems({ type: "sse", url: "http://localhost:8931/sse" })[0]).toMatch(/^type: sluis talks to a server at an address over Streamable HTTP/);
+  });
+
+  it("takes an address that's http or https, without a sign-in in it", () => {
+    expect(problems({ url: "localhost:8931/mcp" })).toEqual(["url: Give the server's address, such as http://localhost:8931/mcp."]);
+    expect(problems({ url: "ftp://example.com/mcp" })).toEqual(["url: A server's address starts with http:// or https://."]);
+    expect(problems({ url: "https://me:pass@example.com/mcp" })).toEqual(["url: Give a server's sign-in in its headers, as a secret, not in its address."]);
+  });
+
+  it("never holds a key written out: in env, in a header or in the address it names a secret", () => {
+    expect(problems({ command: "npx", env: { BRAVE_API_KEY: "BSA9f3kQ" } })).toEqual([
+      "env.BRAVE_API_KEY: BRAVE_API_KEY looks like it holds a key, and a key is never written in settings.jsonc. Save it in Settings, under Secrets, for reading, and name it here as ${secret:name}.",
+    ]);
+    expect(problems({ url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ghp_abc" } })[0]).toMatch(/^headers\.Authorization: Authorization looks like it holds a key/);
+    expect(problems({ url: "https://mcp.example.com/mcp?apiKey=abc123" })[0]).toMatch(/^url: The address's apiKey looks like it holds a key/);
+    expect(problems({ url: "https://mcp.example.com/mcp?apiKey=${secret:example}&profile=work" })).toEqual([]);
+    expect(problems({ command: "npx", container: { command: "npx", env: { GITHUB_TOKEN: "ghp_abc" } } })[0]).toMatch(/^container\.env\.GITHUB_TOKEN: GITHUB_TOKEN looks like/);
+    // A value that isn't a key stays as it is written, and one left empty is nothing to hide.
+    expect(problems({ command: "npx", env: { DEBUG: "pw:mcp", SEARXNG_URL: "http://localhost:8080", API_KEY: "" } })).toEqual([]);
+  });
+
+  it("never names a secret in a command or its arguments, which every program can read", () => {
+    expect(problems({ command: "npx", args: ["--api-key", "${secret:brave}"] })[0]).toMatch(/^args\.1: A secret is never given in a command or its arguments/);
+    expect(problems({ command: "${secret:tool}" })[0]).toMatch(/^command: A secret is never given in a command/);
+  });
+
+  it("names a secret whole", () => {
+    expect(problems({ command: "npx", env: { BRAVE_API_KEY: "${secret:brave" } })).toContain("env.BRAVE_API_KEY: Name a secret as ${secret:name}, with a name as it's saved under Secrets.");
+  });
+
+  it("has a name the model can carry in front of a tool's, and never sluis's own", () => {
+    expect(mcpServersSchema.safeParse({ "brave-search": { command: "npx" }, brave_2: { command: "npx" } }).success).toBe(true);
+    expect(mcpServersSchema.safeParse({ "my.server": { command: "npx" } }).error?.issues[0]?.message).toBe('"my.server" isn\'t a server\'s name: letters, digits, dashes and underscores, at most 32, such as playwright.');
+    expect(mcpServersSchema.safeParse({ Sluis: { command: "npx" } }).error?.issues[0]?.message).toBe("sluis is the name of sluis's own MCP server. Give this one another.");
+    expect(mcpServersSchema.safeParse({ playwright: { command: "npx" }, Playwright: { command: "npx" } }).error?.issues[0]?.message).toBe("Two servers have the same name but for capitals. Give each its own.");
+  });
+});
+
+describe("a name that holds a key", () => {
+  it("is known by its words, in a variable, a header or an address's parameter", () => {
+    for (const name of ["BRAVE_API_KEY", "GITHUB_PERSONAL_ACCESS_TOKEN", "Authorization", "X-Api-Key", "apiKey", "client_secret", "DB_PASSWORD", "KEY", "Cookie"]) expect(holdsKey(name), name).toBe(true);
+    for (const name of ["SEARXNG_URL", "DEBUG", "PLAYWRIGHT_BROWSERS_PATH", "Accept", "q", "keyboard"]) expect(holdsKey(name), name).toBe(false);
+  });
+});
+
+describe("the secrets a server names", () => {
+  it("are found in its env, its headers, its address and its form for a container, each once", () => {
+    expect(secretsOfMcpServer({ command: "npx", env: { A_KEY: "${secret:a}", B: "x-${secret:b}-${secret:a}" }, container: { command: "npx", env: { C_TOKEN: "${secret:c}" } } })).toEqual(["a", "b", "c"]);
+    expect(secretsOfMcpServer({ url: "https://x.example/mcp?key=${secret:q}", headers: { Authorization: "Bearer ${secret:h}" } })).toEqual(["h", "q"]);
+    expect(secretsOfMcpServers({ one: { command: "npx", env: { A_KEY: "${secret:a}" } }, two: { url: "https://x.example/mcp", headers: { "X-Api-Key": "${secret:b}" } } })).toEqual(["a", "b"]);
+    expect(secretsOfMcpServers("not servers")).toEqual([]);
+  });
+
+  it("are filled in where they're used, and hidden again in what a server writes", () => {
+    const values = new Map([["brave", "BSA9f3kQ"]]);
+    expect(secretsNamedIn("Bearer ${secret:brave} ${secret:brave} ${secret:other}")).toEqual(["brave", "other"]);
+    expect(fillSecrets("Bearer ${secret:brave}", values)).toBe("Bearer BSA9f3kQ");
+    expect(hideSecrets("401: key BSA9f3kQ was refused", values)).toBe("401: key ${secret:brave} was refused");
+  });
+
+  it("are listed as used by the servers' setting, for reading, so Secrets shows what uses each", () => {
+    const { values } = resolveSettings(SETTINGS, { file: { "mcp.servers": { brave: { command: "npx", env: { BRAVE_API_KEY: "${secret:brave}" } } } } });
+    expect(secretsUsed(SETTINGS, values).filter((usage) => usage.id === "mcp.servers")).toEqual([{ name: "brave", id: "mcp.servers", title: "Servers", use: "read" }]);
+  });
+});
+
+describe("the tools that are on", () => {
+  it("are named once each, by server", () => {
+    expect(mcpToolsSchema.safeParse({ playwright: ["browser_navigate", "browser_find"] }).success).toBe(true);
+    expect(mcpToolsSchema.safeParse({ playwright: ["browser_find", "browser_find"] }).error?.issues[0]?.message).toBe("A tool is named twice. Name each once.");
+  });
+
+  it("go to the model with their server's name in front, which has to fit its format", () => {
+    expect(agentToolNameOf("playwright", "browser_navigate")).toBe("playwright_browser_navigate");
+    expect(fitsModelToolName("playwright_browser_navigate")).toBe(true);
+    expect(fitsModelToolName("docs_search.v2")).toBe(false);
+    expect(fitsModelToolName(`p_${"x".repeat(63)}`)).toBe(false);
+  });
+
+  it("are measured as the model gets them", () => {
+    const size = mcpToolSize("playwright_browser_navigate", { description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } });
+    expect(size).toBe(
+      JSON.stringify({ type: "function", function: { name: "playwright_browser_navigate", description: "Navigate to a URL", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } }).length,
+    );
+  });
+});
