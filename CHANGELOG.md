@@ -10,6 +10,23 @@ shown beside it.
 
 ## Unreleased
 
+## 0.65.0 — 2026-12-14
+
+- **The New item dialog has field agents of its own.** Its description button now writes a
+  first description from the title and what you noted, with the questions they leave open;
+  its title button writes a title from the description. Each has its own memory, so they can
+  work differently from the ones in an item's details.
+- **A memory can follow another**, so a rule you give one field agent holds for another too:
+  **Follows** on the Memories page. To start with, the New item dialog's title and description
+  follow the details' Title and Description.
+- **Field agents by where they are.** The Memories page lists each field agent under where its
+  button is: Details side panel, New item dialog, or No agent yet.
+- **Rules to start with.** The title's and the description's agents come with a few rules,
+  marked sluis. Change or remove them as you like; **Reset** brings them back.
+- **General knowledge** is what the agent knows about you and your work now, and whether it
+  reads it is a setting: Settings, AI, Memories, beside Field agents, with **Open
+  memories.jsonc**.
+
 ## 0.64.0 — 2026-12-14
 
 - **Terminals.** A short-lived container on a Kubernetes cluster for a task, with a shell in it
