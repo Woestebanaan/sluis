@@ -3,11 +3,12 @@
  * server and what comes back, and how a session ends. The container's side is a stand-in here;
  * packages/clusters' mcp.test.ts runs it for real.
  */
-import type { ContainerStream, McpOpening, TerminalCluster } from "@planner/clusters";
+import type { ContainerStream, McpCommand, McpOpening, TerminalCluster } from "@planner/clusters";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { agentMcp, relayMcp, type McpAnswer } from "./mcp";
+import { SESSION_END } from "@planner/clusters";
+import { agentMcp, relayMcp, type McpAnswer, type McpOpen, type McpPassage } from "./mcp";
 
 const TOKEN = "a".repeat(64);
 
@@ -17,13 +18,17 @@ interface FakeStream extends ContainerStream {
   written: string[];
   inputEnded: boolean;
   wasClosed: boolean;
+  /** Its exec ends, with the code the cluster said. */
+  end(code?: number): void;
 }
 
 function fakeStream(): FakeStream {
   let listener: (channel: 1 | 2, data: Buffer) => void = () => undefined;
+  let over: (end: { code?: number }) => void = () => undefined;
   const stream: FakeStream = {
     opened: Promise.resolve(),
-    closed: new Promise(() => undefined),
+    closed: new Promise((resolve) => (over = resolve)),
+    end: (code) => over(code === undefined ? {} : { code }),
     onOutput: (take) => void (listener = take),
     write: async (data) => void stream.written.push(data.toString()),
     resize: () => undefined,
@@ -39,13 +44,19 @@ function fakeStream(): FakeStream {
   return stream;
 }
 
-/** A container whose side of the hold is played by the test: it opens sessions, and sees what's refused. */
+/** A container whose side of the hold is played by the test: it opens sessions, sees what's refused, and plays each server sluis starts in it. */
 function fakeContainer() {
   let open: (opening: McpOpening) => void = () => undefined;
   const sessions = new Map<string, FakeStream>();
   const refused: { session: string; words: string }[] = [];
+  const started: { command: McpCommand; stream: FakeStream }[] = [];
   let held = true;
   const cluster = {
+    mcpServe: (_pod: string, command: McpCommand) => {
+      const stream = fakeStream();
+      started.push({ command, stream });
+      return stream;
+    },
     holdMcp: (_pod: string, onOpening: (opening: McpOpening) => void) => {
       open = onOpening;
       return { ready: Promise.resolve(undefined), ended: new Promise<void>(() => undefined), stop: () => void (held = false) };
@@ -57,7 +68,26 @@ function fakeContainer() {
     },
     refuseMcp: async (_pod: string, session: string, words: string) => void refused.push({ session, words }),
   } as unknown as TerminalCluster;
-  return { cluster, open: (opening: McpOpening) => open(opening), sessions, refused, held: () => held };
+  return { cluster, open: (opening: McpOpening) => open(opening), sessions, refused, started, held: () => held };
+}
+
+/** A passage to a server at an address, played by the test: what sluis sent it, and a way to answer. */
+function fakePassage() {
+  let listener: (message: Record<string, unknown>) => void = () => undefined;
+  let over: () => void = () => undefined;
+  const passage = {
+    got: [] as Record<string, unknown>[],
+    wasClosed: false,
+    send: async (message: Record<string, unknown>) => void passage.got.push(message),
+    onMessage: (take: (message: Record<string, unknown>) => void) => void (listener = take),
+    closed: new Promise<void>((resolve) => (over = resolve)),
+    close: async () => {
+      passage.wasClosed = true;
+      over();
+    },
+    answer: (message: Record<string, unknown>) => listener(message),
+  };
+  return passage satisfies McpPassage;
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -212,5 +242,132 @@ describe("a terminal's MCP sessions (PLAN.md M31)", () => {
     } finally {
       agent.close();
     }
+  });
+});
+
+describe("a server I added, in a terminal (PLAN.md M32)", () => {
+  const TOOLS = { tools: ["browser_navigate", "browser_snapshot", "browser_run_code_unsafe"].map((name) => ({ name, inputSchema: { type: "object" } })) };
+
+  it("starts one that has a command in the container, and leaves out the tools I didn't tick both ways", async () => {
+    const container = fakeContainer();
+    const open: McpOpen = async () => ({ how: "command", command: { command: "playwright-mcp", args: ["--headless"], env: { TOKEN: "made-up-secret" } }, hide: new Map([["made-up-secret", "pw-key"]]) });
+    relayMcp(container.cluster, "pod", { mcp: { playwright: ["browser_navigate", "browser_snapshot"] }, token: TOKEN, open, terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "playwright", token: TOKEN });
+    const program = container.sessions.get("s.Ab12Cd34");
+    if (!program) throw new Error("The session wasn't taken.");
+    program.say(1, line({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }));
+    program.say(1, line({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    program.say(1, line({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "browser_navigate", arguments: { url: "https://example.com" } } }));
+    program.say(1, line({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "browser_run_code_unsafe", arguments: {} } }));
+    await settle();
+
+    // Started by its command, with its environment, once for the session.
+    expect(container.started.map((one) => one.command)).toEqual([{ command: "playwright-mcp", args: ["--headless"], env: { TOKEN: "made-up-secret" } }]);
+    const server = container.started[0]!.stream;
+    // The call of a tool I didn't tick never reached it, and was answered that it isn't on.
+    expect(sent(server).map((message) => message.id)).toEqual([1, 2, 3]);
+    expect(sent(program)).toEqual([{ jsonrpc: "2.0", id: 4, error: { code: -32602, message: "playwright's browser_run_code_unsafe isn't switched on for this terminal. Its tools that are on: browser_navigate, browser_snapshot." } }]);
+
+    server.say(1, line({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-11-25" } }) + line({ jsonrpc: "2.0", id: 2, result: TOOLS }));
+    // A request of the server's own goes to the program, and its answer back.
+    server.say(1, line({ jsonrpc: "2.0", id: "s-1", method: "roots/list" }));
+    server.say(1, line({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "Opened" }] } }));
+    await settle();
+    program.say(1, line({ jsonrpc: "2.0", id: "s-1", result: { roots: [] } }));
+    await settle();
+    const answers = sent(program);
+    expect(answers.find((message) => message.id === 2)).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: TOOLS.tools.slice(0, 2) } });
+    expect(answers.find((message) => message.id === "s-1")).toEqual({ jsonrpc: "2.0", id: "s-1", method: "roots/list" });
+    expect(answers.find((message) => message.id === 3)).toMatchObject({ result: { content: [{ text: "Opened" }] } });
+    expect(sent(server).at(-1)).toEqual({ jsonrpc: "2.0", id: "s-1", result: { roots: [] } });
+
+    // It ends while a request waits: the program is told why, with a secret's value put back as its name, and the session ends.
+    program.say(1, line({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "browser_snapshot" } }));
+    await settle();
+    server.say(2, "Error: the key made-up-secret was refused\n");
+    server.end(1);
+    await settle();
+    expect(sent(program).at(-1)).toEqual({ jsonrpc: "2.0", id: 5, error: { code: -32603, message: "playwright ended with code 1: Error: the key ${secret:pw-key} was refused" } });
+    expect(program.written.join("")).not.toContain("made-up-secret");
+    expect(program.inputEnded).toBe(true);
+  });
+
+  it("says when its command isn't in the image", async () => {
+    const container = fakeContainer();
+    relayMcp(container.cluster, "pod", { mcp: { playwright: ["browser_navigate"] }, token: TOKEN, open: async () => ({ how: "command", command: { command: "playwright-mcp", args: [], env: {} }, hide: new Map() }), terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "playwright", token: TOKEN });
+    const program = container.sessions.get("s.Ab12Cd34")!;
+    program.say(1, line({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }));
+    await settle();
+    container.started[0]!.stream.say(2, "sh: exec: playwright-mcp: not found\n");
+    container.started[0]!.stream.end(127);
+    await settle();
+    expect(sent(program)).toEqual([{ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "playwright couldn't start in this container: sh: exec: playwright-mcp: not found" } }]);
+  });
+
+  it("reaches one at an address through a passage, in the order the program wrote, and ends once the program's last question is answered", async () => {
+    const container = fakeContainer();
+    const passage = fakePassage();
+    let opened: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => (opened = resolve));
+    const asked: string[] = [];
+    const open: McpOpen = async (server) => {
+      asked.push(server);
+      await ready;
+      return { how: "address", passage };
+    };
+    relayMcp(container.cluster, "pod", { mcp: { search: ["search"] }, token: TOKEN, open, terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "search", token: TOKEN });
+    const program = container.sessions.get("s.Ab12Cd34")!;
+    // Before the way is open: they wait for it, in their order.
+    program.say(1, line({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + line({ jsonrpc: "2.0", method: "notifications/initialized" }) + line({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    await settle();
+    expect(passage.got).toEqual([]);
+    opened();
+    await settle();
+    expect(asked).toEqual(["search"]);
+    expect(passage.got.map((message) => message.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+    passage.answer({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: "search" }, { name: "fetch" }] } });
+    passage.answer({ jsonrpc: "2.0", id: 1, result: {} });
+    await settle();
+    expect(sent(program).find((message) => message.id === 2)).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: "search" }] } });
+
+    // The program asks once more and ends: the passage stays until the answer is there.
+    program.say(1, `${line({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search", arguments: { q: "x" } } })}${SESSION_END}\n`);
+    await settle();
+    expect(passage.wasClosed).toBe(false);
+    expect(program.inputEnded).toBe(false);
+    passage.answer({ jsonrpc: "2.0", id: 3, result: { content: [] } });
+    await settle();
+    expect(sent(program).at(-1)).toMatchObject({ id: 3 });
+    expect(passage.wasClosed).toBe(true);
+    expect(program.inputEnded).toBe(true);
+  });
+
+  it("answers each request with why when the way can't be opened, and takes no batch", async () => {
+    const container = fakeContainer();
+    relayMcp(container.cluster, "pod", { mcp: { search: ["search"] }, token: TOKEN, open: async () => Promise.reject(new Error("No secret is saved as search-key.")), terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "search", token: TOKEN });
+    const program = container.sessions.get("s.Ab12Cd34")!;
+    program.say(1, line([{ jsonrpc: "2.0", id: 9, method: "tools/list" }]));
+    program.say(1, line({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }));
+    await settle();
+    expect(sent(program)).toEqual([
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "sluis passes one message at a time: a batch isn't taken." } },
+      { jsonrpc: "2.0", id: 1, error: { code: -32603, message: "search couldn't be reached: No secret is saved as search-key." } },
+    ]);
+    expect(program.inputEnded).toBe(true);
+  });
+
+  it("refuses a session of a server I added that isn't on, and of one sluis can't reach from here", async () => {
+    const container = fakeContainer();
+    relayMcp(container.cluster, "pod", { mcp: { sluis: ["list_tags"], search: ["search"] }, token: TOKEN, answer: async () => ({ status: 202, body: "" }), terminal: "Shell" });
+    container.open({ session: "s.Ab12Cd34", server: "playwright", token: TOKEN });
+    container.open({ session: "s.Bb12Cd34", server: "search", token: TOKEN });
+    await settle();
+    expect(container.refused).toEqual([
+      { session: "s.Ab12Cd34", words: "An MCP server named playwright isn't on for this terminal. It has: sluis's MCP server, search." },
+      { session: "s.Bb12Cd34", words: "sluis can't reach search from here." },
+    ]);
   });
 });

@@ -236,6 +236,30 @@ export function checkMcpServer(line: unknown): { line: McpServer } | { problems:
 /** How a server is reached, in a word for the page. */
 export const isCommandServer = (server: McpServer): server is McpServer & { command: string } => server.command !== undefined;
 
+/**
+ * A server as a terminal gets it (PLAN.md M32, "In a terminal"; "A server's entry can differ in a
+ * container"): one that has a command by its form for a container where its line has one,
+ * whole, and otherwise by its line; one at an address by its address and headers, which sluis
+ * reaches, so they never enter the container.
+ */
+export type TerminalServerForm = { how: "command"; command: string; args: string[]; env: Record<string, string> } | { how: "address"; url: string; headers: Record<string, string> };
+
+export function terminalFormOf(server: McpServer): TerminalServerForm {
+  if (!isCommandServer(server)) return { how: "address", url: server.url ?? "", headers: { ...(server.headers ?? {}) } };
+  const form = server.container ?? server;
+  return { how: "command", command: form.command ?? server.command, args: [...(form.args ?? [])], env: { ...(form.env ?? {}) } };
+}
+
+/** The secrets a server's form for a terminal names, each once: those of its environment, or of its address and headers. */
+export const secretsOfTerminalForm = (form: TerminalServerForm): string[] => [...new Set((form.how === "command" ? Object.values(form.env) : [form.url, ...Object.values(form.headers)]).flatMap(secretsNamedIn))];
+
+/** Whether an address is this machine's own: a program in a container that reaches it then uses what runs here. */
+export function isThisMachine(url: string): boolean {
+  const host = /^https?:\/\/(\[[^\]]+\]|[^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
+  if (!host) return false;
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host === "0.0.0.0" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 // ---------------------------------------------------------------------------
 // What I saw of a tool
 // ---------------------------------------------------------------------------

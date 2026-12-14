@@ -10,8 +10,10 @@ import {
   kubeconfigFilesSchema,
   kubeconfigText,
   makeReadyCommands,
+  isSluisServer,
   mcpInUse,
   mcpServersOn,
+  mcpToolNamesOn,
   mcpToolsOf,
   mcpToolsOn,
   networkAddressOf,
@@ -127,12 +129,18 @@ describe("a kind of terminal", () => {
     }
   });
 
-  it("a start's MCP servers: sluis's with the tools listed, and no server sluis doesn't pass through", () => {
+  it("a start's MCP servers: sluis's and the ones I added, each with the tools listed", () => {
     expect(terminalMcpSchema.parse({ sluis: ["search_work_items"] })).toEqual({ sluis: ["search_work_items"] });
-    expect(terminalMcpSchema.safeParse({ github: ["search"] }).error?.issues[0]?.message).toBe("sluis passes through only these MCP servers: sluis.");
+    // A server I added, by its name, with its tools as it names them.
+    expect(terminalMcpSchema.parse({ playwright: ["browser_navigate"], "my-search": ["web.search"] })).toEqual({ playwright: ["browser_navigate"], "my-search": ["web.search"] });
+    expect(terminalMcpSchema.safeParse({ "a server": ["search"] }).error?.issues[0]).toMatchObject({ path: ["a server"], message: expect.stringContaining("isn't a server's name") });
+    expect(terminalMcpSchema.safeParse({ playwright: ["browser navigate"] }).success).toBe(false);
+    expect(terminalMcpSchema.safeParse(Object.fromEntries(Array.from({ length: 17 }, (_, at) => [`s${at}`, ["t"]]))).error?.issues[0]?.message).toBe("A terminal takes at most 16 MCP servers.");
     expect(terminalMcpSchema.safeParse({ sluis: [] }).error?.issues[0]?.message).toBe("List at least one tool, or leave the server out to switch it off.");
     expect(terminalMcpSchema.safeParse({ sluis: ["get_work_item", "get_work_item"] }).error?.issues[0]?.message).toBe("A tool is listed twice. Leave one out.");
     expect(terminalMcpSchema.safeParse({ sluis: ["Get Work Item"] }).success).toBe(false);
+    expect(isSluisServer("sluis")).toBe(true);
+    expect(isSluisServer("playwright")).toBe(false);
     expect(terminalMcpSchema.safeParse(["sluis"]).success).toBe(false);
     // Ticking the server on in New terminal gives every tool but show_view.
     expect(defaultMcpTools("sluis")).toEqual(mcpToolsOf("sluis").map((tool) => tool.name).filter((tool) => tool !== "show_view"));
@@ -148,6 +156,12 @@ describe("a kind of terminal", () => {
     expect(mcpInUse({ sluis: ["gone_tool"] })).toEqual({});
     expect(withMcpTools({ sluis: ["list_tags"] }, "sluis", ["get_work_item"])).toEqual({ sluis: ["get_work_item"] });
     expect(withMcpTools({ sluis: ["list_tags"] }, "sluis", [])).toEqual({});
+    // A server I added: its tools as they're listed, which the api holds to its last look; sluis's own first.
+    expect(mcpServersOn({ playwright: ["browser_navigate"], sluis: ["list_tags"] })).toEqual(["sluis", "playwright"]);
+    expect(mcpToolNamesOn({ playwright: ["browser_navigate"] }, "playwright")).toEqual(["browser_navigate"]);
+    expect(mcpToolNamesOn({ sluis: ["gone_tool", "list_tags"] }, "sluis")).toEqual(["list_tags"]);
+    expect(mcpInUse({ playwright: ["browser_navigate"], sluis: ["gone_tool"] })).toEqual({ playwright: ["browser_navigate"] });
+    expect(withMcpTools({ sluis: ["list_tags"] }, "playwright", ["browser_click"])).toEqual({ sluis: ["list_tags"], playwright: ["browser_click"] });
     // Each tool once, in groups, sized; show_view alone is off to start with.
     const names = mcpToolsOf("sluis").map((tool) => tool.name);
     expect(new Set(names).size).toBe(names.length);
@@ -172,6 +186,6 @@ describe("a kind of terminal", () => {
 
   it("starts from text that is itself a kind: every template, and the empty one", () => {
     for (const template of [...TERMINAL_PROFILE_TEMPLATES, EMPTY_TERMINAL_PROFILE]) expect(terminalProfileSchema.parse(template), template.name).toEqual(template);
-    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Qwen Code"]);
+    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code"]);
   });
 });

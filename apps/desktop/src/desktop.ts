@@ -375,7 +375,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
     // sluis's MCP server in a terminal is the agent's endpoint, with the agent's token, which reads and drafts (CLAUDE.md, rule 3).
     const mcp = options.agent ? agentMcp({ url: () => agent?.url, headers: { [AGENT_TOKEN_HEADER]: agentToken } }) : undefined;
-    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}) });
+    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
     const app = new Hono();

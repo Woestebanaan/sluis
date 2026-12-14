@@ -8,14 +8,20 @@
  * its answer, whose Start… opens New terminal filled in, and whose Don't start starts nothing
  * (the e2e agent's model is scripted: "Start Shell on SHOP-14"). And sluis's MCP server in a
  * terminal: switched on in New terminal, it reaches the real agent's MCP endpoint, whose tools
- * the pretend program's `mcp-tools` lists.
+ * the pretend program's `mcp-tools` lists. And a server I added (M32): the scripted server,
+ * ticked in New terminal, which the pretend container runs as its stand-in, with the tools I
+ * ticked alone.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
+/** packages/mcp-servers' scripted server, and a key for it that's made up. */
+const SCRIPTED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
+const SCRIPTED_KEY = "made-up-scripted-key";
 const ADDRESS = "https://pretend.example.com:6443";
 const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
 
@@ -342,7 +348,7 @@ test.describe("Terminals", () => {
     // Off at a start; this start has it on.
     const mcp = dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true });
     await expect(mcp).not.toBeChecked();
-    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server through sluis.");
     await mcp.click();
     // On with what it has to start with: every tool but show_view, and what they take of the program's context.
     await expect(dialog(page)).toContainText(/10 of 11 tools, about [\d,]+ tokens/);
@@ -370,6 +376,43 @@ test.describe("Terminals", () => {
     expect((await terminals(request))[0]?.mcp.sluis).toEqual(["search_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft"]);
   });
 
+  test("a server I added: ticked for one start with a tool left out, started in the container by sluis with its secret in its own environment, and reached with those tools alone", async ({ page, request }) => {
+    await switchOn(request);
+    // packages/mcp-servers' scripted server, added and looked at as Settings › MCP servers does: never a real one.
+    const added = await request.post(`${API}/api/mcp-servers`, { data: { servers: { scripted: { command: process.execPath, args: [SCRIPTED], env: { SCRIPT_KEY: "${secret:scripted}" } } }, secrets: [{ name: "scripted", value: SCRIPTED_KEY }] } });
+    expect(added.ok(), await added.text()).toBe(true);
+    expect((await request.post(`${API}/api/mcp-servers/scripted/look`)).ok()).toBe(true);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    const server = dialog(page).getByRole("checkbox", { name: "scripted", exact: true });
+    await expect(server).not.toBeChecked();
+    await server.click();
+    await expect(dialog(page).getByRole("group", { name: "scripted", exact: true })).toContainText(/5 of 5 tools, about [\d,]+ tokens/);
+    await dialog(page).getByRole("button", { name: "Tools of scripted" }).click();
+    await dialog(page).getByRole("checkbox", { name: "crash", exact: true }).click();
+    await expect(dialog(page).getByRole("group", { name: "scripted", exact: true })).toContainText(/4 of 5 tools/);
+    // How it reaches the program, said before the start: its command in the container, its secret by name.
+    await expect(dialog(page)).toContainText(`scripted: sluis starts ${process.execPath} ${SCRIPTED} in the container, so its image needs what that takes. Its secret scripted goes into its own environment there.`);
+    await expect(dialog(page)).toContainText("The program has a shell in the container, so it could start a server there itself, with every tool.");
+    await expect(dialog(page)).not.toContainText(SCRIPTED_KEY);
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] MCP      scripted (4 tools), in /sluis/mcp.json");
+
+    await type(page, "mcp-tools scripted");
+    await expect(screen(page)).toContainText("scripted has 4 tools: echo, slow, started_with, change");
+    await type(page, "mcp-call scripted started_with SCRIPT_KEY");
+    await expect(screen(page)).toContainText("scripted: SCRIPT_KEY is set");
+    await type(page, "mcp-call scripted crash");
+    await expect(screen(page)).toContainText("scripted said: scripted's crash isn't switched on for this terminal. Its tools that are on: echo, slow, started_with, change.");
+    // Its secret is the server's alone: not in the container's environment, and never on the screen.
+    await type(page, "env");
+    await expect(screen(page)).toContainText("SLUIS_MCP_TOKEN=(a secret)");
+    await expect(screen(page)).not.toContainText("SCRIPT_KEY=");
+    await expect(screen(page)).not.toContainText(SCRIPTED_KEY);
+    expect((await terminals(request))[0]?.mcp).toEqual({ scripted: ["echo", "slow", "started_with", "change"] });
+  });
+
   test("sluis's MCP server's tree in New terminal: off at every start, a group or a tool at a time, and kept when I choose another kind", async ({ page, request }) => {
     await switchOn(request, [SHELL, { ...SHELL, name: "Other" }]);
     await open(page);
@@ -392,7 +435,7 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toContainText(/8 of 11 tools/);
     // The server off again.
     await server.click();
-    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server of sluis's.");
+    await expect(dialog(page)).toContainText("Off: its program reaches no MCP server through sluis.");
     // Closed and opened again, it starts off.
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toBeHidden();

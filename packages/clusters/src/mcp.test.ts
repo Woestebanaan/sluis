@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMAND, HOLD, holdLine, isSessionName, mcpConfig, REFUSE, SESSION, SESSION_END } from "./mcp";
+import { COMMAND, HOLD, holdLine, isSessionName, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, SESSION_END } from "./mcp";
 
 const folders: string[] = [];
 const running: ChildProcessWithoutNullStreams[] = [];
@@ -107,8 +107,9 @@ function sluis(at: ReturnType<typeof inFolder>, decide: (token: string) => strin
 }
 
 /** A program that starts /sluis/mcp and asks it something, line by line. */
-function program(at: ReturnType<typeof inFolder>, token = "the-token") {
-  const child = at.sh(COMMAND, ["sluis"], { SLUIS_MCP_TOKEN: token });
+function program(at: ReturnType<typeof inFolder>, token = "the-token", server = "sluis") {
+  // As the program runs it: /sluis/mcp is $0, and the server its first argument.
+  const child = at.sh(COMMAND, ["/sluis/mcp", server], { SLUIS_MCP_TOKEN: token });
   const answers: string[] = [];
   const errors: string[] = [];
   lines(child, "stdout", (line) => answers.push(line));
@@ -198,6 +199,44 @@ describe("the container's side of sluis's MCP servers, run by sh", () => {
   }, 20_000);
 });
 
+describe("a server I added, in the container", () => {
+  it("opens a session by the server's name, a name I gave it with capitals and underscores too", async () => {
+    const at = inFolder();
+    const relay = sluis(at);
+    await relay.ready();
+    const asking = program(at, "the-token", "Play_wright-2");
+    asking.child.stdin.write('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n');
+    await until(() => asking.answers.length === 1);
+    expect(relay.said.map(holdLine).find((line) => line?.kind === "opening")).toMatchObject({ server: "Play_wright-2", token: "the-token" });
+    asking.child.stdin.end();
+    expect(await ended(asking.child)).toBe(0);
+    // A name the hold can't carry is refused by the command itself.
+    const odd = program(at, "the-token", "a.b");
+    expect(await ended(odd.child)).toBe(2);
+    expect(odd.errors.join(" ")).toContain("there's no MCP server named a.b here");
+  });
+
+  it("starts by its command and arguments, each a word no shell reads, with its environment from its input and without sluis's token", async () => {
+    const at = inFolder();
+    // A command whose words a shell would read otherwise: a $ and a ; in an argument.
+    const serve = at.sh(SERVE.replaceAll("/workspace", at.root), [SERVE_NAME, "sh", "-c", 'printf "%s|%s|%s|%s|%s\\n" "$TOKEN" "$OTHER" "${SLUIS_MCP_TOKEN:-unset}" "$(pwd)" "$1"; cat', "the-server", "a $b; c"], { SLUIS_MCP_TOKEN: "sluis's own" });
+    const out: string[] = [];
+    lines(serve, "stdout", (line) => out.push(line));
+    serve.stdin.write(serverEnvironment({ TOKEN: "made-up key with $HOME and spaces", OTHER: "two" }));
+    serve.stdin.write('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n');
+    serve.stdin.end();
+    expect(await ended(serve)).toBe(0);
+    expect(out).toEqual([`made-up key with $HOME and spaces|two|unset|${at.root}|a $b; c`, '{"jsonrpc":"2.0","id":1,"method":"initialize"}']);
+  });
+
+  it("says its environment a line each, and refuses a name a shell can't take or a value with a line break", () => {
+    expect(serverEnvironment({})).toBe("\n");
+    expect(serverEnvironment({ A: "1", B_2: "x=y" })).toBe("A=1\nB_2=x=y\n\n");
+    expect(() => serverEnvironment({ "A-B": "1" })).toThrow("A-B isn't a variable's name a shell takes.");
+    expect(() => serverEnvironment({ KEY: "one\ntwo" })).toThrow("The value of KEY has a line break");
+  });
+});
+
 describe("what the hold says, and the servers' file", () => {
   it("reads ready, an image without a program, and a session with its server and token", () => {
     expect(holdLine("ready")).toEqual({ kind: "ready" });
@@ -205,10 +244,13 @@ describe("what the hold says, and the servers' file", () => {
     expect(holdLine("s.Ab12Cd34 sluis 0123abcd")).toEqual({ kind: "opening", session: "s.Ab12Cd34", server: "sluis", token: "0123abcd" });
     expect(holdLine("s.../etc sluis x")).toBeUndefined();
     expect(holdLine("s.Ab12Cd34 sluis")).toBeUndefined();
+    expect(holdLine("s.Ab12Cd34 Play_wright-2 tok")).toMatchObject({ kind: "opening", server: "Play_wright-2" });
+    expect(holdLine("s.Ab12Cd34 a/b tok")).toBeUndefined();
   });
 
   it("names each server as /sluis/mcp with its name, in the shape Claude Code and Qwen Code read, and none when none is on", () => {
     expect(JSON.parse(mcpConfig(["sluis"]))).toEqual({ mcpServers: { sluis: { command: "/sluis/mcp", args: ["sluis"] } } });
     expect(JSON.parse(mcpConfig([]))).toEqual({ mcpServers: {} });
+    expect(JSON.parse(mcpConfig(["sluis", "playwright"]))).toEqual({ mcpServers: { sluis: { command: "/sluis/mcp", args: ["sluis"] }, playwright: { command: "/sluis/mcp", args: ["playwright"] } } });
   });
 });

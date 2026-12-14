@@ -24,6 +24,10 @@
  *   `mcpResultText`). A server's `instructions` are never given to the model.
  * - **What follows the settings**: a server removed, or whose line changed, is stopped; after a
  *   secret changed, so is every server that names one (settings-follow.ts calls `follow`).
+ * - **For a terminal** (handed to the terminals' part, which can't import this either): a
+ *   server's form for a container with the tools my last look saw, and a passage to one at an
+ *   address for one session of a program there. The pool isn't used: a terminal's program is
+ *   its own client, and its server isn't the agents'.
  */
 import { rm } from "node:fs/promises";
 import path from "node:path";
@@ -39,6 +43,8 @@ import {
   secretsOfMcpServer,
   serverNameProblem,
   mcpResultText,
+  secretsOfTerminalForm,
+  terminalFormOf,
   type AgentMcpAnswer,
   type AgentMcpCall,
   type AgentMcpTool,
@@ -49,10 +55,11 @@ import {
   type McpToolSeen,
   type McpToolView,
   type SettingsValues,
+  type TerminalServerForm,
 } from "@planner/core";
 import { listMcpCalls, listSecrets, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, recordMcpCall, removeNamedSecret, safeErrorText, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
-import { ServerPool, type PoolOptions } from "@planner/mcp-servers";
+import { openPassage, ServerPool, type Passage, type PoolOptions } from "@planner/mcp-servers";
 import type { SettingsStore } from "@planner/settings";
 import type { z } from "zod";
 
@@ -106,6 +113,15 @@ export interface McpServers {
   agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
   /** A turn or a press ended: the servers it held go to the next in line. */
   release(holder: string): void;
+  /**
+   * A server I added as a terminal gets it (PLAN.md M32, "In a terminal"): its form there, the
+   * secrets that form names, and its tools as my last look saw them; or why it can't be. Read
+   * from the settings in use, at a start and at each session a program opens. Its secrets are
+   * the terminals' part's to open, as a terminal's are.
+   */
+  terminalLine(name: string): Promise<{ form: TerminalServerForm; secrets: string[]; tools: string[] } | { problem: string }>;
+  /** A passage for one session of a terminal's program to a server at an address, its secrets filled in: they go to that address alone. */
+  reach(url: string, headers: Readonly<Record<string, string>>): Passage;
   close(): Promise<void>;
 }
 
@@ -418,5 +434,16 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     },
 
     release: (holder) => pool.release(holder),
+
+    terminalLine: async (name) => {
+      const line = servers()[name];
+      if (!line) return { problem: `${name} isn't among your MCP servers any more. Add it again under Settings, under MCP servers, or start the terminal without it.` };
+      const look = (await readMcpLooks(db))[name];
+      if (!look) return { problem: `sluis hasn't looked at ${name} yet, so it doesn't know its tools. Look at it under Settings, under MCP servers.` };
+      const form = terminalFormOf(line);
+      return { form, secrets: secretsOfTerminalForm(form), tools: look.tools.map((tool) => tool.name) };
+    },
+
+    reach: (url, headers) => openPassage(url, headers),
   };
 }

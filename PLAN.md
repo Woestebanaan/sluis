@@ -62,8 +62,10 @@ Jira Server/Data Center, writing anything without a human click.
    What those tools do is the server's, and mine to answer for: it's the one place where an
    agent can do more than draft (principles 3 and 4) and more than read where I gave it
    access (principle 6). sluis adds no server and switches on no tool by itself. In a
-   terminal, a server that has a command runs in the container (decided 2026-12-14; M32,
-   built for the chat and the fields' agents, not yet for a terminal).
+   terminal, each passes through sluis with only the tools I ticked: one that has a command
+   is started in the container by sluis, one at an address is reached by sluis (decided
+   2026-12-14; M32, built for the chat, the fields' agents and a terminal; not yet tried
+   with a real server, nor on a real cluster).
 
 ## 3. Architecture
 
@@ -82,7 +84,9 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
                                    a start only on my click; it watches what I started)
    api's MCP part ──▶ the MCP servers I added (M32): started by their command, or at their
                       address; a look and a switch on my click, a call of a tool I switched on
-                      when an agent asks through :8781
+                      when an agent asks through :8781. A terminal's session of one I ticked
+                      goes through the terminals' part: a command started in its container,
+                      or an address reached from here
 
    The api's two ports, the jobs and the web build are one Node process; the agent is a second.
 ```
@@ -1723,7 +1727,9 @@ one, and What changed and All as a `.tar`.
 **New terminal** shows whole what a terminal gets before my Start: the task (an item's, and the
 agent's proposal's text), the kind of terminal with its command and image, the cluster, the
 folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
-looked at first), the secrets by name with Leave out and Add, and the network. It opens from the
+looked at first), the secrets by name with Leave out and Add, the network, and the MCP servers:
+sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
+one I added that's ticked on how it reaches the program (M32). It opens from the
 page, from Open a terminal in an item's details, from the command menu, and from Start… on a
 terminal the chat agent proposed, whose card under the agent's answer shows it whole with Start…
 and Don't start.
@@ -5196,7 +5202,7 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
 | A network | | What the profile lists, as a NetworkPolicy (below) |
-| sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, for now), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
+| sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
 | The first lines on screen | | Written by the page: the task's file, the copies, the secrets by name, the network, the MCP servers, the image |
 
 **The network** is the cluster's to enforce:
@@ -5583,11 +5589,11 @@ otherwise: an ended terminal stays a day, and a profile may set a longest run an
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
-`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and five boxes are built:
+`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and these boxes are built:
 the package with the settings, Settings › MCP servers, what else a config says, the chat's
-and the fields' agents' tools, the panel's words, earlier results, and the server's folder.
-No terminal gets a server yet, and no model has used one: the eval waits for the model's
-key.**
+and the fields' agents' tools, the panel's words, earlier results, the server's folder, and
+a terminal's servers. No model has used one (the eval waits for the model's key), and none
+ran in a real container (Tried).**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5918,16 +5924,60 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
 - [ ] **How many model calls a question and a press get** (issue #15): six and three today. Measured with
   the eval cases on a browser, then set, with M29's.
-- [ ] **In a terminal** (issue #20): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
+- [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
+  with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer
   for a server at an address, a command started in the container by sluis with its secrets
   from the terminal's Secret, the tools I didn't tick left out both ways, and a kind with a
-  browser in its image. A server's form for a container.
-- [ ] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
+  browser in its image. A server's form for a container. As built:
+  - **By name.** A start's `mcp` takes sluis's own or any server's name (core's
+    `terminalMcpSchema`, at most 16), and the container's `/sluis/mcp` and the hold take
+    capitals and underscores, as a server's name may have. sluis's own still knows its tools;
+    for one I added, my Start is refused unless it's in the settings in use, my last look at it
+    saw every tool I ticked, and the secrets it names are saved. Nothing new in the database:
+    the terminal's row keeps the ticks, and the server's line is read again at each session, so
+    one I removed since then is said to be gone.
+  - **The tree** in New terminal: sluis's own, then each server I added with the tools of its
+    last look in one group, its own tick switching all on; one never looked at says to look at
+    it first. A ticked one says how it reaches the program: "sluis starts `…` in the container,
+    so its image needs what that takes. Its secrets … go into its own environment there", or
+    "sluis reaches … and passes its messages on. Its secrets … stay with sluis", with a line
+    when that address is this machine's. And one line that the program has a shell there and
+    could start a server itself.
+  - **Through sluis** (`apps/api/src/terminals/mcp.ts`, `passThrough`): each message passed as
+    it comes. An answer to `tools/list` keeps the tools I ticked; a `tools/call` of another is
+    answered with an error that it isn't switched on and never reaches the server. A request of
+    the server's own (roots, sampling) and the program's answer pass as they are, and so do
+    resources and prompts: the ticks are on tools. A batch isn't taken. When the program ends,
+    the way closes once its last question is answered (30 seconds at most); when the server
+    ends, each question still waiting is told why.
+  - **At an address**: a passage the api's MCP part opens with the SDK's own client transport
+    (`packages/mcp-servers/src/passage.ts`), its secrets filled in from here: the session the
+    server keeps, the version agreed on, answers as events, and its end said to the server.
+  - **With a command**: an exec of its own in the container (packages/clusters' `SERVE`,
+    `mcpServe`), its command and each argument a word no shell reads, in `/workspace`, without
+    `SLUIS_MCP_TOKEN`. Its form for a container (`container` on its line, whole, core's
+    `terminalFormOf`) stands in for its line there. **Not from the terminal's Secret**, as this
+    box said: a Secret goes into every program's environment (`envFrom`), and rule 7 says the
+    server's. Its secrets are opened at each session, as a terminal's are (any saved secret,
+    not only those for reading), and sent first on the exec's input, a `NAME=value` line each,
+    into that process's environment alone; a value with a line break is refused. Its error
+    output's last lines say why it ended, each secret's value put back as its name. Taken
+    without my saying, and mine to change.
+  - **The kind** "Claude Code with a browser" beside Claude Code's: `node:22` with Claude Code,
+    Playwright MCP 0.0.87 and the Chromium of the Playwright it was built on (`--with-deps`),
+    for a form for a container of `playwright-mcp --headless --isolated --browser chromium
+    --no-sandbox` (README step 20, 6). Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
+    runs as the user `node`, which can't make `/sluis`, so it isn't the kind's.
+  - **The pretend cluster** runs a server I added as the scripted server's tools in memory, and
+    its program has `mcp-tools <server>` and `mcp-call <server> <tool>`; the browser tests tick
+    the scripted server for a start and call it from there.
+- [x] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
   for a first server (Playwright MCP, with a version in place of `@latest`). Written for the
   agents (2026-12-14): README step 20 (Playwright MCP 0.0.87 with `--headless --isolated`),
-  principle 8, the diagram, the internal routes, the tools and the sidebar's steps. Left: a
-  terminal's servers, with **In a terminal**.
+  principle 8, the diagram, the internal routes, the tools and the sidebar's steps. And for a
+  terminal, with **In a terminal**: README steps 19 and 20's sixth, principle 8, the diagram,
+  New terminal in section 15 and the container's table in M31.
 - [ ] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
   the Mac, and my look.
 

@@ -5,8 +5,11 @@
  * program in it is a few lines here that echo what's typed and know a handful of commands.
  *
  * It keeps a secret's name and never shows its value: `env` prints the names. `mcp-tools` stands
- * in for a harness that asks sluis's MCP server for its tools through /sluis/mcp, over the
- * pretend container's side of the hold (mcp.ts), and prints their names.
+ * in for a harness that asks an MCP server for its tools through /sluis/mcp, over the pretend
+ * container's side of the hold (mcp.ts), and prints their names; `mcp-call` calls one of them
+ * and prints its answer. sluis's own is answered by the api, as in a real container. A server I
+ * added that has a command is one here, whatever its command (`pretendServer`): the scripted
+ * server's tools, answered in memory, and never a value of its environment.
  */
 import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
@@ -14,7 +17,7 @@ import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
 import { mcpConfig, type McpOpening } from "./mcp";
 import { pathInside, readTar, tarEnd, tarHeader, tarPadding } from "./tar";
-import type { McpHold, PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
+import type { McpCommand, McpHold, PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
 
 /** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
 const PRETEND_CONTEXTS: KubeconfigLook["contexts"] = [
@@ -45,16 +48,50 @@ interface Pretended {
   mcp?: { servers: readonly string[]; config: string };
   /** sluis's hold on its MCP servers, while there is one. */
   hold?: (opening: McpOpening) => void;
-  /** The session `mcp-tools` opened and waits on: its name, and what it does with sluis's answers. */
-  session?: { name: string; timer: NodeJS.Timeout; answer?: (line: string) => void; out?: (line: string) => void; end?: () => void };
+  /** The session `mcp-tools` or `mcp-call` opened and waits on: its name, what it asks once started, and what it says of the answer. */
+  session?: { name: string; timer: NodeJS.Timeout; ask: object; said: (answer: PretendAnswer) => string; answer?: (line: string) => void; out?: (line: string) => void; end?: () => void };
 }
 
-/** The lines `mcp-tools` writes as a harness would: start, then ask for the tools. */
-const MCP_ASKS = [
+/** An answer as `mcp-tools` and `mcp-call` read it. */
+interface PretendAnswer {
+  id?: number;
+  result?: { tools?: { name: string }[]; content?: { type: string; text?: string }[]; isError?: boolean };
+  error?: { message?: string };
+}
+
+/** The lines a harness writes to start, before it asks. */
+const MCP_START = [
   { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcp-tools", version: "1" } } },
   { jsonrpc: "2.0", method: "notifications/initialized" },
-  { jsonrpc: "2.0", id: 2, method: "tools/list" },
 ];
+
+/** A server I added that has a command, as the pretend container runs it: the scripted server's tools (packages/mcp-servers' test/scripted-server.mjs). */
+const PRETEND_SERVER_TOOLS = [
+  { name: "echo", description: "Says back what it was sent", inputSchema: { type: "object", properties: { text: { type: "string" } } } },
+  { name: "slow", description: "Answers after a while", inputSchema: { type: "object", properties: { ms: { type: "number" } } } },
+  { name: "crash", description: "Ends the server", inputSchema: { type: "object" } },
+  { name: "started_with", description: "What the server was started with", inputSchema: { type: "object", properties: { variable: { type: "string" } } } },
+  { name: "change", description: "Adds a tool, and says the list changed", inputSchema: { type: "object" } },
+];
+
+/**
+ * One server's answer to one message, as the pretend container's server gives it, or `end`
+ * when it ends. A variable it was started with is said to be set, never what it holds.
+ */
+function pretendServer(command: McpCommand, line: string): string | "end" | undefined {
+  const message = JSON.parse(line) as { id?: unknown; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+  if (message.id === undefined || message.method === undefined) return undefined;
+  const answer = (result: object) => JSON.stringify({ jsonrpc: "2.0", id: message.id, result });
+  if (message.method === "initialize") return answer({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "pretend", version: "1" } });
+  if (message.method === "tools/list") return answer({ tools: PRETEND_SERVER_TOOLS });
+  if (message.method !== "tools/call") return JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `No method ${message.method}.` } });
+  const input = message.params?.arguments ?? {};
+  const text = (said: string) => answer({ content: [{ type: "text", text: said }] });
+  if (message.params?.name === "echo") return text(String(input.text ?? ""));
+  if (message.params?.name === "crash") return "end";
+  if (message.params?.name === "started_with") return text(typeof input.variable === "string" && input.variable in command.env ? `${input.variable} is set` : `${String(input.variable)} isn't set`);
+  return answer({ content: [{ type: "text", text: `No tool ${String(message.params?.name)}.` }], isError: true });
+}
 
 const NO_IMAGE = /no-such-image/;
 const PROMPT = "/workspace # ";
@@ -94,7 +131,16 @@ export function pretendClusters(): Clusters {
     }
     else if (command === "cat" && rest[0] === MCP_CONFIG_PATH) write(terminal, terminal.mcp ? `${terminal.mcp.config.replace(/\n/g, "\r\n")}` : `cat: can't open '${MCP_CONFIG_PATH}': No such file or directory\r\n`);
     else if (command === "mcp-tools") {
-      askForTools(terminal);
+      askServer(terminal, rest[0] ?? "sluis", { method: "tools/list" }, (answer, label) =>
+        answer.error ? `${label} said: ${answer.error.message ?? "an error"}` : `${label} has ${answer.result?.tools?.length ?? 0} tools: ${(answer.result?.tools ?? []).map((tool) => tool.name).join(", ")}`,
+      );
+      return;
+    } else if (command === "mcp-call" && rest[0] && rest[1]) {
+      // mcp-call <server> <tool> [text]: one call, with the text as `text` and `variable`.
+      const said = rest.slice(2).join(" ");
+      askServer(terminal, rest[0], { method: "tools/call", params: { name: rest[1], arguments: { text: said, variable: said } } }, (answer, label) =>
+        answer.error ? `${label} said: ${answer.error.message ?? "an error"}` : `${label}${answer.result?.isError ? " failed" : ""}: ${(answer.result?.content ?? []).map((part) => part.text ?? "").join(" ")}`,
+      );
       return;
     } else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
     // Its /workspace: what's in it, a file's text, and a file written or removed, as a program in it would.
@@ -114,20 +160,21 @@ export function pretendClusters(): Clusters {
     } else if (command !== "") write(terminal, `sh: ${command}: not found\r\n`);
     write(terminal, PROMPT);
   };
-  /** A harness asks sluis's MCP server for its tools: a session opened through the hold, and its answers printed. */
-  const askForTools = (terminal: Pretended) => {
+  /** A harness asks an MCP server one thing: a session opened through the hold, and what it says of the answer printed. */
+  const askServer = (terminal: Pretended, server: string, ask: object, said: (answer: PretendAnswer, label: string) => string) => {
     const done = (text: string) => {
       if (terminal.session) clearTimeout(terminal.session.timer);
       terminal.session = undefined;
       write(terminal, `${text}\r\n${PROMPT}`);
     };
-    if (!terminal.mcp?.servers.includes("sluis") || !terminal.hold) {
+    if (!terminal.mcp || terminal.mcp.servers.length === 0 || !terminal.hold) {
       done("sluis: its MCP server isn't connected to this terminal now. It is while sluis runs with this terminal in its list.");
       return;
     }
+    const label = server === "sluis" ? "sluis's MCP server" : server;
     const name = `s.${Math.random().toString(36).slice(2, 10).padEnd(8, "x")}`;
-    terminal.session = { name, timer: setTimeout(() => done("sluis: its MCP server didn't answer."), 10_000) };
-    terminal.hold({ session: name, server: "sluis", token: terminal.spec.secrets[MCP_TOKEN_NAME] ?? "none" });
+    terminal.session = { name, timer: setTimeout(() => done(`sluis: ${label} didn't answer.`), 10_000), ask, said: (answer) => said(answer, label) };
+    terminal.hold({ session: name, server, token: terminal.spec.secrets[MCP_TOKEN_NAME] ?? "none" });
   };
 
   const type = (terminal: Pretended, text: string) => {
@@ -246,11 +293,13 @@ export function pretendClusters(): Clusters {
       if (waiting) {
         waiting.end = end;
         waiting.answer = (line) => {
-          const answer = JSON.parse(line) as { id?: number; result?: { tools?: { name: string }[] }; error?: { message?: string } };
-          if (answer.id === 1) for (const ask of MCP_ASKS.slice(1)) waiting.out?.(JSON.stringify(ask));
+          const answer = JSON.parse(line) as PretendAnswer;
+          if (answer.id === 1) {
+            waiting.out?.(JSON.stringify(MCP_START[1]));
+            waiting.out?.(JSON.stringify({ jsonrpc: "2.0", id: 2, ...waiting.ask }));
+          }
           if (answer.id !== 2) return;
-          const tools = answer.result?.tools?.map((tool) => tool.name) ?? [];
-          write(terminal, `${answer.error ? `sluis's MCP server said: ${answer.error.message ?? "an error"}` : `sluis's MCP server has ${tools.length} tools: ${tools.join(", ")}`}\r\n${PROMPT}`);
+          write(terminal, `${waiting.said(answer)}\r\n${PROMPT}`);
           end();
         };
       }
@@ -261,7 +310,7 @@ export function pretendClusters(): Clusters {
           if (!waiting) return;
           waiting.out = (line) => take(1, Buffer.from(`${line}\n`));
           // As the command does: the harness's first line, once sluis took the session.
-          setTimeout(() => waiting.out?.(JSON.stringify(MCP_ASKS[0])), 0);
+          setTimeout(() => waiting.out?.(JSON.stringify(MCP_START[0])), 0);
         },
         write: async (data) => {
           for (const line of data.toString("utf8").split("\n")) if (line.trim()) waiting?.answer?.(line);
@@ -271,6 +320,47 @@ export function pretendClusters(): Clusters {
         pause: () => undefined,
         resume: () => undefined,
         close: end,
+      };
+    },
+    mcpServe: (pod, server): ContainerStream => {
+      const terminal = byPod(pod);
+      let take: ((channel: 1 | 2, data: Buffer) => void) | undefined;
+      let done: (end: { code?: number }) => void = () => undefined;
+      const closed = new Promise<{ code?: number }>((resolve) => {
+        done = resolve;
+      });
+      const end = (code: number) => {
+        terminal.closers.delete(close);
+        done({ code });
+      };
+      const close = () => end(137);
+      terminal.closers.add(close);
+      // A command the pretend image doesn't have ends as a shell's exec does.
+      const lacks = /no-such-program/.test(server.command);
+      if (lacks)
+        setTimeout(() => {
+          take?.(2, Buffer.from(`sh: exec: ${server.command}: not found\n`));
+          end(127);
+        }, 0);
+      return {
+        opened: Promise.resolve(),
+        closed,
+        onOutput: (listener) => void (take = listener),
+        write: async (data) => {
+          for (const line of data.toString("utf8").split("\n")) {
+            if (!line.trim() || lacks) continue;
+            const answer = pretendServer(server, line);
+            if (answer === "end") {
+              take?.(2, Buffer.from("crashed, as asked\n"));
+              end(1);
+            } else if (answer) setTimeout(() => take?.(1, Buffer.from(`${answer}\n`)), 0);
+          }
+        },
+        resize: () => undefined,
+        endInput: () => end(0),
+        pause: () => undefined,
+        resume: () => undefined,
+        close,
       };
     },
     refuseMcp: async (pod, session, words) => {

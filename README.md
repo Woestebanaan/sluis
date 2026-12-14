@@ -958,7 +958,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
    first and says whether the namespace is ready.
-4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen Code: an
+4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code, Claude Code with a
+   browser (for a browser's MCP server in the container, step 20) or Qwen Code: an
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
    or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
@@ -968,7 +969,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    this start's program may use, and the line says about how many tokens of its context they take. Ticking the
    server gives every tool but `show_view`. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
    `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
-   no network and works while sluis runs.
+   no network and works while sluis runs. The MCP servers you added (step 20) are listed under it.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
    gives it the item as `/sluis/task.md`. Its files: the folder button in its bar, each file marked new or
    changed, with **What changed** and **All** as a `.tar`.
@@ -983,7 +984,8 @@ opens New terminal filled in, and **Don't start**. It starts nothing itself.
 An MCP server you add gives the chat and the fields' agents its tools beside their own (PLAN.md M32, `CLAUDE.md`
 hard rules 3 and 8). It isn't sluis: a tool you switch on does what its server does, at once, when an agent calls
 it, with no draft and without asking you. With a browser signed in to Jira or Azure DevOps, that includes
-changing them. sluis adds no server and switches on no tool by itself. Terminals don't get these servers yet.
+changing them. sluis adds no server and switches on no tool by itself. A terminal gets them too, at your tick
+(step 6 below).
 
 1. **Add it**: **Settings**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
    Playwright MCP, a browser, with a version in place of `@latest` so an update doesn't change its tools under
@@ -1008,6 +1010,23 @@ changing them. sluis adds no server and switches on no tool by itself. Terminals
    agents made** lists each call for 30 days, with what was sent and never what came back.
 5. **Remove** on its row stops it and empties its folder; the folder button empties the folder alone. Its
    secrets stay under Secrets.
+6. **In a terminal** (step 19): New terminal lists each server you added under sluis's own, with the tools the
+   last look saw, off at every start. Tick it and the tools its program may use: it finds the server in
+   `/sluis/mcp.json`, and sluis passes every message on, so a tool you didn't tick is neither listed nor called.
+   A server at an address is reached by sluis, and its key never enters the container. A server that has a
+   command is started in the container by sluis, so the container's image needs what the command does: for
+   Playwright MCP, start from the kind **Claude Code with a browser**, and give the server a form for a
+   container with **Change** on its row, since `npx` and a path on this computer aren't there and Chromium as
+   root needs `--no-sandbox`:
+
+   ```json
+   { "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@0.0.87", "--headless", "--isolated"],
+     "container": { "command": "playwright-mcp", "args": ["--headless", "--isolated", "--browser", "chromium", "--no-sandbox"] } } } }
+   ```
+
+   Its secrets go into its own environment in the container, not the program's. It answers while sluis runs
+   with the terminal in its list, as sluis's own does; the program has a shell in the container, so it could
+   start a server there itself with every tool. Nothing of this was tried on a real cluster yet.
 
 How well the agent uses a browser hasn't been measured yet (PLAN.md M32, "Does the model use a browser well?").
 

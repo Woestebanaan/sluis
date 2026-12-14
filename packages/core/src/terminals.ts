@@ -7,6 +7,7 @@
  * servers sluis passes through to it.
  */
 import { z } from "zod";
+import { serverNameProblem } from "./mcp-servers";
 import { secretNameSchema } from "./secrets";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
@@ -97,13 +98,15 @@ const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((s
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
 
 /**
- * The MCP servers sluis passes through to a terminal, each a tree of its tools ticked per kind
- * and per start (PLAN.md M31, "sluis's MCP server in a terminal"). A program in the container finds them in
- * /sluis/mcp.json and reaches each through /sluis/mcp, over sluis's own connection to the
- * container: no network, and only while sluis runs. sluis's own is the only one for now: the
- * agent's MCP endpoint, which reads work items and drafts, and never applies (CLAUDE.md, rule 3).
+ * The MCP servers sluis passes through to a terminal, each a tree of its tools ticked for one
+ * start (PLAN.md M31, "sluis's MCP server in a terminal"; M32, "In a terminal"). A program in the
+ * container finds them in /sluis/mcp.json and reaches each through /sluis/mcp, over sluis's own
+ * connection to the container: no network, and only while sluis runs. sluis's own, listed here,
+ * is the agent's MCP endpoint, which reads work items and drafts, and never applies (CLAUDE.md,
+ * rule 3). The others are the servers I added under Settings › MCP servers, by their names
+ * (`serverNameProblem`), whose tools the api knows from its last look at each.
  */
-export const TERMINAL_MCP_SERVERS = ["sluis"] as const;
+const TERMINAL_MCP_SERVERS = ["sluis"] as const;
 export type TerminalMcpServer = (typeof TERMINAL_MCP_SERVERS)[number];
 export const TERMINAL_MCP_WORDS: Record<TerminalMcpServer, { label: string; description: string }> = {
   sluis: { label: "sluis's MCP server", description: "Reads work items and drafts changes, which you apply." },
@@ -168,27 +171,49 @@ export const MCP_TOKEN_NAME = "SLUIS_MCP_TOKEN";
  * `{ "sluis": ["search_work_items", …] }`. A server that isn't there is off, and so is a tool
  * that isn't listed. A name the server doesn't have (any more) is kept and does nothing.
  */
+/** The most servers one start passes through, sluis's own among them. */
+const MOST_TERMINAL_SERVERS = 16;
+
 export const terminalMcpSchema = z
-  .partialRecord(
-    z.enum(TERMINAL_MCP_SERVERS, { error: `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` }),
+  .record(
+    z.string(),
     z
-      .array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, { error: "A tool's name is small letters, digits and _, such as search_work_items." }))
+      // As a server gives a tool's name (mcp-servers.ts): at most 128, never a space.
+      .array(z.string().regex(/^\S{1,128}$/, { error: "A tool's name is at most 128 characters without a space, such as search_work_items." }))
       .min(1, { error: "List at least one tool, or leave the server out to switch it off." })
-      .max(64)
+      .max(128)
       .refine((tools) => new Set(tools).size === tools.length, { error: "A tool is listed twice. Leave one out." }),
-    // A server it doesn't know is a key the record doesn't have: said in words. Zod's types leave that issue out of a record's.
-    { error: (issue) => ((issue.code as string) === "unrecognized_keys" ? `sluis passes through only these MCP servers: ${TERMINAL_MCP_SERVERS.join(", ")}.` : undefined) },
-  );
+  )
+  .superRefine((mcp, ctx) => {
+    const names = Object.keys(mcp);
+    if (names.length > MOST_TERMINAL_SERVERS) ctx.addIssue({ code: "custom", message: `A terminal takes at most ${MOST_TERMINAL_SERVERS} MCP servers.` });
+    for (const name of names) {
+      const problem = isSluisServer(name) ? undefined : serverNameProblem(name);
+      if (problem) ctx.addIssue({ code: "custom", message: problem, path: [name] });
+    }
+  });
 export type TerminalMcp = z.infer<typeof terminalMcpSchema>;
 
-/** The servers that are on, in sluis's order: those with a tool on that they have. */
-export const mcpServersOn = (mcp: TerminalMcp): TerminalMcpServer[] => TERMINAL_MCP_SERVERS.filter((server) => mcpToolsOn(mcp, server).length > 0);
-/** A server's tools that are on and that it has, in the tree's order. */
+/** Whether a server in a terminal's list is sluis's own, which sluis knows the tools of; any other is one I added. */
+export const isSluisServer = (server: string): server is TerminalMcpServer => (TERMINAL_MCP_SERVERS as readonly string[]).includes(server);
+
+/**
+ * The servers that are on, sluis's own first and then the others as they were ticked: sluis's
+ * own with a tool on that it has, another with any tool on. Whether another still has that
+ * tool is the api's to say, from its last look at it.
+ */
+export const mcpServersOn = (mcp: TerminalMcp): string[] => [
+  ...TERMINAL_MCP_SERVERS.filter((server) => mcpToolsOn(mcp, server).length > 0),
+  ...Object.keys(mcp).filter((server) => !isSluisServer(server) && (mcp[server]?.length ?? 0) > 0),
+];
+/** sluis's own tools that are on, in the tree's order. */
 export const mcpToolsOn = (mcp: TerminalMcp, server: TerminalMcpServer): TerminalMcpTool[] => mcpToolsOf(server).filter((tool) => mcp[server]?.includes(tool.name));
+/** The names of a server's tools that are on: of sluis's own, those it has. */
+export const mcpToolNamesOn = (mcp: TerminalMcp, server: string): string[] => (isSluisServer(server) ? mcpToolsOn(mcp, server).map((tool) => tool.name) : [...(mcp[server] ?? [])]);
 /** The servers that are on with their tools, and nothing else: what a terminal keeps of a start. */
-export const mcpInUse = (mcp: TerminalMcp): TerminalMcp => Object.fromEntries(mcpServersOn(mcp).map((server) => [server, mcpToolsOn(mcp, server).map((tool) => tool.name)]));
+export const mcpInUse = (mcp: TerminalMcp): TerminalMcp => Object.fromEntries(mcpServersOn(mcp).map((server) => [server, mcpToolNamesOn(mcp, server)]));
 /** With a server's tools that are on changed: none takes the server out, which switches it off. */
-export function withMcpTools(mcp: TerminalMcp, server: TerminalMcpServer, tools: readonly string[]): TerminalMcp {
+export function withMcpTools(mcp: TerminalMcp, server: string, tools: readonly string[]): TerminalMcp {
   const { [server]: _before, ...rest } = mcp;
   return tools.length > 0 ? { ...rest, [server]: [...tools] } : rest;
 }
@@ -247,6 +272,19 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     image: "docker.io/library/node:22",
     setup: "npm install -g @anthropic-ai/claude-code",
     // --mcp-config takes several files, so the prompt goes after --, or it's read as a second one.
+    command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
+    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
+    network: "internet",
+    addresses: [],
+    longestRunHours: 4,
+  },
+  {
+    // For an MCP server I added that runs in the container (PLAN.md M32, "In a terminal"), such as
+    // Playwright MCP: the package, and the Chromium of the Playwright it was built on, with what
+    // Chromium needs of the system. Its form for a container then starts `playwright-mcp`.
+    name: "Claude Code with a browser",
+    image: "docker.io/library/node:22",
+    setup: 'npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium',
     command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
     network: "internet",

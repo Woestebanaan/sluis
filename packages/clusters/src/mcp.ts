@@ -22,11 +22,20 @@
  *   own after the program's last (`SESSION_END`), in the same stream so it can't come before
  *   them, and sluis ends its input once every answer is written: a program that asks and closes
  *   its input at once still gets its answers.
+ * - **A server that has a command** (`SERVE`; PLAN.md M32, "In a terminal"), which sluis starts
+ *   for a session of a server I added that has one: an exec of its own, whose input and output
+ *   are the server's, so sluis passes each message between it and the program's session with
+ *   the tools I didn't tick left out. Its command and each argument are words of the exec, never
+ *   read by a shell. Its secrets come first on its input, a line each and an empty line after,
+ *   and go into its own environment alone, not the container's (CLAUDE.md, rule 7).
  *
  * The token is `SLUIS_MCP_TOKEN`, from the terminal's Secret: one for every terminal. sluis
  * checks it before it takes a session (apps/api's terminals/mcp.ts).
  */
 import { MCP_CONFIG_PATH, MCP_TOKEN_NAME } from "@planner/core";
+
+/** Where a program works in the container, and where a server sluis starts there works too. */
+const WORKSPACE_FOLDER = "/workspace";
 
 /** Where the pipes are, and the command a program starts. */
 const MCP_FOLDER = "/sluis/.mcp";
@@ -50,6 +59,35 @@ rm -f "$f"`;
 
 /** The line a session writes after the program's last when the program's side ended: no MCP message, which is JSON. */
 export const SESSION_END = "sluis:end-of-session";
+
+/**
+ * A server I added, started in the container: its environment from its input, a `NAME=value`
+ * line each until an empty one, then the command, which `$@` holds as words, in /workspace as
+ * the program is. sluis's own token isn't the server's to have.
+ */
+export const SERVE = `while IFS= read -r line; do
+  [ -z "$line" ] && break
+  export "$line" || exit 3
+done
+unset ${MCP_TOKEN_NAME}
+cd ${WORKSPACE_FOLDER} 2>/dev/null || true
+exec "$@"`;
+
+/** A variable's name the shell takes, as a server's line names them (core's mcp-servers.ts). */
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** What SERVE reads first: each variable a line, and an empty line. A value can't hold a line break, which would end its line. */
+export function serverEnvironment(env: Readonly<Record<string, string>>): string {
+  const lines = Object.entries(env).map(([name, value]) => {
+    if (!VARIABLE.test(name)) throw new Error(`${name} isn't a variable's name a shell takes. Name it with letters, digits and underscores.`);
+    if (/[\r\n\0]/.test(value)) throw new Error(`The value of ${name} has a line break, which a server's environment in a container can't take. Give it on one line.`);
+    return `${name}=${value}\n`;
+  });
+  return `${lines.join("")}\n`;
+}
+
+/** The word in front of a server's command in SERVE's exec: its `$0`, so the command is `$@` whole. */
+export const SERVE_NAME = "sluis-mcp-server";
 
 /** One session, named by its folder as the script's own first word, so nothing of it is read as a command. */
 export const SESSION = `case "$0" in s.*) ;; *) exit 3;; esac
@@ -78,7 +116,7 @@ export const COMMAND = `#!/bin/sh
 # while sluis runs with this terminal in its list. sluis wrote this file.
 server="\${1:-sluis}"
 d=${MCP_FOLDER}
-case "$server" in ''|*[!a-z0-9-]*) echo "sluis: there's no MCP server named $server here." >&2; exit 2;; esac
+case "$server" in ''|*[!A-Za-z0-9_-]*) echo "sluis: there's no MCP server named $server here." >&2; exit 2;; esac
 r=$(cat "$d/relay" 2>/dev/null)
 # A hold that was ended for good, as Stop ends every program, leaves its pipe: its process is gone from /proc.
 if [ -z "$r" ] || [ ! -p "$d/new.$r" ] || { [ -d /proc/self ] && [ ! -d "/proc/$r" ]; }; then
@@ -134,7 +172,7 @@ export function holdLine(line: string): HoldLine | undefined {
   if (line === "ready") return { kind: "ready" };
   const lacks = /^no-(mkfifo|mktemp)$/.exec(line);
   if (lacks?.[1]) return { kind: "lacks", program: lacks[1] };
-  const opening = /^(s\.[A-Za-z0-9]{6,16}) ([a-z0-9-]{1,40}) (\S{1,256})$/.exec(line);
+  const opening = /^(s\.[A-Za-z0-9]{6,16}) ([A-Za-z0-9_-]{1,40}) (\S{1,256})$/.exec(line);
   if (opening?.[1] && opening[2] && opening[3]) return { kind: "opening", session: opening[1], server: opening[2], token: opening[3] };
   return undefined;
 }

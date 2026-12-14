@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  isThisMachine,
+  secretsOfTerminalForm,
+  terminalFormOf,
   agentToolNameOf,
   fillSecrets,
   fitsModelToolName,
@@ -222,5 +225,28 @@ describe("a result from an earlier question", () => {
     const noAnswer = mcpCallProblemText("p", "t", "x".repeat(5_000));
     expect(mcpResultShortened(noAnswer)).toBe(noAnswer);
     expect(mcpResultShortened('{"rows":[]}')).toBe('{"rows":[]}');
+  });
+});
+
+describe("a server as a terminal gets it", () => {
+  it("has a command by its form for a container, whole, where its line has one, and by its line otherwise", () => {
+    const line = { command: "/Users/me/.nvm/bin/npx", args: ["@playwright/mcp@0.0.87"], env: { TOKEN: "${secret:one}" } };
+    expect(terminalFormOf(line)).toEqual({ how: "command", command: "/Users/me/.nvm/bin/npx", args: ["@playwright/mcp@0.0.87"], env: { TOKEN: "${secret:one}" } });
+    const both = { ...line, container: { command: "playwright-mcp", args: ["--no-sandbox"] } };
+    // The form for a container stands in for the line whole: its environment is its own, and it names no secret here.
+    expect(terminalFormOf(both)).toEqual({ how: "command", command: "playwright-mcp", args: ["--no-sandbox"], env: {} });
+    expect(secretsOfTerminalForm(terminalFormOf(both))).toEqual([]);
+    expect(secretsOfTerminalForm(terminalFormOf(line))).toEqual(["one"]);
+  });
+
+  it("is at an address by its address and headers, with the secrets they name", () => {
+    const form = terminalFormOf({ url: "https://search.example.com/mcp?key=${secret:k}", headers: { Authorization: "Bearer ${secret:b}", "X-Also": "${secret:k}" } });
+    expect(form).toEqual({ how: "address", url: "https://search.example.com/mcp?key=${secret:k}", headers: { Authorization: "Bearer ${secret:b}", "X-Also": "${secret:k}" } });
+    expect(secretsOfTerminalForm(form)).toEqual(["k", "b"]);
+  });
+
+  it("knows an address on this machine", () => {
+    for (const url of ["http://localhost:8931/mcp", "http://127.0.0.1:8931/mcp", "http://[::1]:8931/mcp", "http://0.0.0.0:1/", "http://app.localhost/mcp", "HTTP://LOCALHOST/mcp"]) expect(isThisMachine(url), url).toBe(true);
+    for (const url of ["https://search.example.com/mcp", "http://10.0.0.4:8931/mcp", "http://localhost.example.com/mcp", "not an address"]) expect(isThisMachine(url), url).toBe(false);
   });
 });

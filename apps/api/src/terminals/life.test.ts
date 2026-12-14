@@ -16,7 +16,7 @@ import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventHub } from "../events";
-import { createTerminals, TERMINALS_OFF, type Terminals } from "./life";
+import { createTerminals, TERMINALS_OFF, type Terminals, type TerminalsDeps } from "./life";
 import type { McpAnswer } from "./mcp";
 import { registerTerminalRoutes } from "./routes";
 
@@ -80,7 +80,7 @@ function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; s
   };
 }
 
-function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer) {
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"]) {
   const events = createEventHub();
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
@@ -88,7 +88,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -844,6 +844,54 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     await w.screenUntil(never.id, (text) => text.includes("couldn't take the MCP servers' pipes. The program runs without them."));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(holds.get(`sluis-${never.id}-pod`)).toBe(1);
+  });
+
+  it("passes a server I added through, checked at my Start: its line, the tools my last look saw and its secrets, which never go into the container's Secret", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL] };
+    const servers: TerminalsDeps["servers"] = {
+      terminalLine: async (name) =>
+        name === "scripted"
+          ? { form: { how: "command", command: "scripted-mcp", args: ["--quiet"], env: { KEY: "${secret:scripted-key}" } }, secrets: ["scripted-key"], tools: ["echo", "slow", "crash", "started_with"] }
+          : { problem: `${name} isn't among your MCP servers any more.` },
+      reach: () => {
+        throw new Error("No server here is at an address.");
+      },
+    };
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, undefined, servers);
+    const refusal = async (mcp: Record<string, string[]>) => {
+      const response = await w.start({ mcp });
+      expect(response.status).toBe(409);
+      return ((await response.json()) as { error: string }).error;
+    };
+    expect(await refusal({ scripted: ["echo"] })).toMatch(/^scripted: .*scripted-key.* Nothing was started\.$/);
+    // Any secret I saved: one for changing too, as a terminal's own may be.
+    await saveNamedSecret(db, keys, { name: "scripted-key", use: "write", value: "made-up-scripted-value" }, new Date());
+    expect(await refusal({ scripted: ["echo", "browser_navigate"] })).toBe("sluis's last look at scripted didn't see browser_navigate. Look at it again under Settings, under MCP servers, then tick its tools again. Nothing was started.");
+    expect(await refusal({ gone: ["echo"] })).toBe("gone isn't among your MCP servers any more. Nothing was started.");
+    expect(await refusal({ sluis: ["list_tags"], scripted: ["echo"] })).toMatch(/sluis's MCP server isn't running here/);
+    expect(kept.specs).toEqual([]);
+
+    const terminal = await w.started({ mcp: { scripted: ["echo", "started_with"] } });
+    expect(terminal.mcp).toEqual({ scripted: ["echo", "started_with"] });
+    // sluis's token is in the Secret, and the server's secret isn't: it goes into the server's own environment.
+    expect(Object.keys(kept.specs[0]?.secrets ?? {})).toEqual(["SLUIS_MCP_TOKEN"]);
+    expect(JSON.stringify(kept.specs)).not.toContain("made-up-scripted-value");
+    await w.until(terminal.id, (now) => now.state === "running");
+    await w.screenUntil(terminal.id, (text) => text.includes("[sluis] MCP      scripted (2 tools), in /sluis/mcp.json"));
+    await w.type(terminal.id, "cat /sluis/mcp.json\r");
+    await w.screenUntil(terminal.id, (text) => text.includes('"scripted": {'));
+    // The tools I ticked alone, both ways; the server got its secret, which the screen never shows.
+    await w.type(terminal.id, "mcp-tools scripted\r");
+    await w.screenUntil(terminal.id, (text) => text.includes("scripted has 2 tools: echo, started_with"));
+    await w.type(terminal.id, "mcp-call scripted started_with KEY\r");
+    await w.screenUntil(terminal.id, (text) => text.includes("scripted: KEY is set"));
+    await w.type(terminal.id, "mcp-call scripted crash\r");
+    const { text } = await w.screenUntil(terminal.id, (now) => now.includes("scripted said: scripted's crash isn't switched on for this terminal. Its tools that are on: echo, started_with."));
+    expect(text).not.toContain("made-up-scripted-value");
+    // A server that isn't on for it is refused, as the program is told.
+    await w.type(terminal.id, "mcp-tools other\r");
+    await w.screenUntil(terminal.id, (now) => now.includes("sluis: An MCP server named other isn't on for this terminal. It has: scripted."));
   });
 
   it("is refused at a start where sluis has no MCP server to pass through, and nothing starts", async () => {

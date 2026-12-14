@@ -368,7 +368,7 @@ const clusters = clustersFor(true);
 // sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
 const agentUrl = process.env.E2E_AGENT_URL;
 const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
-const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}) });
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
 async function removeTerminals(): Promise<void> {
   for (const terminal of await terminals.list()) await terminals.remove(terminal.id, { forget: true });

@@ -18,10 +18,15 @@
  * refused when they hold what never reaches a container. The MCP servers I switched on for it,
  * each with the tools I ticked, are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
  * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
+ * A server I added (PLAN.md M32, "In a terminal") is checked at my Start against its line and
+ * the tools my last look at it saw, and its secrets are opened at each session a program opens,
+ * from the settings in use: they go into that server's environment in the container, or to its
+ * address from sluis, and nowhere else (hard rule 7). Its line comes from the api's MCP part,
+ * handed in as `servers`.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { firstLines, type FolderLook, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
+import { fillSecrets, firstLines, type FolderLook, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -48,7 +53,7 @@ import type { EventHub } from "../events";
 import type { NotificationQueue } from "../jobs";
 import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
-import { relayMcp, type McpAnswer, type McpRelay } from "./mcp";
+import { relayMcp, type McpAnswer, type McpOpen, type McpPassage, type McpRelay } from "./mcp";
 import { openSession, type Session } from "./session";
 
 export interface TerminalsDeps {
@@ -70,8 +75,18 @@ export interface TerminalsDeps {
   guarded?: () => Guarded[];
   /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
   notifications?: NotificationQueue;
-  /** The endpoints of the MCP servers sluis passes through to a terminal: in the desktop app, the agent's. Without it none can be switched on. */
+  /** The endpoint of sluis's own MCP server in a terminal: in the desktop app, the agent's. Without it sluis's own can't be switched on. */
   mcp?: McpAnswer;
+  /** The MCP servers I added, as a terminal gets them (apps/api's mcp-servers part). Without it none of them can be ticked. */
+  servers?: TerminalServers;
+}
+
+/** The servers I added, as the api's MCP part hands them to the terminals' part, which can't import it. */
+interface TerminalServers {
+  /** A server's form for a container, the secrets it names and its tools as my last look saw them; or why it can't be. */
+  terminalLine(name: string): Promise<{ form: TerminalServerForm; secrets: string[]; tools: string[] } | { problem: string }>;
+  /** A passage for one session to a server at an address, its secrets filled in. */
+  reach(url: string, headers: Readonly<Record<string, string>>): McpPassage;
 }
 
 
@@ -304,12 +319,29 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
    * later each time after one that ended before it was ready. One whose container can't take
    * them says so on its screen and isn't tried again.
    */
+  /**
+   * The way to a server I added for one session a program opened: its line from the settings in
+   * use, and its secrets opened now, as a terminal's are, to go into its environment in the
+   * container or to its address from here. Throws with the words the program is shown.
+   */
+  const openServer: McpOpen = async (server) => {
+    if (!deps.servers) throw new Error("sluis can't reach the MCP servers you added from here.");
+    const line = await deps.servers.terminalLine(server);
+    if ("problem" in line) throw new Error(line.problem);
+    const opened = await readTerminalSecrets(db, deps.keys, line.secrets);
+    if (opened.problems.length > 0) throw new Error(opened.problems.join(" "));
+    const filled = (texts: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, fillSecrets(text, opened.values)]));
+    const { form } = line;
+    if (form.how === "address") return { how: "address", passage: deps.servers.reach(fillSecrets(form.url, opened.values), filled(form.headers)) };
+    return { how: "command", command: { command: form.command, args: form.args, env: filled(form.env) }, hide: new Map([...opened.values].map(([name, value]) => [value, name])) };
+  };
+
   const relay = async (id: string, cluster: TerminalCluster, pod: string, mcp: StoredTerminal["mcp"]): Promise<void> => {
-    if (mcpServersOn(mcp).length === 0 || !deps.mcp || !mcpToken || mcpCant.has(id) || closing) return;
+    if (mcpServersOn(mcp).length === 0 || !mcpToken || mcpCant.has(id) || closing) return;
     stopRelay(id);
     const row = await readTerminal(db, id);
     if (!row) return;
-    const held = relayMcp(cluster, pod, { mcp, token: mcpToken, answer: deps.mcp, terminal: terminalName(terminalView(row)) });
+    const held = relayMcp(cluster, pod, { mcp, token: mcpToken, ...(deps.mcp ? { answer: deps.mcp } : {}), open: openServer, terminal: terminalName(terminalView(row)) });
     relays.set(id, held);
     const cant = await held.ready;
     if (relays.get(id) !== held) return;
@@ -573,8 +605,18 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       // The MCP servers sluis passes through, each with its tools that are on: what I ticked for this start, and none unless I did.
       const mcp = mcpInUse(request.mcp ?? {});
       const mcpOn = mcpServersOn(mcp).length > 0;
-      if (mcpOn && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
-      if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP server's token with. Switch it off for this start.");
+      if (mcp.sluis && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
+      if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP servers' token with. Switch them off for this start.");
+      // A server I added: in the settings in use, with the tools I ticked among those my last look saw, and the secrets it names saved.
+      for (const server of mcpServersOn(mcp).filter((name) => !isSluisServer(name))) {
+        if (!deps.servers) throw new TerminalRefusal(409, `sluis can't pass ${server} through here. Switch it off for this start.`);
+        const line = await deps.servers.terminalLine(server);
+        if ("problem" in line) throw new TerminalRefusal(409, `${line.problem} Nothing was started.`);
+        const unseen = (mcp[server] ?? []).filter((tool) => !line.tools.includes(tool));
+        if (unseen.length > 0) throw new TerminalRefusal(409, `sluis's last look at ${server} didn't see ${unseen.join(", ")}. Look at it again under Settings, under MCP servers, then tick its tools again. Nothing was started.`);
+        const named = await readTerminalSecrets(db, deps.keys, line.secrets);
+        if (named.problems.length > 0) throw new TerminalRefusal(409, `${server}: ${named.problems.join(" ")} Nothing was started.`);
+      }
 
       // The agent's proposal I started this from: its text is read here, as it was kept, and never taken from the page.
       const proposal = request.proposal ? await readTerminalProposal(db, request.proposal) : undefined;

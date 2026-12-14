@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { McpServer, McpServersView } from "@planner/core";
-import { listSecrets, readMcpToolsSeen, type Db, type SettingsKeys } from "@planner/db";
+import { listSecrets, readMcpToolsSeen, saveMcpLook, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, type SettingsStore } from "@planner/settings";
 import { Hono } from "hono";
@@ -311,5 +311,34 @@ describe("for the agents", () => {
     const answer = await servers.agentCall({ server: "scripted", tool: "echo", input: { text: "again" }, holder: "bat_1", by: "chat" });
     expect(answer).toEqual({ text: expect.stringContaining("scripted ended by itself"), failed: true });
     expect((await servers.view()).calls[0]).toMatchObject({ tool: "echo", problem: expect.stringContaining("ended by itself"), answerChars: null });
+  });
+});
+
+describe("for a terminal (PLAN.md M32, \"In a terminal\")", () => {
+  it("gives a server's form for a container with the tools my last look saw, and says why it can't when it's gone or not looked at", async () => {
+    await view(
+      await send("POST", "/api/mcp-servers", {
+        servers: {
+          scripted: { ...SCRIPTED, env: { SCRIPTED_KEY: "${secret:scripted}" } },
+          inside: { command: "/Users/me/.nvm/bin/npx", args: ["@playwright/mcp@0.0.87"], container: { command: "playwright-mcp", args: ["--no-sandbox"] } },
+          search: { url: "https://search.example.com/mcp", headers: { Authorization: "Bearer ${secret:scripted}" } },
+        },
+        secrets: [{ name: "scripted", value: KEY }],
+      }),
+    );
+    expect(await servers.terminalLine("scripted")).toEqual({ problem: "sluis hasn't looked at scripted yet, so it doesn't know its tools. Look at it under Settings, under MCP servers." });
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    expect(await servers.terminalLine("scripted")).toEqual({
+      form: { how: "command", command: SCRIPTED.command, args: SCRIPTED.args, env: { SCRIPTED_KEY: "${secret:scripted}" } },
+      secrets: ["scripted"],
+      tools: ["echo", "slow", "crash", "started_with", "change"],
+    });
+    expect(await servers.terminalLine("gone")).toEqual({ problem: "gone isn't among your MCP servers any more. Add it again under Settings, under MCP servers, or start the terminal without it." });
+    // Its form for a container stands in for its line there; one at an address keeps its key with sluis.
+    expect(await servers.terminalLine("inside")).toMatchObject({ problem: expect.stringContaining("hasn't looked at inside") });
+    await saveMcpLook(db, "inside", { at: new Date().toISOString(), tools: [] }, new Date());
+    await saveMcpLook(db, "search", { at: new Date().toISOString(), tools: [{ name: "search", description: "", inputSchema: {}, size: 1 }] }, new Date());
+    expect(await servers.terminalLine("inside")).toEqual({ form: { how: "command", command: "playwright-mcp", args: ["--no-sandbox"], env: {} }, secrets: [], tools: [] });
+    expect(await servers.terminalLine("search")).toEqual({ form: { how: "address", url: "https://search.example.com/mcp", headers: { Authorization: "Bearer ${secret:scripted}" } }, secrets: ["scripted"], tools: ["search"] });
   });
 });

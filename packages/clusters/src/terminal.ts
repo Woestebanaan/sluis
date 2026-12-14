@@ -21,7 +21,7 @@
 import { MCP_CONFIG_PATH, NOTHING_BY_ITSELF, privateRanges, TASK_FILE_PATH, type ClusterState, type TerminalNetwork } from "@planner/core";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
-import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SESSION, type McpOpening } from "./mcp";
+import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, type McpOpening } from "./mcp";
 
 /** The container's name in the pod, and the label every part of a terminal carries. */
 const CONTAINER = "terminal";
@@ -70,6 +70,13 @@ while [ $(( $(date +%s) - ended )) -lt "$SLUIS_KEEP" ]; do sleep 2; done 2>/dev/
 `;
 
 /** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
+/** A server's command as a container starts it: the program, its arguments and what it adds to the environment, secrets filled in. */
+export interface McpCommand {
+  command: string;
+  args: readonly string[];
+  env: Readonly<Record<string, string>>;
+}
+
 export interface TerminalSpec {
   /** The Job's name, and the terminal's in every label: letters, digits and dashes. */
   name: string;
@@ -325,6 +332,12 @@ export interface TerminalCluster {
   mcpSession(pod: string, session: string): ContainerStream;
   /** Tells a program why the session it opened isn't taken: the command says so and ends. */
   refuseMcp(pod: string, session: string, words: string): Promise<void>;
+  /**
+   * Starts a server I added in the container by its command (PLAN.md M32, "In a terminal"): the
+   * stream is its input and output, a message a line. Its environment goes in first, on the
+   * input, and into its own process alone (mcp.ts' SERVE). Throws on a variable it can't take.
+   */
+  mcpServe(pod: string, server: McpCommand): ContainerStream;
   /** Unpacks an archive into the container's /workspace with its own tar, as the archive comes. */
   copyIn(pod: string, archive: AsyncIterable<Buffer>): Promise<void>;
   /** The files under /workspace, outside every `.git`, with their sizes and times, as the container's find and stat say them. */
@@ -624,6 +637,21 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     refuseMcp: async (pod, session, words) => {
       if (!isSessionName(session)) throw new ClusterError("rejected", "That isn't the name of an MCP session.");
       await run(pod, ["sh", "-c", REFUSE, session], { input: `${words.replace(/\s+/g, " ").slice(0, 1000)}\n` });
+    },
+
+    mcpServe: (pod, server) => {
+      let environment: string;
+      try {
+        environment = serverEnvironment(server.env);
+      } catch (error) {
+        throw new ClusterError("rejected", error instanceof Error ? error.message : "The server's environment can't go into the container.");
+      }
+      // The command and each argument are words of the exec, which no shell reads.
+      const words = ["sh", "-c", SERVE, SERVE_NAME, server.command, ...server.args].map((word) => `command=${q(word)}`).join("&");
+      const stream = deferred(cluster.namespace().then((namespace) => cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&${words}&stdin=true&stdout=true&stderr=true`)));
+      // Its environment before anything the caller writes: writes go in the order they're made.
+      void stream.write(environment).catch(() => undefined);
+      return stream;
     },
 
     cameUp: async (name) => {

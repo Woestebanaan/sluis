@@ -11,14 +11,16 @@
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
- * passes through are chosen here alone, a kind has none (2026-12-14): each has its tree of
- * tools, off at every start until I tick it, and kept when I choose another kind.
+ * passes through are chosen here alone, a kind has none (2026-12-14): sluis's own and each one I
+ * added under Settings › MCP servers (M32), each with its tree of tools, off at every start until
+ * I tick it, and kept when I choose another kind. A server I added that's ticked says how it
+ * reaches the program: started in the container by sluis, or reached by sluis at its address.
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, MCP_CONFIG_PATH, mcpServersOn, sizeText, TERMINAL_MCP_SERVERS, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { type FolderLook, isThisMachine, MCP_CONFIG_PATH, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Folder, Loader2, X } from "lucide-react";
@@ -30,10 +32,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { McpTree } from "@/components/terminals/mcp-tree";
+import { addedTree, McpTree, SLUIS_TREE } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
+import { useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -199,8 +201,40 @@ interface Props {
   onStarted: (id: string) => void;
 }
 
+/**
+ * How a server I added that's ticked reaches the program (PLAN.md M32, "In a terminal"): one
+ * that has a command started in the container by sluis, its secrets into its own environment
+ * there; one at an address reached by sluis, its key staying with sluis, and said when that's
+ * this machine.
+ */
+function AddedServerWords({ server }: { server: McpServerView }) {
+  const form = terminalFormOf(server.line);
+  const named = secretsOfTerminalForm(form);
+  /** "Its secret a goes", "Its secrets a and b go": the verb as many as the names. */
+  const secretsText = (one: string, many: string) => (named.length === 1 ? ` Its secret ${named[0]} ${one}` : ` Its secrets ${named.slice(0, -1).join(", ")} and ${named.at(-1)} ${many}`);
+  if (form.how === "command")
+    return (
+      <p className="text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{server.name}</span>: sluis starts <span className="font-mono">{[form.command, ...form.args].join(" ")}</span> in the container
+        {server.line.container ? ", its form for a container" : ""}, so its image needs what that takes.
+        {named.length > 0 && secretsText("goes into its own environment there.", "go into its own environment there.")}
+      </p>
+    );
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{server.name}</span>: sluis reaches <span className="font-mono">{form.url}</span> and passes its messages on.
+        {named.length > 0 && secretsText("stays with sluis.", "stay with sluis.")}
+      </p>
+      {isThisMachine(form.url) && <p className={amber}>That address is this machine&apos;s: through it, a program in the container uses what runs here.</p>}
+    </>
+  );
+}
+
 export function NewTerminalDialog({ open, onOpenChange, item, itemPending = false, proposal, onStarted }: Props) {
   const kinds = useSetting("terminals.profiles").value;
+  /** The MCP servers I added, each with the tools sluis's last look at it saw: listed, never started, by asking. */
+  const added = useMcpServers({ enabled: open }).data?.servers ?? [];
   const clusters = useTerminalClusters().data;
   const saved = useSecrets().data?.secrets ?? [];
   /** The clusters I switched on that sluis reaches, as the settings page lists them. */
@@ -209,7 +243,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [kindName, setKindName] = useState<string>();
   const [context, setContext] = useState<string>();
   const [without, setWithout] = useState<string[]>([]);
-  const [added, setAdded] = useState<TerminalSecret[]>([]);
+  const [addedSecrets, setAdded] = useState<TerminalSecret[]>([]);
   const [as, setAs] = useState("");
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
@@ -242,13 +276,19 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     reset();
   }, [open, reset, proposedKind]);
 
-  const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...added] : [];
+  const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
   const chosen = mcp ?? {};
   const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
-  const inReach = [secrets.length > 0 && "its secrets", folders.length > 0 && "the copies", servers.length > 0 && "the work items it reads through sluis's MCP server"].filter((part): part is string => part !== false);
+  const addedOn = added.filter((server) => servers.includes(server.name));
+  const inReach = [
+    secrets.length > 0 && "its secrets",
+    folders.length > 0 && "the copies",
+    servers.includes("sluis") && "the work items it reads through sluis's MCP server",
+    addedOn.length > 0 && "what the MCP servers you added give it",
+  ].filter((part): part is string => part !== false);
   const leaveOut = (one: TerminalSecret) => {
-    if (added.some((other) => other.as === one.as)) setAdded((before) => before.filter((other) => other.as !== one.as));
+    if (addedSecrets.some((other) => other.as === one.as)) setAdded((before) => before.filter((other) => other.as !== one.as));
     else setWithout((before) => [...before, one.as]);
   };
   const add = () => {
@@ -398,18 +438,29 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           )}
           {kind && (
             <Row label="MCP">
-              {TERMINAL_MCP_SERVERS.map((server) => (
-                <div key={server} className="pt-1">
-                  <McpTree server={server} tools={chosen[server] ?? []} onChange={(next) => setMcp(withMcpTools(chosen, server, next))} />
-                </div>
+              <div className="pt-1">
+                <McpTree server={SLUIS_TREE} tools={chosen.sluis ?? []} onChange={(next) => setMcp(withMcpTools(chosen, "sluis", next))} />
+              </div>
+              {added.map((server) =>
+                server.looked ? (
+                  <McpTree key={server.name} server={addedTree(server)} tools={chosen[server.name] ?? []} onChange={(next) => setMcp(withMcpTools(chosen, server.name, next))} />
+                ) : (
+                  <p key={server.name} className="py-1 pl-6 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{server.name}</span>: sluis hasn&apos;t looked at it yet, so it doesn&apos;t know its tools. Look at it in Settings, under MCP servers.
+                  </p>
+                ),
+              )}
+              {addedOn.map((server) => (
+                <AddedServerWords key={server.name} server={server} />
               ))}
               <p className="text-xs text-muted-foreground">
                 {servers.length > 0 ? (
                   <>
-                    Its program finds it in <span className="font-mono">{MCP_CONFIG_PATH}</span>.
+                    Its program finds {servers.length > 1 ? "them" : "it"} in <span className="font-mono">{MCP_CONFIG_PATH}</span>. sluis passes on the tools ticked here and no other.
+                    {addedOn.some((server) => server.how === "command") && " The program has a shell in the container, so it could start a server there itself, with every tool."}
                   </>
                 ) : (
-                  "Off: its program reaches no MCP server of sluis's."
+                  "Off: its program reaches no MCP server through sluis."
                 )}
               </p>
             </Row>
@@ -427,7 +478,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           <Button
             type="button"
             disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: added, mcp: chosen })}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

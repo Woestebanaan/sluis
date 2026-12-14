@@ -200,7 +200,7 @@ test.describe("Settings, Terminals", () => {
     await open(page);
     await expect(row(page, "terminals.profiles")).toContainText("None yet. Add one to start a terminal.");
     await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Shell", "Claude Code", "Qwen Code", "An empty one"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code", "An empty one"]);
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
 
     // It opens by itself, as lines of text to change.
