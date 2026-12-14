@@ -175,19 +175,24 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
 /**
  * The script the end-to-end tests use. A title request answers with the description's first
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
- * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
+ * and a full stop at the end; the New item dialog's first description is "## What to do" with
+ * the title and the notes after it, each as a sentence. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
- * title" proposes taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
+ * title" proposes taking it out, "Know from now on: Sprints run two weeks." proposes that for
+ * what the agent knows itself, "Change what you know, number 1: Sprints run three weeks."
+ * proposes those words for its first sentence and "Forget what you know, number 1" proposes
+ * taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
  * that item while it has propose_terminal (and says terminals are off otherwise), anything else
  * answers in words. After a tool result, it says what happened in one sentence.
  *
- * In a conversation about a field's memory (the question has the app's [About …] note) it goes
- * by the note's field: "What is this about?" repeats the note and says which messages it was
- * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
- * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
- * or, for a field that has no agent yet, as its task.
+ * In a conversation about a memory (the question has the app's [About …] note) it goes by the
+ * note's field, which is `knowledge` for what the agent knows: "What is this about?" repeats
+ * the note and says which messages it was sent, "switch it off" and "switch it on" propose
+ * that, "drop the second one" or "drop number 2" proposes taking that sentence out, and
+ * anything else is proposed as a sentence to keep in mind or to know, or, for a field that has
+ * no agent yet, as its task.
  *
  * A press of a field's agent at a field I choose or set answers as fieldPressReply says. In a
  * conversation such an agent started with a question, what I answer is handed to the field with
@@ -200,13 +205,20 @@ export const defaultScript: FakeScript = (messages, request) => {
   // A field the person writes (writing.ts). While its memory says it may ask first (the sentence after
   // its task names "QUESTION:"), a description that says "somewhere" gets a question, once: after the
   // person's answer it writes, with the answer where "somewhere" stood.
-  const written = (["title", "description"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
+  const written = (["title", "description", "newDescription"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
   if (written) {
     const system = textOf(messages.find((m) => m.role === "system")?.content);
     const given = textOf(messages.find((m) => m.role === "user")?.content).trim();
     const answered = messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(WRITTEN_QUESTION));
     if (system.includes(`"${WRITTEN_QUESTION}"`) && !answered && /\bsomewhere\b/i.test(given)) return { reasoning: "It doesn't say where.", text: `${WRITTEN_QUESTION} Where does it happen?` };
     const text = answered ? given.replace(/\bsomewhere\b/i, lastUserText(messages).trim().replace(/[.!?]+$/, "")) : given;
+    // The New item dialog's first description: a heading, the title as a sentence, and the notes with their spelling fixed.
+    if (written === "newDescription") {
+      const title = /^Title: (.*)$/m.exec(text)?.[1] ?? "";
+      const notes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(text)?.[1] ?? "";
+      const fix = (part: string) => part.trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+      return { reasoning: "A first description.", text: ["## What to do", ...(title ? [fix(title)] : []), ...(notes ? [fix(notes)] : [])].join("\n\n") };
+    }
     // A title: the description's first sentence, quoted the way a model might.
     if (written === "title") return { reasoning: "A short title.", text: `Title: "${text.split(/(?<=[.!?])\s|\n/)[0] ?? ""}"` };
     // A description improved: "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
@@ -302,6 +314,13 @@ export const defaultScript: FakeScript = (messages, request) => {
   if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };
   const forget = /^forget number (\d+) of (\w+)\.?$/i.exec(question);
   if (forget) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: forget[2], text: "", entry: Number(forget[1]), reason: "Asked for in the chat." } }] };
+  // What the agent knows itself (PLAN.md M30): a sentence to know, one to say another way, or one to take out, by its number.
+  const know = /^know from now on: (.+)$/i.exec(question);
+  if (know) return { reasoning: "Something to know in later conversations.", toolCalls: [{ name: "remember", arguments: { action: "add", field: "knowledge", text: know[1], entry: 0, reason: "You told me in the chat." } }] };
+  const changeKnown = /^change what you know, number (\d+): (.+)$/i.exec(question);
+  if (changeKnown) return { toolCalls: [{ name: "remember", arguments: { action: "change", field: "knowledge", text: changeKnown[2], entry: Number(changeKnown[1]), reason: "You told me in the chat." } }] };
+  const forgetKnown = /^forget what you know, number (\d+)\.?$/i.exec(question);
+  if (forgetKnown) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: "knowledge", text: "", entry: Number(forgetKnown[1]), reason: "You told me in the chat." } }] };
   if (/^what am i looking at\b/i.test(question)) {
     const note = lastScreenNote(messages);
     return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };

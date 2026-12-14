@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type Meta, type SecretsView, type SettingsView } from "@planner/core";
+import { FIELD_AGENTS, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -570,6 +570,33 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       expect(secrets.canSave).toEqual({ read: true, write: true });
       expect(secrets.secrets.filter((secret) => secret.saved)).toEqual([]);
       expect((await saveSecret(desktop, "azure-devops.write", "write")).status).toBe(200);
+    } finally {
+      await desktop.stop();
+    }
+  }, 60_000);
+
+  it("takes memories.jsonc away with the part Memories: every memory is as sluis comes with it, and the settings stay", async () => {
+    const desktop = await startDesktop(options("reset-memories"));
+    const folder = options("reset-memories").folder;
+    const memoriesFile = path.join(folder, "memories.jsonc");
+    try {
+      expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
+      expect((await ask(desktop, "/api/memories/title", patch({ entries: [{ text: "Titles are in Dutch." }] }))).status).toBe(200);
+      expect((await change(desktop, { set: { "planning.days": "working" } })).status).toBe(200);
+      // The window's changes are in the folder's file, beside the settings, with the schema an editor reads.
+      expect(readFileSync(memoriesFile, "utf8")).toContain('"Sprints run two weeks."');
+      expect(existsSync(path.join(folder, "memories.schema.json"))).toBe(true);
+      const view = await json<MemoriesView>(desktop, "/api/memories");
+      expect(view.file).toMatchObject({ path: memoriesFile, canOpen: true, problems: [] });
+
+      await reset(desktop, { kind: "parts", parts: ["memories"] });
+      expect(existsSync(memoriesFile)).toBe(false);
+      const after = await json<MemoriesView>(desktop, "/api/memories");
+      expect(after.knowledge).toEqual({ entries: [] });
+      expect(after.knowledgeOn).toBe(true);
+      // The Title keeps the rules it comes with in mind again.
+      expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: FIELD_AGENTS.title.rules.map((text) => ({ text, by: "sluis", at: null })), asCame: true });
+      expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
     } finally {
       await desktop.stop();
     }

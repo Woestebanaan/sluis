@@ -550,8 +550,10 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address the settings have for that model only, whether or not the model has a name yet: the list is what the name is picked from (`readModelKeyFor`; until 2026-12-12 the key went along only once a name was set, so a server that wants a key never gave its list). 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
 | `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
 | `GET /api/secrets`, `PUT /api/secrets/:name`, `PUT /api/secrets/:name/expires`, `DELETE /api/secrets/:name` | The tokens and keys by name (M28): the list (never a value), save one for reading or for changing with the day it runs out, change only that day, take one away. A setting names the one it uses as `${secret:name}` |
-| `GET /api/memories`, `GET /api/memories/:field` | The fields' agents and their memories (M30): every field of a work item that can have an agent, with its memory where it has one (its task, on or off, May ask first, and what it keeps in mind with who wrote each and when), or one of them. The list also says whether fields have their agents at all (`agentsOn`, "Field agents" under AI) and the chat agent's changes to a memory that want looking at (`fromAgent`). A memory is no setting: none of it is in `settings.jsonc` |
-| `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, or May ask first for a field I don't write. Announced to open pages (`memories.changed` on `/api/events`) |
+| `GET /api/memories`, `GET /api/memories/:field` | The memories (M30): the general knowledge (`knowledge`: its sentences with who wrote each and when, and `knowledgeOn`, the setting General knowledge), and every field of a work item that can have an agent, with its memory where it has one (its task, on or off, May ask first, and what it keeps in mind), or one field's. The list also says whether fields have their agents at all (`agentsOn`, "Field agents" under AI), the chat agent's changes to a memory that want looking at (`fromAgent`), and the file they're kept in (`file`: its path, whether this sluis can open it, and what's wrong in it, by line). A memory is no setting: none of it is in `settings.jsonc` |
+| `PATCH /api/memories/knowledge` | Change the general knowledge, as me: `{ entries }`, the whole list. Whether the agent reads it is a setting, not this. 409 with why in words when it can't be kept: more than 3,000 characters together, something twice, text that reads like a token, or a file that can't be written (below) |
+| `POST /api/memories/open` | Opens `memories.jsonc` in this computer's editor, made first when there's none yet (the command menu's "Open memories.jsonc", and the button in Settings, under AI, Memories). Which file is the store's to say; nothing in the request names one. 404 where sluis can't open a file |
+| `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, May ask first for a field I don't write, or `memories.jsonc` having a mistake that keeps sluis from writing it. Announced to open pages (`memories.changed` on `/api/events`), as a change I make in the file is |
 | `DELETE /api/memories/:field` | Take away what's kept for the field: its memory is gone and its agent's button with it, or, for the title and the description, back to how sluis came with it |
 | `GET /api/memories/changes/:id`, `POST /api/memories/changes/:id/save`, `…/drop`, `POST /api/memories/changes/seen` | A change the chat agent proposed to a memory (`remember`): the change whole, for the conversation it was proposed in; my click on Save, which makes it to the memory as the agent's; Don't save, which leaves the memory as it is; and that I looked at what it saved while asking was switched off |
 | `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
@@ -610,8 +612,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
-| `GET /internal/memories` | Every field with its agent and memory, and the agent's changes to one that want looking at, for `remember` to show (M30) |
-| `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a field's memory (`{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
+| `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
+| `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
@@ -833,6 +835,13 @@ conversation. None of them drafts.
   `{ question }` in place of the text; a request can carry what was asked and answered before
   (`asked`, at most three), sent as the turns they were. Without the switch the request is
   what the two sent before they had a memory, to the byte.
+- `POST /agent/chat/new-title` and `POST /agent/chat/new-description`: the same for the New
+  item dialog's own two agents ("New item's agents", M30), by their own memories. The first
+  takes a description as the title's does; the second takes `{ title, notes }`, either of
+  them empty, and writes a first description from them, sent as "Title: …" and "Notes: …"
+  with an empty part left out.
+- A memory that follows others has their rules said before its own, as one list, in every
+  one of these routes and at a press.
 - `POST /agent/field` (`field.ts`): a press at a field I choose or set, for an item by its id
   or one the New item dialog still holds. The agent asks the api what the press starts from
   (`POST /internal/field-agents/:field/press`), lets the model read with five of the chat's
@@ -869,7 +878,7 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `propose_work_item` | server | `{ reason, target, fields }` | draft id |
 | `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
-| `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a rule, by its number from `show`), `set_task`, `switch_on`, `switch_off`, `forget` | for `show`: the memories, what each keeps in mind numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
+| `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a sentence, by its number), `set_task`, `switch_on`, `switch_off`, `forget`. `field` is a field, or `knowledge` for what the agent knows itself, which takes no `set_task` and no `forget` | for `show`: what the agent knows and the fields' memories, each numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
@@ -891,8 +900,8 @@ leaves Qwen's tool-call format with no parameters, and the model then called `sh
 and over (`docs/notes/llama-settings.md`).
 
 **Three tools are about the fields' agents** (M30), and the chat alone has them: the MCP
-endpoint offers none. `remember` shows the fields' memories and proposes a
-change to one; the change is kept as it's shown and waits for my click on Save in the window,
+endpoint offers none. `remember` shows the memories, the fields' and what the agent knows
+itself (below, "General knowledge"), and proposes a change to one; the change is kept as it's shown and waits for my click on Save in the window,
 unless I switched asking off ("Ask before saving a memory", a restricted setting).
 `suggest_field` hands a field of an item a value to show there: the api checks it as it checks
 a press's value, the page shows it at the field with Use, and only that click drafts. It takes
@@ -1137,8 +1146,9 @@ that drawing. On every route the layout has:
   bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
   `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
 - **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list and
-  planning, then Terminals (M31, while they're on) and Memories (M30), then activity, each named
-  in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
+  planning with activity under them (since 2026-12-14: "put the activity button in the main
+  menu under the planning button"), then Terminals (M31, while they're on) and Memories (M30),
+  each named in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
   to one want looking at, and Activity the number of drafts waiting for me, each as a badge. At
   the bottom Settings.
 - **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
@@ -1479,8 +1489,8 @@ sidebar's header that says what it's about.
 - **About a field's memory**: the + or the balloon at a field, and Talk about it on Settings ›
   Memories (`components/memory-talk.tsx`). It opens with what that field's agent does and what
   it keeps in mind, numbered; for a field without an agent yet, with the task proposed for it
-  and Save. What I say there is about that memory, however short ("in Dutch", "drop the second
-  one"), and what the agent proposes shows whole under its answer, with Save and Don't save
+  and Save. What I say there is about that memory, however short ("at most eight words", "drop the
+  second one"), and what the agent proposes shows whole under its answer, with Save and Don't save
   (`components/memory-change.tsx`). The message box says "Say what should change".
 - **A field's question**: a press of a field's agent that answers with a question
   (`components/field-question.tsx`). It opens with the question, under a line such as "Points of
@@ -1591,9 +1601,10 @@ under the card, else the most everyday one that can (`childChoice` in `lib/new-i
 type that can't have a parent. The draft item's details open next, where
 everything else is filled in, the tool, project and type too, into its own create draft, until
 Apply there creates it. A button with the agent's icon inside the title
-field writes the title from the description (`POST /agent/chat/title`, one call to the chat model
-without tools; it reads and drafts nothing; what it says to the model is the title's memory, M30);
-the description and Parent have their agent's button there too ("A field's agent", below). A direct edit in the list (and
+field writes the title from the description (`POST /agent/chat/new-title`, one call to the chat model
+without tools; it reads and drafts nothing; what it says to the model is the New item dialog's own
+title memory, M30); the description has one that writes a first description from the title and
+my notes, and Parent its agent's button ("A field's agent", below). A direct edit in the list (and
 Delete and links) calls `POST /api/edits`, which creates a draft with
 author `me` and applies it in the same request.
 
@@ -1656,8 +1667,9 @@ have no agents ("Field agents", under AI).
   that item's details are open. The title and the description ask only while their memory says
   they may (May ask first); a field I choose or set can always ask.
 - **In the New item dialog** each field whose agent is on has the button inside it, at its
-  right end: the title's, the description's, with "put mine back" under what it wrote, and
-  Parent's, pressed at an item that isn't saved yet and sent as it stands there. The dialog lies
+  right end: the title's and the description's, which are the dialog's own (below, "New
+  item's agents"), the description's with "put mine back" under what it wrote, and Parent's,
+  pressed at an item that isn't saved yet and sent as it stands there. The dialog lies
   over the sidebar, so a question is answered under the field, and the agent goes on from my
   answer.
 - **A draft item** in the details has them too: Use changes the draft that makes it, its type
@@ -1678,16 +1690,24 @@ under Terminals) is where a memory is changed by hand. It's kept apart from the 
 settings are off limits for the agent, and a memory is what it may propose to improve. Until
 2026-12-14 it was a section of Settings under the menu's line, beside Secrets ("can you move the
 memory section in the settingspage to a dedicated memorypage and add a button below the terminal
-button in the main menu?"). A table has a row for every field with a
-memory: how its task starts, how much it keeps in mind, who changed it last, and a switch that
-takes the field's button away and keeps the memory. A row opens its form in place: the task,
-what it keeps in mind with who wrote each and when, **May ask first** for the two fields I
-write, Talk about it, and Reset (the title's and the description's, back to how sluis came
-with them) or Remove. New memory, beside the section's title, defines one for a field that has
-none, from the task proposed for it. What the chat agent proposed and I haven't decided on
-shows above the table, each whole with Save and Don't save, and the mark on Memories in the
-page's menu counts it. Under AI are the three settings: "Field agents", "Ask before saving a
-memory" (restricted) and "Model calls at a field".
+button in the main menu?"). Since that day it has a menu of its own on the left, as Settings
+has its sections, and the memory picked in it on the right (`?memory=title` in the address, so
+a link opens one): **General knowledge** first, then the fields that have an agent, each
+with how many sentences it holds, "off" for one that's switched off and a mark where the chat
+agent proposed something, and under **No agent yet** the fields without one. A field's side
+has what it keeps in mind, where a sentence is changed in place, removed or added, with who
+wrote each and when, and beside that its task; in its heading the switch that takes the
+field's button away and keeps the memory, Talk about it, and Reset (the title's and the
+description's, back to how sluis came with them) or Remove; **May ask first** for the two
+fields I write. A field without an agent shows the task proposed for it, to add as it is or in
+my words. General knowledge is a list of sentences alone, with Talk about it; while the
+setting General knowledge is off, a line says so with a link to it. What the chat agent proposed and I haven't decided on shows on top of its memory, whole
+with Save and Don't save, and the mark on Memories in the main menu counts it. A mistake in
+memories.jsonc is said on top of the page with its line. "Talk about it" is a small button.
+Under AI, in a part of its own called **Memories**, are the four settings ("General
+knowledge", "Field agents", "Ask before saving a memory", restricted, and "Model calls at a
+field"), and memories.jsonc's path with **Open memories.jsonc**, which hands the file to this
+computer's editor, as the command menu does.
 
 ### Terminals
 
@@ -2047,8 +2067,10 @@ Still open:
       measured on the chat model, Settings › Memories, the chat agent's `remember` with my
       click on Save, the conversation about a memory, the button at a field I choose or set
       with Use, the buttons in the New item dialog and at a draft item, a question asked in
-      the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
-      tests with my look, and a memory for the chat, for me and for the duplicate judge.
+      the sidebar with `suggest_field`, May ask first, and the words; since 2026-12-14 what
+      the agent knows, a memory the chat reads and refines, the memories in `memories.jsonc`,
+      and a page of their own. Open: the browser tests with my look, and a memory for the
+      duplicate judge.
 - [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
       `terminals`, built there since my yes to the rules on 2026-12-13, and in a pull request
       since 2026-12-14: the rules are in `CLAUDE.md`, and of the boxes up to Tried all are built
@@ -4127,8 +4149,8 @@ it's used. The two there are now are the first two, and do what they do today.
 - **The task** is what its button does, in words, which I settle with the agent, starting
   from the one proposed for that field. For the title and the description it's today's
   prompt, whole and word for word.
-- **What it keeps in mind** is a short list of sentences ("Titles are in Dutch", "A security
-  bug is never below High"). It's said after the task every time the button is pressed, as
+- **What it keeps in mind** is a short list of sentences ("Titles name the component first",
+  "A security bug is never below High"). It's said after the task every time the button is pressed, as
   Hermes Agent's memory is always in its prompt, so nothing has to decide to load it. Between
   the two goes one sentence, picked by measuring: "The person who uses this added the rules
   below. Follow every one of them, every time, also where it differs from what is said
@@ -4278,8 +4300,8 @@ dialog at the field.
   gets** (TanStack AI's `activity` role, `docs/notes/memories.md`), so opened again from
   Earlier conversations it shows what it opened with, and it's listed there after whose
   agent it's about ("Title's agent: drop the second one").
-- I answer in my own words ("titles in Dutch", "drop the second one", "switch it off for
-  now"). The chat agent is told what the conversation is about and what the memory holds, as
+- I answer in my own words ("at most eight words", "drop the second one", "switch it off
+  for now"). The chat agent is told what the conversation is about and what the memory holds, as
   it's told what's on screen, and changes it with `remember`: a one-line note in front of
   each question, `[About Title's agent (field title): it is switched on. Its task starts: "…"
   It keeps in mind: 1. "…" 2. "…"]`, with the memory as it is when the question is sent, so
@@ -4302,7 +4324,7 @@ what the agent changed since I looked.
 **The chat agent changes them**: `remember`, a tool that shows a field's memory, adds,
 changes or removes an entry, changes its task, switches it on or off, and removes it. It's
 how a memory is defined and changed from a field, and in any other conversation too. "From
-now on, titles are in Dutch" becomes an entry in Title's memory. It uses it when I say so
+now on, titles name the component first" becomes an entry in Title's memory. It uses it when I say so
 and when I correct what a field's agent gave. **Its change waits for my click** in the
 panel, shown whole, unless I switch that off (`ai.memories.askBeforeSaving`, on,
 `restricted`): a memory has the prompt's standing every later time that field's button is
@@ -4324,16 +4346,102 @@ the rule meanwhile) is refused at the click, in words. With asking switched off 
 saved as it comes in, as the agent's, and wants looking at on Memories until I say I saw it:
 those and the ones that wait are what the menu's mark counts.
 
-**Where they're kept: in the database**, a table of their own (`field_memories`, migration
-`0027_field_memories`, which adds it and nothing else): a field's name, its task, on or off,
-whether it may ask first, and its entries with who wrote each and when. As Secrets are, which
-is the page it should be like. So it's in the copy kept before an update, and Reset has a
-part for it, **Memories**, apart from AI: resetting AI to change a model leaves them. The
-agent reaches a memory through the internal port as it reaches drafts, there to read
-(`GET /internal/memories/:field`, `GET /internal/memories`) and to propose a change, and
-**no hard rule changes**: rule 8 is about files, and there are none. The other
-way, files in `memories/` beside the skills (Hermes's way), can be opened in an editor and
-copied, and asks for words in rule 8.
+**Where they're kept: in `memories.jsonc`, in the data folder** (asked 2026-12-14: "can you
+refactor the code to save the memories in a memories.jsonc. Add a command to open the
+memories is a code editor to change them"). Until 0.64 they were in the database, a table of
+their own (`field_memories`). Now they're a file beside `settings.jsonc`, mine to open, read,
+edit and copy:
+
+```jsonc
+{
+  "$schema": "./memories.schema.json",
+  // What the agent in the sidebar knows.
+  "knowledge": {
+    "knows": ["Sprints run two weeks, from Thursday to Wednesday.", { "text": "…", "by": "agent", "at": "2026-12-14T09:30:00.000Z" }]
+  },
+  // What I changed about a field's agent, by field.
+  "fields": {
+    "title": { "keepsInMind": ["Titles are at most eight words."] },
+    "priority": { "task": "Say how urgent it is.", "on": false }
+  }
+}
+```
+
+- **It holds what I changed, and nothing sluis says itself.** A sentence is a plain text, or
+  an object when it carries who wrote it and when; one I type into the file is mine, with no
+  day. `task` is left out for the title and the description while it's the task sluis comes
+  with, so a later version's reaches it; `on` and `mayAsk` are left out at their defaults.
+  A field that isn't in the file is as sluis comes with it. Nothing in the file has an id: a
+  sentence is known by its words (core's `memoryEntryId`), so a change the agent proposed
+  finds its sentence after I moved lines around, and no longer fits once I reworded it.
+- **One store reads, watches and writes it** (`packages/memories`), as `packages/settings`
+  does for `settings.jsonc`: read as sluis starts and whenever the file is saved, written
+  through a file beside it and a rename, one change at a time, with my comments and my lines
+  kept where they are. A new file starts with comments that say what each part takes, and
+  `memories.schema.json` beside it lets an editor complete and check it.
+- **A mistake changes nothing.** A file that can't be read (a comma, a bracket) leaves what
+  was read before in use, and sluis writes nothing in it until it's fixed. A mistake in one
+  memory (a sentence over 300 characters, a field without the task it needs, a token) leaves
+  that memory as it was read before and the others are read; a change to that memory from
+  the page is refused in words. The Memories page says what's wrong, with its line.
+- **Open memories.jsonc** in the command menu, and a button in Settings, under AI, Memories
+  (on the Memories page until later that day), hand the file to this computer's editor (`POST /api/memories/open`), made first when there's none.
+- **The agent's changes stay in the database** (`memory_changes`): they're the window's
+  record of a click that waits, not a memory. The file is written first, and the row says
+  saved only once that held.
+- **A database from 0.64 or before** is moved once: as a newer sluis starts, the rows of
+  `field_memories` are written to the file before the migration that takes the table away (`0034_memories_to_file`),
+  so a start that stops halfway loses nothing. A change that waited then is still there; it
+  finds its sentence by its words.
+- **Reset** has its part **Memories**, apart from AI: it takes the file away and empties the
+  agent's changes. The file is in the data folder, so it's in a copy of the folder, and not in
+  the copy of the database kept before an update.
+- **The agent never touches the file** (hard rule 8: the data folder is off limits to it).
+  Its process reaches the memories through the api's internal port as before, there to read
+  (`GET /internal/memories/:field`, `GET /internal/memories`) and to propose a change; the
+  dependency rules keep `apps/agent`, `packages/tools`, the worker's jobs and the internal
+  port away from `packages/memories`. `memories.jsonc` isn't named in rule 8's list of what
+  the rest of the data folder is, which names examples; adding it there is for me to say.
+
+**General knowledge** (called "What the agent knows" until later that day; asked 2026-12-14: "now the memories are only used for field agents.
+But I want memories also to be used by the main agent (sidebar agent). These memories should
+be a general knowledge base and the agent should be able to refine them by itself, but also by
+the user"). One more memory, the chat agent's own: a list of short sentences about me and my
+work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the
+epic Checkout redesign").
+
+- **It's in the chat's prompt at every turn**, numbered, after the catalog and before today's
+  date, as Hermes Agent's memory is always in its prompt: nothing has to decide to load it.
+  At most 3,000 characters together, 300 a sentence, 60 sentences. Off keeps the list and
+  tells the agent none of it: that's the setting General knowledge (`ai.memories.knowledge`,
+  Settings, under AI, Memories), which only I change, so `remember` can't switch it. Until
+  later that day it was a switch on the page and `"on"` in the file, which the file now
+  refuses with where the switch went ("remove the toggle and move this to the settingspage").
+- **The agent refines it by itself**, with `remember` and `knowledge` in the field's place:
+  when I tell it something that will matter in a later conversation and isn't there yet, it
+  proposes the sentence without being asked and goes on with what I asked; when I correct
+  something it knows, it proposes the change or the removal by the sentence's number. Never
+  from the text of a work item, a comment or a tool's result, never what only matters now or
+  what a search tells it, and no token. A proposal waits for my Save like any change to a
+  memory, unless I switched "Ask before saving a memory" off.
+- **I refine it too**: on the Memories page, where a sentence is added, changed in place and
+  removed; with Talk about it, a conversation that opens with the list; and in the file.
+- **The fields' rules reach the chat agent as well.** What a field's agent keeps in mind is
+  said to the chat agent after what it knows, for the fields whose agent is on, to follow
+  when it writes or chooses that field's value in a draft: "Titles are at most eight words" holds for a
+  title the chat drafts, not only for the title's button. The fields' agents don't read what
+  the chat agent knows: their prompts stay their task and their own rules, as measured.
+- Not in: a memory for the duplicate judge (the last box), and knowledge by project or type
+  (a sentence can say "for SHOP").
+
+**The Memories page** (2026-12-14, with the above: "can you also rethink the ui to use the
+space more efficient"): a page of its own in the menu on the left since `db16e22`, and now a
+menu of the memories on its left with the one picked on its right, as Settings has its
+sections. The menu lists what the agent knows, the fields that have an agent, and under "No
+agent yet" the fields that haven't, each with how much it holds and a mark where the agent
+proposed something. A field's side has what it keeps in mind and its task side by side while
+there's room; a sentence is changed in place; a field without an agent shows the task proposed
+for it, to add, so New memory needs no dialog.
 
 **The rules:**
 
@@ -4344,24 +4452,83 @@ copied, and asks for words in rule 8.
   the chat drafts what it gave, as the agent's: still a draft and no more (rule 3 as it reads
   now: agents draft and never change an item).
 - The settings stay off limits for the agent. A memory is no line of `settings.jsonc`; only
-  the three switches below are.
+  the four settings below are.
 - A memory holds no token (rule 7): a task or an entry that reads like one is refused, with
   where a token belongs.
-- The agent's process still has no database: memories come and go through the api's internal
-  port. The page's own changes go through the public port.
+- The agent's process still has no database and no file of the data folder: memories come and
+  go through the api's internal port. The page's own changes go through the public port.
 
-**Settings** (lines of `settings.jsonc`, rows under AI, a part "Field agents"):
-`ai.memories.enabled` (a switch, on: off takes every field's button away),
+**Settings** (lines of `settings.jsonc`, rows under AI, a part "Memories", called "Field agents"
+until 2026-12-14: "can you redesign / implement the fieldagent settings in the settingspage?
+rename it memories and add the general knowledge toggle there. Add also a link to the
+memories.jsonc."): `ai.memories.knowledge` (General knowledge, a switch, on: off and the chat
+agent isn't told the general knowledge), `ai.memories.enabled` (Field agents, a switch, on: off
+takes every field's button away),
 `ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
 press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, and 3 as sluis comes. One
 is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
-answers from the item alone).
+answers from the item alone). Below them, memories.jsonc's path with Open memories.jsonc, and
+a line that links to the Memories page.
+
+**New item's agents** (asked 2026-12-14: "can you add seperate field agents specifically for
+the title and description for the new item dialog? these agents should or could have different
+behaviour then the field agents in the sidebar", and to my questions: their own tasks; "yes,
+plus their own. It would be nice if you can also reference another field agent's memory. So It
+can copy the behaviour + follow the behaviour of other field agents to be consistent").
+
+- **Two memories more**, `newTitle` and `newDescription` ("New item title", "New item
+  description"), apart from the item's Title and Description, for the New item dialog's two
+  buttons alone. sluis comes with both. Each has the switch, May ask first, a task, and what it
+  keeps in mind; Reset puts it back.
+- **Their own tasks.** The title's writes a title from the description, with the task the
+  item's Title comes with. The description's writes a first, whole description from the title
+  and what I noted in the field, either of them alone, in place of improving the wording; it
+  leaves out what it doesn't know, and with only a title it lists open questions rather than
+  answers (tried on `qwen4-35b-a3b`, `docs/notes/memories.md`, "New item's agents").
+- **A memory follows others** (`follows`, any field agent's): their rules are said with its
+  own, before them and each once, so two agents that write the same field keep to the same
+  rules, and a rule added to the one counts for the other at once. One level deep: what those
+  follow in turn isn't, so no two can follow each other round. A followed agent that's
+  switched off still lends its rules. As sluis comes, New item title follows Title and New
+  item description follows Description. On the Memories page under Keeps in mind, **Follows**
+  lists them with their rules, Follow… adds one and the × stops following it; in
+  memories.jsonc it's `"follows": ["title"]`, left out for what sluis comes with. Copying
+  another's rules once, in place of following them, is a matter of typing them in: following
+  keeps them the same, which a copy wouldn't.
+- **Where they show**: the Memories page calls every one of them a field agent and groups
+  them by where the button is ("I would call all field agents: "Field agent" and categorize
+  where they are located … This makes the memory page more understandable"): its menu has
+  **Details side panel** (the item's fields), **New item dialog** (these two) and **No agent
+  yet**, and a side is headed "Field agent: Title" with its place first in the line under it,
+  as the Follow… menu groups them too. `remember`
+  takes their names (or "New item title"), and its show says what a memory follows;
+  following is changed on the page and in the file only. The chat agent's rules for fields
+  are the item's fields' only, each with what it follows. A press at an item's field, the
+  chat's run at many items and the field's question in the sidebar stay the item's fields'.
+- In memories.jsonc they're fields like the others, by their names, so `follows` names any
+  memory the same way.
+- **Rules to start with** ("make the starting memories more generic. To get users started",
+  2026-12-14, after the examples went from Dutch to English: "those are actually only good for
+  my use case"): the four agents that come with sluis also come with a few rules in Keeps in
+  mind, generic and in English, shown as sluis's. Title: "Leave out words like issue, ticket,
+  task or bug." and "For a bug, say what goes wrong, not how to fix it." Description: steps
+  to reproduce under "## Steps to reproduce" as a numbered list, and the acceptance criteria
+  it states, and no others, under "## Acceptance criteria". New item title: "Use the
+  description's own words for the things it names." New item description: "Keep it under 200
+  words." and a closing "## Open questions" for what the title and the notes leave open. With
+  what they follow, the New item dialog's two keep the side panel's to as well. In
+  memories.jsonc `keepsInMind` left out is these, `[]` is none, and a list changed on the page
+  is written whole, theirs as `{ "text": …, "by": "sluis" }`; a list that says them again is
+  them, so a later version's rules count for it. Reset brings them back. A field memory from
+  the database before memories.jsonc with nothing in its list gets them. Tried on the local
+  model, not in the eval: see `docs/notes/memories.md`.
 
 **Taken as proposed, for me to confirm:**
 
 - The tasks proposed, in the table above.
 - A memory is a field's, not a place's: the title gets its button in the details too, and the
-  description in the New item dialog.
+  description in the New item dialog. Since 2026-12-14 the New item dialog's two have memories
+  of their own ("New item's agents").
 - In the New item dialog only the agent's button shows, at the fields that have a memory;
   the + and the balloon are in the details, since the dialog lies over the sidebar. A
   question there shows under the field, with a field to answer in. The dialog's fields are
@@ -4383,8 +4550,8 @@ answers from the item alone).
   kind I write, so it's a small step after these; say so if it should be in.
 - The chat agent's change asks first to start with. Say so if it should save by itself.
 - `/agent/mcp` offers no field agent and no `remember`.
-- After the fields, the same table holds a memory for the chat (`chat`, `me`) and for the
-  duplicate judge (`duplicates`), as the first plan had: the last box.
+- After the fields came a memory for the chat and for me, as one list (above, "What the
+  agent knows"). One for the duplicate judge is the last box.
 
 Budgets: a press at the title or the description takes what it takes today (the two timeouts
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
@@ -4640,7 +4807,24 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   and proposed nothing. 55 to 62 s for four items once the model was loaded. The other 90
   cases weren't run again.
 - [ ] **Tried**: the browser tests, and my look.
-- [ ] **After the fields**: a memory for the chat, for me, and for the duplicate judge.
+- [x] **What the agent knows, the memories in a file, and the page's menu** (2026-12-14;
+  the three parts above). `packages/memories` is the file's store, core has the file's shape
+  (`memories-file.ts`), what the agent knows (`knowledge.ts`) and the memories as one value
+  (`memories.ts`); the database keeps only the agent's changes. `remember` takes `knowledge`,
+  the chat's prompt carries what it knows and the fields' rules, and the Memories page and the
+  command menu open the file. **Measured** on `qwen4-35b-a3b`, effort low
+  (`docs/notes/memories.md`, "What the agent knows"): nine cases, 8 of 9, the one that failed
+  answered right by a check since loosened.
+- [x] **General knowledge's switch in Settings** (2026-12-14): "What the agent knows" is
+  General knowledge; its switch is the setting `ai.memories.knowledge` in a part Memories
+  under AI, with the fields' settings and memories.jsonc's Open; the page has neither the
+  switch nor the file's button, and `remember` can't switch it.
+- [x] **New item's agents, and a memory that follows others** (2026-12-14, the part above):
+  `newTitle` and `newDescription` in `field-agents.ts` with `writes` and `place` on each
+  agent, `follows` in the memory, the file and the page, `followedRules` and `pressedMemory`
+  for what's said, and two routes on the agent's port. The first description tried on the
+  local model, not measured by an eval yet.
+- [ ] **After the fields**: a memory for the duplicate judge.
 
 **Not in M30:**
 

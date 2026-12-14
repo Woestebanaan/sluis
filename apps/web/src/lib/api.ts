@@ -26,15 +26,19 @@ import {
   applyResponseSchema,
   chatListSchema,
   fieldAgentSchema,
-  fieldAgentsResponseSchema,
+  KNOWLEDGE,
+  knowledgeSchema,
+  memoriesViewSchema,
   memoryChangeSavedSchema,
   memoryChangeSchema,
   type FieldAgent,
-  type FieldAgentsResponse,
   type FieldMemoryChange,
+  type Knowledge,
+  type KnowledgeChange,
+  type MemoriesView,
   type MemoryChange,
   type MemoryChangeSaved,
-  type FieldName,
+  type AgentName,
   chatSummarySchema,
   chatThreadSchema,
   type ChatSummary,
@@ -318,10 +322,14 @@ export const api = {
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
 
-  /** Every field of a work item with its agent, and its memory where it has one, and whether fields have their agents at all (PLAN.md M30). */
-  memories: (): Promise<FieldAgentsResponse> => request("/api/memories", fieldAgentsResponseSchema),
+  /** The general knowledge and whether it's read, every field of a work item with its agent and its memory where it has one, whether fields have their agents at all, and the file they're kept in (PLAN.md M30). */
+  memories: (): Promise<MemoriesView> => request("/api/memories", memoriesViewSchema),
+  /** Changes the general knowledge: the whole list. Changes nothing in a tool. */
+  changeKnowledge: (change: KnowledgeChange): Promise<Knowledge> => request(`/api/memories/${KNOWLEDGE}`, knowledgeSchema, postJson(change, "PATCH")),
+  /** Opens memories.jsonc in this computer's editor, made first when there's none yet. Only where sluis can open a file: `file.canOpen` of the memories says so. */
+  openMemoriesFile: (): Promise<{ file: string }> => request("/api/memories/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Defines a field's memory or changes it: its task, on or off, what it keeps in mind as the whole list. Changes nothing in a tool. */
-  changeMemory: ({ field, change }: { field: FieldName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
+  changeMemory: ({ field, change }: { field: AgentName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
   /** One change the chat agent proposed to a memory, as it is now: waiting, saved or not (PLAN.md M30, `remember`). */
   memoryChange: (id: string): Promise<MemoryChange> => request(`/api/memories/changes/${encodeURIComponent(id)}`, memoryChangeSchema),
   /** My click on Save: the memory becomes what the agent proposed, as it was shown. */
@@ -331,7 +339,7 @@ export const api = {
   /** I looked at what the agent saved without asking. */
   memoryChangesSeen: (): Promise<{ seen: number }> => request("/api/memories/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
-  removeMemory: (field: FieldName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
+  removeMemory: (field: AgentName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
 
   /** The agent's conversations, newest first, without their messages. */
   chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,

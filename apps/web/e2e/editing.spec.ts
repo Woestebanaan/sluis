@@ -484,8 +484,8 @@ test.describe("creating", () => {
     await memory("description", { on: true });
     await expect(improve).toHaveCount(1);
 
-    // The title's, in the New item dialog: without its agent the dialog asks for a title in its usual words.
-    await memory("title", { on: false });
+    // The title's in the New item dialog is that dialog's own (New item's Title): without its agent the dialog asks for a title in its usual words.
+    await memory("newTitle", { on: false });
     const dialog = await openNewItem(page);
     await expect(dialog.getByRole("textbox", { name: "Title" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);

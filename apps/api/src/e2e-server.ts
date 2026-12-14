@@ -18,13 +18,17 @@
  * The MCP servers are real too (PLAN.md M32): a server a test adds is started by its command,
  * which the tests make packages/mcp-servers' scripted server, in a folder beside the settings'.
  *
- * Eight routes exist only here, for the tests: one puts the sample data back, one changes
+ * The memories are real too: memories.jsonc in that folder, through the store the desktop app
+ * uses. Opening it in an editor is pretended: the file is made, and its path only noted.
+ *
+ * Eleven routes exist only here, for the tests: one puts the sample data back, one changes
  * an item "in the tool", so the app's next change to it is a conflict, one stores such a change
  * the way a sync would (with the job that read it and who made it), one stores a verdict
  * the way the worker's duplicate judge would (for a pair the sample data lacks, too), one
  * stores a link this app keeps as an earlier "Same work" did, one takes a tool's write token
  * away until the next reset, one writes settings.jsonc the way an editor outside the app would,
- * and one says what the file holds.
+ * one says what the file holds, two do the same for memories.jsonc, and one says which files
+ * the app asked to have opened in an editor.
  */
 import { serve } from "@hono/node-server";
 import {
@@ -45,6 +49,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { openMemoriesStore } from "@planner/memories";
 import { openSettingsStore, readSettingsText } from "@planner/settings";
 import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, noteJobRun, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
@@ -82,6 +87,9 @@ const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
 process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(0));
 const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
+// memories.jsonc beside it, followed the same way. No editor opens here: what the app asked to open is kept for a test to read.
+const memories = await openMemoriesStore({ folder, warn: (message) => console.warn(message) });
+const openedFiles: string[] = [];
 
 /** The settings a test starts with, as the lines I'd have set in the window. */
 const START_SETTINGS = {
@@ -153,10 +161,13 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, field_memories, memory_changes, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
+  // Every memory as sluis comes with it: no file, as in a new data folder.
+  await memories.clear();
+  openedFiles.length = 0;
   // The people are in the database by now, so "This is me" is someone the sync has seen.
   writeFileSync(store.file, "{}\n");
   await store.reload();
@@ -413,6 +424,23 @@ app.get("/__test/settings-file", (c) => {
   // The text, and its lines as the store reads them: the file has comments, so it isn't JSON to parse.
   return c.json({ text, lines: readSettingsText(text).values });
 });
+app.post("/__test/memories-file", async (c) => {
+  // memories.jsonc written as an editor outside the app would: the text as given, read as any change of the file.
+  const { text } = (await c.req.json()) as { text: string };
+  writeFileSync(memories.file, text);
+  await memories.reload();
+  return c.json({ ok: true });
+});
+app.get("/__test/memories-file", (c) => {
+  let text: string | null = null;
+  try {
+    text = readFileSync(memories.file, "utf8");
+  } catch {
+    // No file: every memory is as sluis comes with it.
+  }
+  return c.json({ text });
+});
+app.get("/__test/opened-files", (c) => c.json({ files: openedFiles }));
 app.post("/__test/read-only", async (c) => {
   // A tool without a write token: the app can only draft its changes, as in production today.
   const { tool } = (await c.req.json()) as { tool: "jira" | "azure-devops" };
@@ -435,10 +463,27 @@ app.post("/__test/local-link", async (c) => {
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
 // The settings page saves for real, into this process's settings.jsonc and database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed }, terminals: { clusters, life: terminals }, mcpServers }));
+app.route(
+  "/",
+  createPublicApp({
+    db,
+    env,
+    events,
+    sync,
+    scans,
+    jobs,
+    notifications,
+    applier,
+    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed },
+    // The file is real; the editor isn't: the path is noted for a test to read.
+    memories: { memories, open: async (file) => void openedFiles.push(file) },
+    terminals: { clusters, life: terminals },
+    mcpServers,
+  }),
+);
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

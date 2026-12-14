@@ -40,7 +40,7 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type FieldName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,7 +70,7 @@ import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
 import { fieldQuestionIn, handedIn, questionOpening } from "@/lib/field-question";
 import { takeFieldRunProgress } from "@/lib/field-run-progress";
-import { openingMessage, talkOf } from "@/lib/memory-talk";
+import { knowledgeOpening, openingMessage, talkOf } from "@/lib/memory-talk";
 import { queryKeys, useItem, useMemories, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
 import { remember, remembered } from "@/lib/remembered";
@@ -193,13 +193,15 @@ function useAgentConversation() {
     }
   };
 
-  /** A new conversation about a field's memory: it opens with the page's words, from the memory as the api has it now. */
-  const startTalk = async (field: FieldName) => {
+  /** A new conversation about a memory, a field's or what the agent knows: it opens with the page's words, from the memory as the api has it now. */
+  const startTalk = async (field: MemoryName) => {
     try {
-      const agent = (await queryClient.fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories })).fields.find((one) => one.field === field);
-      if (!agent) return;
+      const view = await queryClient.fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+      const agent = view.fields.find((one) => one.field === field);
+      if (field !== KNOWLEDGE && !agent) return;
       const next = fresh();
-      choose({ ...next, messages: [openingMessage(agent, `opening-${next.threadId}`)], focus: true });
+      const id = `opening-${next.threadId}`;
+      choose({ ...next, messages: [agent ? openingMessage(agent, id) : knowledgeOpening(view.knowledge, view.knowledgeOn, id)], focus: true });
     } catch (error) {
       setProblem(`Couldn't open the conversation about that memory. ${errorText(error)}`);
     }
@@ -215,7 +217,7 @@ function useAgentConversation() {
     conversation,
     problem,
     startNew: (focus = false) => choose({ ...fresh(), focus }),
-    startTalk: (field: FieldName) => void startTalk(field),
+    startTalk: (field: MemoryName) => void startTalk(field),
     startQuestion,
     openStored: (id: string) => void openStored(id),
     onHold: setHolding,
@@ -506,6 +508,7 @@ function ChatConversation({
   const { data: memories } = useMemories();
   const memory = useMemo((): MemoryTalk | null => {
     if (!talk) return null;
+    if (talk.field === KNOWLEDGE) return memories ? knowledgeTalkOf(memories.knowledge, memories.knowledgeOn) : talk;
     const agent = memories?.fields.find((one) => one.field === talk.field);
     return agent ? memoryTalkOf(agent) : talk;
   }, [talk, memories]);

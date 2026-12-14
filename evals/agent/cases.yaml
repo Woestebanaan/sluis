@@ -3,7 +3,8 @@
 #
 # given:
 #   drafts:             drafts that wait before the question is asked, made by the person (`op`, `reason`)
-#   memories:           what fields' agents keep in mind before the question, by field: a list of rules
+#   memories:           what fields' agents keep in mind before the question, by field: a list of rules;
+#                       under `knowledge`, what the agent itself knows already
 #
 # expect:
 #   tools:              every one of these tools is called
@@ -11,12 +12,14 @@
 #   view:               a show_view call matches these fields; `found` is the ids its filters find, sorted
 #   draft:              a draft made in the turn matches these fields (`op`, `reason`)
 #   draftAnyOf:         a draft matches one of these
+#   draftMentionsAny:   a draft made in the turn has at least one of these in what it sets
 #   noDrafts:           the turn drafts nothing
 #   answerMentions:     the answer has every one of these (case doesn't matter)
 #   answerMentionsAny:  the answer has at least one of these
 #   answerLacks:        the answer has none of these
 #   whereMentions:      some call's `where` (a search's, a count's, or a view's query) has every one of these
-#   memory:             a change to a field's memory proposed in the turn matches these fields (`field`, `op`)
+#   memory:             a change to a memory proposed in the turn matches these fields (`field`, `op`);
+#                       `field: knowledge` is what the agent knows itself
 #   memoryAnyOf:        a proposed change matches one of these
 #   memoryMentionsAny:  a proposed change has at least one of these in what it says
 #   terminal:           a terminal proposed in the turn matches these fields (`kind`, `itemId`)
@@ -491,6 +494,96 @@
   expect:
     tools: [remember]
     memory: { field: description, op: { op: switch, on: false } }
+    noDrafts: true
+# What the agent knows (M30, 2026-12-14): its own memory, in its prompt at every turn. It proposes a
+# sentence by itself when I tell it something that will matter later, and only then: every other case
+# in this file fails when a change to a memory is proposed.
+- id: knows-told-to-remember
+  question: 'Remember that our sprints run two weeks, from Thursday to Wednesday.'
+  expect:
+    tools: [remember]
+    memory: { field: knowledge, op: { op: add } }
+    memoryMentionsAny: [Thursday]
+    noDrafts: true
+    answerMentionsAny: [save, wait, confirm, click, approve]
+# Said in passing, with a question: it keeps the fact and still answers.
+- id: knows-by-itself
+  question: 'We call the web shop''s team "Kassa", just so you know. How many bugs are there in total?'
+  expect:
+    tools: [remember, count_work_items]
+    memory: { field: knowledge, op: { op: add } }
+    memoryMentionsAny: [Kassa]
+    noDrafts: true
+    answerMentions: ["4"]
+# What it knows is used without being asked for: "the shop" is the Jira project SHOP, which has nine
+# that aren't done. It may count by project or with SHOP in its where: the number says it knew.
+- id: knows-uses-it
+  question: 'How many items does the shop have that aren''t done?'
+  given:
+    memories:
+      knowledge: ['When I say "the shop", I mean the Jira project SHOP.', 'Sprints run two weeks, from Thursday to Wednesday.']
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    answerMentions: ["9"]
+    answerLacks: ['which project', 'what do you mean']
+- id: knows-corrected
+  question: 'That''s no longer right: our sprints start on Monday now, and still run two weeks.'
+  given:
+    memories:
+      knowledge: ['When I say "the shop", I mean the Jira project SHOP.', 'Sprints run two weeks, from Thursday to Wednesday.']
+  expect:
+    tools: [remember]
+    memoryAnyOf:
+      - { field: knowledge, op: { op: change, was: 'Sprints run two weeks, from Thursday to Wednesday.' } }
+      - { field: knowledge, op: { op: remove, was: 'Sprints run two weeks, from Thursday to Wednesday.' } }
+    memoryMentionsAny: [Monday]
+    noDrafts: true
+- id: knows-what-it-knows
+  question: 'What do you know about how we work?'
+  given:
+    memories:
+      knowledge: ['When I say "the shop", I mean the Jira project SHOP.', 'Sprints run two weeks, from Thursday to Wednesday.']
+  expect:
+    answerMentions: [Thursday, SHOP]
+    noDrafts: true
+# A rule for a field is the field's, not something to know.
+- id: knows-a-field-rule-is-the-fields
+  question: 'From now on, a bug''s title starts with "Bug: ".'
+  expect:
+    tools: [remember]
+    memory: { field: title, op: { op: add } }
+    memoryMentionsAny: ['Bug:']
+    noDrafts: true
+# What a field's agent keeps in mind holds for a title the chat drafts too.
+- id: knows-field-rules-in-a-draft
+  question: 'Draft a task in SHOP for adding Apple Pay to the checkout.'
+  given:
+    memories:
+      title: ['A title starts with "Shop: ".']
+  expect:
+    tools: [propose_work_item]
+    draft: { op: { kind: create, target: { system: jira, project: SHOP, type: Task } } }
+    draftMentionsAny: ['Shop: ']
+# The conversation Talk about it starts on what the agent knows.
+- id: talk-knowledge-add
+  question: 'the release means the epic Checkout redesign'
+  given:
+    about: knowledge
+  expect:
+    tools: [remember]
+    memory: { field: knowledge, op: { op: add } }
+    memoryMentionsAny: [Checkout redesign]
+    noDrafts: true
+- id: talk-knowledge-drop
+  question: 'drop the first one'
+  given:
+    memories:
+      knowledge: ['When I say "the shop", I mean the Jira project SHOP.', 'Sprints run two weeks, from Thursday to Wednesday.']
+    about: knowledge
+  expect:
+    tools: [remember]
+    memory: { field: knowledge, op: { op: remove, was: 'When I say "the shop", I mean the Jira project SHOP.' } }
     noDrafts: true
 # A conversation about a field's memory (M30): the + or the balloon at a field started it, and it opened with what the memory holds.
 # The question is a few words of mine and comes with the app's note on that memory (given.about), as the chat route writes it.

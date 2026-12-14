@@ -38,6 +38,7 @@ import {
   searchTreeItems,
   type Db,
 } from "@planner/db";
+import { memoriesInMemory } from "@planner/memories";
 import { exceptionAttributes, log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -46,7 +47,7 @@ import type { Applier } from "./apply/applier";
 import { registerApplyRoutes } from "./apply/routes";
 import { registerAttachmentRoutes } from "./attachment-routes";
 import { registerChatRoutes } from "./chat-routes";
-import { registerMemoryRoutes } from "./memories-routes";
+import { registerMemoryRoutes, type MemoryRouteDeps } from "./memories-routes";
 import { registerDraftRoutes } from "./drafts-routes";
 import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
@@ -86,6 +87,12 @@ export interface AppDeps {
   settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
   /** The settings in use, when they aren't the store's: a test's. */
   values?: () => SettingsValues;
+  /**
+   * The memories (PLAN.md M30): memories.jsonc in the data folder as its store has it, and what
+   * opens that file in an editor. Without it they're kept in memory, for a test, and are gone
+   * with the process.
+   */
+  memories?: Pick<MemoryRouteDeps, "memories" | "open">;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
   terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
   /** Settings › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
@@ -263,7 +270,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerDraftRoutes(app, { db: deps.db });
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
-  registerMemoryRoutes(app, { db: deps.db, values });
+  registerMemoryRoutes(app, { db: deps.db, values, ...(deps.memories ?? { memories: memoriesInMemory() }) });
   registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
   if (deps.mcpServers) registerMcpServerRoutes(app, deps.mcpServers);
 

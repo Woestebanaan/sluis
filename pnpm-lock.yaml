@@ -488,6 +488,9 @@ importers:
       '@planner/mcp-servers':
         specifier: workspace:*
         version: link:../../packages/mcp-servers
+      '@planner/memories':
+        specifier: workspace:*
+        version: link:../../packages/memories
       '@planner/settings':
         specifier: workspace:*
         version: link:../../packages/settings
@@ -552,6 +555,9 @@ importers:
       '@planner/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@planner/memories':
+        specifier: workspace:*
+        version: link:../../packages/memories
       '@planner/settings':
         specifier: workspace:*
         version: link:../../packages/settings
@@ -774,6 +780,9 @@ importers:
       '@planner/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@planner/memories':
+        specifier: workspace:*
+        version: link:../../packages/memories
       '@planner/tools':
         specifier: workspace:*
         version: link:../../packages/tools
@@ -914,6 +923,25 @@ importers:
       '@planner/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/memories:
+    dependencies:
+      '@planner/core':
+        specifier: workspace:*
+        version: link:../core
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

@@ -19,7 +19,7 @@ export * from "./chats";
 export * from "./terminals";
 export * from "./terminal-proposals";
 export * from "./mcp-calls";
-export * from "./field-memories";
+export * from "./memory-changes";
 export * from "./field-presses";
 export * from "./draft-store";
 export * from "./agent-reads";

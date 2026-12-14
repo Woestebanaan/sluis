@@ -9,7 +9,7 @@
  * And the way back: what the chat agent hands a field in such a conversation (`suggest_field`)
  * waits here, in this window, until that field of that item shows it (useHandedSuggestion).
  */
-import type { FieldName, FieldQuestion, FieldSuggestion } from "@planner/core";
+import type { FieldName, FieldQuestion, FieldSuggestion, MemoryName } from "@planner/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** `id` tells two questions with the same words apart. */
@@ -18,10 +18,10 @@ export interface AgentQuestion {
   text: string;
 }
 
-/** A conversation to start about this field's memory. `id` tells two clicks on the same field apart. */
+/** A conversation to start about this memory: a field's, or what the agent knows. `id` tells two clicks on the same one apart. */
 export interface MemoryTalkAsked {
   id: number;
-  field: FieldName;
+  field: MemoryName;
 }
 
 /** A conversation to start with what a field's agent asked. `id` tells two questions at the same field apart. */
@@ -38,7 +38,7 @@ interface AskAgent {
   taken: (id: number) => void;
   /** The conversation about a memory that waits for the sidebar, if any. */
   talk: MemoryTalkAsked | null;
-  talkAbout: (field: FieldName) => void;
+  talkAbout: (field: MemoryName) => void;
   /** The sidebar opened it. */
   talkTaken: (id: number) => void;
   /** The question of a field's agent that waits for the sidebar, if any. */
@@ -74,7 +74,7 @@ export function AskAgentProvider({ children }: { children: ReactNode }) {
   const [talk, setTalk] = useState<MemoryTalkAsked | null>(null);
   const ask = useCallback((text: string) => setQuestion((previous) => ({ id: (previous?.id ?? 0) + 1, text })), []);
   const taken = useCallback((id: number) => setQuestion((previous) => (previous?.id === id ? null : previous)), []);
-  const talkAbout = useCallback((field: FieldName) => setTalk((previous) => ({ id: (previous?.id ?? 0) + 1, field })), []);
+  const talkAbout = useCallback((field: MemoryName) => setTalk((previous) => ({ id: (previous?.id ?? 0) + 1, field })), []);
   const talkTaken = useCallback((id: number) => setTalk((previous) => (previous?.id === id ? null : previous)), []);
   const [fieldQuestion, setFieldQuestion] = useState<FieldQuestionAsked | null>(null);
   const askFieldQuestion = useCallback((asked: FieldQuestion) => setFieldQuestion((previous) => ({ id: (previous?.id ?? 0) + 1, asked })), []);

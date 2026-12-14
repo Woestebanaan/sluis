@@ -1,5 +1,6 @@
 /**
- * A change the chat agent proposed to a field's memory (PLAN.md M30, `remember`), shown whole:
+ * A change the chat agent proposed to a memory, a field's or what it knows itself (PLAN.md M30,
+ * `remember`), shown whole:
  * what it does, what was there and what there will be, and why the agent says it proposed it.
  * While it waits it has Save and Don't save: the click is mine, and the api holds it
  * (POST /api/memories/changes/:id/save), as Apply is for a draft. Once decided it says which.
@@ -8,7 +9,7 @@
  * answered with) and on the Memories page among what wants looking at (MemoryChangeView).
  * A memory changes nothing in Jira or Azure DevOps.
  */
-import { memoryOpTitle, type FieldAgentsResponse, type MemoryChange } from "@planner/core";
+import { memoryOpTitle, type MemoriesView, type MemoryChange } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, NotebookPen, X } from "lucide-react";
 import { Problem } from "@/components/item-actions";
@@ -34,13 +35,16 @@ export function MemoryChangeView({ change }: { change: MemoryChange }) {
   // The answer shows at once, here and wherever the change or its memory is listed.
   const show = (next: MemoryChange) => {
     client.setQueryData(queryKeys.memoryChange(next.id), next);
-    client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fromAgent: view.fromAgent.filter((one) => one.id !== next.id) });
+    client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fromAgent: view.fromAgent.filter((one) => one.id !== next.id) });
   };
   const save = useMutation({
     mutationFn: () => api.saveMemoryChange(change.id),
-    onSuccess: ({ change: saved, agent }) => {
+    onSuccess: ({ change: saved, agent, knowledge }) => {
       show(saved);
-      client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === agent.field ? agent : one)) });
+      client.setQueryData<MemoriesView>(
+        queryKeys.memories,
+        (view) => view && { ...view, ...(knowledge ? { knowledge } : {}), fields: agent ? view.fields.map((one) => (one.field === agent.field ? agent : one)) : view.fields },
+      );
     },
   });
   const drop = useMutation({ mutationFn: () => api.dropMemoryChange(change.id), onSuccess: show });

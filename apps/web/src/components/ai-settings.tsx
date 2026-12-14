@@ -1,7 +1,9 @@
 /**
  * AI on the settings page (PLAN.md milestone 24, "AI", and milestone 28): the chat model the
- * agent and the duplicate judge ask, whether the fields of a work item have their agents
- * (PLAN.md M30; what each does is in Memories), the embeddings model duplicate detection
+ * agent and the duplicate judge ask, the memories' settings (PLAN.md M30): whether the agent
+ * reads the general knowledge, whether the fields of a work item have their agents, and
+ * memories.jsonc, which a button opens in this computer's editor (what each memory says is on
+ * the Memories page), the embeddings model duplicate detection
  * compares meanings with, and whether duplicate detection runs. Each is a setting, a row that
  * saves by itself (setting-row.tsx); a model's name and the efforts have controls of their own
  * (ai-controls.tsx). Both models are servers that speak OpenAI's API, any of them; the page
@@ -25,7 +27,8 @@
  */
 import type { SettingsValues } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronRight, RotateCw } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, ChevronRight, FileJson, RotateCw } from "lucide-react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SettingsPart } from "@/components/settings-part";
@@ -35,7 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { embeddingsState, type EmbeddingsState } from "@/lib/jobs";
-import { queryKeys, useJobs, useSettings } from "@/lib/queries";
+import { queryKeys, useJobs, useMemories, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { cn } from "@/lib/utils";
 
@@ -178,10 +181,25 @@ export function AiSettings() {
         <Setting id="ai.chat.effort" />
       </SettingsPart>
 
-      <SettingsPart section="ai" part="agents" title="Field agents" detail="The agent at a field of a work item: it writes a title from the description, improves a description's wording, and suggests a value at a field you choose or set once you gave that field a memory. What each one does and keeps in mind is in Memories.">
+      <SettingsPart
+        section="ai"
+        part="memories"
+        title="Memories"
+        detail={
+          <>
+            What the agent keeps between conversations: the general knowledge, and what each field's agent does. Change them on the{" "}
+            <Link to="/memories" className={TEXT_LINK}>
+              Memories page
+            </Link>
+            , or as text in memories.jsonc.
+          </>
+        }
+      >
+        <Setting id="ai.memories.knowledge" />
         <Setting id="ai.memories.enabled" />
         <Setting id="ai.memories.askBeforeSaving" />
         <Setting id="ai.fieldAgents.calls" />
+        <MemoriesFile />
       </SettingsPart>
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">
@@ -205,6 +223,38 @@ export function AiSettings() {
           <Setting id="duplicates.judgeEffort" />
         </section>
       </SettingsPart>
+    </div>
+  );
+}
+
+/** A link in a line of the page's own words. */
+const TEXT_LINK = "rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+/**
+ * memories.jsonc as a row among the settings: where it is, and Open memories.jsonc, which hands
+ * it to this computer's editor (made first when there's none yet). Where sluis can't open a
+ * file, only where it is.
+ */
+function MemoriesFile() {
+  const memories = useMemories();
+  const open = useMutation({ mutationFn: api.openMemoriesFile });
+  const file = memories.data?.file;
+  return (
+    <div role="group" aria-label="memories.jsonc" className="flex flex-col gap-1.5 pl-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
+        <div className="flex min-w-48 flex-1 flex-col gap-0.5">
+          <p className="text-sm font-medium">memories.jsonc</p>
+          <p className="text-xs text-muted-foreground">
+            The file the memories are kept in. <span className="font-mono wrap-anywhere">{file?.path ?? "…"}</span>
+          </p>
+        </div>
+        {file?.canOpen && (
+          <Button type="button" size="sm" variant="outline" disabled={open.isPending} title={`Edit the memories as text, in your editor: ${file.path}`} onClick={() => open.mutate()}>
+            <FileJson /> Open memories.jsonc
+          </Button>
+        )}
+      </div>
+      <Problem text={open.isError ? errorMessage(open.error) : memories.isError ? errorMessage(memories.error, "Couldn't read where memories.jsonc is.") : null} />
     </div>
   );
 }

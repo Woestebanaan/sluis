@@ -27,7 +27,7 @@
  * WrittenQuestion is the same answering under a field for the two fields I write, in that
  * dialog, while their memory says their agent may ask first.
  */
-import { alreadyHas, FIELD_AGENTS, isSuggestedField, type FieldAgentsResponse, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
+import { alreadyHas, FIELD_AGENTS, isSuggestedField, type MemoriesView, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -196,7 +196,7 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
           return api.changeMemory({ field, change: { entries: [...entries.map(({ id, text: kept }) => ({ id, text: kept })), { text: wanted }] } });
         })
         .then((saved) => {
-          client.setQueryData<FieldAgentsResponse>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === saved.field ? saved : one)) });
+          client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === saved.field ? saved : one)) });
           setState({ step: "kept", text: wanted });
         })
         .catch((error: unknown) => setState({ step: "next", saving: false, problem: errorMessage(error, "Try again in a minute.") }));

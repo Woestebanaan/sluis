@@ -23,6 +23,7 @@ import {
   fieldCheckSchema,
   fieldPressSchema,
   type FieldPressSubject,
+  type MemoryName,
   fieldTextSchema,
   type FieldText,
   memoryProposalResponseSchema,
@@ -49,7 +50,7 @@ import {
   type FieldAgentPress,
   type FieldAgentsResponse,
   type FieldCheck,
-  type FieldName,
+  type AgentName,
   type FieldPress,
   type MemoryProposalRequest,
   type MemoryProposalResponse,
@@ -82,11 +83,12 @@ export interface InternalApi {
    */
   model(): Promise<AgentModel>;
   /**
-   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+   * with the rules of the memories it follows. The New item dialog's two agents too.
    * Not a tool, and read only: the agent's app asks before the button's model call. Throws when
    * the api doesn't answer.
    */
-  fieldAgent(field: FieldName): Promise<FieldAgentPress>;
+  fieldAgent(field: AgentName): Promise<FieldAgentPress>;
   /**
    * A press of a field's agent at a field the person chooses or sets (PLAN.md M30): the field's
    * agent, the item as the details show it, what the field takes for it, and how many model calls
@@ -101,13 +103,13 @@ export interface InternalApi {
   fieldText(field: "title" | "description", itemId: string): Promise<{ value: FieldText } | ApiRefusal>;
   /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
   checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
-  /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
+  /** What the agent knows, every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30: the chat's prompt, and `remember`). */
   memories(): Promise<FieldAgentsResponse | ApiProblem>;
   /**
-   * Proposes a change to a field's memory. It waits for the person's click in the app, unless
+   * Proposes a change to a memory: a field's, or what the agent knows (`knowledge`). It waits for the person's click in the app, unless
    * they switched asking off: the answer says which. What can't be kept comes back as the problem.
    */
-  proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  proposeMemoryChange(memory: MemoryName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
   /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
   terminalKinds(): Promise<TerminalKinds["kinds"]>;
   /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */

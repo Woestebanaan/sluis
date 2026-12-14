@@ -28,6 +28,42 @@ const ended = (drafted: { itemId: string }[], more: Record<string, unknown> = {}
   ...more,
 });
 
+/** A call of remember as the conversation holds it, ended with what it answered. */
+const rememberCall = (args: Record<string, unknown>, output?: unknown): ToolCall =>
+  ({
+    type: "tool-call",
+    id: "call_2_0",
+    name: "remember",
+    arguments: JSON.stringify(args),
+    state: output === undefined ? "input-complete" : "complete",
+    ...(output === undefined ? {} : { output }),
+  }) as ToolCall;
+
+describe("the step of a change to a memory (PLAN.md M30)", () => {
+  it("says whose memory it proposed a change to, with the way to Memories", () => {
+    const proposed = stepOf(rememberCall({ action: "add", field: "title", text: "Titles are in Dutch." }, { id: "mch_1", field: "title", label: "Title", change: "…", waits: true, note: "" }));
+    expect(proposed.text).toBe("Proposed a change to Title's memory");
+    // The link opens Memories at the memory it's about.
+    expect(proposed.link).toEqual({ to: "/memories", search: { memory: "title" }, label: "Memories" });
+    expect(stepOf(rememberCall({ action: "switch_off", field: "title" }, { id: "mch_2", field: "title", label: "Title", change: "…", waits: false, note: "" })).text).toBe("Changed Title's memory");
+    expect(stepOf(rememberCall({ action: "add", field: "title" })).text).toBe("Proposing a change to a memory…");
+  });
+
+  it("says what the agent knows itself as its own, not as a field's", () => {
+    const known = { id: "mch_3", field: "knowledge", label: "General knowledge", change: "…", note: "" };
+    const proposed = stepOf(rememberCall({ action: "add", field: "knowledge", text: "Sprints run two weeks." }, { ...known, waits: true }));
+    expect(proposed.text).toBe("Proposed a change to the general knowledge");
+    expect(proposed.link).toEqual({ to: "/memories", search: { memory: "knowledge" }, label: "Memories" });
+    expect(stepOf(rememberCall({ action: "remove", field: "knowledge", entry: 1 }, { ...known, waits: false })).text).toBe("Changed the general knowledge");
+  });
+
+  it("says that it looked, for show", () => {
+    expect(stepOf(rememberCall({ action: "show" }, { whatYouKnow: { on: true, knows: [] }, memories: [{ label: "Title" }, { label: "Description" }] })).text).toBe("Looked at the memories");
+    expect(stepOf(rememberCall({ action: "show", field: "title" }, { memories: [{ label: "Title" }] })).text).toBe("Looked at Title's memory");
+    expect(stepOf(rememberCall({ action: "show" })).text).toBe("Looking at the memories…");
+  });
+});
+
 describe("the step of a run of a field's agent at many items (PLAN.md M30)", () => {
   it("says how far it got while it runs", () => {
     expect(stepOf(runCall()).text).toBe("Running Title's agent at 3 items…");

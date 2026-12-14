@@ -7,6 +7,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MIGRATIONS_FOLDER } from "@planner/db";
+import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { openFolderDatabase, type OpenedFolder } from "./database";
 import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
@@ -32,10 +33,15 @@ const before = sluis("0.2.0", 1);
 const current = sluis("0.3.0");
 
 /** Opens the folder as `version` does when it starts, holding the lock, and gives everything back. */
-async function start(folder: string, version: { version: string; migrations: string }, use?: (opened: OpenedFolder) => Promise<void>): Promise<Omit<OpenedFolder, "database">> {
+async function start(
+  folder: string,
+  version: { version: string; migrations: string },
+  use?: (opened: OpenedFolder) => Promise<void>,
+  hooks?: Parameters<typeof openFolderDatabase>[2],
+): Promise<Omit<OpenedFolder, "database">> {
   const release = lockFolder(folder);
   try {
-    const opened = await openFolderDatabase(folder, version);
+    const opened = await openFolderDatabase(folder, version, hooks);
     try {
       await use?.(opened);
     } finally {
@@ -156,6 +162,27 @@ describe("the data folder across versions", () => {
     60_000,
   );
 
+  it("runs what comes before the migrations only on a database a version before left, before they run: there's nothing to take along from a new one", async () => {
+    const folder = newFolder("before");
+    /** How many migrations the database had run when the hook ran, at each start. */
+    const seen: number[] = [];
+    const hooks = {
+      beforeMigrating: async (db: Parameters<NonNullable<NonNullable<Parameters<typeof openFolderDatabase>[2]>["beforeMigrating"]>>[0]) => {
+        const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from drizzle.__drizzle_migrations`);
+        seen.push(rows[0]!.n);
+      },
+    };
+    // A new folder: nothing was there before.
+    await start(folder, older, undefined, hooks);
+    expect(seen).toEqual([]);
+    // The same version again: nothing to run.
+    await start(folder, older, undefined, hooks);
+    expect(seen).toEqual([]);
+    // A newer version: once, on the database as the version before left it, and the migrations ran after.
+    await start(folder, current, async (database) => expect(await migrationsIn(database)).toBe(total), hooks);
+    expect(seen).toEqual([total - 2]);
+  }, 60_000);
+
   it("lets no copy outlive a factory reset or new keys: each holds the keys and the tokens they sealed", async () => {
     const folder = newFolder("reset");
     await start(folder, older);
@@ -166,7 +193,8 @@ describe("the data folder across versions", () => {
 
     mkdirSync(path.join(path.dirname(folder), "data-before-0.2.0", "db"), { recursive: true });
     // The settings, and a file by their name from before it said the file takes comments, which the next start would take along as the settings.
-    for (const name of ["settings.jsonc", "settings.json", "settings.schema.json"]) writeFileSync(path.join(folder, name), "{}\n");
+    // The memories too, with their schema: what the agent knows and the fields' memories go with a factory reset.
+    for (const name of ["settings.jsonc", "settings.json", "settings.schema.json", "memories.jsonc", "memories.schema.json"]) writeFileSync(path.join(folder, name), "{}\n");
     writeFileSync(path.join(folder, "notes-of-mine.txt"), "mine\n");
     emptyFolder(folder);
     expect([beside(folder), readdirSync(folder).sort()]).toEqual([["data"], ["notes-of-mine.txt"]]);

@@ -12,7 +12,7 @@
  * Nothing here drafts: the tool drafts what a press gave, as the agent's (CLAUDE.md, hard rule 3).
  */
 import type { AnyTextAdapter } from "@tanstack/ai";
-import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
+import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, pressedMemory, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import type { FieldAgentRunner, FieldRunAnswer, InternalApi } from "@planner/tools";
 import { FieldPressError, pressField } from "./field";
@@ -46,7 +46,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
     if (!agent.agentsOn) return { error: FIELD_AGENTS_OFF };
     if (!agent.memory) return { error: `${label} has no agent yet, so there's nothing to run. Tell the person: they give it one with the + at the field, or ask you to propose what it should do.` };
     if (!agent.memory.on) return { error: fieldAgentOff(label) };
-    return isSuggestedField(field) ? { press: (itemId, signal) => pressSuggested(field, itemId, signal) } : { press: writer(field, agent.memory) };
+    return isSuggestedField(field) ? { press: (itemId, signal) => pressSuggested(field, itemId, signal) } : { press: writer(field, pressedMemory(agent) ?? agent.memory) };
   };
 
   /** The title's or the description's press: one model call on its memory, from the item's description as drafted. */
@@ -83,7 +83,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
     const press = await deps.api.fieldPress(field, { itemId });
     if (!("value" in press)) return failed(press.status === undefined ? API_AWAY : press.error, press.status === undefined);
     // The memory as it is at this item: a change meanwhile counts from here on, as at the button.
-    const { memory } = press.value.agent;
+    const memory = pressedMemory(press.value.agent);
     if (!memory?.on) return failed(fieldAgentOff(FIELD_AGENTS[field].label));
     try {
       const { answer } = await pressField(deps.adapter, deps.api, field, { itemId }, press.value, memory, {

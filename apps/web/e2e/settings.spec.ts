@@ -1014,10 +1014,14 @@ test.describe("the Settings page's sections", () => {
     // Another section's parts take their place when it's the one in view.
     await sections(page).getByRole("link", { name: "AI" }).click();
     await expect(parts("Connections")).toHaveCount(0);
-    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Field agents", "Duplicate detection"]);
+    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Memories", "Duplicate detection"]);
     await parts("AI").getByRole("link", { name: "Duplicate detection" }).click();
     await expect(ai(page).getByRole("heading", { name: "Duplicate detection", exact: true })).toBeInViewport();
     await expect(page).toHaveURL(/\/settings\?section=ai$/);
+    // Memories holds the memories' settings: General knowledge first.
+    await parts("AI").getByRole("link", { name: "Memories" }).click();
+    await expect(parts("AI").getByRole("link", { name: "Memories" })).toHaveAttribute("aria-current", "location");
+    await expect(ai(page).getByRole("region", { name: "Memories", exact: true }).getByRole("switch", { name: "General knowledge", exact: true })).toBeInViewport();
     // A tool's mapping shows once it's connected, and both are here.
     await sections(page).getByRole("link", { name: "Mapping" }).click();
     await expect(parts("Mapping").getByRole("link")).toHaveText(["Azure DevOps", "Jira"]);
@@ -1422,6 +1426,7 @@ test.describe("AI on the Settings page", () => {
     const dialog = page.getByRole("dialog", { name: "New item" });
     await expect(dialog.getByLabel("Title")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Write the description with the agent" })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     // The model picked again: AI is on, and the agent with it.

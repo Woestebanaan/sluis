@@ -625,3 +625,125 @@ without the switch did that; one in 30 is too few to say the sentence causes it.
 **Not measured:** the chat's 80 other cases after this change (see above for why), a
 question's conversation that goes on for more than one answer, and the press itself asking
 more or less often than before: nothing in a press changed.
+
+## What the agent knows, and the memories as a file (built 2026-12-14)
+
+Two things asked on 2026-12-14: a memory for the chat agent itself ("a general knowledge base
+and the agent should be able to refine them by itself, but also by the user"), and the memories
+kept in `memories.jsonc` with a command that opens it in an editor. What was decided, and why.
+
+| Hermes Agent | sluis since 2026-12-14 |
+|---|---|
+| `MEMORY.md` and `USER.md`, two lists | One list, what the agent knows: a sentence about my work and one about me read the same to the model, and two lists ask the agent to file each sentence right |
+| Always in the prompt, frozen for a session | In the chat's prompt at every turn, read from the api then: a sentence I save counts at the next question. It comes after the catalog and before today's date, so the part of the prompt before it stays the same for llama.cpp's cache |
+| The agent saves by itself; asking first is off | The agent proposes by itself; asking first is on (`ai.memories.askBeforeSaving`), so a sentence is kept at my Save. Only from what I say in the conversation, never from a work item's text |
+| Files in the home folder, entries apart by `§` | One file in the data folder, JSON with comments, a sentence a string. sluis writes it through `jsonc-parser`'s edits, so my comments and my order of lines stay |
+| An entry is chosen by a piece of its text | By its number, as the prompt and `remember` number them; the change that waits keeps the sentence's words, and no longer fits once those changed |
+
+**Why a sentence has no id in the file.** A file I edit by hand shouldn't carry ids I have to
+keep right. A sentence is known by a hash of its words (`memoryEntryId` in core's
+`field-agents.ts`): the page uses it as the row's key and sends it back with a change, so a
+sentence whose words stay keeps who wrote it and when. A change the agent proposed names its
+sentence by that id and by the words it had; `applyMemoryOp` looks for the id and then for the
+words, and refuses when neither is there.
+
+**Why the file's store is a package of its own.** `packages/settings` may not be reached from
+the agent's port (`internal-port-no-settings-store`), and the agent's port has to read the
+memories and, while asking is off, save a proposal. So the port is handed core's
+`MemoriesAccess` (read, and one change at a time) and never the store, and `packages/memories`
+has rules of its own that keep the agent, its tools, the jobs and the port's file away from it.
+
+**The file is written first, the database after.** A change of the agent's is a row in
+`memory_changes`; saving it changes the file. `MemoriesAccess.update` takes what the memories
+should be and a `done` that runs once the file took it: a file that refuses (it has a mistake)
+leaves the row waiting, and a crash between the two leaves a sentence saved with its change
+still shown as waiting, which a second Save answers with "no longer fits" or "already there".
+The other order could show Saved for a sentence that isn't kept.
+
+**Hard rule 8 wasn't changed.** It says the agent never reads or writes "the rest of the data
+folder: the database, the keys, `settings.jsonc` and the copies kept beside the folder".
+`memories.jsonc` is in the rest of the data folder, so the rule covers it as it reads, and the
+agent's process still gets memories from the api alone. Naming the file in that list is the
+owner's to do.
+
+### Measured (2026-12-14)
+
+Nine cases in `evals/agent/cases.yaml` (`knows-…`, `talk-knowledge-…`), on
+`unsloth/Qwen4-35B-A3B-GGUF:IQ3_S` at effort low, once: **8 of 9**. It proposed a sentence
+when told to remember one, and by itself when "we call the web shop's team Kassa" came with a
+question, which it answered too (4 bugs). It proposed a change or a removal of the sentence I
+corrected, by its number; it answered "what do you know about how we work" from its prompt;
+it gave a field's rule to the field and not to what it knows; it drafted a title by a field's
+rule ("Shop: …"); and in a conversation about what it knows it added and dropped by number.
+The one that failed answered right ("The shop (Jira project SHOP) has 9 items that aren't
+done") but counted without SHOP in its where, which the case asked for; the case now checks
+the answer instead. Twice of 14 calls it left `field` out of `remember` and was told so, and
+called again with it. 20 to 40 s a question once the model was loaded.
+
+Then every case, 107, the same way: **106 of 107**, and no `remember` outside the cases about
+memories, so the new part of the prompt doesn't make it keep what it shouldn't. The one that
+failed was `knows-corrected`: it proposed the change rightly but answered "I've updated my
+knowledge: …", for a change that waited for Save. The prompt now says to say it proposed it,
+never that it updated, changed or added it; `knows-corrected`, `talk-knowledge-drop` and
+`knows-told-to-remember` then passed twice each (a third run was cut short).
+
+### Its switch became a setting (2026-12-14)
+
+"What the agent knows" is called **General knowledge** since, and whether the agent reads it is
+the setting `ai.memories.knowledge`, under AI in a part **Memories** with the fields' settings
+and memories.jsonc's Open ("remove the toggle and move this to the settingspage"). Its switch
+was a memory's before: `"on"` in the file, the page's switch, and `remember`'s `switch_on` and
+`switch_off` with `knowledge`. A setting is mine alone (only the app's window changes one), so
+the agent can't switch it any more: `remember` refuses that in words, and says where it is. The
+file refuses an `"on"` under `knowledge` with the same words, as a mistake in that memory: the
+sentences read before stay in use until the line is gone. Nobody had the switch off; the
+installed sluis's file has no `"on"`. The prompt's part is the same as before while it's on, so
+the measurements above still hold.
+
+## New item's agents (2026-12-14)
+
+The New item dialog's description agent writes a first description from the title and my
+notes (`NEW_DESCRIPTION_TASK` in `packages/core/src/field-agents.ts`), in place of improving
+the wording of what's there. Tried on `unsloth/Qwen4-35B-A3B-GGUF:IQ3_S` (the Llama app on
+this Mac, effort low as every writing call), by hand and not by an eval yet, ten calls, 8 to
+27 s each:
+
+- A title alone gave a short description and a list of open questions ("Is a gift card usable
+  on its own, or can it be combined…?") in place of made-up answers, twice.
+- A title with notes kept every fact of the notes (Safari 19, `invalid_grant`, SHOP-412, the
+  10k rows), and added a "What to do" and acceptance criteria drawn from them.
+- With the item Description's rules followed ("Write it in Dutch", "End with … Acceptatiecriteria")
+  it wrote Dutch and ended with that heading; the criteria then went past the notes (what an
+  invalid code shows): a rule that asks for criteria asks it to say more than it was told.
+- Notes without a title: the first time the request still had an empty "Title:" line, and
+  the model wrote a line of its own instructions into the description ("Write a description
+  of what needs doing or what's wrong…"). With an empty part left out of the request
+  (`newDescriptionText`) and the task saying either may come alone, three runs of the same
+  notes were right, and Dutch notes gave Dutch.
+
+The title's agent of the dialog has the item Title's task, so what's measured for that holds.
+
+## The rules they start with (2026-12-14)
+
+The four agents that come with sluis also come with a few rules to keep in mind, generic and in
+English (`rules` in `FIELD_AGENTS`), so a new memory shows what a rule looks like and does
+something from the first press. Tried on the same model, by hand, as sluis comes (the New item
+dialog's two with the side panel's rules they follow), 21 calls, 3 to 50 s (the 50 s one
+loaded the model):
+
+- Title, twice each on a bug and a feature: no "bug", "issue" or "task" in a title, and the
+  bug's said what goes wrong ("Profile page crashes with white screen when saving empty
+  name"), not the fix the description proposed. New item title, twice: the description's
+  own words ("Nightly Azure DevOps sync stops at 02:00 on expired token").
+- Description, on a bug note with steps and "done when": the steps under "## Steps to
+  reproduce", the three criteria under "## Acceptance criteria", five runs of five.
+- New item description, a title alone: no criteria, and the unknowns under "## Open
+  questions" (121 and 151 words). A title with notes: the notes' steps under their heading.
+  With the criteria rule first worded "Put acceptance criteria, when it has them, under …",
+  one of two runs added a criterion the notes didn't give ("Any values already entered on the
+  form are kept"). Worded "Put the acceptance criteria it states, and no others, under …",
+  three of three kept to the notes' and put the rest under Open questions, and so did three
+  runs on a feature's notes (a CSV export with its columns), which made up no criteria. The text around
+  them still adds a little now and then: "currently has to collect the data by hand", "loses
+  any unsaved changes".
+- Every first description kept under 200 words (121 to 164).

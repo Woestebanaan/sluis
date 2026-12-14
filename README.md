@@ -28,7 +28,7 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
-| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind (step 12). Still to come: a memory for the chat itself, for you, and for the duplicate judge |
+| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
 | M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
@@ -501,31 +501,69 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - When it has nothing to go on, it asks. The question opens as a conversation of its own in the agent's sidebar:
      answer there in your own words, and the value comes back under the field with **Use**.
    - The title's agent writes a title from the description, into the title's own field: Enter keeps it, Esc keeps
-     yours. The description's improves the wording of what's there, in the description's editor. Both are in the
-     **New item** dialog too, at the right end of the field, and so is Parent's.
+     yours. The description's improves the wording of what's there, in the description's editor.
+   - The **New item** dialog has agents of its own for these two, at the right end of each field, and Parent's.
+     Its title's writes a title from the description; its description's writes a first description from the title
+     and whatever notes you typed, with **put mine back** under it. They keep to the item's Title and Description
+     rules as well as their own: see **Follows** below.
    - To run a field's agent at many items at once, ask in the agent's sidebar: "run the title agent for each item
      in this list", with the eye on so it sees the list. It runs that field's agent at each item in turn, at most
      50 at a time (10 for the description), and its step says how far it got. What each gives becomes a draft of
      the agent's, which you review and apply as any draft: **See the drafts** under its step. What it asked, and
      where it had nothing to suggest, is in its answer.
 4. **Change what a field's agent remembers.** Three ways, and all three end in the same memory:
-   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "in Dutch",
-     "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
-   - In any conversation, say how a field should be written from now on ("from now on, titles are in Dutch"). The
+   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "at most eight
+     words", "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
+   - In any conversation, say how a field should be written from now on ("from now on, titles name the component first"). The
      agent proposes the rule, and it waits for your **Save** the same way.
-   - **Settings**, **Memories** has a row for each field with a memory. Open one to change its task, add, change or
-     remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or the
-     description's to how sluis came with it, or **Remove** another field's. **New memory** gives a field one
-     without the sidebar. **May ask first**, for the title and the description, lets their agent ask one question
-     in place of writing when the description gives it too little.
+   - **Memories**, in the menu on the left, lists every memory: select a field there to change its task, add, change
+     or remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or
+     the description's to how sluis came with it, or **Remove** another field's. A field under **No agent yet**
+     shows the task proposed for it: **Add its agent** gives it one without the sidebar. **May ask first**, for the
+     title and the description, lets their agent ask one question in place of writing when the description gives
+     it too little. The menu groups the field agents by where their button is: **Details side panel** for an item's
+     fields, **New item dialog** for that dialog's own two.
+   - The title's and the description's agents, in both places, come with a few rules to start with, shown as
+     **sluis**'s: change or remove them as you like, and **Reset** brings them back.
+   - **Follows**, under what a memory keeps in mind, lists other memories whose rules it keeps to as well, with
+     those rules: **Follow…** adds one, the × stops following it. New item's Title follows Title and its
+     Description follows Description to start with, so a rule you give the one holds for the other.
 
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
-   agent may propose a change to a memory and can never change a setting. Three settings under **Settings**, **AI**
-   go with it: **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
+   agent may propose a change to a memory and can never change a setting. The settings that go with it are under
+   **Settings**, **AI**, **Memories**: **General knowledge** (section 5), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
-   it off in the file wants your yes in the app first, as step 5 says), and **Model calls at a field** (how often
+   it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
    a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
+
+5. **Tell the agent what it should know.** The agent in the sidebar has a memory of its own: short sentences about
+   you and your work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the epic
+   Checkout redesign"). It reads them with every question.
+   - Just say it in a conversation. When you tell the agent something that will matter later, it proposes to keep
+     it, and the sentence shows under its answer with **Save** and **Don't save**. Correct it the same way: "no,
+     sprints start on Monday".
+   - **Memories**, **General knowledge** has the list. Add a sentence, change one in place with the pencil, or
+     remove one. **Talk about it** opens a conversation about it.
+   - To have the agent ignore the list for a while, switch **General knowledge** off in **Settings**, **AI**,
+     **Memories**. The list stays as it is.
+   - At most 3,000 characters together and 300 a sentence: it's said to the model every time.
+6. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
+   Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
+   **Memories**:
+   the file opens in your editor, with comments that say what each part takes. sluis follows the file while it
+   runs, and keeps your comments when it writes in it. A sentence is a text between double quotes:
+
+   ```jsonc
+   {
+     "knowledge": { "knows": ["Sprints run two weeks, from Thursday to Wednesday."] },
+     "fields": { "title": { "keepsInMind": ["Titles are at most eight words."] } }
+   }
+   ```
+
+   When the file has a mistake, the Memories page says which line. Until it's fixed, sluis goes on with what it
+   read before and writes nothing in that part of the file. No token or key belongs in it: sluis refuses a sentence
+   that reads like one.
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and

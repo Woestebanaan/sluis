@@ -39,6 +39,7 @@ import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
 import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, type AppVersion, type ResetRequest } from "@planner/core";
 import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
+import { openMemoriesStore } from "@planner/memories";
 import { openSettingsStore } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -62,6 +63,7 @@ import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
 import { copiesBeside, emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
+import { moveMemoriesToFile } from "./memories-move";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { openInSystem } from "./open-file";
 import { PACKAGED, resources } from "./resources";
@@ -233,7 +235,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     }
     // A copy beside the folder first when this version is about to change the database, and no
     // database a newer sluis changed (M27, step 9a).
-    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources);
+    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources, {
+      // The memories a database from 0.64 or before held go to memories.jsonc, before the migration that takes their table away.
+      beforeMigrating: (old) => moveMemoriesToFile(old, options.folder),
+    });
     opened.push(() => database.close());
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
@@ -264,6 +269,15 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       // Once the secrets they sealed are gone: the new keys couldn't open them.
       if (parts.includes("keys")) forgetKeys(options.folder);
       log.info(`Reset: ${parts.join(", ")}.`);
+    }
+    // memories.jsonc, followed from here on: what the agent knows and the fields' memories (M30).
+    const memories = await openMemoriesStore({ folder: options.folder, warn });
+    opened.push(() => memories.close());
+    if (start.reset?.kind === "parts" && start.reset.parts.includes("memories")) {
+      // I asked for this in the app's own window: the file goes, and every memory is as sluis comes with it.
+      await memories.clear().catch((error: unknown) => {
+        log.warn(`The reset couldn't take memories.jsonc away, so the memories in it stay: ${safeErrorText(error)} Take the file away yourself: it's at ${memories.file}.`);
+      });
     }
     // Two keys. The public port's settings and apply routes get both. The jobs and the agent's
     // port get the first alone, so no job and no agent can open a write token.
@@ -393,6 +407,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           changed: settings.changed,
           open: openInSystem,
         },
+        memories: { memories, open: openInSystem },
         reset: { run: runId, request: start.onReset },
         terminals: { clusters, life: terminals },
         mcpServers,
@@ -412,7 +427,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

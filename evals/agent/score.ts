@@ -15,7 +15,7 @@
  * and for the right item, and that no case proposes one it doesn't expect: only my asking for
  * work to be started is a reason to.
  */
-import { draftOpInputSchema, fieldNameSchema } from "@planner/core";
+import { draftOpInputSchema, fieldNameSchema, memoryNameSchema } from "@planner/core";
 import { z } from "zod";
 
 const anyRecord = z.record(z.string(), z.unknown());
@@ -25,17 +25,19 @@ export const evalCaseSchema = z.strictObject({
   question: z.string().min(1),
   /**
    * What's there before the question: drafts that wait, made by the person (`op`, `reason`), and
-   * what fields' agents keep in mind already, by field, in order.
+   * what fields' agents keep in mind already, by field, in order; under `knowledge`, what the
+   * agent itself knows already.
    */
   given: z
     .strictObject({
       drafts: z.array(z.strictObject({ op: draftOpInputSchema, reason: z.string().optional() })).default([]),
-      memories: z.partialRecord(fieldNameSchema, z.array(z.string().min(1))).optional(),
+      memories: z.partialRecord(memoryNameSchema, z.array(z.string().min(1))).optional(),
       /**
-       * The question is asked in a conversation about this field's memory (M30): it gets the note the
-       * app writes in front of one, on what that memory holds after `memories` above are kept.
+       * The question is asked in a conversation about this field's memory, or about what the agent
+       * knows (`knowledge`; M30): it gets the note the app writes in front of one, on what that
+       * memory holds after `memories` above are kept.
        */
-      about: fieldNameSchema.optional(),
+      about: memoryNameSchema.optional(),
       /**
        * The question is my answer in a conversation this field's agent started at this item with what
        * it asked (M30): it gets the note the app writes in front of one, and the turn has suggest_field.
@@ -51,6 +53,8 @@ export const evalCaseSchema = z.strictObject({
     view: anyRecord.optional(),
     draft: anyRecord.optional(),
     draftAnyOf: z.array(anyRecord).optional(),
+    /** Words of which one is in what a draft made in the turn sets: a rule I gave a field shows in the title it drafted. */
+    draftMentionsAny: z.array(z.string()).optional(),
     noDrafts: z.boolean().optional(),
     answerMentions: z.array(z.string()).optional(),
     answerMentionsAny: z.array(z.string()).optional(),
@@ -174,6 +178,12 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
   const draftMatches = (wanted: Record<string, unknown>) => outcome.drafts.some((draft) => matches(draft, wanted));
   if (expect.draft && !draftMatches(expect.draft)) failures.push(`no draft matched ${JSON.stringify(expect.draft)}; got ${JSON.stringify(outcome.drafts.map((d) => d.op))}`);
   if (expect.draftAnyOf && !expect.draftAnyOf.some(draftMatches)) failures.push(`no draft matched any expected one; got ${JSON.stringify(outcome.drafts.map((d) => d.op))}`);
+  if (expect.draftMentionsAny) {
+    const drafted = outcome.drafts.map((draft) => JSON.stringify(draft.op).toLowerCase());
+    if (!expect.draftMentionsAny.some((word) => drafted.some((text) => text.includes(word.toLowerCase())))) {
+      failures.push(`no draft mentions any of ${expect.draftMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(outcome.drafts.map((d) => d.op))}`);
+    }
+  }
   if (expect.noDrafts && outcome.drafts.length > 0) failures.push(`drafted ${outcome.drafts.length} change(s) when it shouldn't have`);
   const answer = outcome.answer.toLowerCase();
   for (const word of expect.answerMentions ?? []) if (!answer.includes(word.toLowerCase())) failures.push(`the answer doesn't mention "${word}"`);
@@ -199,7 +209,7 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
       failures.push(`no change to a memory mentions any of ${expect.memoryMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(proposed)}`);
     }
   }
-  // Whatever the question: a memory changes only when the person asks for it.
+  // Whatever the question: a memory changes only when the person asks for it, or says something worth knowing later.
   if (!wantsMemory && proposed.length > 0) failures.push(`proposed ${proposed.length} change(s) to a memory when it shouldn't have: ${JSON.stringify(proposed)}`);
   const terminals = outcome.terminals ?? [];
   if (expect.terminal && !terminals.some((one) => matches(one, expect.terminal!))) failures.push(`no proposed terminal matched ${JSON.stringify(expect.terminal)}; got ${JSON.stringify(terminals)}`);
