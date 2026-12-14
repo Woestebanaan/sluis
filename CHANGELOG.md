@@ -15,16 +15,34 @@ shown beside it.
 - **Terminals.** A short-lived container on a Kubernetes cluster for a task, with a shell in it
   in sluis's window, for Claude Code, Qwen Code or anything else. They're off until you switch
   them on in Settings, Terminals, where you also choose which of kubectl's contexts sluis may use
-  (it signs in as kubectl does), save the file that makes a namespace ready, to apply once with
-  kubectl, and set up kinds of terminal: an image, a command, the secrets it gets, its network
-  and how long it may run.
+  (it signs in as kubectl does), copy the kubectl commands that make a namespace ready, to run
+  once yourself, and set up kinds of terminal: an image, a command, the secrets it gets, its
+  network and how long it may run.
 - **Start one from an item.** **New terminal** shows all a container will get: the item as a
   task file, copies of the folders you pick, and the secrets you tick, nothing else. The
-  Terminals page, between Planning and Activity, lists them; **Files** gives you back what the
+  Terminals page, in the menu on the left, lists them; **Files** gives you back what the
   container changed, and a bell or an end shows as a notification.
 - **sluis's MCP server in a terminal**, when you tick it in New terminal, with only the tools
   you tick, so a program in it can read your work items and draft changes. You still review and
   apply them. The agent can propose a terminal too; it starts only when you select **Start**.
+- **The agent remembers what you tell it.** The agent in the sidebar has a memory of its own:
+  short sentences about you and your work, which it reads with every question. When you tell it
+  something that will matter later, it proposes to keep it, and nothing is kept until you select
+  **Save**. When it drafts a field that has an agent, it follows that field's rules too.
+- **Memories has a page of its own**, in the menu on the left: what the agent knows and each
+  field's agent in a list, and the one you pick beside it, where you add, change and remove
+  what it keeps in mind. **Talk about it** discusses one with the agent.
+- **Your memories are a file you can edit**: `memories.jsonc` in sluis's data folder. **Open
+  memories.jsonc**, on the Memories page or in the command menu, opens it in your editor; sluis
+  reads it again when you save it, keeps your comments when it writes, and shows a mistake with
+  its line while it goes on using what it read before. What your fields' agents kept moves into
+  the file on the first start of this version.
+- **Activity is under Planning** in the menu on the left.
+- **Code is easier to read and copy**: kubectl's commands, a terminal's task, the bug report's
+  details and code in the agent's answers are shown highlighted, each with a copy button.
+- **The bug report stays open** when you open its GitHub issue form, so nothing you wrote is
+  lost; only **Discard** empties it, and a dot on the bug at the top shows that one is kept.
+- **Fixed:** the first answer in a new conversation no longer switches the window to an empty one.
 
 ## 0.63.2 — 2026-12-14
 
