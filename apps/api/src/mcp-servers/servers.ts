@@ -1,0 +1,314 @@
+/**
+ * The MCP servers I added, as the api holds them (PLAN.md M32): the one place in the api that
+ * imports `packages/mcp-servers`, with `routes.ts` beside it (`.dependency-cruiser.cjs`). It keeps
+ * one pool of servers for this run, and what Settings › MCP servers does with them: list them
+ * with how each is now, look at one (my click, which starts it), switch its tools for the agents,
+ * add servers from a pasted config, change one, and remove one.
+ *
+ * - **Only the app's own window gets here**: the public port's routes. Switching a tool on writes
+ *   `mcp.tools` and what I saw of each tool that's on, which is what the model reads of it from
+ *   then on. Adding writes `mcp.servers`, after the values I chose to keep secret are saved under
+ *   Secrets, for reading, and named in their place (CLAUDE.md, hard rule 7). sluis adds no server
+ *   and switches on no tool by itself (hard rule 3).
+ * - **A server's secrets are opened for reading only**, with the key the agent's port gets too,
+ *   never the one for changing.
+ * - **Each server has a folder of its own**, `<data folder>-mcp-servers/<name>`: outside the data
+ *   folder, so a server never reads the database or the keys (hard rule 8), and what it keeps
+ *   there (a browser's profile, its snapshots) stays when the data folder is reset.
+ * - **What follows the settings**: a server removed, or whose line changed, is stopped; after a
+ *   secret changed, so is every server that names one (settings-follow.ts calls `follow`).
+ */
+import path from "node:path";
+import {
+  checkMcpServer,
+  isCommandServer,
+  mcpServersAddSchema,
+  mcpToolProblem,
+  secretNameSchema,
+  secretsOfMcpServer,
+  serverNameProblem,
+  type McpLook,
+  type McpServer,
+  type McpServersView,
+  type McpServerView,
+  type McpToolSeen,
+  type McpToolView,
+  type SettingsValues,
+} from "@planner/core";
+import { listMcpCalls, listSecrets, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, removeNamedSecret, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
+import { ServerPool, type PoolOptions } from "@planner/mcp-servers";
+import type { SettingsStore } from "@planner/settings";
+import type { z } from "zod";
+
+export interface McpServersDeps {
+  db: Db;
+  /** The key secrets saved for reading are sealed with. Without it no server that names a secret starts. */
+  keys: Pick<SettingsKeys, "settings">;
+  /** The settings in use: the servers and the tools that are on. */
+  values: () => SettingsValues;
+  /** Writes the two settings, for a change in the app's own window. */
+  store: Pick<SettingsStore, "change" | "state">;
+  /** Where each server's own folder goes: `<this>/<name>`. Outside the data folder. */
+  folder: string;
+  /** sluis's version, which a server is told. */
+  version?: string;
+  /** The pool's limits, for the tests. */
+  limits?: PoolOptions["limits"];
+  now?: () => Date;
+}
+
+/** A refusal of something I asked for on the page, with the status its answer gets. */
+export class McpServersError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409 | 502,
+  ) {
+    super(message);
+    this.name = "McpServersError";
+  }
+}
+
+export interface McpServers {
+  view(): Promise<McpServersView>;
+  /** My look at a server: starts it, lists its tools, and keeps what it saw. */
+  look(name: string): Promise<McpServersView>;
+  /** The tools of a server that are on for the agents after my switch. */
+  switchTools(name: string, tools: readonly string[]): Promise<McpServersView>;
+  /** Adds servers from a pasted config, after saving the values I chose to keep secret. */
+  add(body: unknown): Promise<McpServersView>;
+  /** A server's line in place of the one it has, its tools left as they are. */
+  change(name: string, body: unknown): Promise<McpServersView>;
+  /** Takes a server away, with its tools' switches and what was kept of them. Its secrets stay under Secrets. */
+  remove(name: string): Promise<McpServersView>;
+  /** The settings changed (settings-follow.ts). */
+  follow(how?: { secretsChanged?: boolean }): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** The folder beside the data folder that holds each server's own. */
+export const mcpServersFolderOf = (dataFolder: string): string => path.join(path.dirname(dataFolder), `${path.basename(dataFolder)}-mcp-servers`);
+
+const SERVERS = "mcp.servers";
+const TOOLS = "mcp.tools";
+
+const differs = (seen: McpToolSeen, now: Omit<McpToolSeen, "seenAt">): boolean =>
+  seen.description !== now.description || (seen.title ?? "") !== (now.title ?? "") || JSON.stringify(seen.inputSchema) !== JSON.stringify(now.inputSchema);
+
+export function createMcpServers(deps: McpServersDeps): McpServers {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+  const pool = new ServerPool({
+    folderOf: (server) => path.join(deps.folder, server),
+    openSecrets: (names) => readMcpServerSecrets(db, deps.keys, names),
+    ...(deps.limits ? { limits: deps.limits } : {}),
+    ...(deps.version ? { version: deps.version } : {}),
+  });
+  const servers = (): Record<string, McpServer> => deps.values()[SERVERS];
+  const toolsOn = (): Record<string, string[]> => deps.values()[TOOLS];
+  const lineOf = (name: string): McpServer => {
+    const line = servers()[name];
+    if (!line) throw new McpServersError(`There's no MCP server called ${name}. It may have been removed in settings.jsonc.`, 404);
+    return line;
+  };
+  /** A line waiting for my yes would be lost under a change written from the page. */
+  const notHeld = (what: string) => {
+    const held = deps.store.state().held;
+    if (Object.hasOwn(held, SERVERS) || (what === TOOLS && Object.hasOwn(held, TOOLS))) {
+      throw new McpServersError("settings.jsonc has a change of the MCP servers that waits for your yes. Say yes or no to it first, at the top of the page.", 409);
+    }
+  };
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  const serverView = (name: string, line: McpServer, look: McpLook | undefined, seen: Record<string, McpToolSeen>, on: readonly string[]): McpServerView => {
+    const state = pool.state(name);
+    const tools: McpToolView[] = (look?.tools ?? []).map((tool) => {
+      const problem = mcpToolProblem(name, tool);
+      const isOn = on.includes(tool.name);
+      const kept = seen[tool.name];
+      return {
+        name: tool.name,
+        ...(tool.title ? { title: tool.title } : {}),
+        description: tool.description,
+        ...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
+        ...(tool.destructive !== undefined ? { destructive: tool.destructive } : {}),
+        size: tool.size,
+        on: isOn,
+        ...(problem ? { problem } : {}),
+        ...(isOn && kept && differs(kept, tool) ? { changed: true } : {}),
+      };
+    });
+    // A tool that's on and that the last look didn't see, or that was switched on before any look.
+    for (const tool of on) {
+      if (tools.some((listed) => listed.name === tool)) continue;
+      const kept = seen[tool];
+      tools.push({ name: tool, description: kept?.description ?? "", size: kept?.size ?? 0, on: true, ...(look ? { gone: true } : {}), ...(kept?.readOnly !== undefined ? { readOnly: kept.readOnly } : {}) });
+    }
+    return {
+      name,
+      line,
+      how: isCommandServer(line) ? "command" : "address",
+      state:
+        state.kind === "stopped"
+          ? { kind: "stopped" }
+          : state.kind === "starting"
+            ? { kind: "starting", since: iso(state.since) }
+            : state.kind === "running"
+              ? { kind: "running", since: iso(state.since), toolsChanged: state.toolsChanged }
+              : { kind: "failed", at: iso(state.at), why: state.why },
+      errorLines: pool.errorLines(name),
+      ...(look ? { looked: { at: look.at, ...(look.server ? { server: look.server } : {}) } } : {}),
+      tools,
+      secrets: secretsOfMcpServer(line),
+    };
+  };
+
+  const view = async (): Promise<McpServersView> => {
+    const [looks, seen, calls] = await Promise.all([readMcpLooks(db), readMcpToolsSeen(db), listMcpCalls(db)]);
+    const on = toolsOn();
+    return {
+      servers: Object.entries(servers()).map(([name, line]) => serverView(name, line, looks[name], seen[name] ?? {}, on[name] ?? [])),
+      calls,
+      folder: deps.folder,
+    };
+  };
+
+  /** Writes settings, with the store's refusal as mine. */
+  const write = async (set: Record<string, unknown>): Promise<void> => {
+    try {
+      await deps.store.change({ set });
+    } catch (error) {
+      throw new McpServersError(error instanceof Error ? error.message : String(error), 409);
+    }
+  };
+
+  /** The servers and secrets a body of Add or a change sends, checked, with the secrets it saves. */
+  const checkedBody = async (body: unknown, options: { replacing?: string }) => {
+    const parsed = mcpServersAddSchema.safeParse(body);
+    if (!parsed.success) throw new McpServersError(parsed.error.issues[0]?.message ?? "That isn't a server's config.", 400);
+    const { servers: lines, secrets } = parsed.data as z.output<typeof mcpServersAddSchema>;
+    const names = Object.keys(lines);
+    if (names.length === 0) throw new McpServersError("There's no server in it.", 400);
+    if (options.replacing !== undefined && (names.length !== 1 || names[0] !== options.replacing)) {
+      throw new McpServersError(`A change is of ${options.replacing} alone. To give a server another name, remove it and add it again.`, 400);
+    }
+    const there = Object.keys(servers()).map((name) => name.toLowerCase());
+    const problems: string[] = [];
+    const checked: Record<string, McpServer> = {};
+    for (const [name, line] of Object.entries(lines)) {
+      const nameProblem = serverNameProblem(name);
+      if (nameProblem) problems.push(nameProblem);
+      else if (options.replacing === undefined && there.includes(name.toLowerCase())) problems.push(`There's a server called ${name} already. Give this one another name, or remove that one first.`);
+      const result = checkMcpServer(line);
+      if ("problems" in result) problems.push(...result.problems.map((problem) => `${name}: ${problem}`));
+      else checked[name] = result.line;
+    }
+    const named = new Set(Object.values(checked).flatMap(secretsOfMcpServer));
+    const saved = new Set((await listSecrets(db)).map((secret) => secret.name));
+    const given = new Set<string>();
+    for (const secret of secrets) {
+      const name = secretNameSchema.safeParse(secret.name);
+      if (!name.success) problems.push(name.error.issues[0]?.message ?? "That isn't a name for a secret.");
+      else if (given.has(name.data)) problems.push(`Two values are to be saved as ${name.data}. Give each its own name.`);
+      else if (saved.has(name.data)) problems.push(`A secret called ${name.data} is saved already. Give this one another name, or write \${secret:${name.data}} in the config to use that one.`);
+      else if (!named.has(name.data)) problems.push(`No server names the secret ${name.data}, so it isn't saved.`);
+      if (name.success) given.add(name.data);
+    }
+    if (problems.length > 0) throw new McpServersError(`${[...new Set(problems)].join(" ")} Nothing was saved.`, 400);
+    return { lines: checked, secrets };
+  };
+
+  /** Saves the secrets, then writes the servers; takes the secrets away again when that fails. */
+  const saveWith = async (secrets: readonly { name: string; value: string }[], set: Record<string, unknown>): Promise<void> => {
+    if (secrets.length > 0 && !deps.keys.settings) throw new McpServersError("This sluis has no key to save a secret with. Start sluis again, and add the server once more. Nothing was saved.", 409);
+    const done: string[] = [];
+    try {
+      for (const secret of secrets) {
+        await saveNamedSecret(db, deps.keys, { name: secret.name, use: "read", value: secret.value }, now());
+        done.push(secret.name);
+      }
+      await write(set);
+    } catch (error) {
+      for (const name of done) await removeNamedSecret(db, name, now()).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  return {
+    view,
+
+    async look(name) {
+      const line = lineOf(name);
+      try {
+        const look = await pool.look(name, line);
+        const at = now().toISOString();
+        await saveMcpLook(db, name, { at, tools: look.tools.map(({ name: tool, title, description, inputSchema, readOnly, destructive, size }) => ({ name: tool, ...(title ? { title } : {}), description, inputSchema, ...(readOnly !== undefined ? { readOnly } : {}), ...(destructive !== undefined ? { destructive } : {}), size })), ...(look.server ? { server: look.server } : {}) }, now());
+      } catch (error) {
+        throw new McpServersError(error instanceof Error ? error.message : String(error), 502);
+      }
+      return view();
+    },
+
+    async switchTools(name, tools) {
+      lineOf(name);
+      notHeld(TOOLS);
+      const look = (await readMcpLooks(db))[name];
+      const seenBefore = (await readMcpToolsSeen(db))[name] ?? {};
+      const wanted = [...new Set(tools)];
+      const problems: string[] = [];
+      const seen: Record<string, McpToolSeen> = {};
+      const at = now().toISOString();
+      for (const tool of wanted) {
+        const listed = look?.tools.find((candidate) => candidate.name === tool);
+        if (!listed) {
+          // One that's on already and that the last look didn't see stays as I saw it; a new one has to be looked at first.
+          if (seenBefore[tool]) seen[tool] = seenBefore[tool];
+          else problems.push(`${name} has no tool ${tool} that sluis saw. Look at its tools again.`);
+          continue;
+        }
+        const problem = mcpToolProblem(name, listed);
+        if (problem) {
+          problems.push(`${tool}: ${problem}`);
+          continue;
+        }
+        // What I saw is what the page showed me when I switched: the last look.
+        const { name: _name, ...rest } = listed;
+        seen[tool] = { ...rest, seenAt: at };
+      }
+      if (problems.length > 0) throw new McpServersError(`${problems.join(" ")} Nothing was switched.`, 400);
+      const { [name]: _before, ...others } = toolsOn();
+      await write({ [TOOLS]: wanted.length > 0 ? { ...others, [name]: wanted } : others });
+      await saveMcpToolsSeen(db, name, seen, now());
+      return view();
+    },
+
+    async add(body) {
+      notHeld(SERVERS);
+      const { lines, secrets } = await checkedBody(body, {});
+      await saveWith(secrets, { [SERVERS]: { ...servers(), ...lines } });
+      return view();
+    },
+
+    async change(name, body) {
+      lineOf(name);
+      notHeld(SERVERS);
+      const { lines, secrets } = await checkedBody(body, { replacing: name });
+      await saveWith(secrets, { [SERVERS]: { ...servers(), ...lines } });
+      return view();
+    },
+
+    async remove(name) {
+      lineOf(name);
+      notHeld(TOOLS);
+      const { [name]: _line, ...others } = servers();
+      const { [name]: _tools, ...othersOn } = toolsOn();
+      await write({ [SERVERS]: others, [TOOLS]: othersOn });
+      await saveMcpToolsSeen(db, name, {}, now());
+      await saveMcpLook(db, name, undefined, now());
+      await pool.follow(servers());
+      return view();
+    },
+
+    follow: (how = {}) => pool.follow(servers(), how),
+    close: () => pool.close(),
+  };
+}

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { McpToolSeen } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { listMcpCalls, MCP_CALL_SENT_MAX, readMcpToolsSeen, recordMcpCall, saveMcpToolsSeen } from "./mcp-calls";
+import { listMcpCalls, MCP_CALL_SENT_MAX, readMcpLooks, readMcpToolsSeen, recordMcpCall, saveMcpLook, saveMcpToolsSeen } from "./mcp-calls";
 import { resetData } from "./reset";
 import type { SettingsKeys } from "./secrets";
 import { readMcpServerSecrets, saveNamedSecret } from "./settings";
@@ -85,6 +85,20 @@ describe("what I saw of each tool I switched on", () => {
     await saveMcpToolsSeen(db, "playwright", { browser_navigate: navigate }, NOW);
     await saveMcpToolsSeen(db, "playwright", {}, NOW);
     expect(await readMcpToolsSeen(db)).toEqual({});
+  });
+});
+
+describe("the last look at a server", () => {
+  const look = { at: NOW.toISOString(), tools: [{ name: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object" }, size: 210 }], server: { name: "Playwright", version: "0.0.87" } };
+
+  it("is kept by server, in place of the one before, and forgotten when there's none", async () => {
+    expect(await readMcpLooks(db)).toEqual({});
+    await saveMcpLook(db, "playwright", { ...look, tools: [] }, NOW);
+    await saveMcpLook(db, "playwright", look, NOW);
+    await saveMcpLook(db, "searxng", { at: NOW.toISOString(), tools: [] }, NOW);
+    expect(await readMcpLooks(db)).toEqual({ playwright: look, searxng: { at: NOW.toISOString(), tools: [] } });
+    await saveMcpLook(db, "searxng", undefined, NOW);
+    expect(Object.keys(await readMcpLooks(db))).toEqual(["playwright"]);
   });
 });
 

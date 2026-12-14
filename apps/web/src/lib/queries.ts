@@ -22,6 +22,8 @@ export const queryKeys = {
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: the MCP servers and their tools that are on are settings.
+  mcpServers: ["settings", "mcp-servers"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
   terminalClusters: ["settings", "terminal-clusters"] as const,
   terminals: ["terminals"] as const,
@@ -223,6 +225,11 @@ export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
 export function useSecrets() {
   return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
+}
+
+/** Settings › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
+export function useMcpServers() {
+  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers });
 }
 
 /**

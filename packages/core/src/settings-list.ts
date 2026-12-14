@@ -50,7 +50,7 @@ export const SETTING_SECTION_LABELS = {
  * with the new mapping ("mapping"), the model clients are built again ("ai"), or the jobs get
  * their new times ("schedules"). A setting without one is read where it's used.
  */
-export type SettingEffect = "connections" | "mapping" | "ai" | "schedules";
+export type SettingEffect = "connections" | "mapping" | "ai" | "schedules" | "mcp";
 
 export interface Setting<Schema extends z.ZodType = z.ZodType> {
   section: SettingSection;
@@ -481,6 +481,7 @@ export const SETTINGS = {
     description:
       "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
     schema: mcpServersSchema.default({}),
+    follows: "mcp",
     restricted: true,
     secretsIn: secretsOfMcpServers,
     examples: [{ playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } }],

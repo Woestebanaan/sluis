@@ -56,6 +56,8 @@ import { latestScan, SyncUnavailableError, type JobControl, type NotificationQue
 import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
+import { registerMcpServerRoutes } from "./mcp-servers/routes";
+import type { McpServers } from "./mcp-servers/servers";
 import { registerSecretRoutes } from "./secrets-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
 import { registerTerminalRoutes, type TerminalRouteDeps } from "./terminals/routes";
@@ -86,6 +88,8 @@ export interface AppDeps {
   values?: () => SettingsValues;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
   terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
+  /** Settings › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
+  mcpServers?: McpServers;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
   /** How often an idle event stream sends a comment, so proxies keep it open. */
@@ -261,6 +265,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerChatRoutes(app, { db: deps.db });
   registerMemoryRoutes(app, { db: deps.db, values });
   registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
+  if (deps.mcpServers) registerMcpServerRoutes(app, deps.mcpServers);
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {

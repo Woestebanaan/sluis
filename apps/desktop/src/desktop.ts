@@ -53,6 +53,7 @@ import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
 import { followSettings } from "../../api/src/settings-follow";
 import { createTerminals } from "../../api/src/terminals/life";
+import { createMcpServers, mcpServersFolderOf } from "../../api/src/mcp-servers/servers";
 import { agentMcp } from "../../api/src/terminals/mcp";
 import { clustersFor } from "../../api/src/terminals/routes";
 import { startWorker } from "../../worker/src/worker";
@@ -288,7 +289,12 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const following = writersFromSettings({ db, keys, values, env: { CONNECTORS_MODE: options.env.CONNECTORS_MODE } });
     // What follows a change of the settings, from this moment: what was found in the tools before
     // this start is under the file's lines before anything reads a setting.
-    const settings = await followSettings({ db, store, writers: following.follow, jobs, timeZone: options.timeZone });
+    // The MCP servers I added (PLAN.md M32): each started by its command in a folder of its own,
+    // beside the data folder and never in it, or reached at its address, with only secrets saved
+    // for reading. The public port alone adds one or switches a tool on (CLAUDE.md, hard rule 3).
+    const mcpServers = createMcpServers({ db, keys: readKeys, values, store, folder: mcpServersFolderOf(options.folder), version: resources.version });
+    opened.push(() => mcpServers.close());
+    const settings = await followSettings({ db, store, writers: following.follow, jobs, timeZone: options.timeZone, mcpServers: (how) => mcpServers.follow(how) });
     opened.push(() => settings.stop());
 
     // The jobs read the settings and say when they found something in a tool. They change no setting.
@@ -389,6 +395,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         },
         reset: { run: runId, request: start.onReset },
         terminals: { clusters, life: terminals },
+        mcpServers,
         tracer,
         meter,
       }),

@@ -2047,9 +2047,9 @@ Still open:
       built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
       sleeping Mac), and the boxes after it.
 - [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
-      that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and the first box is
-      built: the package, the settings, the calls' record and what I saw of a tool. Nothing
-      uses them yet.** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and two boxes are
+      built: the package with the settings, and Settings › MCP servers. No agent has a
+      server's tool yet.** I add a server in Settings in the shape other clients take (`mcpServers`: a
       command with its arguments, or an address), Playwright MCP first, and switch its tools
       on; the chat agent and the fields' agents then have them beside their own, and New
       terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
@@ -5380,8 +5380,8 @@ otherwise: an ended terminal stays a day, and a profile may set a longest run an
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". What was read, tried and measured for it is in
-`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and the first box is built:
-the package, the settings, the calls' record and what I saw of a tool; nothing uses them yet.**
+`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and two boxes are built:
+the package with the settings, and Settings › MCP servers. No agent has a server's tool yet.**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5542,7 +5542,7 @@ back. Mine to say.
 | The servers | **MCP servers**, a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
 | A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). Add takes **every** value of `env` and `headers` in a pasted config as a secret (my "ok", 2026-12-14): it's saved under Secrets and named instead, before anything is written, unless I mark that value as plain. Add can't tell a key that's written out in `args` or in an address: it shows both whole, and says to move one that's there into `env` |
 | A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
-| What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table |
+| What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table. The last look at each server is a second row (`mcp-looks`), so the tree shows its tools without starting it |
 | The calls the agents made | The same section, under the servers | `mcp_calls`, a table and not a setting: the last 30 days, newest first, each with when, for which conversation or press, the server, the tool and what was sent |
 | For a terminal | New terminal alone | The tree there, off at every start |
 
@@ -5616,17 +5616,38 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   next call, and not again and again. Stop in the chat, and a newer question, end the call
   that's running and give the hold back. Proposed: **Try it** on a server's row, one call of
   a tool I choose.
-- [ ] **Settings › MCP servers**: the section, Add from a pasted config, a server's row and
-  its tree, and the calls under them; the public port's routes (add, look, switch, remove). A
-  look is my click, and it starts the server. Seen as pictures on 2026-12-14, from a patch
-  that wasn't kept: the tree's ticks, names, words and sizes each in a column of their own,
-  under the server's own tick and name.
+- [x] **Settings › MCP servers** (2026-12-14): the section, Add from a pasted config, a
+  server's row and its tree, and the calls under them; the public port's routes (add, look,
+  switch, remove). A look is my click, and it starts the server. Seen as pictures on
+  2026-12-14, from a patch that wasn't kept: the tree's ticks, names, words and sizes each in
+  a column of their own, under the server's own tick and name. As built
+  (`apps/api/src/mcp-servers/`, `apps/web/src/components/mcp-servers/`): the two settings'
+  rows have these as their controls, with the warning above them and the calls below; Add
+  reads `mcpServers`, VS Code's `servers` and the servers by name alone, comments and a comma
+  at the end passed over (core's `mcp-paste.ts`), proposes each value of `env` and `headers` as
+  a secret under a name I can change, and saves those for reading before it writes the lines,
+  or neither; a secret's name that's saved already is refused, with how to name that one
+  instead. **Change** (the pencil) shows a server's line as a config again and keeps its
+  name and its tools. **Remove** stops it and forgets its switches and what was kept of its
+  tools; its secrets stay under Secrets. The last look at each server is kept too, a second
+  row of `app_settings` (`mcp-looks`), so the tree shows a server's tools without starting it,
+  and switching a tool on keeps it as that look showed it. A tool that's on and that its
+  server now describes otherwise is marked "changed", one it no longer offers "gone". A tool
+  that can't be switched on says why in place of its words. A change from the page waits
+  while `settings.jsonc` holds a change of the servers I haven't said yes to, which it would
+  write over. A server removed or whose line changed is stopped at once, and after a secret
+  changed so is every server that names one (`follows: "mcp"`). Its folder is
+  `<data folder>-mcp-servers/<name>`, beside the data folder.
 - [ ] **What else a config and a server say.** `type`, `cwd`, `disabled`, `timeout`,
   `autoApprove` and `alwaysAllow` in a pasted config: Add says which it leaves out, and never
   takes the last two, since sluis switches on no tool. A server's own `instructions` aren't
-  given to the model.
+  given to the model. Done for Add (2026-12-14, with the Settings box): each of those, and
+  `envFile`, `description` and any other field, is left out with a line that says so; `type`
+  is kept when it's stdio or http, and `serverUrl` taken as `url`. What's left is the
+  instructions, with the chat's tools.
 - [ ] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
-  without `--isolated`, a profile with my sign-ins. Proposed: emptied when its server is
+  without `--isolated`, a profile with my sign-ins. It's `<data folder>-mcp-servers/<name>`
+  (2026-12-14), beside the data folder, so Reset doesn't reach it. Proposed: emptied when its server is
   removed and from a button on its row, and Reset says what it leaves.
 - [ ] **The chat's tools**: the internal port's two routes (the tools that are on, and a
   call), the tools made from them at each turn after sluis's own in a fixed order, their own

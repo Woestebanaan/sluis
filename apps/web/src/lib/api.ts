@@ -104,6 +104,8 @@ import {
   type TerminalsView,
   type StoppableJob,
   secretsViewSchema,
+  mcpServersViewSchema,
+  type McpServersView,
   settingsViewSchema,
   resetStatusSchema,
   type ResetRequest,
@@ -164,6 +166,12 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
     throw new ApiError(`The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`, response.status);
   }
   return parsed.data;
+}
+
+/** What Add and a change of an MCP server send: the lines, and the values saved as secrets before they're written. */
+interface McpServersInput {
+  servers: Record<string, unknown>;
+  secrets: { name: string; value: string }[];
 }
 
 const postJson = (body: unknown, method = "POST"): RequestInit => ({
@@ -238,6 +246,14 @@ export const api = {
   /** Only the day a saved secret runs out; null for none. */
   saveSecretDay: (name: string, input: SecretDayInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}/expires`, secretsViewSchema, postJson(input, "PUT")),
   removeSecret: (name: string): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, { method: "DELETE" }),
+  /** Settings, MCP servers (M32). A secret's value goes up with Add and never comes back: the lines name it. */
+  mcpServers: (): Promise<McpServersView> => request("/api/mcp-servers", mcpServersViewSchema),
+  addMcpServers: (input: McpServersInput): Promise<McpServersView> => request("/api/mcp-servers", mcpServersViewSchema, postJson(input)),
+  changeMcpServer: (name: string, input: McpServersInput): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}`, mcpServersViewSchema, postJson(input, "PUT")),
+  removeMcpServer: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}`, mcpServersViewSchema, { method: "DELETE" }),
+  /** Starts the server, when it isn't running, and lists its tools. */
+  lookAtMcpServer: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/look`, mcpServersViewSchema, { method: "POST" }),
+  switchMcpTools: (name: string, tools: readonly string[]): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/tools`, mcpServersViewSchema, postJson({ tools }, "PUT")),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
   /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */

@@ -15,6 +15,9 @@
  * read, watched and written by the settings store as in the desktop app, with what follows a
  * change (settings-follow.ts) going to the faked jobs.
  *
+ * The MCP servers are real too (PLAN.md M32): a server a test adds is started by its command,
+ * which the tests make packages/mcp-servers' scripted server, in a folder beside the settings'.
+ *
  * Eight routes exist only here, for the tests: one puts the sample data back, one changes
  * an item "in the tool", so the app's next change to it is a conflict, one stores such a change
  * the way a sync would (with the job that read it and who made it), one stores a verdict
@@ -57,6 +60,7 @@ import { agentMcp } from "./terminals/mcp";
 import { clustersFor } from "./terminals/routes";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
+import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
 import { followSettings } from "./settings-follow";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -149,7 +153,7 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, field_memories, memory_changes, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, field_memories, memory_changes, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
@@ -337,8 +341,11 @@ const notifications: NotificationQueue = { queueNotification: async () => "queue
 
 const env: ApiEnv = { timeZone: TIME_ZONE };
 
+// The MCP servers a test adds, each in a folder of its own beside this process's settings.jsonc (PLAN.md M32).
+const mcpServers = createMcpServers({ db, keys: { settings: settingsKeys.settings }, values: () => store.state().values, store, folder: mcpServersFolderOf(folder) });
+process.once("exit", () => rmSync(mcpServersFolderOf(folder), { recursive: true, force: true }));
 // What follows a change of the settings, as in the desktop app: the faked jobs get the schedules and the reads.
-const settings = await followSettings({ db, store, jobs, timeZone: TIME_ZONE });
+const settings = await followSettings({ db, store, jobs, timeZone: TIME_ZONE, mcpServers: (how) => mcpServers.follow(how) });
 await prepare(db);
 
 // The applier reads this object on every change, so a reset can swap in fresh pretend tools.
@@ -428,7 +435,7 @@ app.post("/__test/local-link", async (c) => {
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
 // The settings page saves for real, into this process's settings.jsonc and database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed }, terminals: { clusters, life: terminals } }));
+app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed }, terminals: { clusters, life: terminals }, mcpServers }));
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);

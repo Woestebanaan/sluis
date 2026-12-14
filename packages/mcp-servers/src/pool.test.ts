@@ -121,6 +121,26 @@ describe("a server with a command", () => {
     expect(said.value).toBe("two");
   });
 
+  it("follows the settings: stopped when it's gone or its line changed, and after a secret changed when it names one", async () => {
+    const keyed: McpServer = { ...SCRIPTED, env: { KEY: "${secret:scripted}" } };
+    await pool.look("scripted", SCRIPTED);
+    await pool.look("keyed", keyed);
+    await pool.follow({ scripted: SCRIPTED, keyed });
+    expect([pool.state("scripted").kind, pool.state("keyed").kind]).toEqual(["running", "running"]);
+    await pool.follow({ scripted: SCRIPTED, keyed }, { secretsChanged: true });
+    expect([pool.state("scripted").kind, pool.state("keyed").kind]).toEqual(["running", "stopped"]);
+    await pool.follow({ scripted: { ...SCRIPTED, env: { PLAIN: "new" } } });
+    expect(pool.state("scripted").kind).toBe("stopped");
+    // A start that failed is tried again by the next call once its line changed, without waiting.
+    const broken: McpServer = { command: path.join(folder, "nothing-here") };
+    await pool.look("broken", broken).catch(() => undefined);
+    expect(pool.state("broken").kind).toBe("failed");
+    await pool.follow({ broken: SCRIPTED });
+    expect(textOf(await pool.call("broken", SCRIPTED, "echo", { text: "hi" }, { holder: "t" }))).toBe("hi");
+    await pool.follow({});
+    expect([pool.state("scripted").kind, pool.state("broken").kind]).toEqual(["stopped", "stopped"]);
+  });
+
   it("says when its tools changed since the look", async () => {
     await pool.look("scripted", SCRIPTED);
     await pool.call("scripted", SCRIPTED, "change", {}, { holder: "t" });

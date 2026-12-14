@@ -30,7 +30,7 @@ const SLUIS_OWN = "sluis";
  * tools (`playwright_browser_navigate`). Letters, digits, dashes and underscores, as a tool's
  * name for the model takes.
  */
-function serverNameProblem(name: string): string | undefined {
+export function serverNameProblem(name: string): string | undefined {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)) return `${name === "" ? "A server's name" : `"${name}"`} isn't a server's name: letters, digits, dashes and underscores, at most 32, such as playwright.`;
   if (name.toLowerCase() === SLUIS_OWN) return "sluis is the name of sluis's own MCP server. Give this one another.";
   return undefined;
@@ -226,6 +226,13 @@ export const secretsOfMcpServers = (servers: unknown): string[] => {
   return parsed.success ? [...new Set(Object.values(parsed.data).flatMap(secretsOfMcpServer))] : [];
 };
 
+/** A server's line checked as `mcp.servers` checks it, with every problem in words. */
+export function checkMcpServer(line: unknown): { line: McpServer } | { problems: string[] } {
+  const parsed = mcpServerSchema.safeParse(line);
+  if (parsed.success) return { line: parsed.data };
+  return { problems: [...new Set(parsed.error.issues.map((issue) => issue.message))] };
+}
+
 /** How a server is reached, in a word for the page. */
 export const isCommandServer = (server: McpServer): server is McpServer & { command: string } => server.command !== undefined;
 
@@ -249,6 +256,20 @@ const mcpToolSeenSchema = z.object({
 });
 export type McpToolSeen = z.infer<typeof mcpToolSeenSchema>;
 
+/**
+ * What a look at a server saw: every tool it offered then, in its order, with what the server
+ * said of itself. Kept in the database, so the page shows a server's tools without starting it;
+ * never given to the model, which reads only what I switched on (`McpToolsSeen`).
+ */
+const mcpLookSchema = z.object({
+  at: z.string(),
+  tools: z.array(mcpToolSeenSchema.omit({ seenAt: true }).extend({ name: z.string() })),
+  server: z.object({ name: z.string(), version: z.string() }).optional(),
+});
+export type McpLook = z.infer<typeof mcpLookSchema>;
+export const mcpLooksSchema = z.record(z.string(), mcpLookSchema);
+export type McpLooks = z.infer<typeof mcpLooksSchema>;
+
 /** What I saw of each tool I switched on, by server and tool. Kept in the database, beside the settings. */
 export const mcpToolsSeenSchema = z.record(z.string(), z.record(z.string(), mcpToolSeenSchema));
 export type McpToolsSeen = z.infer<typeof mcpToolsSeenSchema>;
@@ -256,6 +277,135 @@ export type McpToolsSeen = z.infer<typeof mcpToolsSeenSchema>;
 /** How many characters a tool takes of a request: its name, description and input as the model gets them. */
 export const mcpToolSize = (name: string, tool: { description?: string; inputSchema: unknown }): number =>
   JSON.stringify({ type: "function", function: { name, description: tool.description ?? "", parameters: tool.inputSchema } }).length;
+
+/** The names of sluis's own tools, the chat's and a field's agent's, which no server's tool may take (packages/tools holds them to it). */
+export const SLUIS_TOOL_NAMES: readonly string[] = [
+  "search_work_items",
+  "count_work_items",
+  "get_work_item",
+  "traverse",
+  "analyze_item",
+  "list_drafts",
+  "list_tags",
+  "propose_changes",
+  "propose_work_item",
+  "edit_draft",
+  "show_view",
+  "remember",
+  "run_field_agent",
+  "propose_terminal",
+  "suggest_field",
+];
+
+/**
+ * Why a tool can't be switched on for the agents, if it can't: its name for the model doesn't
+ * fit what a model's tool call carries, would be one of sluis's own, or its input isn't an
+ * object, which a tool call's arguments are.
+ */
+export function mcpToolProblem(server: string, tool: { name: string; inputSchema: unknown }): string | undefined {
+  const name = agentToolNameOf(server, tool.name);
+  if (!fitsModelToolName(name)) {
+    return name.length > 64
+      ? `Its name for the model, ${name}, is longer than the 64 characters a model takes. Give the server a shorter name.`
+      : `Its name for the model, ${name}, has characters a model doesn't take in a tool's name: only letters, digits, _ and -.`;
+  }
+  if (SLUIS_TOOL_NAMES.includes(name)) return `${name} is the name of one of sluis's own tools. Give the server another name.`;
+  const input = tool.inputSchema as { type?: unknown } | null;
+  if (typeof input !== "object" || input === null || input.type !== "object") return "Its input isn't an object, which is what a model's tool call sends.";
+  return undefined;
+}
+
+/** What the tools that are on may take of each question, in tokens (proposed in PLAN.md M32, Budgets): more is said on the page, never refused. */
+export const MCP_TOOLS_BUDGET_TOKENS = 4_000;
+
+// ---------------------------------------------------------------------------
+// What the page shows
+// ---------------------------------------------------------------------------
+
+/** How a server is now, for the page. */
+const mcpServerStateViewSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("stopped") }),
+  z.object({ kind: z.literal("starting"), since: z.string() }),
+  z.object({ kind: z.literal("running"), since: z.string(), toolsChanged: z.boolean() }),
+  z.object({ kind: z.literal("failed"), at: z.string(), why: z.string() }),
+]);
+
+/** A tool in a server's tree. */
+const mcpToolViewSchema = z.object({
+  name: z.string(),
+  title: z.string().optional(),
+  description: z.string(),
+  readOnly: z.boolean().optional(),
+  destructive: z.boolean().optional(),
+  /** Characters it takes of every request, as the model gets it. */
+  size: z.number(),
+  on: z.boolean(),
+  /** Why it can't be switched on. */
+  problem: z.string().optional(),
+  /** It's on, and what the server says of it now isn't what I saw when I switched it on: the model reads that, until I switch again. */
+  changed: z.boolean().optional(),
+  /** It's on, and the last look didn't see it: the server no longer offers it. */
+  gone: z.boolean().optional(),
+});
+export type McpToolView = z.infer<typeof mcpToolViewSchema>;
+
+/** A server's row. */
+const mcpServerViewSchema = z.object({
+  name: z.string(),
+  /** Its line as it counts, which names secrets and holds no value of one. */
+  line: z.custom<McpServer>((value) => typeof value === "object" && value !== null),
+  how: z.enum(["command", "address"]),
+  state: mcpServerStateViewSchema,
+  /** The last lines it wrote to its error output, each value from a secret put back as its name. */
+  errorLines: z.array(z.string()),
+  /** When it was last looked at, and what it said of itself then. Without it, its tools are the ones that are on. */
+  looked: z.object({ at: z.string(), server: z.object({ name: z.string(), version: z.string() }).optional() }).optional(),
+  /** Every tool the last look saw, and any that's on which it didn't. */
+  tools: z.array(mcpToolViewSchema),
+  /** The secrets its line names. */
+  secrets: z.array(z.string()),
+});
+export type McpServerView = z.infer<typeof mcpServerViewSchema>;
+
+/** A call an agent made, as the page lists it. */
+const mcpCallViewSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  server: z.string(),
+  tool: z.string(),
+  by: z.enum(["chat", "field"]),
+  threadId: z.string().nullable(),
+  itemId: z.string().nullable(),
+  field: z.string().nullable(),
+  /** What was sent, as JSON, cut to 4,000 characters. */
+  sent: z.string(),
+  ms: z.number(),
+  answerChars: z.number().nullable(),
+  problem: z.string().nullable(),
+});
+export type McpCallView = z.infer<typeof mcpCallViewSchema>;
+
+/** Settings › MCP servers. */
+export const mcpServersViewSchema = z.object({
+  servers: z.array(mcpServerViewSchema),
+  /** The last calls, newest first. */
+  calls: z.array(mcpCallViewSchema),
+  /** Where each server's own folder is: this folder and its name. */
+  folder: z.string(),
+});
+export type McpServersView = z.infer<typeof mcpServersViewSchema>;
+
+/** What Add or a change sends: the lines, and each value that's saved as a secret before they're written. */
+export const mcpServersAddSchema = z.strictObject({
+  servers: z.record(z.string(), z.unknown()),
+  secrets: z
+    .array(z.strictObject({ name: z.string(), value: z.string().min(1, { error: "A secret's value can't be empty." }).max(8000) }))
+    .max(64)
+    .default([]),
+});
+
+/** What switching tools sends: the tools of one server that are on after it. */
+export const mcpToolsSwitchSchema = z.strictObject({ tools: z.array(z.string()).max(256) });
 
 // ---------------------------------------------------------------------------
 // The calls the agents made

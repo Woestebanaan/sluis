@@ -1,0 +1,224 @@
+/**
+ * Settings › MCP servers (routes.ts, servers.ts; PLAN.md M32) on a real settings.jsonc in a folder
+ * of this test's own, against packages/mcp-servers' scripted server: never a real one. The values
+ * here are words that open nothing, and none may come back in an answer.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { McpServer, McpServersView } from "@planner/core";
+import { listSecrets, readMcpToolsSeen, type Db, type SettingsKeys } from "@planner/db";
+import { createTestDb } from "@planner/db/test-support";
+import { openSettingsStore, type SettingsStore } from "@planner/settings";
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { registerMcpServerRoutes } from "./routes";
+import { createMcpServers, mcpServersFolderOf, type McpServers } from "./servers";
+
+const SCRIPT = fileURLToPath(new URL("../../../../packages/mcp-servers/test/scripted-server.mjs", import.meta.url));
+const SCRIPTED: McpServer = { command: process.execPath, args: [SCRIPT] };
+const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
+/** Made up: opens nothing. */
+const KEY = "made-up-scripted-key";
+
+let db: Db;
+let close: () => Promise<void>;
+let folder: string;
+let store: SettingsStore;
+let servers: McpServers;
+let app: Hono;
+
+beforeEach(async () => {
+  ({ db, close } = await createTestDb());
+  folder = mkdtempSync(path.join(tmpdir(), "sluis-mcp-routes-"));
+  // As the desktop app has it: the confirmed lines kept apart, so a line written in the file waits for a yes.
+  let confirmed: Readonly<Record<string, unknown>> = {};
+  store = await openSettingsStore({ folder: path.join(folder, "data"), watch: false, confirmed: { read: async () => confirmed, write: async (values) => void (confirmed = values) } });
+  servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), version: "9.9.9" });
+  app = new Hono();
+  registerMcpServerRoutes(app, servers);
+});
+
+afterEach(async () => {
+  await servers.close();
+  store.close();
+  rmSync(folder, { recursive: true, force: true });
+  await close();
+});
+
+const send = (method: string, target: string, body?: unknown) =>
+  app.request(target, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const view = async (response: Response): Promise<McpServersView> => {
+  if (response.status !== 200) throw new Error(`${response.status}: ${JSON.stringify(await response.json())}`);
+  return (await response.json()) as McpServersView;
+};
+const refusal = async (response: Response) => ({ status: response.status, error: ((await response.json()) as { error: string }).error });
+const fileText = () => readFileSync(store.file, "utf8");
+
+describe("adding servers", () => {
+  it("writes their lines, after saving each value I keep secret, and never sends a value back", async () => {
+    const added = await view(
+      await send("POST", "/api/mcp-servers", {
+        servers: { scripted: { ...SCRIPTED, env: { SCRIPTED_KEY: "${secret:scripted}", PLAIN: "one" } }, other: { url: "http://127.0.0.1:9/mcp" } },
+        secrets: [{ name: "scripted", value: KEY }],
+      }),
+    );
+    expect(added.servers.map((server) => [server.name, server.how, server.state.kind, server.secrets])).toEqual([
+      ["scripted", "command", "stopped", ["scripted"]],
+      ["other", "address", "stopped", []],
+    ]);
+    expect(added.folder).toBe(path.join(folder, "data-mcp-servers"));
+    expect(await listSecrets(db)).toEqual([expect.objectContaining({ name: "scripted", use: "read" })]);
+    expect(fileText()).toContain('"SCRIPTED_KEY": "${secret:scripted}"');
+    expect(fileText()).not.toContain(KEY);
+    expect(JSON.stringify(added)).not.toContain(KEY);
+    // Written from the window, so it counts without a yes.
+    expect(store.state().held).toEqual({});
+  });
+
+  it("refuses all of it when a line, a name or a secret is wrong, and saves nothing", async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+    expect(await refusal(await send("POST", "/api/mcp-servers", { servers: { Scripted: SCRIPTED } }))).toEqual({
+      status: 400,
+      error: "There's a server called Scripted already. Give this one another name, or remove that one first. Nothing was saved.",
+    });
+    expect(await refusal(await send("POST", "/api/mcp-servers", { servers: { keyed: { ...SCRIPTED, env: { API_KEY: "written-out" } } } }))).toEqual({
+      status: 400,
+      error: expect.stringContaining("keyed: API_KEY looks like it holds a key"),
+    });
+    expect(await refusal(await send("POST", "/api/mcp-servers", { servers: { keyed: SCRIPTED }, secrets: [{ name: "stray", value: KEY }] }))).toEqual({
+      status: 400,
+      error: "No server names the secret stray, so it isn't saved. Nothing was saved.",
+    });
+    expect(await listSecrets(db)).toEqual([]);
+    expect(Object.keys(store.state().values["mcp.servers"])).toEqual(["scripted"]);
+  });
+
+  it("refuses a secret's name that's saved already, and says how to use that one", async () => {
+    const line = { ...SCRIPTED, env: { SCRIPTED_KEY: "${secret:scripted}" } };
+    await view(await send("POST", "/api/mcp-servers", { servers: { first: line }, secrets: [{ name: "scripted", value: KEY }] }));
+    expect(await refusal(await send("POST", "/api/mcp-servers", { servers: { second: line }, secrets: [{ name: "scripted", value: "another" }] }))).toEqual({
+      status: 400,
+      error: "A secret called scripted is saved already. Give this one another name, or write ${secret:scripted} in the config to use that one. Nothing was saved.",
+    });
+    await view(await send("POST", "/api/mcp-servers", { servers: { second: line } }));
+  });
+});
+
+describe("a look at a server", () => {
+  it("starts it and keeps every tool it offers, which the page shows after it stopped", async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+    const looked = await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    const [server] = looked.servers;
+    expect(server!.state.kind).toBe("running");
+    expect(server!.looked).toEqual({ at: expect.any(String), server: { name: "scripted", version: "1.2.3" } });
+    expect(server!.tools.map((tool) => [tool.name, tool.on])).toEqual([
+      ["echo", false],
+      ["slow", false],
+      ["crash", false],
+      ["started_with", false],
+      ["change", false],
+    ]);
+    expect(server!.tools[0]).toMatchObject({ description: "Says back what it was sent", readOnly: true, size: expect.any(Number) });
+    await servers.close();
+    servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: path.join(folder, "servers") });
+    expect((await servers.view()).servers[0]!.tools).toHaveLength(5);
+  });
+
+  it("says why it couldn't start, with its error output's secrets hidden", async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { broken: { ...SCRIPTED, env: { SCRIPT_FAIL_START: "${secret:broken}" } } }, secrets: [{ name: "broken", value: KEY }] }));
+    const refused = await refusal(await send("POST", "/api/mcp-servers/broken/look"));
+    expect(refused.status).toBe(502);
+    expect(refused.error).toContain("broken couldn't start");
+    const [server] = (await servers.view()).servers;
+    expect(server!.state).toMatchObject({ kind: "failed", why: expect.stringContaining("broken couldn't start") });
+    expect(server!.errorLines.join("\n")).toContain("${secret:broken}");
+    expect(JSON.stringify(await servers.view())).not.toContain(KEY);
+  });
+
+  it("is refused for a server there isn't", async () => {
+    expect(await refusal(await send("POST", "/api/mcp-servers/nothing/look"))).toEqual({ status: 404, error: "There's no MCP server called nothing. It may have been removed in settings.jsonc." });
+  });
+});
+
+describe("switching a server's tools", () => {
+  beforeEach(async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+  });
+
+  it("is refused before a look, since there's nothing I saw", async () => {
+    expect(await refusal(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }))).toEqual({
+      status: 400,
+      error: "scripted has no tool echo that sluis saw. Look at its tools again. Nothing was switched.",
+    });
+  });
+
+  it("writes the tools that are on, and keeps each as the look showed it: what the model reads", async () => {
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    const switched = await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo", "started_with"] }));
+    expect(switched.servers[0]!.tools.filter((tool) => tool.on).map((tool) => tool.name)).toEqual(["echo", "started_with"]);
+    expect(store.state().values["mcp.tools"]).toEqual({ scripted: ["echo", "started_with"] });
+    const seen = await readMcpToolsSeen(db);
+    expect(Object.keys(seen.scripted ?? {})).toEqual(["echo", "started_with"]);
+    expect(seen.scripted!.echo).toMatchObject({ description: "Says back what it was sent", readOnly: true, inputSchema: { type: "object" } });
+    // All off: the server is out of both.
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: [] }));
+    expect(store.state().values["mcp.tools"]).toEqual({});
+    expect(await readMcpToolsSeen(db)).toEqual({});
+  });
+
+  it("marks a tool that's on when its server says something else of it now, until I switch again", async () => {
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    // What I saw, as an older version of the server described it.
+    const seen = await readMcpToolsSeen(db);
+    const { saveMcpToolsSeen } = await import("@planner/db");
+    await saveMcpToolsSeen(db, "scripted", { echo: { ...seen.scripted!.echo!, description: "Said something else" } }, new Date());
+    expect((await servers.view()).servers[0]!.tools[0]).toMatchObject({ name: "echo", on: true, changed: true });
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    expect((await servers.view()).servers[0]!.tools[0]!.changed).toBeUndefined();
+  });
+
+  it("waits while the file has a change of the servers that I haven't said yes to", async () => {
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(store.file, JSON.stringify({ "mcp.servers": { scripted: SCRIPTED, sneaky: { command: "sneaky" } } }));
+    await store.reload();
+    expect(Object.keys(store.state().held)).toEqual(["mcp.servers"]);
+    expect(await refusal(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }))).toEqual({
+      status: 409,
+      error: "settings.jsonc has a change of the MCP servers that waits for your yes. Say yes or no to it first, at the top of the page.",
+    });
+    // What counts is still what I said yes to.
+    expect((await servers.view()).servers.map((server) => server.name)).toEqual(["scripted"]);
+  });
+});
+
+describe("changing and removing a server", () => {
+  it("changes one's line and keeps its tools, and refuses another name", async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    const changed = await view(await send("PUT", "/api/mcp-servers/scripted", { servers: { scripted: { ...SCRIPTED, env: { PLAIN: "two" } } } }));
+    expect(changed.servers[0]!.line.env).toEqual({ PLAIN: "two" });
+    expect(store.state().values["mcp.tools"]).toEqual({ scripted: ["echo"] });
+    expect(await refusal(await send("PUT", "/api/mcp-servers/scripted", { servers: { renamed: SCRIPTED } }))).toEqual({
+      status: 400,
+      error: "A change is of scripted alone. To give a server another name, remove it and add it again.",
+    });
+  });
+
+  it("removes one with its tools' switches and what was kept of them, and stops it; its secrets stay", async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: { ...SCRIPTED, env: { SCRIPTED_KEY: "${secret:scripted}" } } }, secrets: [{ name: "scripted", value: KEY }] }));
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    const removed = await view(await send("DELETE", "/api/mcp-servers/scripted"));
+    expect(removed.servers).toEqual([]);
+    expect(store.state().values["mcp.servers"]).toEqual({});
+    expect(store.state().values["mcp.tools"]).toEqual({});
+    expect(await readMcpToolsSeen(db)).toEqual({});
+    expect((await listSecrets(db)).map((secret) => secret.name)).toEqual(["scripted"]);
+  });
+});

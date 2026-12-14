@@ -66,6 +66,7 @@ import { ConnectionSettings } from "@/components/connection-settings";
 import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
+import { McpCalls, McpWarning } from "@/components/mcp-servers/mcp-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
@@ -161,18 +162,15 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Server,
     title: "MCP servers",
     description:
-      "Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. A tool that's on is the agents' to use without asking you: it does what its server can, at once, with no draft and no Apply. sluis adds no server and switches on no tool.",
+      "Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it.",
     words: "mcp model context protocol server servers tools playwright browser search",
-    // For now each is changed in settings.jsonc itself; the section's own page comes with PLAN.md M32's Settings box.
     content: () => (
-      <section aria-label="MCP servers" className="flex flex-col divide-y rounded-lg border">
-        <div className="p-4">
-          <Setting id="mcp.servers" />
-        </div>
-        <div className="p-4">
-          <Setting id="mcp.tools" />
-        </div>
-      </section>
+      <div className="flex flex-col gap-6">
+        <McpWarning />
+        <Setting id="mcp.servers" />
+        <Setting id="mcp.tools" />
+        <McpCalls />
+      </div>
     ),
   },
   planning: {

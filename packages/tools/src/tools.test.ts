@@ -1,4 +1,4 @@
-import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest, type TerminalProposalRequest } from "@planner/core";
+import { changeFieldMemory, fieldAgentOf, fieldAgentsOf, querySchema, SLUIS_TOOL_NAMES, type AgentDraftsRequest, type AgentQuery, type CountRequest, type DraftEdit, type FieldName, type MemoryChange, type MemoryProposalRequest, type TerminalProposalRequest } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
 import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
@@ -89,6 +89,11 @@ describe("the tool list", () => {
     const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true }).map((tool) => tool.name);
     expect(names).toEqual([...TOOL_NAMES]);
     for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide|start|stop|remove/);
+  });
+
+  it("is in core's list of sluis's own tool names, which no MCP server's tool may take (PLAN.md M32)", () => {
+    const names = [...agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true }), ...fieldAgentTools(fakeApi()), suggestFieldTool(fakeApi())].map((tool) => tool.name);
+    expect([...new Set(names)].sort()).toEqual([...SLUIS_TOOL_NAMES].sort());
   });
 
   it("has propose_terminal only while terminals are on, and the MCP endpoint's never", () => {

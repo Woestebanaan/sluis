@@ -485,6 +485,9 @@ importers:
       '@planner/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@planner/mcp-servers':
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers
       '@planner/settings':
         specifier: workspace:*
         version: link:../../packages/settings

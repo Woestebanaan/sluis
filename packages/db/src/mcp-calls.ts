@@ -9,10 +9,11 @@
  * a call is written, as old attachment files are when one is saved: no job reaches this table.
  *
  * What I saw is one row of app_settings ("mcp-tools-seen"), as what sluis found in the tools is:
- * by server, then by tool.
+ * by server, then by tool. The last look at each server, every tool it offered then, is another
+ * ("mcp-looks"), so the page shows a server's tools without starting it.
  */
 import { randomUUID } from "node:crypto";
-import { MCP_CALLS_KEPT_DAYS, mcpToolsSeenSchema, type McpCallBy, type McpToolSeen, type McpToolsSeen } from "@planner/core";
+import { MCP_CALLS_KEPT_DAYS, mcpLooksSchema, mcpToolsSeenSchema, type McpCallBy, type McpCallView, type McpLook, type McpLooks, type McpToolSeen, type McpToolsSeen } from "@planner/core";
 import { desc, eq, lt } from "drizzle-orm";
 import type { Db } from "./client";
 import { appSettings, mcpCalls } from "./schema";
@@ -37,21 +38,6 @@ export interface McpCallDone {
   outcome: { answerChars: number } | { problem: string };
 }
 
-/** A call as the page lists it. */
-export interface McpCallRow {
-  id: string;
-  at: string;
-  server: string;
-  tool: string;
-  by: McpCallBy;
-  threadId: string | null;
-  itemId: string | null;
-  field: string | null;
-  sent: string;
-  ms: number;
-  answerChars: number | null;
-  problem: string | null;
-}
 
 /** What was sent, as JSON, cut to what a row keeps. */
 function sentOf(input: unknown): string {
@@ -65,7 +51,7 @@ function sentOf(input: unknown): string {
 }
 
 /** Keeps a call, and clears away the ones older than MCP_CALLS_KEPT_DAYS. */
-export async function recordMcpCall(db: Db, call: McpCallDone, now: Date): Promise<McpCallRow> {
+export async function recordMcpCall(db: Db, call: McpCallDone, now: Date): Promise<McpCallView> {
   const [row] = await db
     .insert(mcpCalls)
     .values({
@@ -87,10 +73,10 @@ export async function recordMcpCall(db: Db, call: McpCallDone, now: Date): Promi
   return rowOf(row!);
 }
 
-const rowOf = (row: typeof mcpCalls.$inferSelect): McpCallRow => ({ ...row, at: row.at.toISOString() });
+const rowOf = (row: typeof mcpCalls.$inferSelect): McpCallView => ({ ...row, at: row.at.toISOString() });
 
 /** The calls kept, newest first. */
-export async function listMcpCalls(db: Db, limit = 200): Promise<McpCallRow[]> {
+export async function listMcpCalls(db: Db, limit = 200): Promise<McpCallView[]> {
   const rows = await db.select().from(mcpCalls).orderBy(desc(mcpCalls.at), desc(mcpCalls.id)).limit(limit);
   return rows.map(rowOf);
 }
@@ -118,5 +104,23 @@ export async function saveMcpToolsSeen(db: Db, server: string, tools: Readonly<R
     const { [server]: _before, ...others } = seen;
     const value: McpToolsSeen = Object.keys(tools).length > 0 ? { ...others, [server]: { ...tools } } : others;
     await tx.insert(appSettings).values({ key: SEEN, value, updatedAt: now }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
+  });
+}
+
+const LOOKS = "mcp-looks";
+
+/** The last look at each server, by server. */
+export async function readMcpLooks(db: Db): Promise<McpLooks> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, LOOKS));
+  const parsed = mcpLooksSchema.safeParse(row?.value);
+  return parsed.success ? parsed.data : {};
+}
+
+/** A server's last look, in place of the one before. None forgets the server. */
+export async function saveMcpLook(db: Db, server: string, look: McpLook | undefined, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { [server]: _before, ...others } = await readMcpLooks(tx);
+    const value: McpLooks = look ? { ...others, [server]: look } : others;
+    await tx.insert(appSettings).values({ key: LOOKS, value, updatedAt: now }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
   });
 }

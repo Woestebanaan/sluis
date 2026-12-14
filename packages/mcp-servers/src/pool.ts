@@ -114,6 +114,8 @@ interface Connection {
 
 interface Slot {
   state: ServerState;
+  /** The line it was last started with, as JSON, whether that went well or not. */
+  line?: string;
   connection?: Connection;
   /** The start under way, which every call that comes meanwhile waits for. */
   starting?: Promise<Connection>;
@@ -238,6 +240,26 @@ export class ServerPool {
     if (connection) await this.#end(connection);
   }
 
+  /**
+   * The settings changed: a server that's no longer there is stopped and forgotten, and one whose
+   * line changed is stopped, so the next look or call starts it as its line says now, also after
+   * a start that failed. After a secret changed, so is every server that names one.
+   */
+  async follow(lines: Readonly<Record<string, McpServer>>, how: { secretsChanged?: boolean } = {}): Promise<void> {
+    await Promise.all(
+      [...this.#slots.entries()].map(async ([server, slot]) => {
+        const line = lines[server];
+        if (!line) {
+          await this.stop(server);
+          this.#slots.delete(server);
+          return;
+        }
+        const changed = slot.line !== undefined && slot.line !== JSON.stringify(line);
+        if (changed || (how.secretsChanged && secretsOfMcpServer(line).length > 0)) await this.stop(server);
+      }),
+    );
+  }
+
   /** Stops every server, for when sluis stops. */
   async close(): Promise<void> {
     this.#closed = true;
@@ -260,6 +282,7 @@ export class ServerPool {
       throw new StartError(`${slot.state.why} Look at it on the settings page to try again.`);
     }
     const startedAt = this.#now();
+    slot.line = written;
     slot.state = { kind: "starting", since: startedAt };
     const starting = this.#start(server, line, written, startedAt);
     slot.starting = starting;

@@ -1,0 +1,126 @@
+/**
+ * Settings › MCP servers (PLAN.md M32): Add from a pasted config, with every value of its env kept
+ * as a secret, a look that starts the server and lists its tools, switching tools on for the
+ * agents with what they take of each question, a start that failed and why, changing a server's
+ * line and removing it. The e2e api starts the servers for real (apps/api/src/e2e-server.ts), and
+ * the only one these tests add is packages/mcp-servers' scripted server: never a real one.
+ */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+
+const API = "http://127.0.0.1:18080";
+const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
+/** Made up: opens nothing, and never shows on the page or in the file. */
+const KEY = "made-up-scripted-key";
+const CONFIG = JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT], env: { SCRIPT_KEY: KEY } } } }, null, 2);
+
+test.beforeEach(async ({ page, request }) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
+});
+
+test.afterAll(async ({ request }) => {
+  await request.post(`${API}/__test/reset`);
+});
+
+const section = (page: Page) => page.getByRole("main").locator('[data-setting="mcp.servers"]');
+const server = (page: Page, name: string) => section(page).getByRole("rowgroup", { name, exact: true });
+const dialog = (page: Page) => page.getByRole("dialog");
+const fileText = async (page: Page) => ((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text;
+
+async function addScripted(page: Page, config = CONFIG) {
+  await page.goto("/settings?section=mcp");
+  await section(page).getByRole("button", { name: "Add servers" }).first().click();
+  await dialog(page).getByRole("textbox", { name: "The config" }).fill(config);
+}
+
+test.describe("Settings, MCP servers", () => {
+  test("adds a server from a pasted config, keeping its key as a secret, and never shows the key", async ({ page }) => {
+    await page.goto("/settings?section=mcp");
+    await expect(page.getByRole("complementary", { name: "A tool that's on is the agents' to use" })).toBeVisible();
+    await expect(section(page).getByText("No MCP servers yet")).toBeVisible();
+    await addScripted(page);
+    const read = dialog(page).getByRole("listitem", { name: "scripted" });
+    await expect(read).toContainText("sluis starts");
+    await expect(read.getByRole("checkbox", { name: "Keep SCRIPT_KEY as a secret" })).toBeChecked();
+    await expect(read.getByRole("textbox", { name: "The secret's name for SCRIPT_KEY" })).toHaveValue("scripted");
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await expect(dialog(page)).toBeHidden();
+
+    await expect(server(page, "scripted")).toContainText("Not looked at yet");
+    await expect(server(page, "scripted")).toContainText("SCRIPT_KEY=${secret:scripted}");
+    expect(await fileText(page)).toContain("${secret:scripted}");
+    expect(await fileText(page)).not.toContain(KEY);
+    await expect(page.getByRole("main")).not.toContainText(KEY);
+    // Secrets lists it, for reading, used by the servers.
+    const secrets = (await (await page.request.get("/api/secrets")).json()) as { secrets: { name: string; use: string; usedBy: { id: string }[] }[] };
+    expect(secrets.secrets.find((secret) => secret.name === "scripted")).toMatchObject({ use: "read", usedBy: [{ id: "mcp.servers" }] });
+  });
+
+  test("looks at a server's tools, which starts it, and switches tools on for the agents with what they take", async ({ page }) => {
+    await addScripted(page);
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await server(page, "scripted").getByRole("button", { name: "Look at scripted's tools" }).click();
+    await expect(server(page, "scripted")).toContainText(/Running since/);
+    const tools = server(page, "scripted").getByRole("group", { name: "Tools of scripted" });
+    await expect(tools.getByRole("checkbox")).toHaveCount(5);
+    await expect(tools).toContainText("says it only reads");
+    await expect(server(page, "scripted")).toContainText("Off: none of 5 tools");
+
+    // A click, not check(): the tick follows the api's answer, a moment later.
+    await tools.getByRole("checkbox", { name: "echo", exact: true }).click();
+    await expect(tools.getByRole("checkbox", { name: "echo", exact: true })).toBeChecked();
+    await expect(server(page, "scripted")).toContainText(/1 of 5 tools, about \d+ tokens/);
+    await expect(page.getByRole("main").locator('[data-setting="mcp.tools"]')).toContainText(/On for the chat and the fields' agents: 1 tool, about \d+ tokens of every question/);
+    expect(await fileText(page)).toMatch(/"mcp\.tools": \{\s*"scripted": \[\s*"echo"\s*\]/);
+
+    // The server's own tick: some on, so all off.
+    await server(page, "scripted").getByRole("checkbox", { name: "All tools of scripted" }).click();
+    await expect(server(page, "scripted")).toContainText("Off: none of 5 tools");
+    expect(await fileText(page)).not.toContain('"mcp.tools"');
+  });
+
+  test("says why a server couldn't start, with what it wrote", async ({ page }) => {
+    await addScripted(page, JSON.stringify({ mcpServers: { broken: { command: process.execPath, args: [SCRIPT], env: { SCRIPT_FAIL_START: "on purpose" } } } }));
+    await dialog(page).getByRole("listitem", { name: "broken" }).getByRole("checkbox", { name: "Keep SCRIPT_FAIL_START as a secret" }).uncheck();
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await server(page, "broken").getByRole("button", { name: "Look at broken's tools" }).click();
+    await expect(server(page, "broken").getByRole("alert")).toContainText("broken couldn't start");
+    await expect(server(page, "broken")).toContainText("Couldn't start");
+    await server(page, "broken").getByText("What it wrote").click();
+    await expect(server(page, "broken")).toContainText("can't start: on purpose");
+  });
+
+  test("refuses a key written out, and a name that's taken", async ({ page }) => {
+    await addScripted(page, JSON.stringify({ mcpServers: { keyed: { command: "keyed", env: { API_KEY: KEY } } } }));
+    await dialog(page).getByRole("checkbox", { name: "Keep API_KEY as a secret" }).uncheck();
+    await expect(dialog(page)).toContainText("API_KEY looks like it holds a key");
+    await expect(dialog(page).getByRole("button", { name: "Add the server" })).toBeDisabled();
+    await dialog(page).getByRole("checkbox", { name: "Keep API_KEY as a secret" }).check();
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await expect(server(page, "keyed")).toBeVisible();
+    await section(page).getByRole("button", { name: "Add servers" }).click();
+    await dialog(page).getByRole("textbox", { name: "The config" }).fill(JSON.stringify({ mcpServers: { Keyed: { command: "other" } } }));
+    await expect(dialog(page)).toContainText("There's a server called Keyed already.");
+  });
+
+  test("changes a server's line, and removes it", async ({ page }) => {
+    await addScripted(page);
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    await server(page, "scripted").getByRole("button", { name: "Change scripted" }).click();
+    const config = dialog(page).getByRole("textbox", { name: "The config" });
+    await expect(config).toHaveValue(/\$\{secret:scripted\}/);
+    await config.fill(JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT, "--headless"], env: { SCRIPT_KEY: "${secret:scripted}" } } } }));
+    await dialog(page).getByRole("button", { name: "Save" }).click();
+    await expect(server(page, "scripted")).toContainText("--headless");
+
+    await server(page, "scripted").getByRole("button", { name: "Remove scripted" }).click();
+    await expect(dialog(page)).toContainText("Its secrets stay under Secrets: scripted.");
+    await dialog(page).getByRole("button", { name: "Remove" }).click();
+    await expect(section(page).getByText("No MCP servers yet")).toBeVisible();
+    expect(await fileText(page)).not.toContain("mcp.servers");
+  });
+});
