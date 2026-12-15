@@ -301,7 +301,7 @@ function TerminalBar({ terminal, onFiles }: { terminal: Terminal; onFiles: () =>
         </span>
         <div className="flex shrink-0 items-center">
           {terminal.hasTask && <BarButton label="Show the task it was given" icon={FileText} onClick={() => setTask(true)} />}
-          {terminalIsThere(terminal.state) && terminal.state !== "starting" && <BarButton label="Its files, to download" icon={FolderOpen} onClick={onFiles} />}
+          {terminalIsThere(terminal.state) && terminal.state !== "starting" && <BarButton label="Its files" icon={FolderOpen} onClick={onFiles} />}
         </div>
       </header>
       <TaskDialog terminal={terminal} open={task} onOpenChange={setTask} />

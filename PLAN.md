@@ -111,7 +111,7 @@ what I started. The agent may propose one through the internal port, which keeps
 and reaches no cluster; neither the agent nor a job can reach that code
 (`.dependency-cruiser.cjs`). It signs in as kubectl does, from kubectl's files, and keeps none
 of it. Nothing of mine is mounted into a container: folders go in as copies, and files come
-out as downloads when I ask.
+out as downloads when I ask, or back into the folders they came from on my Update originals.
 
 From M3 to M26 the same parts ran in a Kubernetes cluster instead: web, api, agent and worker as
 Deployments behind a sign-in, on a Postgres server, each workload let through to what it
@@ -577,7 +577,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
-| `GET /api/terminals/:id/files`, `…/files/one?path=`, `…/files/archive?which=changed\|all` | Its files, each marked new, changed or as it went in, and a download of one or of a `.tar`, streamed and held to 2 GB |
+| `GET /api/terminals/:id/files`, `…/files/one?path=`, `POST …/files/ticked`, `GET …/files/archive?which=changed\|ticked\|all` | Its files, each marked new, changed or as it went in, and a download of one or of a `.tar`, streamed and held to 2 GB; the ticked files' list is kept first, for 10 minutes, and the download names it by `list=` |
+| `POST /api/terminals/:id/files/home/look`, `POST …/files/home` | Update originals (M31): where each ticked file goes in the folder it was copied from and what's there now, then, on my yes, the write, over a file of mine that changed since the start only when `overwrite` names it |
 | `GET /api/terminals/proposals/:id`, `POST …/proposals/:id/decline` | A terminal the chat agent proposed, for its card, and my Don't start. My Start is a start with its id |
 | `GET /api/push/devices` | The devices that get notifications, without their addresses or keys (M16) |
 | `POST /api/push/devices` | Turn notifications on for this browser's subscription, or again; `replaces` moves a device's settings to a subscription the browser replaced. Only push services' addresses |
@@ -1692,8 +1693,12 @@ terminals, running and ended, and the cluster each is on, where the selected row
 or the focus is on, shows Stop while its program runs and Remove behind a yes otherwise; on the right the selected one's screen
 (xterm.js on the stream the api holds), with a bar that has Show the task and Its files, and
 above the screen a line or two on how it started or ended. Its files
-open beside the screen, each marked new or changed since the start, with a link that downloads
-one, and What changed and All as a `.tar`.
+open beside the screen as a tree (`files-panel.tsx`), what changed or all of it, each file
+marked new, changed or removed since the start, with a tick for each file and folder and an
+arrow that downloads one. The ticked ones download together as a `.tar`, or go back into the
+folders they were copied from with Update originals, behind a yes that lists each one
+(`home-dialog.tsx`): a file of mine that changed since the start first, in red, since the
+terminal's overwrites it. Download all of /workspace is an icon in the panel's line.
 
 **New terminal** shows whole what a terminal gets before my Start: the task (an item's, and the
 agent's proposal's text), the kind of terminal with its command and image, the cluster, the
@@ -4868,7 +4873,11 @@ terminals I started. I said yes on 2026-12-13, "I agree on 1,7,8 and 9", and the
   profile, the files and the secrets shown. Never a shell on the machine itself: a cluster on
   this machine is a cluster like any other. Nothing of mine is mounted into a container, and
   sluis edits no file in one: files go in as copies when it starts and come out as downloads
-  when I ask. A container gets the task, the copies, and the secrets I added for it: any secret
+  when I ask, or back into the folders they were copied from when I click Update originals in
+  the app's own window and say yes to each file and where it goes (decided 2026-12-15). Nothing
+  else writes in my folders, and no agent, tool, job or MCP endpoint reaches that write; it never
+  writes into a `.git` or through a link, and deletes nothing of mine. A container gets the
+  task, the copies, and the secrets I added for it: any secret
   sluis holds, added by my own act in the app's own window, to its profile on the settings page
   or to that one start. One I didn't add, it doesn't get. Never the data folder or a copy of it,
   its keys, the run's key, or the cluster's own sign-in. The code that talks to a cluster lives
@@ -5208,8 +5217,11 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   clusters, each with whether it answers. The rest is the selected terminal: a line with its
   item (a click opens the details beside it, as on every page), Show the task, Files, Stop and
   Remove, and the terminal itself, dark in both themes. The selected one is in the address.
-- **Files**: beside the terminal, what's in its folder, with what's new or changed since the
-  copies went in marked, a download for each, Download what changed, and Download all.
+- **Files**: beside the terminal, what's in its folder as a tree, what changed or all of it,
+  with what's new, changed or removed since the copies went in marked, a download for each, a
+  tick for each file and folder, Download and Update originals for the ticked ones, and
+  Download all. (Download what changed was a button until 2026-12-15: it's the copied folder's
+  tick in the view of what changed.)
 - **New terminal**: the task with Show, what starts (a profile: its command and image under it),
   where (a cluster), the files to copy with their count and size, the secrets that go in, by
   name, each with a way to leave it out of this start, Add a secret under them, and the network
@@ -5429,6 +5441,12 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   steps for a first cluster (Minikube on this machine, with the namespace's file), a first
   profile and a first terminal, and `docs/runbook.md`. README's is step 19, after the release's,
   so the steps that other files name by number keep theirs; with four rows in Troubleshooting.
+- [x] **Files as a tree, and Update originals** (2026-12-15): the tree with ticks, Download and
+  Update originals for the ticked files, behind a yes, as How the work comes home says; hard
+  rule 9 says it in `CLAUDE.md`. A download of more than one ticked file keeps their list in the
+  backend first, since an address holds only a few hundred paths, and the page clicks its link
+  then; in the app's window that waits for the Tried box's look. The design was a prototype
+  first, made more compact and then a line of icons at my word.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 
@@ -5459,8 +5477,9 @@ After those, each for my yes when it's its turn:
 
 **Not in M31:**
 
-- **A shell on the machine itself**, a folder of mine mounted into a container, and a file of a
-  container written back into a folder of mine by sluis.
+- **A shell on the machine itself**, and a folder of mine mounted into a container. A file
+  written back into a folder of mine other than by my Update originals, and a file of mine
+  deleted because the container's was (until 2026-12-15 no file came back at all).
 - **Anything the agent starts, types or reads in a terminal.** What a run produced reaches the
   agent only as drafts the harness made through the MCP server, or as what I tell it.
 - **Docker and Podman as places of their own** (in the plan until 2026-12-13), and a plain SSH
@@ -5494,6 +5513,20 @@ terminal it has no name: the row is Start. In Settings its part is Kinds of term
   files, folders and links, only names that stay where they are, and links only to what's in
   the download; what's left out is named in `sluis-left-out.txt` in it. Download all is all of
   `/workspace`, each `.git` with it. One file is the bytes its container's `cat` reads.
+  **Update originals** (decided 2026-12-15: "Can you add a function to update the original
+  files?", and of rule 9's change, only by me): the files I ticked go back into the folders they
+  were copied from, each to the same place in its folder, on my click in Files and my yes in a
+  dialog that lists each one with what's there now. Only a file that's new or changed in the
+  container goes; one as it went in doesn't, since writing it would undo what changed in my
+  folder since. A file of mine that changed, came or went since the start is overwritten only
+  after a warning that names it ("Overwrite after a warning"), and nothing is kept of what's
+  replaced ("No copy"). A file the container removed is listed and never deleted in my folder
+  ("Never; just list it"). Never into or out of a `.git`, never through a link or over a folder,
+  and a folder of mine that's gone is left gone. Each file is written beside its place and then
+  renamed over it, so one cut short leaves mine as it was, and what's there is looked at again
+  just before, so one that changed after the dialog's look waits for another. Its mode is what
+  mine had, or the container's for a new one. `apps/api/src/terminals/home.ts`, reached only from
+  the public port's `POST /api/terminals/:id/files/home`.
 - **The network**: Kubernetes' NetworkPolicies, for now ("network limitations can now be created
   using the k8s-cluster network policies"), as The network above has it. A network by name stays
   a later box.

@@ -98,7 +98,11 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    my click, with the task, the profile, the files and the secrets shown. Never a shell on the
    machine itself: a cluster on this machine is a cluster like any other. Nothing of mine is
    mounted into a container, and sluis edits no file in one: files go in as copies when it
-   starts and come out as downloads when I ask. A container gets the task, the copies, and the
+   starts and come out as downloads when I ask, or back into the folders they were copied from
+   when I click Update originals in the app's own window and say yes to each file and where it
+   goes (decided 2026-12-15). Nothing else writes in my folders, and no agent, tool, job or MCP
+   endpoint reaches that write; it never writes into a `.git` or through a link, and deletes
+   nothing of mine. A container gets the task, the copies, and the
    secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
    to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
    Never the data folder or a copy of it, its keys, the run's key, or the cluster's own sign-in.

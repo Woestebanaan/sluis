@@ -10,7 +10,7 @@
  * terminal: switched on in New terminal, it reaches the real agent's MCP endpoint, whose tools
  * the pretend program's `mcp-tools` lists.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -219,26 +219,61 @@ test.describe("Terminals", () => {
       await expect(screen(page)).toContainText("url = https://example.com/shop.git");
       await expect(screen(page)).not.toContainText("a-token");
 
-      // The work comes home: marked, and downloaded, one file or what changed.
+      // The work comes home: marked in a tree, downloaded one file or the ticked ones, and written back on my yes.
       await type(page, "write shop/new.txt made here");
       await type(page, "write shop/readme.md # Shop, changed");
-      await page.getByRole("button", { name: "Its files, to download" }).click();
+      await page.getByRole("button", { name: "Its files" }).click();
       const files = page.getByRole("complementary", { name: "Files" });
-      await expect(files).toContainText("1 new, 1 changed since the start.");
-      await expect(files.getByRole("link", { name: /shop\/new\.txt/ })).toContainText("new");
-      await expect(files.getByRole("link", { name: /shop\/readme\.md/ })).toContainText("changed");
-      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeHidden();
-      await files.getByRole("button", { name: "Show 2 as they went in" }).click();
-      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeVisible();
-      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: /shop\/new\.txt/ }).click()]);
+      const tree = files.getByRole("tree", { name: "Files under /workspace" });
+      await expect(files.getByRole("radio", { name: "What changed" })).toHaveAttribute("aria-checked", "true");
+      await expect(tree.getByRole("treeitem", { name: "new.txt" })).toContainText("new");
+      await expect(tree.getByRole("treeitem", { name: "readme.md" })).toContainText("changed");
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeHidden();
+      await files.getByRole("radio", { name: "All files" }).click();
+      // A folder where nothing changed starts closed.
+      await expect(tree.getByRole("treeitem", { name: "src" })).toHaveAttribute("aria-expanded", "false");
+      await tree.getByRole("button", { name: "src" }).click();
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeVisible();
+      await files.getByRole("radio", { name: "What changed" }).click();
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeHidden();
+
+      // One file, from the arrow its row shows.
+      await tree.getByRole("treeitem", { name: "new.txt" }).hover();
+      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "Download shop/new.txt" }).click()]);
       expect(one.suggestedFilename()).toBe("new.txt");
       expect(readFileSync(await one.path(), "utf8")).toBe("made here\n");
-      const [changed] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "What changed" }).click()]);
-      expect(changed.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-changed\.tar$/);
-      const archive = readFileSync(await changed.path(), "latin1");
+
+      // Nothing ticked, nothing to do; the folder's tick ticks what it shows.
+      await expect(files.getByRole("button", { name: "Update originals" })).toBeDisabled();
+      await files.getByRole("checkbox", { name: "Tick shop", exact: true }).click();
+      await expect(files.getByRole("checkbox", { name: "Tick shop/new.txt" })).toBeChecked();
+      await expect(files.getByRole("checkbox", { name: "Tick shop/readme.md" })).toBeChecked();
+      const [ticked] = await Promise.all([page.waitForEvent("download"), files.getByRole("button", { name: "Download the 2 ticked" }).click()]);
+      expect(ticked.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-ticked\.tar$/);
+      const archive = readFileSync(await ticked.path(), "latin1");
       expect(archive).toContain("shop/new.txt");
       expect(archive).toContain("# Shop, changed");
       expect(archive).not.toContain("shop/src/app.ts");
+
+      // Mine changed meanwhile: the yes says so in red, and Cancel writes nothing.
+      writeFileSync(path.join(shop, "readme.md"), "# Shop, mine\n");
+      await files.getByRole("button", { name: "Update originals" }).click();
+      const home = page.getByRole("dialog", { name: "Update the originals?" });
+      await expect(home.getByRole("region", { name: "Changed in your folder since the start: overwritten" })).toContainText("shop/readme.md");
+      await expect(home.getByRole("region", { name: "New in your folder" })).toContainText("shop/new.txt");
+      await home.getByRole("button", { name: "Cancel" }).click();
+      await expect(home).toBeHidden();
+      expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, mine\n");
+      expect(existsSync(path.join(shop, "new.txt"))).toBe(false);
+
+      await files.getByRole("button", { name: "Update originals" }).click();
+      await home.getByRole("button", { name: "Overwrite and update 2 files" }).click();
+      await expect(home).toBeHidden();
+      await expect(files.getByRole("status")).toContainText("Wrote 2 files into your folder.");
+      expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, changed\n");
+      expect(readFileSync(path.join(shop, "new.txt"), "utf8")).toBe("made here\n");
+      // Its .git stays mine: the sign-in left out of the copy is still in my folder.
+      expect(readFileSync(path.join(shop, ".git/config"), "utf8")).toContain("a-token@example.com");
     } finally {
       rmSync(mine, { recursive: true, force: true });
     }

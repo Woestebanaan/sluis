@@ -128,10 +128,17 @@ export const terminalFilesSchema = z.object({
 export type TerminalFiles = z.infer<typeof terminalFilesSchema>;
 
 /** The most files one download of ticked files, or one Update originals, takes. */
-export const MOST_TICKED = 5000;
+const MOST_TICKED = 5000;
 
 /** Ticked files, by their paths under /workspace. */
 const tickedSchema = z.array(z.string().min(1)).min(1, { error: "Tick a file first." }).max(MOST_TICKED, { error: `Tick at most ${MOST_TICKED} files at a time.` });
+
+/**
+ * The ticked files kept for one download (POST /api/terminals/:id/files/ticked): an address holds
+ * only so many paths, so the download's names them by `list`, for a few minutes.
+ */
+export const tickedRequestSchema = z.object({ paths: tickedSchema });
+export const tickedListSchema = z.object({ list: z.string() });
 
 /** What the page asks before Update originals (POST /api/terminals/:id/files/home/look): the ticked files. */
 export const homeLookRequestSchema = z.object({ paths: tickedSchema });

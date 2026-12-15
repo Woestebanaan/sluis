@@ -100,6 +100,7 @@ import {
   terminalFilesSchema,
   homeLookSchema,
   homeResultSchema,
+  tickedListSchema,
   type TerminalFiles,
   type HomeLook,
   type HomeResult,
@@ -271,9 +272,11 @@ export const api = {
   terminalFiles: (id: string): Promise<TerminalFiles> => request(`/api/terminals/${encodeURIComponent(id)}/files`, terminalFilesSchema),
   /** Where one of a terminal's files downloads from: a link's address, which the browser follows itself. */
   terminalFileAddress: (id: string, path: string): string => `/api/terminals/${encodeURIComponent(id)}/files/one?path=${encodeURIComponent(path)}`,
-  /** Where a .tar of what changed, of all of /workspace, or of the files I ticked, downloads from. */
-  terminalArchiveAddress: (id: string, which: "changed" | "all" | "ticked", ticked: readonly string[] = []): string =>
-    `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}${ticked.map((path) => `&path=${encodeURIComponent(path)}`).join("")}`,
+  /** Where a .tar of what changed, of all of /workspace, or of the files I ticked (by the list `terminalTicked` kept), downloads from. */
+  terminalArchiveAddress: (id: string, which: "changed" | "all" | "ticked", list?: string): string =>
+    `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}${list ? `&list=${encodeURIComponent(list)}` : ""}`,
+  /** The ticked files kept for one download, since an address holds only so many: the word its address names them by. */
+  terminalTicked: (id: string, paths: readonly string[]): Promise<{ list: string }> => request(`/api/terminals/${encodeURIComponent(id)}/files/ticked`, tickedListSchema, postJson({ paths })),
   /** Update originals, before my yes: where each ticked file goes home, and what's there now. Writes nothing. */
   terminalHomeLook: (id: string, paths: readonly string[]): Promise<HomeLook> => request(`/api/terminals/${encodeURIComponent(id)}/files/home/look`, homeLookSchema, postJson({ paths })),
   /** Update originals, on my yes: the ticked files written into the folders they were copied from. */

@@ -8,10 +8,10 @@
  * changed, or all of it.
  */
 import type { HomeResult, Terminal } from "@planner/core";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Archive, Check, ChevronRight, Download, File, FileDiff, Folder, FolderOpen, FolderTree, Loader2, RefreshCw, Upload, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HomeDialog } from "@/components/terminals/home-dialog";
 import { PARTLY, stateOf } from "@/components/terminals/mcp-tree";
 import { Button } from "@/components/ui/button";
@@ -148,6 +148,8 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
   const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
   const [home, setHome] = useState(false);
   const [result, setResult] = useState<HomeResult>();
+  /** The link a download of ticked files goes through, once the backend kept their list. */
+  const link = useRef<HTMLAnchorElement>(null);
 
   const listed = files.data;
   const changes = listed ? listed.files.filter((file) => file.mark !== "same").length + listed.removed.length : 0;
@@ -190,7 +192,15 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
       ),
     );
 
-  const download = ticked.length === 1 ? api.terminalFileAddress(terminal.id, ticked[0] as string) : api.terminalArchiveAddress(terminal.id, "ticked", ticked);
+  // More than one: their list is kept first, since an address holds only so many paths.
+  const download = useMutation({
+    mutationFn: async (paths: string[]) => api.terminalArchiveAddress(terminal.id, "ticked", (await api.terminalTicked(terminal.id, paths)).list),
+    onSuccess: (address) => {
+      if (!link.current) return;
+      link.current.href = address;
+      link.current.click();
+    },
+  });
   const noHome = terminal.folders.length === 0 ? "Nothing was copied in from a folder of yours, so there are no originals." : goesHome.length === 0 && ticked.length > 0 ? "None of the ticked files is new or changed in a folder of yours." : undefined;
 
   return (
@@ -252,21 +262,28 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
             )}
             {files.data.more && <p className="mt-2 px-2 text-xs text-muted-foreground">There are more files than the list shows. Download all has every one.</p>}
           </div>
+          {download.isError && (
+            <p role="alert" className="border-t px-3 py-1.5 text-xs text-destructive">
+              {errorMessage(download.error)}
+            </p>
+          )}
           {result && <HomeLine result={result} onClose={() => setResult(undefined)} />}
           <footer className="flex gap-1.5 border-t px-2 py-1.5">
-            {ticked.length > 0 ? (
+            {ticked.length === 1 ? (
               <Button asChild variant="outline" size="xs" className="flex-1">
-                <a href={download} download aria-label={`Download the ${ticked.length} ticked`}>
+                <a href={api.terminalFileAddress(terminal.id, ticked[0] as string)} download aria-label="Download the 1 ticked">
                   <Download />
-                  Download <span className="tabular-nums text-muted-foreground">{ticked.length}</span>
+                  Download <span className="tabular-nums text-muted-foreground">1</span>
                 </a>
               </Button>
             ) : (
-              <Button variant="outline" size="xs" className="flex-1" disabled title="Tick files first">
-                <Download />
-                Download
+              <Button variant="outline" size="xs" className="flex-1" disabled={ticked.length === 0 || download.isPending} title={ticked.length === 0 ? "Tick files first" : undefined} aria-label={ticked.length === 0 ? undefined : `Download the ${ticked.length} ticked`} onClick={() => download.mutate(ticked)}>
+                {download.isPending ? <Loader2 className="animate-spin" /> : <Download />}
+                Download {ticked.length > 0 && <span className="tabular-nums text-muted-foreground">{ticked.length}</span>}
               </Button>
             )}
+            {/* Where a download of ticked files goes, once their list is kept. */}
+            <a ref={link} download hidden aria-hidden tabIndex={-1} />
             <Button size="xs" className="flex-1" disabled={goesHome.length === 0} title={noHome ?? (ticked.length === 0 ? "Tick files first" : undefined)} onClick={() => setHome(true)}>
               <Upload />
               Update originals

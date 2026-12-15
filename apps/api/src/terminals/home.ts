@@ -60,6 +60,12 @@ export async function homeLook(folders: readonly CopiedFolder[], manifest: Manif
   const looks: Look[] = [];
   for (const wanted of new Set(paths)) {
     const at = pathInside(wanted) ?? wanted;
+    // Where it would go first: the list leaves a .git out, and that's not why one doesn't go.
+    const home = homeOf(folders, at);
+    if ("why" in home) {
+      looks.push({ path: at, state: "not", why: home.why });
+      continue;
+    }
     const mark = listed.get(at);
     if (!mark) {
       looks.push({ path: at, state: "not", why: "The container doesn't have it now." });
@@ -67,11 +73,6 @@ export async function homeLook(folders: readonly CopiedFolder[], manifest: Manif
     }
     if (mark === "same") {
       looks.push({ path: at, state: "not", why: "It's as it went in." });
-      continue;
-    }
-    const home = homeOf(folders, at);
-    if ("why" in home) {
-      looks.push({ path: at, state: "not", why: home.why });
       continue;
     }
     looks.push({ path: at, ...(await lookHere(home.root, home.parts, went.get(at))) });
