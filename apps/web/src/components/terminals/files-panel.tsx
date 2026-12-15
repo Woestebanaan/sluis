@@ -10,7 +10,7 @@
 import type { HomeResult, Terminal } from "@planner/core";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { Archive, Check, ChevronRight, Download, File, Folder, FolderOpen, Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { Archive, Check, ChevronRight, Download, File, FileDiff, Folder, FolderOpen, FolderTree, Loader2, RefreshCw, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { HomeDialog } from "@/components/terminals/home-dialog";
 import { PARTLY, stateOf } from "@/components/terminals/mcp-tree";
@@ -33,6 +33,19 @@ const MARK_TONE: Record<FileMark, string> = {
 
 /** How far in a row of the tree is drawn: one step for each folder over it. */
 const indent = (depth: number) => ({ paddingLeft: `${0.25 + depth * 0.875}rem` });
+
+/** One of the two that say which files the tree shows: an icon, as the panel's other buttons. */
+const TOGGLE = "size-6 min-w-6 px-0 text-muted-foreground hover:text-foreground data-[state=on]:text-foreground [&_svg:not([class*='size-'])]:size-3.5";
+
+/** A button of the panel's line, with what it does said over it. */
+function Tip({ label, children }: { label: string; children: React.ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 /** A tick in the tree: a size smaller than a form's. */
 const SMALL_TICK = "size-3.5 rounded-[3px] [&_svg]:size-3";
@@ -145,8 +158,6 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
   const there = new Set(listed?.files.map((file) => file.path) ?? []);
   const ticked = [...ticks].filter((path) => there.has(path)).sort();
   const tickedSet = new Set(ticked);
-  const shown = tree ? tree.files.filter(tickable).map((file) => file.path) : [];
-  const shownOn = shown.filter((path) => tickedSet.has(path)).length;
   const marks = new Map(listed?.files.map((file) => [file.path, file.mark]) ?? []);
   const goesHome = ticked.filter((path) => marks.get(path) !== "same" && terminal.folders.some((folder) => path.startsWith(`${folder.name}/`)));
 
@@ -184,37 +195,40 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
 
   return (
     <aside aria-label="Files" className="flex w-72 shrink-0 flex-col border-l bg-background">
-      {/* One line: tick all that's shown, the name, which files, and the panel's own buttons. */}
-      <header className="flex items-center gap-1.5 border-b py-1 pr-2 pl-3 text-sm">
-        {ready && <Checkbox aria-label="Tick every file shown" className={cn(SMALL_TICK, PARTLY)} checked={stateOf(shownOn, shown.length)} disabled={shown.length === 0} onCheckedChange={() => tick(shown, shownOn < shown.length)} />}
-        <h2 className="font-medium">Files</h2>
+      {/* One line of icons, as the terminal's bar has them: which files on the left, the panel's own on the right. */}
+      <header className="flex items-center gap-0.5 border-b px-1.5 py-1">
         {ready && (
-          <ToggleGroup type="single" size="sm" variant="outline" value={view} onValueChange={(value) => value && setView(value as FileView)} aria-label="Which files" className="ml-1">
-            <ToggleGroupItem value="changed" className="h-5 gap-1 px-1.5 text-xs">
-              Changed <span className="tabular-nums text-muted-foreground">{changes}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="all" className="h-5 gap-1 px-1.5 text-xs">
-              All <span className="tabular-nums text-muted-foreground">{listed.files.length}</span>
-            </ToggleGroupItem>
+          <ToggleGroup type="single" spacing={0.5} value={view} onValueChange={(value) => value && setView(value as FileView)} aria-label="Which files">
+            <Tip label={`What changed since the start: ${changes}`}>
+              <ToggleGroupItem value="changed" aria-label="What changed" className={TOGGLE}>
+                <FileDiff />
+              </ToggleGroupItem>
+            </Tip>
+            <Tip label={`All files: ${listed.files.length}`}>
+              <ToggleGroupItem value="all" aria-label="All files" className={TOGGLE}>
+                <FolderTree />
+              </ToggleGroupItem>
+            </Tip>
           </ToggleGroup>
         )}
         <span className="flex-1" />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground">
-              <a href={api.terminalArchiveAddress(terminal.id, "all")} download aria-label="Download all of /workspace">
-                <Archive />
-              </a>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Download all of /workspace, with each .git, as a .tar</TooltipContent>
-        </Tooltip>
-        <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Look again" title="Look again" disabled={files.isFetching} onClick={() => void files.refetch()}>
-          <RefreshCw className={cn(files.isFetching && "animate-spin")} />
-        </Button>
-        <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Close the files" title="Close" onClick={onClose}>
-          <X />
-        </Button>
+        <Tip label="Download all of /workspace, with each .git, as a .tar">
+          <Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground">
+            <a href={api.terminalArchiveAddress(terminal.id, "all")} download aria-label="Download all of /workspace">
+              <Archive />
+            </a>
+          </Button>
+        </Tip>
+        <Tip label="Look again">
+          <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Look again" disabled={files.isFetching} onClick={() => void files.refetch()}>
+            <RefreshCw className={cn(files.isFetching && "animate-spin")} />
+          </Button>
+        </Tip>
+        <Tip label="Close the files">
+          <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Close the files" onClick={onClose}>
+            <X />
+          </Button>
+        </Tip>
       </header>
       {files.isPending ? (
         <p className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
