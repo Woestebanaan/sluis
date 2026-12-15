@@ -5990,12 +5990,23 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   (`browser-earlier-page-again`, `browser-earlier-answer`): 6 of 6 at 131,072, where the model
   read the page again rather than answer from the menu that went back, and 5 of 6 at 32,768
   (`docs/notes/agent-evals.md`, "Every number by the context").
-- [ ] **A tool's input the model server takes.** (issue #16) llama.cpp turns a tool's input into a
+- [x] **A tool's input the model server takes.** (issue #16) llama.cpp turns a tool's input into a
   grammar, and none of these servers' was tried against it: one it refuses could fail every
   question while that tool is on. The first box tries Playwright MCP's. For a server added
   later, to settle: one request that offers the tool when it's switched on, and a tool the
   model server refuses can't be switched on, with the reason. Playwright MCP's 25 are taken
-  (2026-12-15: the cluster's llama.cpp v1.1.1 refused none, in 268 questions).
+  (2026-12-15: the cluster's llama.cpp v1.1.1 refused none, in 268 questions). **Built**
+  (2026-12-15): switching a tool on, or switching again one whose input changed, first sends the
+  chat model's server one request that offers those tools as the agent sends them, with one token
+  to answer (`apps/api/src/mcp-servers/model-check.ts`). A refusal counts against the tools only
+  when the same request without them is taken; then each is asked alone, and the switch is
+  refused with which and what the server said ("The chat model's server refuses a request that
+  offers slow (it said: JSON schema conversion failed: …), so every question would fail while
+  it's on. Nothing was switched."). A server that can't say (not there, a wrong key, no answer in
+  20 seconds) lets the switch go ahead, which the log says; without a chat model nothing is asked.
+  It checks against the model set at the switch: another model chosen later isn't asked again.
+  llama.cpp's refusal is its "JSON schema conversion failed" as its source has it (400,
+  `invalid_request_error`), not yet seen from the cluster's server, which takes every schema tried.
 - [x] **The fields' agents' tools** (2026-12-14): the same list beside the five a press reads with
   (`fieldAgentTools`). As built: after the five, only while the press has calls to read with,
   with the prompt's part after the field's; a press holds a server under its own thread and

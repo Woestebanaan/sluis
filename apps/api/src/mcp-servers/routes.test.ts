@@ -314,6 +314,69 @@ describe("for the agents", () => {
   });
 });
 
+describe("switching a tool on asks the chat model's server first (PLAN.md M32, \"A tool's input the model server takes\")", () => {
+  /** What the fake model server was sent: the tools each request offered, by their names for the model. */
+  let offered: string[][];
+  let answer: (tools: string[]) => Response;
+  const refuses = (name: string) => (tools: string[]) =>
+    tools.includes(name)
+      ? Response.json({ error: { code: 400, message: "JSON schema conversion failed:\nUnrecognized schema: {\"not\":{}}", type: "invalid_request_error" } }, { status: 400 })
+      : Response.json({ choices: [{ message: { content: "OK" } }] });
+  const send: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as { tools?: { function: { name: string } }[]; max_tokens: number };
+    expect(body.max_tokens).toBe(1);
+    const tools = (body.tools ?? []).map((tool) => tool.function.name);
+    offered.push(tools);
+    return answer(tools);
+  };
+
+  beforeEach(async () => {
+    offered = [];
+    answer = refuses("scripted_slow");
+    await servers.close();
+    servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), modelCheck: { send } });
+    app = new Hono();
+    registerMcpServerRoutes(app, servers);
+    await store.change({ set: { "ai.chat.address": "http://model.invalid/v1", "ai.chat.model": "qwen" } });
+    await view(await send2("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+    await view(await send2("POST", "/api/mcp-servers/scripted/look"));
+  });
+  const send2 = (method: string, target: string, body?: unknown) => app.request(target, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+  it("switches on what it takes, asking once for the new ones, and not again for one that's on already", async () => {
+    await view(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo", "started_with"] }));
+    expect(offered).toEqual([["scripted_echo", "scripted_started_with"]]);
+    await view(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    expect(offered).toHaveLength(1);
+  });
+
+  it("refuses one it won't take, with which and what it said, and switches nothing", async () => {
+    const refused = await refusal(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo", "slow"] }));
+    expect(refused).toEqual({
+      status: 400,
+      error: "The chat model's server refuses a request that offers slow (it said: JSON schema conversion failed: Unrecognized schema: {\"not\":{}}), so every question would fail while it's on. Nothing was switched.",
+    });
+    // Both, then without them, then each alone: without them was taken already.
+    expect(offered).toEqual([["scripted_echo", "scripted_slow"], [], ["scripted_echo"], ["scripted_slow"]]);
+    expect((await servers.view()).servers[0]!.tools.filter((tool) => tool.on)).toEqual([]);
+  });
+
+  it("switches on unasked when the server can't say: it refuses without the tools too, or isn't there; and asks nothing without a chat model", async () => {
+    answer = () => Response.json({ error: { message: "model not found" } }, { status: 404 });
+    await view(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["slow"] }));
+    expect(offered).toEqual([["scripted_slow"], []]);
+    answer = () => {
+      throw new TypeError("fetch failed");
+    };
+    await view(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["slow", "echo"] }));
+    await store.change({ reset: ["ai.chat.address", "ai.chat.model"] });
+    offered = [];
+    await view(await send2("PUT", "/api/mcp-servers/scripted/tools", { tools: ["slow", "echo", "crash"] }));
+    expect(offered).toEqual([]);
+    expect((await servers.view()).servers[0]!.tools.filter((tool) => tool.on).map((tool) => tool.name).sort()).toEqual(["crash", "echo", "slow"]);
+  });
+});
+
 describe("Try it (PLAN.md M32, \"What fails\")", () => {
   beforeEach(async () => {
     await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));

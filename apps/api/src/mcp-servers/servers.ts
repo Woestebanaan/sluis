@@ -7,7 +7,8 @@
  *
  * - **Only the app's own window gets here**: the public port's routes. Switching a tool on writes
  *   `mcp.tools` and what I saw of each tool that's on, which is what the model reads of it from
- *   then on. Adding writes `mcp.servers`, after the values I chose to keep secret are saved under
+ *   then on. It asks the chat model's server first whether it takes the tools being switched on
+ *   in a request, and one it refuses isn't switched on, with what it said (model-check.ts). Adding writes `mcp.servers`, after the values I chose to keep secret are saved under
  *   Secrets, for reading, and named in their place (CLAUDE.md, hard rule 7). sluis adds no server
  *   and switches on no tool by itself (hard rule 3). Try it is one call of a tool I choose, on or
  *   not, which starts the server as a look does; it's kept with the agents' calls, as mine.
@@ -65,11 +66,12 @@ import {
   type SettingsValues,
   type TerminalServerForm,
 } from "@planner/core";
-import { listMcpCalls, listSecrets, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, recordMcpCall, removeNamedSecret, safeErrorText, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
+import { listMcpCalls, listSecrets, readAgentModel, readMcpLooks, readMcpServerSecrets, readMcpToolsSeen, recordMcpCall, removeNamedSecret, safeErrorText, saveMcpLook, saveMcpToolsSeen, saveNamedSecret, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
 import { openPassage, ServerPool, type Passage, type PoolOptions } from "@planner/mcp-servers";
 import type { SettingsStore } from "@planner/settings";
 import type { z } from "zod";
+import { modelTakesTools } from "./model-check";
 
 export interface McpServersDeps {
   db: Db;
@@ -85,6 +87,8 @@ export interface McpServersDeps {
   version?: string;
   /** The pool's limits, for the tests. */
   limits?: PoolOptions["limits"];
+  /** How the chat model's server is asked whether it takes a tool (model-check.ts), for the tests; false asks nothing. */
+  modelCheck?: { send?: typeof fetch; timeoutMs?: number } | false;
   now?: () => Date;
 }
 
@@ -294,6 +298,43 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     return { lines: checked, secrets };
   };
 
+  /**
+   * Throws when the chat model's server refuses a request that offers these tools as the agent
+   * would send them: with one on, every question would fail. Without a chat model there's nothing
+   * to ask; and when the server can't say (it's not there, or the key is wrong), the tools are
+   * switched on unasked, which the log says.
+   */
+  const notRefused = async (server: string, tools: readonly (readonly [string, McpToolSeen])[]): Promise<void> => {
+    if (tools.length === 0 || deps.modelCheck === false) return;
+    const chat = (await readAgentModel(db, deps.keys, deps.values())).chat;
+    if (!chat) return;
+    const check = (pairs: readonly (readonly [string, McpToolSeen])[], takenWithout = false) =>
+      modelTakesTools(
+        chat,
+        pairs.map(([tool, kept]) => ({ name: agentToolNameOf(server, tool), description: kept.description, parameters: kept.inputSchema })),
+        { ...(deps.modelCheck || {}), takenWithout },
+      );
+    const all = await check(tools);
+    if ("taken" in all) return;
+    if ("unchecked" in all) {
+      log.warn(`${server}'s tools were switched on without knowing whether the chat model's server takes them. ${all.unchecked}`);
+      return;
+    }
+    // Which: each alone, when there are several. None alone: it's them together.
+    const refused: string[] = [];
+    if (tools.length > 1) {
+      for (const pair of tools) {
+        const one = await check([pair], true);
+        if ("refused" in one) refused.push(`${pair[0]} (it said: ${one.refused})`);
+      }
+    }
+    const said = refused.length > 0 ? refused.join(", ") : `${tools.map(([tool]) => tool).join(", ")} (it said: ${all.refused})`;
+    throw new McpServersError(
+      `The chat model's server refuses a request that offers ${said}, so every question would fail while ${refused.length === 1 || tools.length === 1 ? "it's" : "they're"} on. Nothing was switched.`,
+      400,
+    );
+  };
+
   /** Keeps a call in the list, with how long it took and how much came back, or why it failed: never what came back. */
   const kept = async (
     call: { server: string; tool: string; by: McpCallBy; threadId?: string; itemId?: string; field?: string; input: unknown },
@@ -371,6 +412,11 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
         seen[tool] = { ...rest, seenAt: at };
       }
       if (problems.length > 0) throw new McpServersError(`${problems.join(" ")} Nothing was switched.`, 400);
+      // A tool that's new, or whose input changed since I switched it on, is offered to the chat model's server first.
+      await notRefused(
+        name,
+        wanted.flatMap((tool) => (seen[tool] && (!seenBefore[tool] || JSON.stringify(seenBefore[tool].inputSchema) !== JSON.stringify(seen[tool].inputSchema)) ? [[tool, seen[tool]] as const] : [])),
+      );
       const { [name]: _before, ...others } = toolsOn();
       await write({ [TOOLS]: wanted.length > 0 ? { ...others, [name]: wanted } : others });
       await saveMcpToolsSeen(db, name, seen, now());
