@@ -3,13 +3,14 @@
  * imports `packages/mcp-servers`, with `routes.ts` beside it (`.dependency-cruiser.cjs`). It keeps
  * one pool of servers for this run, and what Settings › MCP servers does with them: list them
  * with how each is now, look at one (my click, which starts it), switch its tools for the agents,
- * add servers from a pasted config, change one, and remove one.
+ * add servers from a pasted config, change one, remove one, and try one of its tools.
  *
  * - **Only the app's own window gets here**: the public port's routes. Switching a tool on writes
  *   `mcp.tools` and what I saw of each tool that's on, which is what the model reads of it from
  *   then on. Adding writes `mcp.servers`, after the values I chose to keep secret are saved under
  *   Secrets, for reading, and named in their place (CLAUDE.md, hard rule 7). sluis adds no server
- *   and switches on no tool by itself (hard rule 3).
+ *   and switches on no tool by itself (hard rule 3). Try it is one call of a tool I choose, on or
+ *   not, which starts the server as a look does; it's kept with the agents' calls, as mine.
  * - **A server's secrets are opened for reading only**, with the key the agent's port gets too,
  *   never the one for changing.
  * - **Each server has a folder of its own**, `<data folder>-mcp-servers/<name>`: outside the data
@@ -30,6 +31,7 @@
  *   address for one session of a program there. The pool isn't used: a terminal's program is
  *   its own client, and its server isn't the agents'.
  */
+import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -43,7 +45,10 @@ import {
   secretNameSchema,
   secretsOfMcpServer,
   serverNameProblem,
+  mcpResultPlain,
   mcpResultText,
+  mcpToolTrySchema,
+  MCP_TRY_SHOWN_CHARS,
   secretsOfTerminalForm,
   terminalFormOf,
   type AgentMcpAnswer,
@@ -55,6 +60,8 @@ import {
   type McpServerView,
   type McpToolSeen,
   type McpToolView,
+  type McpTryAnswer,
+  type McpCallBy,
   type SettingsValues,
   type TerminalServerForm,
 } from "@planner/core";
@@ -106,6 +113,8 @@ export interface McpServers {
   remove(name: string): Promise<McpServersView>;
   /** Stops a server that has a command and empties its folder: it starts with an empty one at its next call or look. */
   emptyFolder(name: string): Promise<McpServersView>;
+  /** One call of a tool the last look saw, on or not, on my click (Try it): what it said, whole up to MCP_TRY_SHOWN_CHARS. */
+  tryTool(name: string, body: unknown): Promise<McpTryAnswer>;
   /** The settings changed (settings-follow.ts). */
   follow(how?: { secretsChanged?: boolean }): Promise<void>;
   /** The tools that are on for the agents, each as I saw it when I switched it on, in a fixed order. */
@@ -201,6 +210,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
         on: isOn,
         ...(problem ? { problem } : {}),
         ...(isOn && kept && differs(kept, tool) ? { changed: true } : {}),
+        inputSchema: tool.inputSchema,
       };
     });
     // A tool that's on and that the last look didn't see, or that was switched on before any look.
@@ -282,6 +292,19 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     }
     if (problems.length > 0) throw new McpServersError(`${[...new Set(problems)].join(" ")} Nothing was saved.`, 400);
     return { lines: checked, secrets };
+  };
+
+  /** Keeps a call in the list, with how long it took and how much came back, or why it failed: never what came back. */
+  const kept = async (
+    call: { server: string; tool: string; by: McpCallBy; threadId?: string; itemId?: string; field?: string; input: unknown },
+    ms: number,
+    outcome: { chars: number; failed: boolean } | { problem: string },
+  ): Promise<void> => {
+    await recordMcpCall(
+      db,
+      { ...call, ms, outcome: "problem" in outcome ? { problem: outcome.problem } : outcome.failed ? { problem: `It answered that it failed (${outcome.chars.toLocaleString("en-US")} characters).` } : { answerChars: outcome.chars } },
+      now(),
+    ).catch((error: unknown) => log.warn(`A call of ${call.server}'s ${call.tool} couldn't be kept in the list of calls: ${safeErrorText(error)}`));
   };
 
   /** Saves the secrets, then writes the servers; takes the secrets away again when that fails. */
@@ -415,23 +438,37 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       }
       const answer = await pool.call(call.server, line, call.tool, call.input, { holder: call.holder, ...(signal ? { signal } : {}) });
       const said = answer.ok ? mcpResultText(call.server, call.tool, answer.result, call.maxChars) : undefined;
-      await recordMcpCall(
-        db,
-        {
-          server: call.server,
-          tool: call.tool,
-          by: call.by,
-          ...(call.threadId ? { threadId: call.threadId } : {}),
-          ...(call.itemId ? { itemId: call.itemId } : {}),
-          ...(call.field ? { field: call.field } : {}),
-          input: call.input,
-          ms: answer.ms,
-          outcome: said ? (said.failed ? { problem: `It answered that it failed (${said.chars.toLocaleString("en-US")} characters).` } : { answerChars: said.chars }) : { problem: answer.ok ? "" : answer.problem },
-        },
-        now(),
-      ).catch((error: unknown) => log.warn(`A call of ${call.server}'s ${call.tool} couldn't be kept in the list of calls: ${safeErrorText(error)}`));
+      await kept(
+        { server: call.server, tool: call.tool, by: call.by, ...(call.threadId ? { threadId: call.threadId } : {}), ...(call.itemId ? { itemId: call.itemId } : {}), ...(call.field ? { field: call.field } : {}), input: call.input },
+        answer.ms,
+        said ? { chars: said.chars, failed: said.failed } : { problem: answer.ok ? "" : answer.problem },
+      );
       if (said) return { text: said.text, failed: said.failed };
       return { text: mcpCallProblemText(call.server, call.tool, answer.ok ? "" : answer.problem), failed: true };
+    },
+
+    async tryTool(name, body) {
+      const line = lineOf(name);
+      const asked = mcpToolTrySchema.safeParse(body);
+      if (!asked.success) throw new McpServersError('Send the tool and what it gets, as { "tool": "…", "input": { … } }.', 400);
+      const { tool, input } = asked.data;
+      if (!(await readMcpLooks(db))[name]?.tools.some((one) => one.name === tool)) throw new McpServersError(`${name} has no tool ${tool} that sluis saw. Look at its tools again.`, 400);
+      // A holder of its own, given back at once: a turn that holds the server goes first.
+      const holder = `try-${randomUUID()}`;
+      try {
+        const answer = await pool.call(name, line, tool, input, { holder, always: true });
+        const said = answer.ok ? mcpResultPlain(answer.result) : undefined;
+        await kept({ server: name, tool, by: "me", input }, answer.ms, said ? { chars: said.text.length, failed: said.failed } : { problem: answer.ok ? "" : answer.problem });
+        return {
+          ms: answer.ms,
+          answer: said
+            ? { kind: "said", text: said.text.length > MCP_TRY_SHOWN_CHARS ? said.text.slice(0, MCP_TRY_SHOWN_CHARS) : said.text, chars: said.text.length, failed: said.failed }
+            : { kind: "problem", problem: answer.ok ? "" : answer.problem },
+          view: await view(),
+        };
+      } finally {
+        pool.release(holder);
+      }
     },
 
     release: (holder) => pool.release(holder),

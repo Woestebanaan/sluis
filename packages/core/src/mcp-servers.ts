@@ -368,6 +368,8 @@ const mcpToolViewSchema = z.object({
   changed: z.boolean().optional(),
   /** It's on, and the last look didn't see it: the server no longer offers it. */
   gone: z.boolean().optional(),
+  /** What it takes, as the last look saw it: Try it lists its fields from it (`mcpInputFields`). */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
 });
 export type McpToolView = z.infer<typeof mcpToolViewSchema>;
 
@@ -391,13 +393,13 @@ const mcpServerViewSchema = z.object({
 });
 export type McpServerView = z.infer<typeof mcpServerViewSchema>;
 
-/** A call an agent made, as the page lists it. */
+/** A call an agent made, or I did with Try it, as the page lists it. */
 const mcpCallViewSchema = z.object({
   id: z.string(),
   at: z.string(),
   server: z.string(),
   tool: z.string(),
-  by: z.enum(["chat", "field"]),
+  by: z.enum(["chat", "field", "me"]),
   threadId: z.string().nullable(),
   itemId: z.string().nullable(),
   field: z.string().nullable(),
@@ -430,6 +432,71 @@ export const mcpServersAddSchema = z.strictObject({
 
 /** What switching tools sends: the tools of one server that are on after it. */
 export const mcpToolsSwitchSchema = z.strictObject({ tools: z.array(z.string()).max(256) });
+
+/** What Try it sends (PLAN.md M32, "What fails"): one tool of a server the last look saw, on or not, and what it's sent. */
+export const mcpToolTrySchema = z.strictObject({ tool: z.string().min(1).max(128), input: z.record(z.string(), z.unknown()) });
+
+/** The most of a tried tool's answer the page is sent: what came back is said whole up to here. */
+export const MCP_TRY_SHOWN_CHARS = 20_000;
+
+/**
+ * What a call I made with Try it answers: what the tool said, as text, with how long it was and
+ * whether the tool said it failed; or why the call couldn't be made. With the list as it is after
+ * it, which has the call, and how the server is now.
+ */
+export const mcpTryAnswerSchema = z.object({
+  ms: z.number(),
+  answer: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("said"), text: z.string(), chars: z.number(), failed: z.boolean() }),
+    z.object({ kind: z.literal("problem"), problem: z.string() }),
+  ]),
+  view: mcpServersViewSchema,
+});
+export type McpTryAnswer = z.infer<typeof mcpTryAnswerSchema>;
+
+/** One field of a tool's input, as Try it lists it. */
+export interface McpInputField {
+  name: string;
+  type: string;
+  required: boolean;
+  description?: string;
+}
+
+const recordOf = (value: unknown): Record<string, unknown> | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+
+/** A field's type in words: its JSON Schema type, the first of several that isn't null, or its values. */
+function typeOf(schema: Record<string, unknown>): string {
+  if (Array.isArray(schema.enum)) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
+  const type = Array.isArray(schema.type) ? schema.type.find((one) => one !== "null") : schema.type;
+  return typeof type === "string" ? type : "any";
+}
+
+/** The fields of a tool's input, the ones it needs first, as its schema has them at the top. */
+export function mcpInputFields(inputSchema: Record<string, unknown>): McpInputField[] {
+  const properties = recordOf(inputSchema.properties) ?? {};
+  const required = new Set(Array.isArray(inputSchema.required) ? inputSchema.required.filter((name): name is string => typeof name === "string") : []);
+  const fields = Object.entries(properties).map(([name, value]): McpInputField => {
+    const schema = recordOf(value) ?? {};
+    return { name, type: typeOf(schema), required: required.has(name), ...(typeof schema.description === "string" && schema.description ? { description: schema.description } : {}) };
+  });
+  return [...fields.filter((field) => field.required), ...fields.filter((field) => !field.required)];
+}
+
+/** What Try it starts from: each field the tool needs, with its default, its first value, or an empty one of its type. */
+export function mcpExampleInput(inputSchema: Record<string, unknown>): Record<string, unknown> {
+  const properties = recordOf(inputSchema.properties) ?? {};
+  const empty: Record<string, unknown> = { number: 0, integer: 0, boolean: false, array: [], object: {} };
+  return Object.fromEntries(
+    mcpInputFields(inputSchema)
+      .filter((field) => field.required)
+      .map((field) => {
+        const schema = recordOf(properties[field.name]) ?? {};
+        if (schema.default !== undefined) return [field.name, schema.default];
+        if (Array.isArray(schema.enum) && schema.enum.length > 0) return [field.name, schema.enum[0]];
+        return [field.name, empty[field.type] ?? ""];
+      }),
+  );
+}
 
 // ---------------------------------------------------------------------------
 // For the agents: the tools that are on, a call, and its result
@@ -498,6 +565,16 @@ export function mcpResultText(
   result: { content?: unknown; structuredContent?: unknown; isError?: unknown },
   maxChars = MCP_RESULT_MAX_CHARS,
 ): { text: string; chars: number; failed: boolean } {
+  const { text: whole, failed } = mcpResultPlain(result);
+  const cut =
+    whole.length > maxChars
+      ? `${whole.slice(0, maxChars)}\n[Cut at ${maxChars.toLocaleString("en-US")} of ${whole.length.toLocaleString("en-US")} characters. Ask the tool for less, such as a part of the page or a search in it.]`
+      : whole;
+  return { text: framed(server, tool, failed, cut === "" ? "(nothing)" : cut), chars: whole.length, failed };
+}
+
+/** A tool's result whole, as text, before it's cut and framed for a model: what Try it shows. */
+export function mcpResultPlain(result: { content?: unknown; structuredContent?: unknown; isError?: unknown }): { text: string; failed: boolean } {
   const parts = Array.isArray(result.content) ? (result.content as ResultPart[]) : [];
   const pieces: string[] = [];
   for (const part of parts) {
@@ -508,13 +585,7 @@ export function mcpResultText(
     else if (part.type === "resource" || part.type === "resource_link") pieces.push(`[A file was left out${typeof (part.uri ?? part.resource?.uri) === "string" ? `: ${String(part.uri ?? part.resource?.uri)}` : ""}.]`);
   }
   if (pieces.length === 0 && result.structuredContent !== undefined) pieces.push(JSON.stringify(result.structuredContent));
-  const whole = pieces.join("\n");
-  const failed = result.isError === true;
-  const cut =
-    whole.length > maxChars
-      ? `${whole.slice(0, maxChars)}\n[Cut at ${maxChars.toLocaleString("en-US")} of ${whole.length.toLocaleString("en-US")} characters. Ask the tool for less, such as a part of the page or a search in it.]`
-      : whole;
-  return { text: framed(server, tool, failed, cut === "" ? "(nothing)" : cut), chars: whole.length, failed };
+  return { text: pieces.join("\n"), failed: result.isError === true };
 }
 
 const framed = (server: string, tool: string, failed: boolean, body: string) =>
@@ -577,5 +648,5 @@ export function readMcpAnswer(text: string): McpAnswerRead | undefined {
 /** How long a call's record is kept. */
 export const MCP_CALLS_KEPT_DAYS = 30;
 
-/** Which agent made a call: the chat's, or a field's at a press. */
-export type McpCallBy = "chat" | "field";
+/** Who made a call: the chat's agent, a field's at a press, or I with Try it. */
+export type McpCallBy = "chat" | "field" | "me";

@@ -10,7 +10,7 @@
  * A tool of a server does what that server does, at once, with no draft: that's mine to answer
  * for, since I switched it on (hard rule 3). sluis switches none on.
  */
-import type { AgentMcpTool, McpCallBy } from "@planner/core";
+import type { AgentMcpCall, AgentMcpTool } from "@planner/core";
 import { toolDefinition, type JSONSchema } from "@tanstack/ai";
 import type { InternalApi } from "./internal-api";
 
@@ -18,7 +18,8 @@ import type { InternalApi } from "./internal-api";
 export interface McpCallsFor {
   /** One turn of the chat, or one press of a field's agent: it holds a server from its first call to its end. */
   holder: string;
-  by: McpCallBy;
+  /** The chat's agent or a field's: an agent never makes a call as me. */
+  by: AgentMcpCall["by"];
   threadId?: string;
   itemId?: string;
   field?: string;

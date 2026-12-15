@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  mcpExampleInput,
+  mcpInputFields,
+  mcpResultPlain,
+  mcpTryAnswerSchema,
   isThisMachine,
   secretsOfTerminalForm,
   terminalFormOf,
@@ -261,5 +265,56 @@ describe("a server as a terminal gets it", () => {
   it("knows an address on this machine", () => {
     for (const url of ["http://localhost:8931/mcp", "http://127.0.0.1:8931/mcp", "http://[::1]:8931/mcp", "http://0.0.0.0:1/", "http://app.localhost/mcp", "HTTP://LOCALHOST/mcp"]) expect(isThisMachine(url), url).toBe(true);
     for (const url of ["https://search.example.com/mcp", "http://10.0.0.4:8931/mcp", "http://localhost.example.com/mcp", "not an address"]) expect(isThisMachine(url), url).toBe(false);
+  });
+});
+
+describe("Try it (PLAN.md M32, \"What fails\")", () => {
+  // Playwright MCP 0.0.87's browser_navigate and browser_snapshot, and a made-up one with every kind.
+  const navigate = { type: "object", properties: { url: { type: "string", description: "The URL to navigate to" } }, required: ["url"] };
+  const kinds = {
+    type: "object",
+    properties: {
+      note: { type: "string" },
+      depth: { type: ["integer", "null"] },
+      mode: { enum: ["text", "outline"] },
+      all: { type: "boolean", default: true },
+      parts: { type: "array" },
+      where: { type: "object" },
+      count: { type: "number" },
+    },
+    required: ["count", "mode", "all", "parts", "where", "depth"],
+  };
+
+  it("lists a tool's fields, the ones it needs first, with their type in words", () => {
+    expect(mcpInputFields(navigate)).toEqual([{ name: "url", type: "string", required: true, description: "The URL to navigate to" }]);
+    expect(mcpInputFields(kinds).map((field) => `${field.name} ${field.type}${field.required ? " needed" : ""}`)).toEqual([
+      "depth integer needed",
+      "mode \"text\" | \"outline\" needed",
+      "all boolean needed",
+      "parts array needed",
+      "where object needed",
+      "count number needed",
+      "note string",
+    ]);
+    expect(mcpInputFields({ type: "object" })).toEqual([]);
+  });
+
+  it("starts from each field the tool needs: its default, its first value, or an empty one of its type", () => {
+    expect(mcpExampleInput(navigate)).toEqual({ url: "" });
+    expect(mcpExampleInput(kinds)).toEqual({ depth: 0, mode: "text", all: true, parts: [], where: {}, count: 0 });
+    expect(mcpExampleInput({ type: "object", properties: { text: { type: "string" } } })).toEqual({});
+  });
+
+  it("shows what a tool said whole, before it's cut and framed for a model", () => {
+    const long = "x".repeat(30_000);
+    expect(mcpResultPlain({ content: [{ type: "text", text: long }, { type: "image", data: "", mimeType: "image/png" }] })).toEqual({ text: `${long}\n[An image was left out: sluis passes no images on.]`, failed: false });
+    expect(mcpResultPlain({ content: [], structuredContent: { ok: 1 }, isError: true })).toEqual({ text: '{"ok":1}', failed: true });
+    expect(mcpResultText("web", "search", { content: [{ type: "text", text: long }] }, 2_000).text).toContain("[Cut at 2,000 of 30,000 characters.");
+  });
+
+  it("answers with what was said or why the call couldn't be made, and the list after it", () => {
+    const view = { servers: [], calls: [], folder: "/data-mcp-servers" };
+    expect(mcpTryAnswerSchema.parse({ ms: 12, answer: { kind: "said", text: "hello", chars: 5, failed: false }, view }).answer.kind).toBe("said");
+    expect(mcpTryAnswerSchema.safeParse({ ms: 12, answer: { kind: "problem" }, view }).success).toBe(false);
   });
 });

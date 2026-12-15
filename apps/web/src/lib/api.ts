@@ -115,6 +115,8 @@ import {
   secretsViewSchema,
   mcpServersViewSchema,
   type McpServersView,
+  mcpTryAnswerSchema,
+  type McpTryAnswer,
   settingsViewSchema,
   resetStatusSchema,
   type ResetRequest,
@@ -263,6 +265,8 @@ export const api = {
   /** Starts the server, when it isn't running, and lists its tools. */
   lookAtMcpServer: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/look`, mcpServersViewSchema, { method: "POST" }),
   emptyMcpServerFolder: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/folder`, mcpServersViewSchema, { method: "DELETE" }),
+  /** Try it: one call of a tool the last look saw, on my click. */
+  tryMcpTool: (name: string, tool: string, input: Record<string, unknown>): Promise<McpTryAnswer> => request(`/api/mcp-servers/${encodeURIComponent(name)}/try`, mcpTryAnswerSchema, postJson({ tool, input })),
   switchMcpTools: (name: string, tools: readonly string[]): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/tools`, mcpServersViewSchema, postJson({ tools }, "PUT")),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),

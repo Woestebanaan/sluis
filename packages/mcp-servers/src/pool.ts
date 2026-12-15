@@ -95,6 +95,8 @@ export type CallAnswer = { ok: true; result: CallToolResult; ms: number } | { ok
 interface CallFor {
   holder: string;
   signal?: AbortSignal;
+  /** A call I made with Try it: starts the server as a look does, also right after a start that failed. */
+  always?: boolean;
 }
 
 /** A start that failed, with why in words. */
@@ -205,7 +207,7 @@ export class ServerPool {
         : { ok: false, problem: `${server} is in use by another question. Try again when that one is done.`, ms: ms() };
     }
     try {
-      const connection = await this.#running(server, line, { always: false });
+      const connection = await this.#running(server, line, { always: how.always === true });
       const result = (await connection.client.callTool({ name: tool, arguments: input }, undefined, {
         timeout: this.#limits.callMs,
         maxTotalTimeout: this.#limits.callMs,

@@ -5903,7 +5903,7 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
   settings: the entry's `env` adds them, and a start that failed for the lack of one says so.
-- [ ] **What fails.** (Try it: issue #19) "Running" says the server answered, not that its browser opens: here it
+- [x] **What fails.** (Try it: issue #19) "Running" says the server answered, not that its browser opens: here it
   failed at the first call, not at the start. A call that failed or ran out of time is an
   answer the model reads and a step that says so. A server that ended is started again at the
   next call, and not again and again. Stop in the chat, and a newer question, end the call
@@ -5912,7 +5912,14 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   went wrong in …" for the model; Stop, and a newer question in the conversation, which stops
   the turn the way Stop does, end the call, and the turn's end gives the hold back; a server
   that ended isn't started again by a call for 60 seconds; the step says it failed and why
-  (**The panel's words**). Still open: Try it.
+  (**The panel's words**). **Try it** (2026-12-15, at my word "Which points can you finish by
+  yourself?"): the play button on a server's row opens one call of a tool the last look saw, on
+  or off, with what it takes listed and the input it needs to start from; the answer shows as the
+  tool said it, up to 20,000 characters, with its length and time, or why the call failed. It
+  starts the server as a look does, also right after a start that failed, switches nothing on,
+  and is kept with the calls as mine ("You, with Try it"; `by` "me" in `mcp_calls`, a text column,
+  so no migration). `POST /api/mcp-servers/:name/try`, public port alone (`tryTool` in
+  `servers.ts`; `try-mcp-tool.tsx`).
 - [x] **Settings › MCP servers** (2026-12-14): the section, Add from a pasted config, a
   server's row and its tree, and the calls under them; the public port's routes (add, look,
   switch, remove). A look is my click, and it starts the server. Seen as pictures on

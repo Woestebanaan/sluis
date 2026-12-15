@@ -99,6 +99,10 @@ describe("a server with a command", () => {
     expect(pool.state("failing")).toMatchObject({ kind: "failed", errorLines: ["can't start: port taken", "second line"] });
     const call = await pool.call("failing", failing, "echo", {}, { holder: "t" });
     expect(call).toMatchObject({ ok: false, problem: "failing couldn't start: it ended before it answered. It wrote: second line Look at it on the settings page to try again." });
+    // A call I make with Try it starts it again, as a look does, once the turn above gave it back.
+    pool.release("t");
+    const tried = await pool.call("failing", failing, "echo", {}, { holder: "try", always: true });
+    expect(tried).toMatchObject({ ok: false, problem: "failing couldn't start: it ended before it answered. It wrote: second line" });
   });
 
   it("whose command isn't found says to give its full path", async () => {

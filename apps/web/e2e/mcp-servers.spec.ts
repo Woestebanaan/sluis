@@ -1,8 +1,8 @@
 /**
  * Settings › MCP servers (PLAN.md M32): Add from a pasted config, with every value of its env kept
  * as a secret, a look that starts the server and lists its tools, switching tools on for the
- * agents with what they take of each question, a start that failed and why, changing a server's
- * line and removing it. The e2e api starts the servers for real (apps/api/src/e2e-server.ts), and
+ * agents with what they take of each question, Try it, a start that failed and why, changing a
+ * server's line and removing it. The e2e api starts the servers for real (apps/api/src/e2e-server.ts), and
  * the only one these tests add is packages/mcp-servers' scripted server: never a real one.
  */
 import path from "node:path";
@@ -121,6 +121,37 @@ test.describe("Settings, MCP servers", () => {
     await box.fill("Echo once more with scripted");
     await box.press("Enter");
     await expect(panel.locator("[data-role=assistant]").last()).toContainText("I have no tool scripted_echo");
+  });
+
+  test("tries a tool that's off with Try it: what came back, nothing switched on, and the call listed as mine", async ({ page }) => {
+    await addScripted(page);
+    await dialog(page).getByRole("button", { name: "Add the server" }).click();
+    // Before a look there's nothing to try.
+    await expect(server(page, "scripted").getByRole("button", { name: "Try one of scripted's tools" })).toBeDisabled();
+    await server(page, "scripted").getByRole("button", { name: "Look at scripted's tools" }).click();
+    await expect(server(page, "scripted")).toContainText(/Running since/);
+    await server(page, "scripted").getByRole("button", { name: "Try one of scripted's tools" }).click();
+    await expect(dialog(page)).toContainText("Try one of scripted's tools");
+    // The first tool, with what it takes listed and an input to start from.
+    await expect(dialog(page).getByRole("combobox", { name: "Tool" })).toContainText("echo (off)");
+    await expect(dialog(page).getByRole("list", { name: "What it takes" })).toContainText("text string");
+    await expect(dialog(page).getByRole("textbox", { name: "What it gets" })).toHaveValue("{}");
+    await dialog(page).getByRole("textbox", { name: "What it gets" }).fill("{ not json");
+    await expect(dialog(page).getByRole("alert")).toContainText("That isn't valid JSON.");
+    await expect(dialog(page).getByRole("button", { name: "Call it" })).toBeDisabled();
+    await dialog(page).getByRole("textbox", { name: "What it gets" }).fill('{ "text": "hello from Try it" }');
+    await dialog(page).getByRole("button", { name: "Call it" }).click();
+    const came = dialog(page).getByRole("region", { name: "What came back" });
+    await expect(came).toContainText("It answered");
+    await expect(came).toContainText("17 characters");
+    await expect(came.locator("pre")).toHaveText("hello from Try it");
+    await dialog(page).getByRole("button", { name: "Close" }).first().click();
+    // Nothing was switched on by it, and the call is listed as mine.
+    await expect(server(page, "scripted")).toContainText("Off: none of 5 tools");
+    const calls = page.getByRole("region", { name: "The calls the agents made" });
+    await expect(calls).toContainText("You, with Try it");
+    await expect(calls).toContainText('{"text":"hello from Try it"}');
+    expect(await fileText(page)).not.toContain('"mcp.tools"');
   });
 
   test("empties the folder of a server that has a command, saying what goes, and stops it", async ({ page }) => {

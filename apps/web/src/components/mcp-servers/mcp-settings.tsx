@@ -2,7 +2,8 @@
  * Settings › MCP servers (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
  * showed it: a server a row, with how it is now and how many of its tools are on for the agents,
  * and its tools under it, a tick on each, in columns every row shares. Under them, what the
- * tools that are on take of each question, and the calls the agents made.
+ * tools that are on take of each question, and the calls the agents made, and mine with Try it
+ * (try-mcp-tool.tsx).
  *
  * `mcp.servers` and `mcp.tools` are settings, and their rows are the setting rows of the page
  * (setting.tsx hands these controls in). Their changes go through the api's own routes for the
@@ -13,9 +14,10 @@
 import { aboutTokens, mcpToolsBudget, type McpCallView, type McpServerView, type McpServersView, type McpToolView } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronRight, CircleAlert, FolderX, Loader2, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, FolderX, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AddMcpServers, howText } from "@/components/mcp-servers/add-mcp-servers";
+import { TryMcpTool } from "@/components/mcp-servers/try-mcp-tool";
 import type { SettingControlProps } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -117,6 +119,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
   const [changing, setChanging] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [emptying, setEmptying] = useState(false);
+  const [trying, setTrying] = useState(false);
   const answered = useAnswered();
   const client = useQueryClient();
   const look = useMutation({
@@ -207,6 +210,18 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
             >
               {look.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="size-7"
+              aria-label={`Try one of ${server.name}'s tools`}
+              title={count === 0 ? "Try a tool: look at its tools first" : "Try a tool: one call, to see what comes back"}
+              disabled={count === 0}
+              onClick={() => setTrying(true)}
+            >
+              <Play />
+            </Button>
             <Button type="button" size="icon-sm" variant="ghost" className="size-7" aria-label={`Change ${server.name}`} title="Change" onClick={() => setChanging(true)}>
               <Pencil />
             </Button>
@@ -219,6 +234,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
               <Trash2 />
             </Button>
           </div>
+          {trying && <TryMcpTool server={server} open={trying} onOpenChange={setTrying} />}
           <Dialog
             open={emptying}
             onOpenChange={(next) => {
@@ -428,7 +444,7 @@ export function McpToolsControl({ controlId }: SettingControlProps) {
 
 const callTaken = (call: McpCallView) => (call.ms < 1000 ? `${call.ms} ms` : `${(call.ms / 1000).toFixed(1)} s`);
 
-/** The calls the agents made, the last 30 days, newest first. Not a setting: a record. */
+/** The calls the agents made, and mine with Try it, the last 30 days, newest first. Not a setting: a record. */
 export function McpCalls() {
   const calls = useMcpServers().data?.calls;
   if (!calls) return null;
@@ -436,7 +452,7 @@ export function McpCalls() {
     <section aria-label="The calls the agents made" className="flex flex-col gap-2">
       <header className="flex flex-col gap-0.5 border-b pb-2">
         <h3 className="text-sm font-semibold">The calls the agents made</h3>
-        <p className="text-sm text-muted-foreground">Each call of a server&apos;s tool, with what was sent, kept 30 days. Never what came back.</p>
+        <p className="text-sm text-muted-foreground">Each call of a server&apos;s tool, and yours with Try it, with what was sent, kept 30 days. Never what came back.</p>
       </header>
       {calls.length === 0 ? (
         <p className="text-sm text-muted-foreground">None yet.</p>
@@ -456,7 +472,7 @@ export function McpCalls() {
               {calls.map((call) => (
                 <TableRow key={call.id}>
                   <TableCell className="pl-3 align-top text-xs whitespace-nowrap">{dateTime(call.at)}</TableCell>
-                  <TableCell className="align-top text-xs">{call.by === "chat" ? "The chat" : `A field's agent${call.field ? `, ${call.field}` : ""}`}</TableCell>
+                  <TableCell className="align-top text-xs">{call.by === "chat" ? "The chat" : call.by === "me" ? "You, with Try it" : `A field's agent${call.field ? `, ${call.field}` : ""}`}</TableCell>
                   <TableCell className="align-top font-mono text-xs">
                     {call.server} › {call.tool}
                   </TableCell>

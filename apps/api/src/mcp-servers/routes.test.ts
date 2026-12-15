@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { McpServer, McpServersView } from "@planner/core";
+import type { McpServer, McpServersView, McpTryAnswer } from "@planner/core";
 import { listSecrets, readMcpToolsSeen, saveMcpLook, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, type SettingsStore } from "@planner/settings";
@@ -311,6 +311,47 @@ describe("for the agents", () => {
     const answer = await servers.agentCall({ server: "scripted", tool: "echo", input: { text: "again" }, holder: "bat_1", by: "chat" });
     expect(answer).toEqual({ text: expect.stringContaining("scripted ended by itself"), failed: true });
     expect((await servers.view()).calls[0]).toMatchObject({ tool: "echo", problem: expect.stringContaining("ended by itself"), answerChars: null });
+  });
+});
+
+describe("Try it (PLAN.md M32, \"What fails\")", () => {
+  beforeEach(async () => {
+    await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
+  });
+  const tried = async (response: Response): Promise<McpTryAnswer> => {
+    if (response.status !== 200) throw new Error(`${response.status}: ${JSON.stringify(await response.json())}`);
+    return (await response.json()) as McpTryAnswer;
+  };
+
+  it("calls a tool the last look saw, on or not, shows what it said unframed, and keeps the call as mine", async () => {
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    const answer = await tried(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo", input: { text: "hello from Try it" } }));
+    expect(answer.answer).toEqual({ kind: "said", text: "hello from Try it", chars: 17, failed: false });
+    expect(answer.view.calls[0]).toMatchObject({ server: "scripted", tool: "echo", by: "me", sent: '{"text":"hello from Try it"}', answerChars: 17, problem: null });
+    // Nothing was switched on by it.
+    expect(answer.view.servers[0]!.tools.filter((tool) => tool.on)).toEqual([]);
+    expect(await servers.agentTools()).toEqual([]);
+  });
+
+  it("starts a server whose start failed, as a look does, and says why when it fails again", async () => {
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["crash"] }));
+    // The crash answers, then the server ends: an agent's next call isn't started again at once, mine is.
+    await tried(await send("POST", "/api/mcp-servers/scripted/try", { tool: "crash", input: {} }));
+    await expect.poll(async () => (await servers.view()).servers[0]!.state.kind).toBe("failed");
+    expect((await servers.agentCall({ server: "scripted", tool: "crash", input: {}, holder: "bat_1", by: "chat" })).text).toContain("ended by itself");
+    servers.release("bat_1");
+    const again = await tried(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo", input: { text: "back" } }));
+    expect(again.answer).toEqual({ kind: "said", text: "back", chars: 4, failed: false });
+  });
+
+  it("is refused before a look, for a tool the look didn't see, for a server there isn't, and without its input", async () => {
+    expect(await refusal(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo", input: {} }))).toEqual({ status: 400, error: "scripted has no tool echo that sluis saw. Look at its tools again." });
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    expect((await refusal(await send("POST", "/api/mcp-servers/scripted/try", { tool: "nothing", input: {} }))).status).toBe(400);
+    expect((await refusal(await send("POST", "/api/mcp-servers/gone/try", { tool: "echo", input: {} }))).status).toBe(404);
+    expect(await refusal(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo" }))).toEqual({ status: 400, error: 'Send the tool and what it gets, as { "tool": "…", "input": { … } }.' });
+    expect((await servers.view()).calls).toEqual([]);
   });
 });
 
