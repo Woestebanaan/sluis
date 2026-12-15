@@ -10,8 +10,12 @@
  * levels the server names for the chat model, since they differ per model. A server that names
  * none gets the usual ones; one that names them only for a loaded model gets a button to load
  * it. What's asked of the server is in lib/model-server.ts. Each saves as it's picked.
+ *
+ * Under the chat model's name is its context, as the server says it with the levels: what the
+ * agent counts a question's model calls, the cut of a tool's result and compaction with (PLAN.md
+ * M32). A server that doesn't say gets the agent's own count, CONTEXT_WHEN_UNSAID.
  */
-import { JUDGE_OFF, secretNameOf, USUAL_EFFORTS } from "@planner/core";
+import { CONTEXT_WHEN_UNSAID, JUDGE_OFF, secretNameOf, USUAL_EFFORTS } from "@planner/core";
 import { useState } from "react";
 import { TextControl, type SettingControlProps } from "@/components/setting-row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -37,11 +41,15 @@ export function ModelControl(props: SettingControlProps) {
   const { id, value, pending, controlId, describedBy, invalid, save } = props;
   const which = id === "ai.embeddings.model" ? "embeddings" : "chat";
   const address = useSetting(which === "chat" ? "ai.chat.address" : "ai.embeddings.address").value ?? "";
-  const listing = useModelList(address, useSavedKey(which));
+  const savedKey = useSavedKey(which);
+  const listing = useModelList(address, savedKey);
   const [typing, setTyping] = useState(false);
   const shown = pending ? pending.value : value;
   const name = typeof shown === "string" ? shown : "";
   const listed = listing.state === "listed" && listing.models.length > 0 ? listing.models : null;
+  // The chat model's context comes with its levels: the same question as the effort's, asked once. None for the embeddings model.
+  const { levels } = useModelEfforts(address, savedKey, which === "chat" ? name : "");
+  const context = <ModelContext levels={levels} />;
 
   if (listed && !typing) {
     const options = name && !listed.includes(name) ? [name, ...listed] : listed;
@@ -70,6 +78,7 @@ export function ModelControl(props: SettingControlProps) {
             Type a name instead
           </button>
         </p>
+        {context}
       </div>
     );
   }
@@ -98,7 +107,25 @@ export function ModelControl(props: SettingControlProps) {
           </>
         )}
       </p>
+      {context}
     </div>
+  );
+}
+
+const tokens = (count: number) => `${count.toLocaleString("en-US")} tokens`;
+
+/** Under the chat model's name: the context the agent counts with, as the server says it, or what it counts when the server doesn't. */
+function ModelContext({ levels }: { levels: Levels }) {
+  if (levels.state === "none" || levels.state === "asking") return null;
+  const unsaid = tokens(CONTEXT_WHEN_UNSAID);
+  return (
+    <p aria-live="polite" className={hint}>
+      {levels.context
+        ? `Its context is ${tokens(levels.context)}, as the server says: what a question's conversation may hold.`
+        : levels.state === "not-said"
+          ? `The server doesn't say this model's context, so the agent counts ${unsaid}.`
+          : `The server says the model's context only while the model is loaded. Until then the agent counts what it said last, or ${unsaid}.`}
+    </p>
   );
 }
 

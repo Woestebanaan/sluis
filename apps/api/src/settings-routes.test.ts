@@ -637,6 +637,16 @@ describe("asking a model server which effort levels a model has", () => {
     expect(followed).toBe(0);
   });
 
+  it("gives the model's context with its levels, as the server says it of a slot, for the page to show what the agent counts with", async () => {
+    const withContext = (settings: Record<string, unknown>, caps?: Record<string, unknown>) => () =>
+      Response.json({ model_alias: "qwen4", default_generation_settings: settings, ...(caps ? { chat_template_caps: caps } : {}) });
+    const levels = { supports_reasoning_effort: true, reasoning_effort_levels: ["low", "high"] };
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: 131_072 }, levels)).send }), question)).json()).toEqual({ efforts: ["low", "high"], context: 131_072 });
+    // Without levels it still says the context; a context that isn't a count is left out.
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: 32_768 })).send }), question)).json()).toEqual({ unknown: "not-said", context: 32_768 });
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: "big" }, levels)).send }), question)).json()).toEqual({ efforts: ["low", "high"] });
+  });
+
   it("has the server load the model only when I asked for that", async () => {
     const { asked, send: ask } = server();
     await efforts(app({ send: ask }), { ...question, baseUrl: "http://localhost:8080", load: true });

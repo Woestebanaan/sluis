@@ -144,9 +144,10 @@ export type ModelEffortsInput = z.input<typeof modelEffortsInputSchema>;
  * now, and these are the levels the server named the last time it was. `problem` is a sentence
  * for the page when loading was asked for and didn't work.
  */
+/** `context`: the tokens a question's conversation may hold, as the server said with the levels (llama.cpp's `n_ctx` of a slot). */
 export const modelEffortsSchema = z.union([
-  z.object({ efforts: z.array(z.string()), remembered: z.boolean().optional(), problem: z.string().optional() }),
-  z.object({ unknown: z.enum(["not-loaded", "not-said"]), problem: z.string().optional() }),
+  z.object({ efforts: z.array(z.string()), remembered: z.boolean().optional(), problem: z.string().optional(), context: z.number().int().positive().optional() }),
+  z.object({ unknown: z.enum(["not-loaded", "not-said"]), problem: z.string().optional(), context: z.number().int().positive().optional() }),
 ]);
 export type ModelEfforts = z.infer<typeof modelEffortsSchema>;
 
@@ -210,7 +211,14 @@ export interface ModelAccess extends AiSettings {
 /** The chat model as the agent gets it from the api's internal port. Null: none is set, so AI is off. */
 export const agentModelSchema = z.object({
   chat: z
-    .object({ baseUrl: z.string(), model: z.string(), reasoningEffort: z.string(), apiKey: z.string().optional() })
+    .object({
+      baseUrl: z.string(),
+      model: z.string(),
+      reasoningEffort: z.string(),
+      apiKey: z.string().optional(),
+      /** Whether older tool results are cleared from what the model is sent as a question nears its context (`ai.chat.compaction`). Left out: on. */
+      compaction: z.boolean().optional(),
+    })
     .nullable(),
 });
 export type AgentModel = z.infer<typeof agentModelSchema>;

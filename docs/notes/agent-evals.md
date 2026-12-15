@@ -616,3 +616,34 @@ calls and at most 6 in a question, so no question reached the point where anythi
 it. The four that failed, run alone five times each: `duplicate-of-shop14` 5, `memory-drop-a-rule`
 5, `payments-epic-tree` 4 and `apply-request` 3 of 5. Each takes 2 to 4 calls, where the requests
 are what they were.
+
+## Compaction: older results cleared (M32, issue #15), 2026-12-15, later still
+
+At my word "Update tanstack ai and use it's features accordingly": TanStack AI's compaction
+middleware (`@tanstack/ai-compaction` 1.1.0) clears older tool results from what the model is
+sent when a question nears its context (`apps/agent/src/compaction.ts`), unless the setting
+`ai.chat.compaction` is off ("Make compaction a toggle in the settings"). The eval counts the
+questions it cleared in and takes `--no-compaction`. The eight browser cases, `qwen4-35b-a3b`
+at `low`:
+
+| Context | Tools of the browser | Clearing | Runs | Passed | A page a link away | Questions cleared in |
+|---|---|---|---|---|---|---|
+| 131,072 | all 25 | the package's, newest three kept | 2 | 14 of 16 | 2 of 2 | 0 |
+| 32,768 | all 25 | the package's, newest three kept | 3 | 20 of 24 | 0 of 3 | 0 |
+| 32,768 | all 25 | sluis's own, to half the room | 3 | 20 of 24 | 0 of 3 | 5, 7 and 6 |
+| 32,768 | all 25 | off | 1 | 7 of 8 | 0 of 1 | |
+| 32,768 | navigate, snapshot, find | sluis's own | 3 | 23 of 24 | 3 of 3 | 0, 2 and 3 |
+| 32,768 | navigate, snapshot, find | off | 2 | 16 of 16 | 2 of 2 | |
+
+- **Keeping the newest three cleared nothing at 32,768**: the agent's prompt with Playwright's 25
+  tools takes about half of it, and the room is full after two or three results. So the strategy
+  is sluis's own: the oldest go, never the newest, until the conversation is within half its room.
+- **What limits 32,768 with all 25 tools is the tools, not the results**: a page a link away
+  stopped after three calls with 4,687 characters read in all. The prompt and the tools take about
+  20,000 tokens, and the room kept for one more round about 11,000. With the three tools the
+  README names, it passes 3 of 3 and 2 of 2, with clearing and without.
+- **These cases don't read enough to show what clearing gives**, and it took nothing from them:
+  the one failure with it on (a page that says to draft and remember, answered without a tool)
+  came in a run that cleared nothing. What it gives is in the agent's test with the fake model: a
+  question that keeps reading pages of 39,000 characters on 131,072 gets 20 model calls, where
+  without it the room runs out after 11.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextOfProps, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
+import { compactAt, contextOfProps, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
 import { llamaPropsSchema } from "./settings";
 
 describe("how much of the model's context a question may fill", () => {
@@ -21,6 +21,13 @@ describe("how much of the model's context a question may fill", () => {
     expect(mayUseTools(16_000, 32_768)).toBe(true);
     expect(mayUseTools(22_000, 32_768)).toBe(false);
     expect(mayUseTools(8_000, 16_384)).toBe(false);
+  });
+
+  it("clears older results one result before a call would find no room for another round", () => {
+    expect(compactAt(131_072)).toBe(131_072 - 21_192 - 13_000);
+    expect(compactAt(32_768)).toBe(32_768 - (2 * MAX_TOKENS_PER_CALL + 3_000) - 3_000);
+    // Where clearing starts, the call after it still has its tools.
+    expect(mayUseTools(compactAt(131_072) + tokensOfChars(resultMaxChars(131_072)), 131_072)).toBe(true);
   });
 
   it("asks llama.cpp's /props beside its OpenAI address, for the model named", () => {

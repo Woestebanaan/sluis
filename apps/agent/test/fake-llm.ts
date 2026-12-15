@@ -8,7 +8,8 @@
  * docs/notes/llama-settings.md): "fake" has low, high and xhigh; "fake-unloaded" has low, medium
  * and high, and says so only when it may load the model (`autoload` isn't false). Each answer
  * ends with its count of tokens, as llama.cpp's does when asked (`stream_options.include_usage`):
- * a quarter of the request's characters, unless the script says.
+ * a quarter of the request's characters, unless the script says. A script may also have it refuse
+ * a request as longer than its context, as llama.cpp does.
  *
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
@@ -32,6 +33,8 @@ export interface FakeReply {
   cut?: boolean;
   /** The tokens the request is counted as, in place of a quarter of its characters. */
   promptTokens?: number;
+  /** Refuse the request as longer than the context, in llama.cpp's words. */
+  overflow?: boolean;
 }
 
 export type FakeScript = (messages: FakeMessage[], request: Record<string, unknown>) => FakeReply;
@@ -403,6 +406,14 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
       authorizations.push(request.headers.authorization ?? "");
       const reply = script((parsed.messages as FakeMessage[]) ?? [], parsed);
       const id = `fake-${++counter}`;
+      if (reply.overflow) {
+        const tokens = Math.ceil(body.length / 4);
+        const context = options.contextTokens ?? FAKE_CONTEXT;
+        response
+          .writeHead(400, { "content-type": "application/json" })
+          .end(JSON.stringify({ error: { code: 400, message: `request (${tokens} tokens) exceeds the available context size (${context} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: tokens, n_ctx: context } }));
+        return;
+      }
       response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       response.write(chunk(id, { role: "assistant", content: null }));
       if (reply.reasoning) for (const word of reply.reasoning.split(/(?<= )/)) response.write(chunk(id, { reasoning_content: word }));

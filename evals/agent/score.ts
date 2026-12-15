@@ -152,6 +152,8 @@ export interface Outcome {
   terminals?: { task: string; kind: string; itemId?: string }[];
   /** How many model calls the question took. Missing in a run kept before 2026-12-15. */
   modelCalls?: number;
+  /** How often older tool results were cleared from what the model was sent (apps/agent/src/compaction.ts). */
+  cleared?: number;
   answer: string;
   error?: string;
 }

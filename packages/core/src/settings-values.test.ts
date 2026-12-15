@@ -379,6 +379,7 @@ describe("what a reset takes out", () => {
       "ai.chat.model",
       "ai.chat.key",
       "ai.chat.effort",
+      "ai.chat.compaction",
       "ai.embeddings.address",
       "ai.embeddings.model",
       "ai.embeddings.key",

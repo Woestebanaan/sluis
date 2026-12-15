@@ -200,6 +200,14 @@
   // which ones there are differs per model.
   // "ai.chat.effort": "low",
 
+  // Compaction
+  // Whether the agent clears older tool results from what the chat model is sent when a
+  // question nears the model's context, so it can read on: the oldest go first and never the
+  // newest, each a line that says it was cleared, and the agent can ask the tool again. Off, a
+  // question that fills the context answers with what it has. The conversation in the sidebar
+  // keeps every result either way.
+  // "ai.chat.compaction": true,
+
   // Embeddings model: address
   // The address of the server with the model that compares meanings, for duplicate detection.
   // Without one, a scan compares words only.

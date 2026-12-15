@@ -59,16 +59,17 @@ export function useModelList(address: string, savedKey: SavedKey | null): Listin
 export type Levels =
   | { state: "none" }
   | { state: "asking" }
-  | { state: "named"; efforts: string[]; remembered: boolean; loading: boolean; problem?: string | undefined }
-  | { state: "not-loaded"; loading: boolean; problem?: string | undefined }
-  | { state: "not-said" };
+  | { state: "named"; efforts: string[]; remembered: boolean; loading: boolean; problem?: string | undefined; context?: number | undefined }
+  | { state: "not-loaded"; loading: boolean; problem?: string | undefined; context?: number | undefined }
+  | { state: "not-said"; context?: number | undefined };
 
+/** `context`: the tokens the server said the model's conversation may hold, which comes with its levels. */
 const levelsOf = (said: ModelEfforts, loading: boolean): Levels =>
   "efforts" in said
-    ? { state: "named", efforts: said.efforts, remembered: said.remembered ?? false, loading, problem: said.problem }
+    ? { state: "named", efforts: said.efforts, remembered: said.remembered ?? false, loading, problem: said.problem, context: said.context }
     : said.unknown === "not-loaded"
-      ? { state: "not-loaded", loading, problem: said.problem }
-      : { state: "not-said" };
+      ? { state: "not-loaded", loading, problem: said.problem, context: said.context }
+      : { state: "not-said", context: said.context };
 
 /**
  * The effort levels `model` has on the server at `address`, and `load`, which has the server

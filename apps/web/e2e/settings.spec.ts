@@ -1104,6 +1104,8 @@ test.describe("AI on the Settings page", () => {
     await expect(control(page, "Chat model: address")).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
     // The server there was asked for its models, and the one that's set is among them.
     await expect(chat(page).getByRole("combobox", { name: "Chat model: name", exact: true })).toHaveText("fake");
+    // Its context, as the server says it with the model's levels: what the agent counts with.
+    await expect(row(page, "ai.chat.model")).toContainText("Its context is 131,072 tokens, as the server says");
     await expect(control(page, "Agent effort")).toHaveText("Low");
     // The judge's effort is a setting of duplicate detection, and sits there.
     await expect(duplicates(page).getByRole("combobox", { name: "Judge effort", exact: true })).toHaveText("Off (quickest)");
@@ -1117,8 +1119,9 @@ test.describe("AI on the Settings page", () => {
     await name.fill("qwen3.8-27b");
     await name.press("Enter");
     await expect(saved(page, "ai.chat.model")).toHaveText("Saved.");
-    // The server doesn't say which levels that one has, so the usual ones are offered.
+    // The server doesn't say which levels that one has, so the usual ones are offered, nor its context, so the agent's own count shows.
     await expect(chat(page)).toContainText("The server doesn't say which levels this model has, so these are the usual ones.");
+    await expect(row(page, "ai.chat.model")).toContainText("The server doesn't say this model's context, so the agent counts 64,000 tokens.");
     await control(page, "Agent effort").click();
     await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High", "Extra high"]);
     await page.getByRole("option", { name: "Medium" }).click();
@@ -1285,6 +1288,20 @@ test.describe("AI on the Settings page", () => {
     await expect(row(page, "ai.embeddings.address").getByRole("alert")).toContainText("Give the model server's address, such as http://localhost:8080/v1.");
     await expect(address).toHaveAttribute("aria-invalid", "true");
     expect(await fileLines(request)).not.toHaveProperty(["ai.embeddings.address"]);
+  });
+
+  test("turn compaction off for the chat, and on again", async ({ page, request }) => {
+    await page.goto("/settings?section=ai");
+    const on = chat(page).getByRole("switch", { name: "Compaction", exact: true });
+    await expect(on).toBeChecked();
+    await expect(row(page, "ai.chat.compaction")).toContainText("clears older tool results from what the chat model is sent");
+    await on.click();
+    await expect(on).not.toBeChecked();
+    await expect(saved(page, "ai.chat.compaction")).toHaveText("Saved.");
+    expect(await fileLines(request)).toMatchObject({ "ai.chat.compaction": false });
+    await on.click();
+    await expect(on).toBeChecked();
+    await expect(saved(page, "ai.chat.compaction")).toHaveText("Saved.");
   });
 
   test("turn duplicate detection off for the whole app, and on again", async ({ page }) => {

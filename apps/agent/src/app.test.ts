@@ -27,6 +27,7 @@ import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
 import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./app";
+import { CLEARED_RESULT } from "./compaction";
 import { LAST_STEP_NOTE } from "./last-step";
 import { loadAgentEnv } from "./env";
 import { AI_OFF, llamaAdapter, settingsModel, type ModelSource } from "./model";
@@ -576,6 +577,96 @@ describe("POST /agent/chat", () => {
       expect(requests.map((request) => (request.tools?.length ?? 0) > 0)).toEqual([true, false]);
     } finally {
       await small.close();
+    }
+  });
+
+  it("clears older results from what the model is sent as the conversation nears its context, and keeps reading, while the chat keeps them whole", async () => {
+    // A model that never stops looking while it has tools; each page it reads is as long as a result may be.
+    const reader = await startFakeLlm({
+      script: (messages, request) => {
+        const steps = messages.filter((message) => message.role === "tool").length;
+        return Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "playwright_browser_navigate", arguments: { url: `https://example.com/${steps}` } }] } : { text: `I read ${steps} pages.` };
+      },
+    });
+    try {
+      const { api } = fakeApi();
+      api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } }];
+      api.mcpCall = async (call) => ({ text: `A page. ${"word ".repeat(call.maxChars ?? 1_000)}`.slice(0, call.maxChars), failed: false });
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const model = settingsModel(async () => ({ chat: { baseUrl: reader.url, model: "fake", reasoningEffort: "low" } }));
+      const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
+      const requests = reader.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
+      const results = (request: (typeof requests)[number]) => request.messages.filter((message) => message.role === "tool").map((message) => message.content);
+      // Without clearing, room for another round would run out after 9 pages (39,000 characters each); with it, the question reads until its last call.
+      expect(requests).toHaveLength(MAX_ITERATIONS);
+      expect(requests.at(-1)?.tools ?? []).toEqual([]);
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe(`I read ${MAX_ITERATIONS - 1} pages.`);
+      const cleared = requests.filter((request) => results(request).includes(CLEARED_RESULT));
+      expect(cleared.length).toBeGreaterThan(0);
+      for (const request of requests) {
+        // Every request fits the context, and the newest result always goes whole.
+        expect(JSON.stringify(request).length / 4).toBeLessThan(131_072);
+        expect(results(request).at(-1) ?? "").not.toBe(CLEARED_RESULT);
+        // A cleared result keeps its place: a call still has its answer.
+        expect(results(request)).toHaveLength(request.messages.filter((message) => message.role === "assistant").length);
+      }
+      // The cleared view is kept for the turn, so a request after a clearing starts as the one before it did.
+      const first = requests.indexOf(cleared[0]!);
+      expect(results(requests[first + 1]!).slice(0, results(cleared[0]!).length - 1)).toEqual(results(cleared[0]!).slice(0, -1));
+    } finally {
+      await reader.close();
+    }
+
+    // With the setting off, nothing is cleared, and the question answers once its context has no room for another round.
+    const unclearing = await startFakeLlm({
+      script: (messages, request) => {
+        const steps = messages.filter((message) => message.role === "tool").length;
+        return Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "playwright_browser_navigate", arguments: { url: `https://example.com/${steps}` } }] } : { text: `I read ${steps} pages.` };
+      },
+    });
+    try {
+      const { api } = fakeApi();
+      api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } }];
+      api.mcpCall = async (call) => ({ text: `A page. ${"word ".repeat(call.maxChars ?? 1_000)}`.slice(0, call.maxChars), failed: false });
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const model = settingsModel(async () => ({ chat: { baseUrl: unclearing.url, model: "fake", reasoningEffort: "low", compaction: false } }));
+      await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
+      const requests = unclearing.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
+      expect(requests.length).toBeLessThan(MAX_ITERATIONS);
+      expect(requests.at(-1)?.tools ?? []).toEqual([]);
+      expect(requests.flatMap((request) => request.messages).some((message) => message.content === CLEARED_RESULT)).toBe(false);
+    } finally {
+      await unclearing.close();
+    }
+  });
+
+  it("clears older results and calls once more when the server says a request is longer than its context", async () => {
+    let refused = 0;
+    const reader = await startFakeLlm({
+      script: (messages) => {
+        const results = messages.filter((message) => message.role === "tool");
+        if (results.length < 5) return { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:SHOP-${results.length + 1}` } }] };
+        // Refused until the older results are cleared: the count said it fit, and the server says it doesn't.
+        if (!results.some((message) => message.content === CLEARED_RESULT)) {
+          refused += 1;
+          return { overflow: true };
+        }
+        return { text: `I read ${results.length} items.` };
+      },
+    });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const model = settingsModel(async () => ({ chat: { baseUrl: reader.url, model: "fake", reasoningEffort: "low" } }));
+      const stream = await events(await createAgentApp({ env, api: fakeApi().api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read SHOP-1 to SHOP-5")) }));
+      expect(refused).toBe(1);
+      const requests = reader.requests as { messages: { role: string; content: string }[] }[];
+      expect(requests).toHaveLength(7);
+      // All but the newest go, whatever the count said.
+      expect(requests[6]!.messages.filter((message) => message.role === "tool").map((message) => message.content === CLEARED_RESULT)).toEqual([true, true, true, true, false]);
+      expect(stream.some((event) => event.type === "RUN_ERROR")).toBe(false);
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I read 5 items.");
+    } finally {
+      await reader.close();
     }
   });
 

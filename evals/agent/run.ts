@@ -9,7 +9,8 @@
  * --browser to switch the browser below on for every case, --browser-tools browser_navigate,… to
  * switch on only those of its tools (all 25 without it), --steps N for at most N model calls a
  * question instead of the chat's own most (MAX_ITERATIONS), --context N to take the model's
- * context as N tokens instead of what its server says (a smaller llama.cpp's), and --out
+ * context as N tokens instead of what its server says (a smaller llama.cpp's), --no-compaction
+ * to leave older tool results whole as the setting `ai.chat.compaction` off does, and --out
  * results.json, which also keeps every tool call as the model wrote it and what came back
  * (`calls`).
  *
@@ -41,13 +42,14 @@ import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, sa
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, mcpServerTools, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
-import { chat, maxIterations } from "@tanstack/ai";
+import { chat, maxIterations, type ChatMiddleware } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
 import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
 import { askContext, contextSource, resultCharsOf } from "../../apps/agent/src/context";
+import { compactingResults } from "../../apps/agent/src/compaction";
 import { answerOnLastStep } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
@@ -68,6 +70,7 @@ const { values } = parseArgs({
     "browser-tools": { type: "string" },
     steps: { type: "string" },
     context: { type: "string" },
+    "no-compaction": { type: "boolean", default: false },
     cases: { type: "string", default: new URL("./cases.yaml", import.meta.url).pathname },
   },
 });
@@ -215,6 +218,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const tools: string[] = [];
   const calls: ToolCallMade[] = [];
   let modelCalls = 0;
+  let cleared = 0;
   const showView = showViewDef.server(async (spec) => {
     // As the web app does (viewSpecFromInput): what the model wrote for "nothing" is left out and a day
     // is its first moment, and a where that isn't conditions goes back to the model in words.
@@ -233,6 +237,23 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const started = Date.now();
   let answer = "";
   let error: string | undefined;
+  const middleware: ChatMiddleware[] = [
+    // First, as in the chat route, so the last step counts what's left; none with --no-compaction.
+    ...(values["no-compaction"] ? [] : [compactingResults(context, () => (cleared += 1))]),
+    answerOnLastStep({ calls: steps, context }),
+    refusedInputInWords(),
+    { name: "eval-model-calls", onConfig: (ctx) => void (ctx.phase === "beforeModel" && (modelCalls += 1)) },
+    // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
+    {
+      name: "eval-calls",
+      onAfterToolCall: (_ctx, info) => {
+        calls.push(callMade(info.toolName, info.toolCall.function.arguments, info.ok ? info.result : info.error));
+        // What reached the field: a refused value is the model's to fix, and reaches nothing.
+        const handed = info.toolName === "suggest_field" && info.ok ? fieldSuggestionSchema.safeParse(info.result) : null;
+        if (handed?.success) suggestions.push(handed.data);
+      },
+    },
+  ];
   try {
     const stream = chat({
       adapter,
@@ -254,21 +275,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       ],
       agentLoopStrategy: maxIterations(steps),
       modelOptions: chatModelOptions(effort),
-      middleware: [
-        answerOnLastStep({ calls: steps, context }),
-        refusedInputInWords(),
-        { name: "eval-model-calls", onConfig: (ctx) => void (ctx.phase === "beforeModel" && (modelCalls += 1)) },
-        // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
-        {
-          name: "eval-calls",
-          onAfterToolCall: (_ctx, info) => {
-            calls.push(callMade(info.toolName, info.toolCall.function.arguments, info.ok ? info.result : info.error));
-            // What reached the field: a refused value is the model's to fix, and reaches nothing.
-            const handed = info.toolName === "suggest_field" && info.ok ? fieldSuggestionSchema.safeParse(info.result) : null;
-            if (handed?.success) suggestions.push(handed.data);
-          },
-        },
-      ],
+      middleware,
     });
     for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
       if (chunk.type === "TOOL_CALL_START" && typeof chunk.toolCallName === "string") tools.push(chunk.toolCallName);
@@ -282,7 +289,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
   const terminals = (await db.select().from(terminalProposals)).map(({ task, kind, itemId }) => ({ task, kind, ...(itemId ? { itemId } : {}) }));
-  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, modelCalls, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, modelCalls, cleared, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 // Asked once before the cases, as the app has it by its first question: a model that isn't loaded yet says at a later case.
@@ -295,7 +302,7 @@ for (const evalCase of cases) {
   const outcome = await ask(evalCase);
   const score = scoreCase(evalCase, outcome);
   results.push({ id: evalCase.id, question: evalCase.question, score, outcome });
-  console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  ${String(outcome.modelCalls ?? 0).padStart(2)} model calls  tools: ${outcome.tools.join(", ") || "none"}`);
+  console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  ${String(outcome.modelCalls ?? 0).padStart(2)} model calls${outcome.cleared ? `, results cleared ${outcome.cleared}×` : ""}  tools: ${outcome.tools.join(", ") || "none"}`);
   for (const failure of score.failures) console.log(`      ${failure}`);
   for (const call of outcome.calls ?? []) if (call.refused) console.log(`      refused ${call.tool}: ${call.refused.slice(0, 240)}`);
   const fromServers = (outcome.calls ?? []).filter((call) => isServerTool(call.tool));
@@ -310,7 +317,7 @@ const median = seconds[Math.floor(seconds.length / 2)] ?? 0;
 console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Math.max(results.length, 1)) * 100)}%) at reasoning effort ${effort}.`);
 console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
 const made = results.flatMap((r) => r.outcome.calls ?? []);
-console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}. Model calls: ${results.reduce((sum, r) => sum + (r.outcome.modelCalls ?? 0), 0)}, at most ${Math.max(0, ...results.map((r) => r.outcome.modelCalls ?? 0))} in a question.`);
+console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}. Model calls: ${results.reduce((sum, r) => sum + (r.outcome.modelCalls ?? 0), 0)}, at most ${Math.max(0, ...results.map((r) => r.outcome.modelCalls ?? 0))} in a question. Older results cleared in ${results.filter((r) => r.outcome.cleared).length} questions.`);
 const servers = made.filter((call) => isServerTool(call.tool));
 if (servers.length > 0) console.log(`Calls of a server's tool: ${servers.length}, ${servers.reduce((sum, call) => sum + (call.chars ?? 0), 0).toLocaleString("en-US")} characters back in all; in cases with the browser on ${results.filter((r) => r.outcome.calls?.some((call) => isServerTool(call.tool))).length}.`);
 console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}. Values handed to a field: ${results.reduce((sum, r) => sum + (r.outcome.suggestions?.length ?? 0), 0)}.`);

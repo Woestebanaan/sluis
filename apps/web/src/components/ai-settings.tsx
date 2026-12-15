@@ -179,6 +179,7 @@ export function AiSettings() {
         <Setting id="ai.chat.key" />
         <Setting id="ai.chat.model" />
         <Setting id="ai.chat.effort" />
+        <Setting id="ai.chat.compaction" />
       </SettingsPart>
 
       <SettingsPart

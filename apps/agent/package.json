@@ -17,6 +17,7 @@
     "@planner/telemetry": "workspace:*",
     "@planner/tools": "workspace:*",
     "@tanstack/ai": "catalog:",
+    "@tanstack/ai-compaction": "catalog:",
     "@tanstack/ai-openai": "catalog:",
     "hono": "catalog:",
     "zod": "catalog:"

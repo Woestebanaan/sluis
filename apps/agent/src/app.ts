@@ -34,6 +34,7 @@ import { FieldPressError, pressField } from "./field";
 import { fieldAgentRunner } from "./field-runs";
 import type { AgentEnv } from "./env";
 import { resultCharsOf } from "./context";
+import { compactingResults } from "./compaction";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
@@ -156,8 +157,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
       tools: [...agentTools(deps.api, turn, fieldAgents, { terminals }), ...(fieldQuestion ? [suggestFieldTool(deps.api)] : []), ...external],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
-      // The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
-      middleware: [answerOnLastStep({ calls: MAX_ITERATIONS, context: model.context }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
+      // Older tool results are cleared from what the model is sent as the conversation nears the model's context, unless the setting says not to, and first, so the last step counts what's left. The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
+      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context)]), answerOnLastStep({ calls: MAX_ITERATIONS, context: model.context }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
       abortController,
     });
     const kept = keepRunning(stream, {

@@ -69,6 +69,9 @@ export function withOwnToolSchemas(inner: typeof fetch = fetch, parameters: Reco
   };
 }
 
+/** How llama.cpp says a request is longer than its context. */
+const LLAMA_OVERFLOW = /exceeds the available context size/i;
+
 /** A placeholder for a llama.cpp started without a key: the SDK wants one anyway. */
 const NO_API_KEY = "not-needed";
 
@@ -89,6 +92,14 @@ export function llamaAdapter(baseUrl: string, model: string, options: { apiKey?:
   // it. Said here, TanStack AI reads with the tools first and asks for the answer in its form in
   // a call of its own after, which is what a field's agent does (field.ts).
   adapter.supportsCombinedToolsAndSchema = () => false;
+  // llama.cpp refuses a request longer than its context in its own words: 400,
+  // "exceed_context_size_error", "request (140023 tokens) exceeds the available context size
+  // (131072 tokens)" (docs/notes/llama-settings.md), where the adapter knows OpenAI's
+  // "context_length_exceeded" alone. Said here, the chat's compaction clears older results and
+  // calls once more (compaction.ts).
+  const overflow = adapter as unknown as { isContextOverflow: (error: { message: string; code?: string }) => boolean };
+  const openaiOverflow = overflow.isContextOverflow.bind(adapter);
+  overflow.isContextOverflow = (error) => openaiOverflow(error) || LLAMA_OVERFLOW.test(error.message);
   return adapter;
 }
 
@@ -98,6 +109,8 @@ export interface ChatModelInUse {
   reasoningEffort: ReasoningEffort;
   /** Left out: CONTEXT_WHEN_UNSAID. */
   context?: ContextSource;
+  /** Whether older tool results are cleared as a question nears the context (compaction.ts, the setting `ai.chat.compaction`). Left out: on. */
+  compaction?: boolean;
 }
 
 /** Which model answers now. Null: no chat model is set, so AI is off. Throws when that can't be found out. */
@@ -122,6 +135,6 @@ export function settingsModel(read: () => Promise<AgentModel>, options: { fetch?
       const ask = { baseUrl: chat.baseUrl, model: chat.model, apiKey: chat.apiKey, ...(options.fetch ? { send: options.fetch } : {}) };
       kept = { of, adapter: llamaAdapter(chat.baseUrl, chat.model, { apiKey: chat.apiKey, ...options }), context: contextSource(() => askContext(ask)) };
     }
-    return { adapter: kept.adapter, reasoningEffort: chat.reasoningEffort, context: kept.context };
+    return { adapter: kept.adapter, reasoningEffort: chat.reasoningEffort, context: kept.context, compaction: chat.compaction };
   };
 }

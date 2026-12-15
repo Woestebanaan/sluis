@@ -404,7 +404,9 @@ export async function readAgentModel(db: Db, keys: SettingsKeys, values: Setting
   const { chat } = ai;
   if (!chat) return { chat: null };
   const key = (await modelKeys(db, keys, values, ["chat"])).chat;
-  return { chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: chat.reasoningEffort, ...(key && "value" in key ? { apiKey: key.value } : {}) } };
+  return {
+    chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: chat.reasoningEffort, compaction: values["ai.chat.compaction"], ...(key && "value" in key ? { apiKey: key.value } : {}) },
+  };
 }
 
 // ---------------------------------------------------------------------------

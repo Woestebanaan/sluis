@@ -495,7 +495,7 @@ describe("the internal port's route table", () => {
       const model = () => port.request("/internal/settings/model", { headers: { [AGENT_TOKEN_HEADER]: TOKEN } });
       const response = await model();
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", apiKey: "llama-key" } });
+      expect(await response.json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", compaction: true, apiKey: "llama-key" } });
 
       // No route of this port answers with a setting, a connection, a token or the list of secrets, whatever is asked.
       for (const path of ["/internal/settings", "/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings", "/internal/secrets", "/internal/secrets/jira.read", "/api/secrets", "/api/secrets/jira.read"]) {
@@ -506,7 +506,7 @@ describe("the internal port's route table", () => {
 
       // The same port follows the settings: the key is the secret the setting names now, and there's no model once the chat model has no name.
       settings.set({ "ai.chat.key": "${secret:work.llm}" });
-      expect(await (await model()).json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium" } });
+      expect(await (await model()).json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", compaction: true } });
       settings.set({ "ai.chat.model": undefined });
       expect(await (await model()).json()).toEqual({ chat: null });
     } finally {

@@ -5961,9 +5961,23 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   tenth of the context; the eval's `--context N` sees a smaller one. Seen
   (`docs/notes/agent-evals.md`, "The model calls a question gets, by its context"): a page a link
   away 3 of 3 at 131,072 in 6 to 10 calls, 2 of 2 at 65,536, 0 of 2 at 32,768 where three server
-  calls fill it; the whole suite 111 of 115, the four that failed noise when run again. Still
-  open: the press's three and its 60 seconds, the earlier results' 2,000 characters, and the
-  page's line on the tools' tokens, which still says the context is 64,000.
+  calls fill it; the whole suite 111 of 115, the four that failed noise when run again.
+  **Compaction** (2026-12-15, at my word "Update tanstack ai and use it's features accordingly",
+  then "Make compaction a toggle in the settings. I also want to see the detected token context
+  in settings"): TanStack AI's compaction middleware (`@tanstack/ai-compaction` 1.1.0, the newest
+  that takes `@tanstack/ai` 1.13.1) clears older tool results from what the model is sent as a
+  question nears its context, one result before the last step would find no room (core's
+  `compactAt`), so a question reads on: the oldest go and never the newest, until the
+  conversation is within half its room (`clearOldestResults` in `compaction.ts`; the package's
+  own kept the newest three and cleared nothing on 32,768). The chat keeps every result; a
+  refusal for length from llama.cpp clears all but the newest and calls once more. The setting
+  **Compaction** (`ai.chat.compaction`, on) under Settings › AI › Chat model turns it off, and
+  the context the server says shows under the model's name (with the effort levels, from
+  `/props`; 64,000 where it doesn't say). Seen (`docs/notes/agent-evals.md`, "Compaction"): no
+  harm in the browser cases, which don't read enough to need it; on 32,768 with all 25 of
+  Playwright's tools, the tools fill the context, not the results. Still open: the press's three
+  and its 60 seconds, the earlier results' 2,000 characters, and the page's line on the tools'
+  tokens, which still says the context is 64,000.
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer

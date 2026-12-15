@@ -97,7 +97,14 @@ is typed in `packages/core/src/agent.ts`. How many model calls a question gets f
 model's context, which its server says (`apps/agent/src/context.ts`, llama.cpp's `/props`): the
 call after which one more round wouldn't fit answers without tools (`apps/agent/src/last-step.ts`,
 with the room and the cut of a result in `packages/core/src/model-context.ts`), and at most
-`MAX_ITERATIONS` in `app.ts`.
+`MAX_ITERATIONS` in `app.ts`. Before that, older tool results are cleared from what the model is
+sent, unless the setting `ai.chat.compaction` is off (`apps/agent/src/compaction.ts`: TanStack
+AI's compaction middleware with sluis's own `clearOldestResults`, from core's `compactAt`; the
+setting reaches the agent with its model, `readAgentModel`), and a request llama.cpp refuses as
+too long is cleared and sent again (the adapter learns llama.cpp's words for it in `model.ts`).
+The context the server says shows under the chat model's name on Settings › AI (`ModelContext`
+in `apps/web/src/components/ai-controls.tsx`), from the effort levels' question
+(`modelEfforts` in `apps/api/src/model-list.ts`).
 
 **A field's agent is pressed** (M30). At a field I write, the title or the description
 (`TitleField` and `DescriptionField` in `apps/web/src/components/item-fields.tsx`, and the same

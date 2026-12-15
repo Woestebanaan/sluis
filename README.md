@@ -482,7 +482,11 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    field says why and you type the name. A server that asks for a key (such as a `llama-server` started with
    `--api-key`) gets it under **Secrets**: select **Add** beside `chat.key`. **Agent effort** is one of the levels
    the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
-   It stays on Low unless you've measured better. There's no switch for AI: it's on once the chat model has its
+   It stays on Low unless you've measured better. Under the model's name is its **context**, the tokens a question's
+   conversation may hold, as llama.cpp's server says it (its `--ctx-size`, shared by its `--parallel` slots): how many model calls a question
+   gets follows from it. A server that doesn't say is counted as 64,000. **Compaction**, on unless you turn it off,
+   clears older tool results from what the model is sent when a question nears that context, so it can read on;
+   the sidebar keeps them either way. There's no switch for AI: it's on once the chat model has its
    address and its name, which **Chat model** says beside its heading (**AI is on**), and off without them, when
    the app shows no agent at all. Each row saves by itself. No restart: the agent asks which chat model before each
    answer, and its sidebar appears on the right of every page.

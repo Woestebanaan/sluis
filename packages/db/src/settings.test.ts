@@ -289,7 +289,7 @@ describe("AI and its models", () => {
     await secret("chat.key", "read", "llama-key");
     const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
     expect(await readModelAccess(db(), workerKeys, values)).toEqual({ chat, embeddings, duplicates: true, chatKey: "llama-key", problems: [] });
-    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", apiKey: "llama-key" } });
+    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", compaction: true, apiKey: "llama-key" } });
   });
 
   it("take a key from a secret of my own naming once the setting names it", async () => {
@@ -297,12 +297,14 @@ describe("AI and its models", () => {
     await secret("openrouter", "read", "mine");
     const values = valuesOf({ ...CHAT, "ai.chat.key": "${secret:openrouter}", "ai.chat.effort": "high" });
     expect((await readModelAccess(db(), workerKeys, values)).chatKey).toBe("mine");
-    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "high", apiKey: "mine" } });
+    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "high", compaction: true, apiKey: "mine" } });
   });
 
   it("work without a key, for a server that asks for none", async () => {
     const values = valuesOf(CHAT);
-    expect(await readAgentModel(db(), {}, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low" } });
+    expect(await readAgentModel(db(), {}, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", compaction: true } });
+    // Compaction goes along as the setting says.
+    expect((await readAgentModel(db(), {}, valuesOf({ ...CHAT, "ai.chat.compaction": false }))).chat).toMatchObject({ compaction: false });
     expect(await readModelAccess(db(), {}, values)).toEqual({ chat, embeddings: null, duplicates: false, problems: [] });
   });
 
@@ -350,7 +352,7 @@ describe("AI and its models", () => {
       "The embeddings model's key (the secret embeddings.key) was sealed with another key than this data folder's, so it can't be opened. Save it again in Settings, under Secrets.",
     ]);
     // The agent is asked without a key rather than with one that isn't its.
-    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low" } });
+    expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", compaction: true } });
   });
 
   it("keep the effort levels a server named, by address and model, the newest twenty, without telling the jobs", async () => {

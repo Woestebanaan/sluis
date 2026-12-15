@@ -1,9 +1,10 @@
 /**
  * How much of the chat model's context a question may fill (PLAN.md M32, "How many model calls a
  * question and a press get", decided 2026-12-15): the context is what the model's own server
- * says, since it differs with each llama.cpp, and the model calls a question gets and the most
- * of one tool's result the model reads follow from it. Pure: the agent asks the server
- * (apps/agent/src/context.ts) and counts the conversation (apps/agent/src/last-step.ts).
+ * says, since it differs with each llama.cpp, and the model calls a question gets, the most of
+ * one tool's result the model reads and where older results are cleared follow from it. Pure:
+ * the agent asks the server (apps/agent/src/context.ts), counts the conversation
+ * (apps/agent/src/last-step.ts) and clears (apps/agent/src/compaction.ts).
  */
 import { llamaPropsSchema } from "./settings";
 
@@ -50,6 +51,15 @@ export function resultMaxChars(contextTokens: number): number {
  */
 export function roomForToolsCall(contextTokens: number): number {
   return 2 * MAX_TOKENS_PER_CALL + tokensOfChars(resultMaxChars(contextTokens));
+}
+
+/**
+ * Where clearing older tool results from what the model is sent starts (apps/agent/src/compaction.ts):
+ * one result before a call would find no room for another round, so a question goes on rather
+ * than answering early.
+ */
+export function compactAt(contextTokens: number): number {
+  return contextTokens - roomForToolsCall(contextTokens) - tokensOfChars(resultMaxChars(contextTokens));
 }
 
 /** Whether a model call may still use tools, with the conversation at `tokens` of the model's `contextTokens`. */
