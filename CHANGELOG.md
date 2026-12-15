@@ -10,6 +10,20 @@ shown beside it.
 
 ## Unreleased
 
+## 0.66.0 — 2026-12-15
+
+- **Update originals.** In a terminal's **Files**, tick the files you want back and select
+  **Update originals**: they go back into the folders they were copied from, to the same place.
+  First you see each file and where it goes. A file you changed in your own folder since the
+  terminal started is shown in red, and is overwritten only when you select **Overwrite and
+  update**. Nothing is deleted in your folder, nothing is kept of what's replaced, and nothing
+  is written into a `.git`.
+- **Files as a tree.** A terminal's files are shown as folders you can open and close: what
+  changed since the start, or all of them. Tick a file, or a folder for everything in it, and
+  **Download** takes the ticked files together.
+- **Stop and Remove on a terminal's row.** In the list on the Terminals page, the selected row,
+  or a row you point at, has its own button: Stop while it runs, Remove once it has ended.
+
 ## 0.65.0 — 2026-12-14
 
 - **The New item dialog has field agents of its own.** Its description button now writes a
