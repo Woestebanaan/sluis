@@ -115,6 +115,11 @@ describe("an MCP server's tools (PLAN.md M32)", () => {
       { server: "playwright", tool: "browser_navigate", input: { url: "https://example.com" }, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" },
       { server: "playwright", tool: "browser_close", input: {}, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" },
     ]);
+    // With the cut the model's context sets, asked at each call.
+    calls.length = 0;
+    const cut = mcpServerTools(api, [tool("browser_navigate")], { holder: "bat_2", by: "chat" }, { resultChars: async () => 39_000 });
+    await run(cut, "playwright_browser_navigate", { url: "https://example.com" });
+    expect(calls).toEqual([{ server: "playwright", tool: "browser_navigate", input: { url: "https://example.com" }, holder: "bat_2", by: "chat", maxChars: 39_000 }]);
   });
 });
 

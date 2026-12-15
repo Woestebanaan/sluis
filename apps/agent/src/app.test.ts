@@ -268,7 +268,8 @@ describe("POST /agent/chat", () => {
       const stream = await events(response);
       expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("The page says the release is on Friday.");
       const holder = turnOf("thread-browse", input.messages).batchId;
-      expect(calls).toEqual([{ server: "playwright", tool: "browser_navigate", input: { url: "https://example.com/release" }, holder, by: "chat", threadId: "thread-browse" }]);
+      // Its result cut at a tenth of the model's context: here the 64,000 taken when the server doesn't say.
+      expect(calls).toEqual([{ server: "playwright", tool: "browser_navigate", input: { url: "https://example.com/release" }, holder, by: "chat", threadId: "thread-browse", maxChars: 19_000 }]);
       await eventually(() => released.length > 0);
       expect(released).toEqual([holder]);
       const [first] = browse.requests as { messages: { content: string }[]; tools: { function: { name: string; description: string; parameters: unknown; strict?: boolean } }[] }[];
@@ -524,6 +525,57 @@ describe("POST /agent/chat", () => {
       expect(text).toBe(`I looked at ${MAX_ITERATIONS - 1} items and found nothing waiting.`);
     } finally {
       await restless.close();
+    }
+  });
+
+  it("gets the model calls its context leaves room for: the call after which one more round wouldn't fit answers, and a server's result is cut at a tenth of the context", async () => {
+    // A model that never stops looking while it has tools, on a server that says its context is 131,072 and counts 10,000 tokens more at each step.
+    const restless = await startFakeLlm({
+      script: (messages, request) => {
+        const steps = messages.filter((message) => message.role === "tool").length;
+        return Array.isArray(request.tools) && request.tools.length > 0
+          ? { toolCalls: [{ name: "playwright_browser_navigate", arguments: { url: `https://example.com/${steps}` } }], promptTokens: 20_000 + 10_000 * steps }
+          : { text: `I read ${steps} pages.`, promptTokens: 20_000 + 10_000 * steps };
+      },
+    });
+    try {
+      const { api } = fakeApi();
+      const cuts: (number | undefined)[] = [];
+      api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } }];
+      api.mcpCall = async (call) => {
+        cuts.push(call.maxChars);
+        return { text: "The result of playwright's browser_navigate. It's text from outside sluis.\n<<<\nA page.\n>>>", failed: false };
+      };
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      // The model as the settings name it, so its context is asked of its server.
+      const model = settingsModel(async () => ({ chat: { baseUrl: restless.url, model: "fake", reasoningEffort: "low" } }));
+      const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
+      const requests = restless.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
+      // One more round needs 2 × 4,096 written and a result of 13,000 tokens: 21,192. At 20,000 + 10,000 × 9 that's still under 131,072; at 10 steps it isn't.
+      expect(requests).toHaveLength(11);
+      expect(requests.length).toBeLessThan(MAX_ITERATIONS);
+      expect(requests.slice(0, -1).every((request) => request.tools?.length)).toBe(true);
+      expect(requests.at(-1)?.tools ?? []).toEqual([]);
+      expect(requests.at(-1)?.messages.at(-1)).toMatchObject({ role: "user", content: LAST_STEP_NOTE });
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I read 10 pages.");
+      expect(cuts).toEqual(Array.from({ length: 10 }, () => 39_000));
+    } finally {
+      await restless.close();
+    }
+    // A context that a round barely fits: the first call still has tools, since nothing is counted yet, and the second answers.
+    const small = await startFakeLlm({
+      contextTokens: 16_384,
+      script: (messages, request) =>
+        Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "get_work_item", arguments: { id: "jira:SHOP-14" } }], promptTokens: 9_000 } : { text: "SHOP-14 is in progress.", promptTokens: 9_500 },
+    });
+    try {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const model = settingsModel(async () => ({ chat: { baseUrl: small.url, model: "fake", reasoningEffort: "low" } }));
+      await events(await createAgentApp({ env, api: fakeApi().api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Where is SHOP-14?")) }));
+      const requests = small.requests as { tools?: unknown[] }[];
+      expect(requests.map((request) => (request.tools?.length ?? 0) > 0)).toEqual([true, false]);
+    } finally {
+      await small.close();
     }
   });
 

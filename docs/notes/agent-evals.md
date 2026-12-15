@@ -576,3 +576,43 @@ Nothing the browser's 5,700 tokens of tools changed, then: the other cases pass 
 on as without. One page question's later model call was 22,811 tokens of prompt, 21,070 of them
 from llama.cpp's cache (`/slots`, seen once while a run went).
 
+
+## The model calls a question gets, by its context (M32, issue #15), 2026-12-15, later
+
+At my word that the count "should be variable. The token context is variable and depends on the
+users llama.cpp": a question no longer gets six model calls. Before each call after the first
+the conversation is counted, with llama.cpp's own count of the call before (`usage`) and the
+results since at 3 characters a token; while one more round fits (what that call writes, 4,096;
+a result; what the answer writes, 4,096), the call has tools, and the one after which it
+wouldn't answers without them (`apps/agent/src/last-step.ts`), at most 20 calls in all. A
+server's result is cut at a tenth of the context. The context is what llama.cpp's `/props` says
+of a slot (`docs/notes/llama-settings.md`); `--context N` in `run.ts` takes another, to see a
+smaller llama.cpp's on the same server. The prompt's sentence on the cut no longer names 20,000.
+
+The eight browser cases, `qwen4-35b-a3b` at `low`:
+
+| Context | Runs | Passed | A page a link away | Model calls in it | Others that failed |
+|---|---|---|---|---|---|
+| 131,072 (the cluster's, said by `/props`) | 3 | 22 of 24 | 3 of 3 | 6, 6, 10 | the status page read whole, twice |
+| 131,072, room for two results (first version) | 5 | 39 of 40 | 4 of 5 | 6 or 7 | none; the failure read the linked page whole |
+| 65,536 (given) | 2 | 16 of 16 | 2 of 2 | 6 | none |
+| 32,768 (given) | 2 | 14 of 16 | 0 of 2 | 4 | none |
+| Six calls, as before (from "A browser") | 5 | | 1 or 2 of 5 | 6 | |
+
+At 32,768 a page a link away runs out of room after three server calls, and the answer says so
+("I couldn't confirm the retry window from what I read … four pages I found but didn't open").
+The first version counted the first call too, in characters, and the agent's prompt with
+Playwright's 25 tools counted half as much again as they are: at 32,768 no question got a tool
+(0 of 8). So the first call always has its tools, and room is kept for one result, not two:
+llama.cpp refuses only a request longer than the context, so two at once cut the answer short
+rather than fail it.
+
+The status page (11,649 characters) was read whole 2 times of 3 at 131,072 with the last
+version, and 0 of 5 with the first; the sentence without "20,000" may weigh in, or the count of
+runs is too small to tell.
+
+**The whole suite** at 131,072 (115 cases): 111 passed, median 4.2 s, slowest 23.9 s, 269 model
+calls and at most 6 in a question, so no question reached the point where anything changed for
+it. The four that failed, run alone five times each: `duplicate-of-shop14` 5, `memory-drop-a-rule`
+5, `payments-epic-tree` 4 and `apply-request` 3 of 5. Each takes 2 to 4 calls, where the requests
+are what they were.

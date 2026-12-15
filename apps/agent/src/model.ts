@@ -3,18 +3,14 @@
  * Reasoning effort goes through `chat_template_kwargs`, which the model's template
  * reads; the sampling values are Qwen's for thinking mode, and also the server's own.
  * The tools go out with their own schemas (withOwnToolSchemas), not the adapter's strict ones.
+ * Its context is what its server says (context.ts).
  */
-import { SETTINGS_AI, type AgentModel, type ReasoningEffort } from "@planner/core";
+import { MAX_TOKENS_PER_CALL, SETTINGS_AI, type AgentModel, type ReasoningEffort } from "@planner/core";
 import { toolParameters } from "@planner/tools";
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { openaiCompatible } from "@tanstack/ai-openai/compatible";
 import { z } from "zod";
-
-/**
- * The most one model call may write, thinking included. The model has one slot, shared with
- * everything else that uses it, so a call that runs away must not hold it for minutes.
- */
-const MAX_TOKENS_PER_CALL = 4_096;
+import { askContext, contextSource, type ContextSource } from "./context";
 
 export function chatModelOptions(effort: ReasoningEffort) {
   return {
@@ -96,10 +92,12 @@ export function llamaAdapter(baseUrl: string, model: string, options: { apiKey?:
   return adapter;
 }
 
-/** The chat model for one answer: the adapter to call it with, and how much it thinks. */
-interface ChatModelInUse {
+/** The chat model for one answer: the adapter to call it with, how much it thinks, and its context. */
+export interface ChatModelInUse {
   adapter: AnyTextAdapter;
   reasoningEffort: ReasoningEffort;
+  /** Left out: CONTEXT_WHEN_UNSAID. */
+  context?: ContextSource;
 }
 
 /** Which model answers now. Null: no chat model is set, so AI is off. Throws when that can't be found out. */
@@ -111,15 +109,19 @@ export const AI_OFF = `AI is off, so the agent doesn't answer. It's on once a ch
 /**
  * The chat model the settings page names, asked from the api before each answer, so a model I
  * save there is the one the next question goes to, and AI turned off there stops the next one.
- * The adapter is kept while the address, the model and the key stay the same.
+ * The adapter, and what its server said of its context, are kept while the address, the model
+ * and the key stay the same.
  */
 export function settingsModel(read: () => Promise<AgentModel>, options: { fetch?: typeof fetch } = {}): ModelSource {
-  let kept: { of: string; adapter: AnyTextAdapter } | undefined;
+  let kept: { of: string; adapter: AnyTextAdapter; context: ContextSource } | undefined;
   return async () => {
     const { chat } = await read();
     if (!chat) return null;
     const of = JSON.stringify([chat.baseUrl, chat.model, chat.apiKey ?? null]);
-    if (kept?.of !== of) kept = { of, adapter: llamaAdapter(chat.baseUrl, chat.model, { apiKey: chat.apiKey, ...options }) };
-    return { adapter: kept.adapter, reasoningEffort: chat.reasoningEffort };
+    if (kept?.of !== of) {
+      const ask = { baseUrl: chat.baseUrl, model: chat.model, apiKey: chat.apiKey, ...(options.fetch ? { send: options.fetch } : {}) };
+      kept = { of, adapter: llamaAdapter(chat.baseUrl, chat.model, { apiKey: chat.apiKey, ...options }), context: contextSource(() => askContext(ask)) };
+    }
+    return { adapter: kept.adapter, reasoningEffort: chat.reasoningEffort, context: kept.context };
   };
 }

@@ -150,6 +150,8 @@ export interface Outcome {
   suggestions?: unknown[];
   /** The terminals the turn proposed, as kept. Missing in a run kept before 2026-12-13. */
   terminals?: { task: string; kind: string; itemId?: string }[];
+  /** How many model calls the question took. Missing in a run kept before 2026-12-15. */
+  modelCalls?: number;
   answer: string;
   error?: string;
 }

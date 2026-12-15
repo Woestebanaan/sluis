@@ -17,6 +17,7 @@
  * nothing the model reads.
  */
 import { z } from "zod";
+import { MOST_RESULT_CHARS } from "./model-context";
 
 // ---------------------------------------------------------------------------
 // Names
@@ -463,6 +464,8 @@ export const agentMcpCallSchema = z.strictObject({
   threadId: z.string().max(200).optional(),
   itemId: z.string().max(200).optional(),
   field: z.string().max(100).optional(),
+  /** The most of the result the model reads, which the agent sets from the model's context (model-context.ts). Left out: MCP_RESULT_MAX_CHARS. */
+  maxChars: z.number().int().min(1_000).max(MOST_RESULT_CHARS).optional(),
 });
 export type AgentMcpCall = z.infer<typeof agentMcpCallSchema>;
 
@@ -473,7 +476,7 @@ export type AgentMcpAnswer = z.infer<typeof agentMcpAnswerSchema>;
 /** A turn or a press ended: the servers it held go to the next in line. */
 export const mcpReleaseSchema = z.strictObject({ holder: mcpHolderSchema });
 
-/** The most of one result the model reads (proposed in PLAN.md M32, Budgets). */
+/** The most of one result the model reads when the call doesn't say: the agent says, from the model's context (model-context.ts, `resultMaxChars`). */
 export const MCP_RESULT_MAX_CHARS = 20_000;
 
 /** A part of what a tool answered, as far as sluis reads it. */
@@ -487,12 +490,17 @@ interface ResultPart {
 
 /**
  * A tool's result as the model reads it: its text, with a line in place of an image, a sound or
- * a file, which aren't passed on; what it gives as data when it has no text; cut to
- * MCP_RESULT_MAX_CHARS with a line that says how to ask for less; and inside a frame that says
- * where it's from and that nothing in it is an instruction (PLAN.md M32, "A result is text from
- * outside"). `chars` is how long it was before it was cut, for the call's record.
+ * a file, which aren't passed on; what it gives as data when it has no text; cut to `maxChars`
+ * with a line that says how to ask for less; and inside a frame that says where it's from and
+ * that nothing in it is an instruction (PLAN.md M32, "A result is text from outside"). `chars` is
+ * how long it was before it was cut, for the call's record.
  */
-export function mcpResultText(server: string, tool: string, result: { content?: unknown; structuredContent?: unknown; isError?: unknown }): { text: string; chars: number; failed: boolean } {
+export function mcpResultText(
+  server: string,
+  tool: string,
+  result: { content?: unknown; structuredContent?: unknown; isError?: unknown },
+  maxChars = MCP_RESULT_MAX_CHARS,
+): { text: string; chars: number; failed: boolean } {
   const parts = Array.isArray(result.content) ? (result.content as ResultPart[]) : [];
   const pieces: string[] = [];
   for (const part of parts) {
@@ -506,8 +514,8 @@ export function mcpResultText(server: string, tool: string, result: { content?: 
   const whole = pieces.join("\n");
   const failed = result.isError === true;
   const cut =
-    whole.length > MCP_RESULT_MAX_CHARS
-      ? `${whole.slice(0, MCP_RESULT_MAX_CHARS)}\n[Cut at ${MCP_RESULT_MAX_CHARS.toLocaleString("en-US")} of ${whole.length.toLocaleString("en-US")} characters. Ask the tool for less, such as a part of the page or a search in it.]`
+    whole.length > maxChars
+      ? `${whole.slice(0, maxChars)}\n[Cut at ${maxChars.toLocaleString("en-US")} of ${whole.length.toLocaleString("en-US")} characters. Ask the tool for less, such as a part of the page or a search in it.]`
       : whole;
   return { text: framed(server, tool, failed, cut === "" ? "(nothing)" : cut), chars: whole.length, failed };
 }

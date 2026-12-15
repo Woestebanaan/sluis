@@ -129,7 +129,7 @@ async function agent(given: Given & { reading?: FakeReply[]; answers?: unknown[]
   });
   const adapter = llamaAdapter(llm.url, "fake");
   const faked = fakeApi(given);
-  const app = createAgentApp({ env: { api: { url: "http://api.invalid", token: TOKEN } }, api: faked.api, model: async () => (given.ai === false ? null : { adapter, reasoningEffort: "low" }), now: () => NOW, onToolCall: () => {} });
+  const app = createAgentApp({ env: { api: { url: "http://api.invalid", token: TOKEN } }, api: faked.api, model: async () => (given.ai === false ? null : { adapter, reasoningEffort: "low", context: async () => 131_072 }), now: () => NOW, onToolCall: () => {} });
   const press = async (body: unknown = { field: "priority", itemId: ITEM.id }) => {
     const response = await app.request("/agent/field", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(body) });
     return { status: response.status, body: (await response.json()) as unknown };
@@ -183,7 +183,8 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     const [first] = sent();
     expect(first?.tools?.map((tool) => tool.function.name)).toEqual([...READS, "web_search"]);
     expect(first?.messages[0]?.content).toContain("Tools of MCP servers:");
-    expect(serverCalls).toEqual([{ server: "web", tool: "search", input: { query: "expired coupon fraud" }, holder: expect.stringMatching(/^field-/), by: "field", field: "priority", itemId: ITEM.id }]);
+    // Its result cut at a tenth of the model's context, as the chat's.
+    expect(serverCalls).toEqual([{ server: "web", tool: "search", input: { query: "expired coupon fraud" }, holder: expect.stringMatching(/^field-/), by: "field", field: "priority", itemId: ITEM.id, maxChars: 39_000 }]);
     expect(released).toEqual([(serverCalls[0] as { holder: string }).holder]);
     // What it read reaches the call for the answer as the api framed it.
     expect(JSON.stringify(sent()[2]?.messages)).toContain("Coupons: a known fraud pattern.");

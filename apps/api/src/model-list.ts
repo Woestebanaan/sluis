@@ -13,7 +13,7 @@
  * when I asked for that with the page's button. What goes back to the page is names, or a
  * sentence about what went wrong: never the key, and never what the server wrote.
  */
-import { effortSchema, llamaPropsSchema, openAiModelsSchema, type ModelEfforts, type ModelList } from "@planner/core";
+import { effortSchema, llamaPropsSchema, llamaPropsAddress, openAiModelsSchema, type ModelEfforts, type ModelList } from "@planner/core";
 
 const TIMEOUT_MS = 5000;
 /** How long a server gets to load a model I asked it to load. A big one from a cold disk takes a minute. */
@@ -61,16 +61,13 @@ export async function modelEfforts(options: {
   const notSaid: ModelEfforts = { unknown: "not-said" };
   let url: URL;
   try {
-    // /props is beside llama.cpp's OpenAI API, not under its /v1.
-    url = new URL(`${options.baseUrl.replace(/\/v1$/, "")}/props`);
+    // /props is beside llama.cpp's OpenAI API, not under its /v1, and answers for the model named; `autoload` says whether it may load it for this.
+    url = new URL(llamaPropsAddress(options.baseUrl, options.model, options.load === true));
   } catch {
     return notSaid;
   }
   if (url.username || url.password) return notSaid;
   const at = url.host;
-  // A server with several models answers for the one named. `autoload` says whether it may load it for this.
-  url.searchParams.set("model", options.model);
-  url.searchParams.set("autoload", options.load ? "true" : "false");
 
   /** Loading was asked for and didn't happen: the page says why. Asked without loading, the page needs no reason. */
   const notLoaded = (problem: string): ModelEfforts => (options.load ? { unknown: "not-loaded", problem } : notSaid);

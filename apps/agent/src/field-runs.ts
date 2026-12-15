@@ -15,6 +15,7 @@ import type { AnyTextAdapter } from "@tanstack/ai";
 import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, pressedMemory, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import type { FieldAgentRunner, FieldRunAnswer, InternalApi } from "@planner/tools";
+import type { ContextSource } from "./context";
 import { FieldPressError, pressField } from "./field";
 import type { ToolCallRecord } from "./tracing";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
@@ -23,8 +24,9 @@ const API_AWAY = "The agent can't reach the planner's api right now. Try again i
 
 export interface FieldRunnerDeps {
   api: InternalApi;
-  /** The chat model of the turn that runs it. */
+  /** The chat model of the turn that runs it, and its context. */
   adapter: AnyTextAdapter;
+  context?: ContextSource | undefined;
   /** The day it is, as 2026-11-24, for a field that takes a day. */
   today: () => string;
   onToolCall?: (call: ToolCallRecord) => void;
@@ -88,6 +90,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
     try {
       const { answer } = await pressField(deps.adapter, deps.api, field, { itemId }, press.value, memory, {
         today: deps.today(),
+        ...(deps.context ? { context: deps.context } : {}),
         ...tracing,
         ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
         ...(signal ? { signal } : {}),

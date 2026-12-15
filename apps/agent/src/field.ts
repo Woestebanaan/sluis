@@ -43,6 +43,7 @@ import {
 } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
+import { resultCharsOf, type ContextSource } from "./context";
 import { chatModelOptions, keepServerToolSchemas } from "./model";
 import { SERVER_TOOLS } from "./prompt";
 import { refusedInputInWords } from "./refused-input";
@@ -80,6 +81,8 @@ export interface FieldPressOptions {
   asked?: FieldAsked;
   /** Stops the press, as the chat's Stop does a run of a field's agent at many items. */
   signal?: AbortSignal;
+  /** The model's context, which sets how much of a server's result it reads (context.ts). */
+  context?: ContextSource;
 }
 
 /** `form`: the answer left out what its kind needs. Without it, the value isn't one the field takes. */
@@ -134,7 +137,7 @@ export async function pressField(
   // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.
   const onServers = reading > 0 ? await api.mcpTools().catch(() => []) : [];
   keepServerToolSchemas(onServers);
-  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) });
+  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) }, { resultChars: resultCharsOf(options.context) });
   const system = `${fieldPressPrompt(field, memory)}${external.length > 0 ? `\n\n${SERVER_TOOLS.trim()}` : ""}`;
   const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
   const form = modelFieldAnswerSchema(press.takes);

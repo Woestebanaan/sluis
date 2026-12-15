@@ -1,7 +1,8 @@
 /**
  * The results of MCP servers' tools from earlier questions, shortened before the conversation
- * goes to the model (PLAN.md M32, "Earlier results in a conversation"). One is up to 20,000
- * characters, and the chat panel sends each again with every question: once a newer question
+ * goes to the model (PLAN.md M32, "Earlier results in a conversation"). One is up to a tenth of
+ * the model's context (core's `resultMaxChars`), and the chat panel sends each again with every
+ * question: once a newer question
  * is asked, it goes back as its first lines and a line that says the rest was left out
  * (core's `mcpResultShortened`). The question being answered keeps its results whole. Nothing
  * else in the conversation changes.

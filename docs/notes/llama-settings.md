@@ -78,6 +78,36 @@ efforts are xhigh, high, low and off.").
   reasoning/thinking is disabled. Otherwise, the value is made available to the jinja
   template"), which would work on both kinds of server. Not tried.
 
+## The context a model has, 2026-12-15
+
+For the model calls a question gets and how much of a tool's result the model reads, which follow
+from the context (PLAN.md M32, "How many model calls a question and a press get"). It differs
+with each llama.cpp: `--ctx-size`, or `ctx-size` in a preset of `models.ini`. Asked on the
+cluster's server (llama.cpp b12977, router mode, `qwen4-35b-a3b` started with
+`--ctx-size 131072` and one slot):
+
+- **`GET /props?model=<id>&autoload=false`** has `default_generation_settings.n_ctx`: 131072.
+  That's a slot's context, the most one request can fill: llama.cpp divides `--ctx-size` among
+  `--parallel` slots, and `total_slots` says how many (1 here). As for the effort levels, it
+  answers only while the model is loaded: otherwise 400 "model is not loaded". The README
+  documents `/props` (https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md,
+  "GET `/props`").
+- **Not `context_length` in `GET /v1/models`**: that's what the model was trained on, 1,048,576
+  for Qwen4 and 40,960 for the embedding model, whatever the server was started with. A loaded
+  model's entry also has `meta.n_ctx` (131072, the whole context, not a slot's), and every entry
+  has the arguments it starts with in `status.args`, `--ctx-size` among them; neither is read.
+- **A request over the context** is refused before anything runs: 400, `"type":
+  "exceed_context_size_error"`, "request (140023 tokens) exceeds the available context size
+  (131072 tokens), try increasing it", with `n_prompt_tokens` and `n_ctx` beside it.
+- **The count of a request** comes at the end of a streamed answer when it's asked for
+  (`stream_options: { include_usage: true }`, which TanStack AI's OpenAI-compatible adapter
+  sends): `usage` with `prompt_tokens`, `completion_tokens` and `prompt_tokens_details.cached_tokens`.
+  `prompt_tokens` is the whole prompt, the cached part included: the same request twice counted
+  934 both times, with `cached_tokens` 0 and then 930. TanStack AI hands it to a middleware's
+  `onUsage` once per model call.
+- **OpenAI's API says neither** a model's context nor anything like `/props`, so of a server that
+  isn't llama.cpp sluis takes 64,000 (`CONTEXT_WHEN_UNSAID`).
+
 ## Reasoning effort
 
 The model's chat template reads `reasoning_effort` from `chat_template_kwargs`:

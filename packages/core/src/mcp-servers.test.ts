@@ -3,6 +3,7 @@ import {
   isThisMachine,
   secretsOfTerminalForm,
   terminalFormOf,
+  agentMcpCallSchema,
   agentToolNameOf,
   fillSecrets,
   fitsModelToolName,
@@ -180,6 +181,16 @@ describe("a tool's result as the model reads it", () => {
     expect(said.text.startsWith("What went wrong in p's t.")).toBe(true);
     expect(said.text).toContain("[Cut at 20,000 of 20,500 characters. Ask the tool for less, such as a part of the page or a search in it.]");
     expect(said.text.length).toBeLessThan(MCP_RESULT_MAX_CHARS + 400);
+  });
+
+  it("is cut where the call says, which is the agent's share of the model's context", () => {
+    const said = mcpResultText("p", "t", { content: [{ type: "text", text: "y".repeat(45_000) }] }, 39_000);
+    expect(said.chars).toBe(45_000);
+    expect(said.text).toContain("[Cut at 39,000 of 45,000 characters.");
+    expect(mcpResultText("p", "t", { content: [{ type: "text", text: "y".repeat(25_000) }] }, 39_000).text).not.toContain("[Cut at");
+    expect(agentMcpCallSchema.safeParse({ server: "p", tool: "t", input: {}, holder: "bat_1", by: "chat", maxChars: 39_000 }).success).toBe(true);
+    expect(agentMcpCallSchema.safeParse({ server: "p", tool: "t", input: {}, holder: "bat_1", by: "chat", maxChars: 500 }).success).toBe(false);
+    expect(agentMcpCallSchema.safeParse({ server: "p", tool: "t", input: {}, holder: "bat_1", by: "chat", maxChars: 2_000_000 }).success).toBe(false);
   });
 });
 

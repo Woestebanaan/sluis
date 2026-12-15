@@ -159,12 +159,15 @@ export type ModelEffortsFound = z.infer<typeof modelEffortsFoundSchema>;
 
 /**
  * What llama.cpp's server answers to GET /props, as far as it's read: what the model's chat
- * template can do (docs/notes/llama-settings.md). Other servers have no such thing.
+ * template can do, and a slot's context in tokens (docs/notes/llama-settings.md). Other servers
+ * have no such thing.
  */
 export const llamaPropsSchema = z.object({
   chat_template_caps: z
     .object({ supports_reasoning_effort: z.boolean().optional(), reasoning_effort_levels: z.array(z.string()).optional() })
     .optional(),
+  // Read on its own: a context that isn't a count leaves the levels as they were said.
+  default_generation_settings: z.object({ n_ctx: z.number().int().positive().optional().catch(undefined) }).optional().catch(undefined),
 });
 
 // ---------------------------------------------------------------------------

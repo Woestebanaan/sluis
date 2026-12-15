@@ -817,8 +817,8 @@ passes `/agent/*` on to it with the agent's token, which every route of the agen
 adapter pointed at the chat model the settings page names (asked from the api's internal port
 before each answer, so another model is used from the next question; without one it answers 409
 with where to name it), the system prompt built from the api's
-meta (`prompt.ts`), the tools of `packages/tools` bound to the internal api client, at most 6
-model calls a question, and a middleware that traces each tool call. The answer streams as
+meta (`prompt.ts`), the tools of `packages/tools` bound to the internal api client, the model
+calls a question's context leaves room for (below), and a middleware that traces each tool call. The answer streams as
 server-sent events.
 
 A turn goes on when its page goes away (`apps/agent/src/turns.ts`): the chat runs on a
@@ -952,9 +952,16 @@ tools with a note that it filters nothing: a model writes it for "has a tag", bu
 in false where it means none, so it's said and not read that way (`viewOpened` and
 `unlabeledFalseNote` in `packages/core`; measured in `docs/notes/agent-evals.md`).
 
-A question gets `MAX_ITERATIONS` (6) model calls. The last one has no tools and a note from the app
-asking for an answer from what the tools found (`apps/agent/src/last-step.ts`), so a question that
-uses every step still ends with an answer. The tools are left out rather than sent with
+A question gets the model calls its model's context leaves room for (decided 2026-12-15: the
+context differs with each llama.cpp). Before each call after the first the conversation is
+counted, with the server's own count of the call before; while one more round still fits (what
+that call writes, a result, and what the call after it writes to answer), the call has tools. The
+first always has them. The one after which a round wouldn't fit,
+or the last of `MAX_ITERATIONS` (20, against a model that keeps calling), has no tools and a note
+from the app asking for an answer from what the tools found (`apps/agent/src/last-step.ts`), so a
+question that uses every step still ends with an answer. The context is what llama.cpp's `/props`
+says of a slot (`apps/agent/src/context.ts`; `docs/notes/llama-settings.md`), and 64,000 of a
+server that doesn't say (`packages/core/src/model-context.ts`). The tools are left out rather than sent with
 `tool_choice: "none"`: llama.cpp still shows them to the model then, and it wrote a tool call out as
 text.
 
@@ -4084,8 +4091,9 @@ request is about 10,000 before any of this.
 - [ ] **The explorer**: the control of `ai.files.access`, and Choose for `ai.files.folder`. The
   public port lists a folder's entries by name, and nothing of what's in a file. The shell
   has no folder dialog, so the page's own tree chooses the folder too.
-- [ ] **How many model calls a question gets**: six today, and list, read, read, write is
-  four. Measured with the eval cases, then set.
+- [ ] **How many model calls a question gets**: list, read, read, write is four. Since
+  2026-12-15 (M32) a question gets as many as the model's context leaves room for, at most 20;
+  measured with the skills' eval cases whether reading files fits in that.
 - [ ] **The rule and the words**: the dependency rule that keeps `node:fs` out of `apps/agent`
   and `packages/tools`; the places that quote rule 3 as it read (`.dependency-cruiser.cjs`'s
   comments, README step 12, `docs/runbook.md`, `apps/agent/src/app.ts` and `index.ts`,
@@ -5592,8 +5600,8 @@ how you can integrate this?". What was read, tried and measured for it is in
 `docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and these boxes are built:
 the package with the settings, Settings › MCP servers, what else a config says, the chat's
 and the fields' agents' tools, the panel's words, earlier results, the server's folder, a
-terminal's servers, and the eval on a browser (2026-12-15: the model uses one well, but for a
-page a link away, which waits on how many model calls a question gets). None ran in a real
+terminal's servers, and the eval on a browser (2026-12-15: the model uses one well), with the
+model calls a question gets following from its context. None ran in a real
 container or on the Mac yet (Tried).**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
@@ -5785,8 +5793,11 @@ Budgets, to set when measured. Measured so far: Playwright MCP's 25 tools are ab
 tokens, Brave Search's nine 10,900, SearXNG's five 3,000; one page as `browser_snapshot`
 gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_find` 13 to
 3,600 on three pages. Proposed: the tools that are on at most 4,000 tokens, said on the page when it's
-more; one result at most 20,000 characters, with a line on how to ask for less; one call at
-most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 model calls.
+more; one call at most 60 seconds. Set (2026-12-15): one result at most a tenth of the model's
+context, with a line on how to ask for less (19,000 characters at 64,000 tokens, 39,000 at
+131,072; `resultMaxChars` in `packages/core/src/model-context.ts`). The context is what the
+model's server says, since it differs with each llama.cpp (131,072 on the cluster's; 64,000 taken
+when a server doesn't say), and a field's agent gets 2 to 8 model calls.
 
 - [x] **Does the model use a browser well?** (issue #14; 2026-12-15, on `qwen4-35b-a3b` at `low`) First, before anything on the page: eval cases in
   `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
@@ -5938,12 +5949,21 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   on". "What was sent" opens the input; what came back is the model's to read. The answer's
   three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
   `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
-- [ ] **How many model calls a question and a press get** (issue #15): six and three today. Measured with
+- [ ] **How many model calls a question and a press get** (issue #15): six and three before. Measured with
   the eval cases on a browser, then set, with M29's. Measured (2026-12-15,
   `docs/notes/agent-evals.md`, "A browser"): a page a link away takes 5 server calls, which with
   the answer are all six, and reading with care (an outline first) takes one more, so it
   passed 1 or 2 times of 5. With eight (`--steps 8`, the eval's alone) 4 of 5, in 5 to 7 calls
-  and 9 to 18 s. Not set: eight while a server's tool is on is the proposal.
+  and 9 to 18 s.
+  Decided (2026-12-15, at my word): not a number, since the context differs with each llama.cpp.
+  As built: a question gets the calls its model's context leaves room for, at most 20
+  (`last-step.ts`, `context.ts`, core's `model-context.ts`), and a server's result is cut at a
+  tenth of the context; the eval's `--context N` sees a smaller one. Seen
+  (`docs/notes/agent-evals.md`, "The model calls a question gets, by its context"): a page a link
+  away 3 of 3 at 131,072 in 6 to 10 calls, 2 of 2 at 65,536, 0 of 2 at 32,768 where three server
+  calls fill it; the whole suite 111 of 115, the four that failed noise when run again. Still
+  open: the press's three and its 60 seconds, the earlier results' 2,000 characters, and the
+  page's line on the tools' tokens, which still says the context is 64,000.
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer

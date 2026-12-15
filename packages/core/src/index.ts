@@ -47,6 +47,7 @@ export * from "./mapping";
 export * from "./settings";
 export * from "./mcp-paste";
 export * from "./mcp-servers";
+export * from "./model-context";
 export * from "./secrets";
 export * from "./task-file";
 export * from "./terminal";

@@ -4,9 +4,11 @@
  * in `delta.reasoning_content`, then tool calls or text.
  *
  * It lists two models, as the settings page asks (GET /v1/models), and says which effort levels
- * each has the way llama.cpp's server does (GET /props?model=…; docs/notes/llama-settings.md):
- * "fake" has low, high and xhigh; "fake-unloaded" has low, medium and high, and says so only
- * when it may load the model (`autoload` isn't false).
+ * each has, and its context, the way llama.cpp's server does (GET /props?model=…;
+ * docs/notes/llama-settings.md): "fake" has low, high and xhigh; "fake-unloaded" has low, medium
+ * and high, and says so only when it may load the model (`autoload` isn't false). Each answer
+ * ends with its count of tokens, as llama.cpp's does when asked (`stream_options.include_usage`):
+ * a quarter of the request's characters, unless the script says.
  *
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
@@ -28,6 +30,8 @@ export interface FakeReply {
   toolCalls?: { name: string; arguments: unknown }[];
   /** Stop as if the model reached its token limit. */
   cut?: boolean;
+  /** The tokens the request is counted as, in place of a quarter of its characters. */
+  promptTokens?: number;
 }
 
 export type FakeScript = (messages: FakeMessage[], request: Record<string, unknown>) => FakeReply;
@@ -357,7 +361,10 @@ export interface FakeLlm {
   close(): Promise<void>;
 }
 
-export async function startFakeLlm(options: { port?: number; script?: FakeScript } = {}): Promise<FakeLlm> {
+/** The context its /props says a slot has, unless it's started with another. */
+export const FAKE_CONTEXT = 131_072;
+
+export async function startFakeLlm(options: { port?: number; script?: FakeScript; contextTokens?: number } = {}): Promise<FakeLlm> {
   const script = options.script ?? defaultScript;
   const requests: Record<string, unknown>[] = [];
   const authorizations: string[] = [];
@@ -378,7 +385,13 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
         const refusal = !levels ? { code: 404, message: "model not found" } : model === "fake-unloaded" && url.searchParams.get("autoload") === "false" ? { code: 400, message: "model is not loaded" } : null;
         response
           .writeHead(refusal?.code ?? 200, { "content-type": "application/json" })
-          .end(JSON.stringify(refusal ? { error: { ...refusal, type: "invalid_request_error" } } : { model_alias: model, chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: levels }, is_sleeping: false }));
+          .end(
+            JSON.stringify(
+              refusal
+                ? { error: { ...refusal, type: "invalid_request_error" } }
+                : { model_alias: model, default_generation_settings: { n_ctx: options.contextTokens ?? FAKE_CONTEXT }, chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: levels }, is_sleeping: false },
+            ),
+          );
         return;
       }
       if (request.method !== "POST" || !request.url?.endsWith("/chat/completions")) {
@@ -404,6 +417,10 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
         for (const word of (reply.text ?? "").split(/(?<= )/)) response.write(chunk(id, { content: word }));
         response.write(chunk(id, {}, reply.cut ? "length" : "stop"));
       }
+      // The count comes last, in a chunk of its own with no choices.
+      const prompt = reply.promptTokens ?? Math.ceil(body.length / 4);
+      const written = Math.ceil(((reply.reasoning ?? "").length + (reply.text ?? "").length + JSON.stringify(reply.toolCalls ?? []).length) / 4);
+      response.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: "fake", choices: [], usage: { prompt_tokens: prompt, completion_tokens: written, total_tokens: prompt + written } })}\n\n`);
       response.write("data: [DONE]\n\n");
       response.end();
     };

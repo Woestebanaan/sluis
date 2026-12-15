@@ -20,8 +20,9 @@
  *   a tool I switched off, or of a server I removed, isn't called. One turn of the chat, or one
  *   press of a field's agent, holds a server while it runs (packages/mcp-servers' hold.ts), and
  *   gives it back at its end (`release`). Each call is kept in `mcp_calls`, with what was sent
- *   and never what came back, and its result reaches the model cut and framed (core's
- *   `mcpResultText`). A server's `instructions` are never given to the model.
+ *   and never what came back, and its result reaches the model framed and cut to the length the
+ *   agent asked for, which the model's context sets (core's `mcpResultText` and
+ *   `resultMaxChars`). A server's `instructions` are never given to the model.
  * - **What follows the settings**: a server removed, or whose line changed, is stopped; after a
  *   secret changed, so is every server that names one (settings-follow.ts calls `follow`).
  * - **For a terminal** (handed to the terminals' part, which can't import this either): a
@@ -413,7 +414,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
         return { text: mcpNotOnText(call.server, call.tool), failed: true };
       }
       const answer = await pool.call(call.server, line, call.tool, call.input, { holder: call.holder, ...(signal ? { signal } : {}) });
-      const said = answer.ok ? mcpResultText(call.server, call.tool, answer.result) : undefined;
+      const said = answer.ok ? mcpResultText(call.server, call.tool, answer.result, call.maxChars) : undefined;
       await recordMcpCall(
         db,
         {

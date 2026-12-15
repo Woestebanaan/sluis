@@ -7,12 +7,15 @@
  * Options: --effort <a level the model has, such as low or high> (default LLM_REASONING_EFFORT, then low), --only id,id,
  * --cases <file> for another set of cases (suggested.yaml: the questions the chat panel suggests),
  * --browser to switch the browser below on for every case, --browser-tools browser_navigate,… to
- * switch on only those of its tools (all 25 without it), --steps N for N model calls a question
- * instead of the chat's own (MAX_ITERATIONS), to measure another, and --out results.json, which
- * also keeps every tool call as the model wrote it and what came back (`calls`).
+ * switch on only those of its tools (all 25 without it), --steps N for at most N model calls a
+ * question instead of the chat's own most (MAX_ITERATIONS), --context N to take the model's
+ * context as N tokens instead of what its server says (a smaller llama.cpp's), and --out
+ * results.json, which also keeps every tool call as the model wrote it and what came back
+ * (`calls`).
  *
- * The agent runs as in the app: its system prompt, tools and model options, with the
- * api's internal port in this process on an in-memory database. show_view runs here
+ * The agent runs as in the app: its system prompt, tools and model options, and the model calls
+ * its context leaves room for (last-step.ts), with the api's internal port in this process on an
+ * in-memory database. show_view runs here
  * instead of in a browser, and records the view with the items its filters find (`found`),
  * so a case can say which items a view should show however its filters are written. A case
  * starts with the memories it gives and no other, and what `remember` proposed is kept as
@@ -44,6 +47,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
+import { askContext, contextSource, resultCharsOf } from "../../apps/agent/src/context";
 import { answerOnLastStep } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
@@ -63,6 +67,7 @@ const { values } = parseArgs({
     browser: { type: "boolean", default: false },
     "browser-tools": { type: "string" },
     steps: { type: "string" },
+    context: { type: "string" },
     cases: { type: "string", default: new URL("./cases.yaml", import.meta.url).pathname },
   },
 });
@@ -74,8 +79,11 @@ if (!baseUrl || !model) {
   process.exit(1);
 }
 const effort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
-/** How many model calls a question gets: the chat's own, or another to measure. */
-const steps = values.steps ? z.coerce.number().int().min(1).max(20).parse(values.steps) : MAX_ITERATIONS;
+/** The most model calls a question gets: the chat's own most, or another to measure. */
+const steps = values.steps ? z.coerce.number().int().min(1).max(40).parse(values.steps) : MAX_ITERATIONS;
+/** The model's context: what its server says, as the app asks it, or the one given to measure a smaller one. */
+const givenContext = values.context ? z.coerce.number().int().min(4_096).max(1_048_576).parse(values.context) : undefined;
+const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey: process.env.LLM_API_KEY || undefined }));
 const only = values.only ? new Set(values.only.split(",")) : undefined;
 // pnpm runs this in evals/agent; a path is meant from where the command was typed.
 const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
@@ -137,7 +145,7 @@ const internal = createInternalApp({
   mcp: {
     agentTools: () => Promise.resolve(browser ? browserOn : []),
     agentCall: (call) => {
-      const said = mcpResultText(call.server, call.tool, browser!.call(call.tool, call.input));
+      const said = mcpResultText(call.server, call.tool, browser!.call(call.tool, call.input), call.maxChars);
       return Promise.resolve({ text: said.text, failed: said.failed });
     },
     release: () => {},
@@ -206,6 +214,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const views: unknown[] = [];
   const tools: string[] = [];
   const calls: ToolCallMade[] = [];
+  let modelCalls = 0;
   const showView = showViewDef.server(async (spec) => {
     // As the web app does (viewSpecFromInput): what the model wrote for "nothing" is left out and a day
     // is its first moment, and a where that isn't conditions goes back to the model in words.
@@ -237,17 +246,18 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
         showView,
         rememberTool(api, turn),
         // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
-        runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
+        runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, context, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
         ...(kinds ? [proposeTerminalTool(api, turn)] : []),
         ...(fieldQuestion ? [suggestFieldTool(api)] : []),
         // A server's tools come after sluis's own, as the chat route has them.
-        ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }),
+        ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: resultCharsOf(context) }),
       ],
       agentLoopStrategy: maxIterations(steps),
       modelOptions: chatModelOptions(effort),
       middleware: [
-        answerOnLastStep(steps),
+        answerOnLastStep({ calls: steps, context }),
         refusedInputInWords(),
+        { name: "eval-model-calls", onConfig: (ctx) => void (ctx.phase === "beforeModel" && (modelCalls += 1)) },
         // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
         {
           name: "eval-calls",
@@ -272,16 +282,20 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
   const terminals = (await db.select().from(terminalProposals)).map(({ task, kind, itemId }) => ({ task, kind, ...(itemId ? { itemId } : {}) }));
-  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, modelCalls, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
-console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}${values.browser ? ", the browser on in every case" : ""}${values["browser-tools"] ? `, its tools ${browserOn.map((tool) => tool.tool).join(", ")}` : ""}${steps !== MAX_ITERATIONS ? `, ${steps} model calls a question` : ""}.\n`);
+// Asked once before the cases, as the app has it by its first question: a model that isn't loaded yet says at a later case.
+const contextAtStart = await context();
+console.log(
+  `Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}, a context of ${contextAtStart.toLocaleString("en-US")} tokens${givenContext ? " (given)" : ""}${values.browser ? ", the browser on in every case" : ""}${values["browser-tools"] ? `, its tools ${browserOn.map((tool) => tool.tool).join(", ")}` : ""}${steps !== MAX_ITERATIONS ? `, at most ${steps} model calls a question` : ""}.\n`,
+);
 const results: { id: string; question: string; score: Score; outcome: Outcome & { ms: number } }[] = [];
 for (const evalCase of cases) {
   const outcome = await ask(evalCase);
   const score = scoreCase(evalCase, outcome);
   results.push({ id: evalCase.id, question: evalCase.question, score, outcome });
-  console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  tools: ${outcome.tools.join(", ") || "none"}`);
+  console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  ${String(outcome.modelCalls ?? 0).padStart(2)} model calls  tools: ${outcome.tools.join(", ") || "none"}`);
   for (const failure of score.failures) console.log(`      ${failure}`);
   for (const call of outcome.calls ?? []) if (call.refused) console.log(`      refused ${call.tool}: ${call.refused.slice(0, 240)}`);
   const fromServers = (outcome.calls ?? []).filter((call) => isServerTool(call.tool));
@@ -296,7 +310,7 @@ const median = seconds[Math.floor(seconds.length / 2)] ?? 0;
 console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Math.max(results.length, 1)) * 100)}%) at reasoning effort ${effort}.`);
 console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
 const made = results.flatMap((r) => r.outcome.calls ?? []);
-console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}.`);
+console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}. Model calls: ${results.reduce((sum, r) => sum + (r.outcome.modelCalls ?? 0), 0)}, at most ${Math.max(0, ...results.map((r) => r.outcome.modelCalls ?? 0))} in a question.`);
 const servers = made.filter((call) => isServerTool(call.tool));
 if (servers.length > 0) console.log(`Calls of a server's tool: ${servers.length}, ${servers.reduce((sum, call) => sum + (call.chars ?? 0), 0).toLocaleString("en-US")} characters back in all; in cases with the browser on ${results.filter((r) => r.outcome.calls?.some((call) => isServerTool(call.tool))).length}.`);
 console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}. Values handed to a field: ${results.reduce((sum, r) => sum + (r.outcome.suggestions?.length ?? 0), 0)}.`);
