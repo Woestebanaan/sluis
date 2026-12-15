@@ -362,7 +362,7 @@ function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets
             </div>
             {!known ? (
               <p className="text-xs text-amber-700 dark:text-amber-400">
-                No secret is saved as {one.secret} yet. Save it under <SecretsLink>Secrets</SecretsLink>.
+                No secret is saved as {one.secret} yet. Save it under <SecretsLink secret={one.secret}>Secrets</SecretsLink>.
               </p>
             ) : (
               known.use === "write" && <p className="text-xs text-amber-700 dark:text-amber-400">Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>

@@ -1,7 +1,8 @@
 /**
  * Settings › Secrets (PLAN.md milestone 28): the tokens and keys sluis keeps, each under a name
  * that a setting names as `${secret:name}` (core's secrets.ts). GET /api/secrets lists them:
- * every saved one, and every name a setting uses that has nothing saved yet. PUT
+ * every saved one, and every name a setting or a kind of terminal uses that has nothing saved
+ * yet. A kind takes a secret of either use, so it never refuses a save. PUT
  * /api/secrets/:name saves one, for reading or for changing, with the day it runs out when I
  * know it; PUT /api/secrets/:name/expires changes only that day; DELETE /api/secrets/:name
  * takes the secret away. Which setting names which secret is read from settings.jsonc's values.
@@ -13,7 +14,7 @@
  * changes nothing in Jira or Azure DevOps. The internal port has none of these routes: the
  * agent can't see, save or remove a secret.
  */
-import { effectsOf, secretDayInputSchema, secretInputSchema, secretNameSchema, secretsUsed, secretsView, SETTINGS, useMismatch, type SecretsView, type SettingEffect, type SettingsValues } from "@planner/core";
+import { effectsOf, secretDayInputSchema, secretInputSchema, secretNameSchema, secretsOfKinds, secretsUsed, secretsView, SETTINGS, useMismatch, type SecretsView, type SettingEffect, type SettingsValues } from "@planner/core";
 import { listSecrets, notifyEvent, removeNamedSecret, safeErrorText, saveNamedSecret, saveSecretDay, SettingsError, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -36,7 +37,7 @@ export function registerSecretRoutes(app: Hono, deps: SecretRouteDeps): void {
   const uses = () => secretsUsed(SETTINGS, deps.values());
   const view = async (): Promise<SecretsView> => ({
     canSave: { read: keys.settings !== undefined, write: keys.write !== undefined },
-    secrets: secretsView(await listSecrets(db), uses()),
+    secrets: secretsView(await listSecrets(db), uses(), secretsOfKinds(deps.values()["terminals.profiles"])),
   });
 
   /** A name from the address, or the answer that refuses it. The name is never repeated: someone may have pasted the token there. */

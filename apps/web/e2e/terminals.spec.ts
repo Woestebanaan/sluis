@@ -436,6 +436,23 @@ test.describe("Terminals", () => {
     expect(await terminals(request)).toEqual([]);
   });
 
+  test("New terminal stays inside a small window with the MCP tree open: Start in sight, and what's between scrolls", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await switchOn(request);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).toBeAttached();
+    const box = await dialog(page).boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= 640, JSON.stringify(box)).toBe(true);
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
+    // The last tool is reached by scrolling inside the dialog.
+    await dialog(page).getByRole("checkbox", { name: "show_view" }).scrollIntoViewIfNeeded();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).toBeInViewport();
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
+  });
+
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
     await open(page);

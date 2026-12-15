@@ -3669,8 +3669,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     name a secret of my own naming, and the readers take the token from there.
 - [x] **Settings › Secrets** (`apps/api/src/secrets-routes.ts`,
   `apps/web/src/components/secret-settings.tsx`, 2026-12-11): `GET /api/secrets` lists every
-  saved secret, and every name a setting uses that has nothing saved yet, each with what it's
-  for, when it was saved and which settings use it; `PUT /api/secrets/:name` saves one, `DELETE`
+  saved secret, and every name a setting or a kind of terminal (M31) uses that has nothing saved
+  yet, each with what it's for, when it was saved and which settings and kinds use it; `PUT /api/secrets/:name` saves one, `DELETE`
   takes one away. A value goes in and is never in an answer; the public port only, so the
   agent can't see, save or remove one (the internal port's test asks). After a change,
   whatever the settings that name it would have follow follows (the connections, the models),
@@ -5244,7 +5244,14 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   its image, setup, command, the secrets I added to it, its network and its longest run, where
   Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
   since a first kind is otherwise an image, a setup and a command to know by heart; and how long
-  an ended terminal stays. No folders: those are New terminal's.
+  an ended terminal stays. No folders: those are New terminal's. A harness's start names its
+  secret as the connections' are named, `claude-code.token` and `qwen-code.key`, and sets no
+  longest run (2026-12-15: "it should be called claude-code.token to have a similar naming
+  convention as the rest of the secrets", "also set no limit for longest run by default"). A
+  kind's secret that isn't saved links to Secrets, where that secret's Add is open with the
+  cursor in its value (2026-12-15: "when I click on secrets, it doesnt add the secret
+  immediately"): Secrets lists what the kinds name beside what the settings name, by
+  `Terminal: <kind>`, and a kind takes a secret of either use, so it never refuses a save.
 - **Switched off**: the page says so in a line, with the way to Settings › Terminals.
 
 **The settings**, a section Terminals:

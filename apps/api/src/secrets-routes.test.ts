@@ -115,6 +115,26 @@ describe("GET /api/secrets", () => {
     expect(followed).toEqual([["connections"]]);
   });
 
+  it("lists the secrets a kind of terminal names after the settings', and saves one of either use for it", async () => {
+    const claude = { name: "Claude Code", image: "docker.io/library/node:22", command: "claude", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.write" }] };
+    await store.change({ set: { "terminals.profiles": [claude] } });
+    const { secrets } = await viewOf(await send(app(), "GET", "/api/secrets"));
+    expect(secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.title).join(", ")])).toEqual([
+      ["jira.read", "read", false, "Jira: read token"],
+      ["jira.write", "write", false, "Jira: write token, Terminal: Claude Code"],
+      ["azure-devops.read", "read", false, "Azure DevOps: read token"],
+      ["azure-devops.write", "write", false, "Azure DevOps: write token"],
+      ["chat.key", "read", false, "Chat model: key"],
+      ["embeddings.key", "read", false, "Embeddings model: key"],
+      ["claude-code.token", "read", false, "Terminal: Claude Code"],
+    ]);
+    // A kind takes either use: one saved for changing isn't refused for it, and nothing else has to follow.
+    const saved = await send(app(), "PUT", "/api/secrets/claude-code.token", { value: "not-a-token", use: "write" });
+    expect(saved.status).toBe(200);
+    expect((await viewOf(saved)).secrets.find((secret) => secret.name === "claude-code.token")).toMatchObject({ use: "write", saved: true });
+    expect(followed).toEqual([]);
+  });
+
   it("says which uses can't be saved when the api has no key for them", async () => {
     expect((await viewOf(await send(app({ keys: { settings: keys.settings! } }), "GET", "/api/secrets"))).canSave).toEqual({ read: true, write: false });
     expect((await viewOf(await send(app({ keys: {} }), "GET", "/api/secrets"))).canSave).toEqual({ read: false, write: false });

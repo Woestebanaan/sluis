@@ -10,6 +10,8 @@ const searchSchema = z.object({
   section: z.enum(SETTINGS_SECTIONS).optional().catch(undefined),
   /** A setting, by its id, whose row comes into view and is marked for a moment: where a search result leads. */
   setting: z.string().min(1).optional().catch(undefined),
+  /** On Secrets, a secret by its name whose Add opens with the cursor in its value: where a missing secret's link leads. Once, then it's taken out. */
+  secret: z.string().min(1).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_site/settings")({

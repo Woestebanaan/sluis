@@ -16,10 +16,15 @@
  * A token runs out on a day, and that day is the secret's own: it's given when the secret is
  * saved and changed here by itself, and the banner and the daily check warn before it comes.
  * A secret that wants looking at (lib/secret-rows.ts) says why under its row.
+ *
+ * A kind of terminal names its secrets too, and takes one of either use: a name it uses that has
+ * nothing saved shows in the table like a setting's. A link to a missing secret, under a kind,
+ * brings the address `secret=`: that secret's Add opens with the cursor in its value, or New
+ * secret with its name filled in when the table hasn't the name.
  */
 import { SECRET_USE_WORDS, secretNameSchema, secretReference, SETTINGS, type SecretsView, type SecretUse, type SecretView, type SettingId } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CalendarDays, KeyRound, Lock, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -59,6 +64,16 @@ export function useShowSecrets(): (view: SecretsView) => void {
     void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true });
     void client.invalidateQueries({ queryKey: queryKeys.meta });
   };
+}
+
+/**
+ * The secret the address asks to add (`secret=`), and what takes it out of the address once its
+ * Add has opened, so going back or reloading doesn't open it again.
+ */
+function useSecretAsked(): { name: string | undefined; done: () => void } {
+  const name = useSearch({ from: "/_site/settings", select: (search) => search.secret });
+  const router = useRouter();
+  return { name, done: () => void router.navigate({ to: "/settings", search: (previous) => ({ ...previous, secret: undefined }), replace: true, resetScroll: false }) };
 }
 
 /** A value's field. It isn't a password of this site: no manager should offer one, or offer to keep it. */
@@ -139,7 +154,7 @@ const COLUMNS = 6;
  * wrong and the value being typed or the removal being asked about. The two are a group of rows
  * named after the secret, so what's under the row belongs to it for a screen reader too.
  */
-function SecretRows({ secret, canSave, mind }: { secret: SecretView; canSave: SecretsView["canSave"]; mind: SecretToMind | undefined }) {
+function SecretRows({ secret, canSave, mind, asked, onAsked }: { secret: SecretView; canSave: SecretsView["canSave"]; mind: SecretToMind | undefined; asked: boolean; onAsked: () => void }) {
   const show = useShowSecrets();
   const [mode, setMode] = useState<"shown" | "typing" | "removing">("shown");
   const [text, setText] = useState("");
@@ -167,6 +182,16 @@ function SecretRows({ secret, canSave, mind }: { secret: SecretView; canSave: Se
   });
   const locked = canSave[secret.use] ? undefined : NO_KEY;
   const use = SECRET_USE_WORDS[secret.use];
+  // The address asked for this one, from a link to it: its Add opens, unless it's saved by now or can't be.
+  useEffect(() => {
+    if (!asked) return;
+    if (!secret.saved && locked === undefined) {
+      setDay(secret.expiresAt);
+      setMode("typing");
+    }
+    onAsked();
+    // Once, when asked: the rest is read as it is then.
+  }, [asked]);
   const submit = () => {
     if (text.trim() && !save.isPending) save.mutate({ name: secret.name, use: secret.use, value: text.trim(), expiresAt: day });
   };
@@ -200,7 +225,7 @@ function SecretRows({ secret, canSave, mind }: { secret: SecretView; canSave: Se
           {secret.usedBy.length > 0 ? (
             <ul aria-label={`Settings that use ${secret.name}`} className="flex flex-col gap-0.5">
               {secret.usedBy.map((by) => (
-                <li key={by.id}>
+                <li key={`${by.id} ${by.title}`}>
                   {Object.hasOwn(SETTINGS, by.id) ? (
                     <Link
                       to="/settings"
@@ -315,9 +340,9 @@ function SecretRows({ secret, canSave, mind }: { secret: SecretView; canSave: Se
 }
 
 /** A secret under a name of my own, for a setting to name: the form in the dialog New secret opens. `onSaved`: it's in the table now. */
-function NewSecret({ view, onSaved }: { view: SecretsView; onSaved: () => void }) {
+function NewSecret({ view, named, onSaved }: { view: SecretsView; named?: string | undefined; onSaved: () => void }) {
   const show = useShowSecrets();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(named ?? "");
   const [use, setUse] = useState<SecretUse>("read");
   const [value, setValue] = useState("");
   const [day, setDay] = useState<string | null>(null);
@@ -341,7 +366,7 @@ function NewSecret({ view, onSaved }: { view: SecretsView; onSaved: () => void }
       : there?.saved
         ? "There's a secret with this name already. Replace it in the table."
         : there
-          ? "A setting uses this name already. Add it in the table."
+          ? "This name is in the table already, waiting for its value. Add it there."
           : undefined;
   const locked = view.canSave[use] ? undefined : NO_KEY;
   const ready = typed !== "" && invalid === undefined && value.trim() !== "" && locked === undefined && !save.isPending;
@@ -397,7 +422,7 @@ function NewSecret({ view, onSaved }: { view: SecretsView; onSaved: () => void }
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={valueId}>Value</Label>
-        <ValueInput id={valueId} value={value} onChange={change(setValue)} onEnter={submit} placeholder="Paste it here" describedBy={`${valueId}-hint`} />
+        <ValueInput id={valueId} value={value} onChange={change(setValue)} onEnter={submit} placeholder="Paste it here" describedBy={`${valueId}-hint`} focus={named !== undefined} />
         <p id={`${valueId}-hint`} className="text-xs text-muted-foreground">
           Kept encrypted, and never shown again.
         </p>
@@ -421,12 +446,31 @@ function NewSecret({ view, onSaved }: { view: SecretsView; onSaved: () => void }
   );
 }
 
-/** New secret, beside the section's title: opens the form, which closes once its secret is in the table. */
+/**
+ * New secret, beside the section's title: opens the form, which closes once its secret is in the
+ * table. Opens by itself, with the name filled in, when the address asks for a secret the table
+ * hasn't, once the list is read anew.
+ */
 export function NewSecretButton() {
-  const view = useSecrets().data;
+  const secrets = useSecrets();
+  const view = secrets.data;
   const [open, setOpen] = useState(false);
+  const [named, setNamed] = useState<string>();
+  const asked = useSecretAsked();
+  useEffect(() => {
+    if (!view || secrets.isFetching || !asked.name || view.secrets.some((secret) => secret.name === asked.name)) return;
+    setNamed(asked.name);
+    setOpen(true);
+    asked.done();
+  }, [view, secrets.isFetching, asked.name]);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setNamed(undefined);
+      }}
+    >
       <DialogTrigger asChild>
         <Button type="button" size="sm" disabled={!view}>
           <Plus />
@@ -438,7 +482,16 @@ export function NewSecretButton() {
           <DialogTitle>A new secret</DialogTitle>
           <DialogDescription>Under a name of your own, for a setting to name. Nothing uses it until a setting does.</DialogDescription>
         </DialogHeader>
-        {view && <NewSecret view={view} onSaved={() => setOpen(false)} />}
+        {view && (
+          <NewSecret
+            view={view}
+            named={named}
+            onSaved={() => {
+              setOpen(false);
+              setNamed(undefined);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -447,6 +500,7 @@ export function NewSecretButton() {
 export function SecretSettings() {
   const query = useSecrets();
   const values = valuesOf(useSettings().data);
+  const asked = useSecretAsked();
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the secrets.")} />;
   const view = query.data;
@@ -480,7 +534,7 @@ export function SecretSettings() {
             </TableRow>
           </TableHeader>
           {view.secrets.map((secret) => (
-            <SecretRows key={secret.name} secret={secret} canSave={view.canSave} mind={mind.get(secret.name)} />
+            <SecretRows key={secret.name} secret={secret} canSave={view.canSave} mind={mind.get(secret.name)} asked={!query.isFetching && secret.name === asked.name} onAsked={asked.done} />
           ))}
         </Table>
       </div>
