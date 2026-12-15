@@ -18,10 +18,12 @@
  * refused when they hold what never reaches a container. The MCP servers I switched on for it,
  * each with the tools I ticked, are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
  * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
+ * Its files come home as downloads, or into the folders they were copied from on my Update
+ * originals (home.ts), and on nothing else.
  */
 import { createHmac, randomBytes } from "node:crypto";
-import { ClusterError, KubeconfigError, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { firstLines, type FolderLook, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
+import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
+import { firstLines, type FolderLook, type HomeLook, type HomeResult, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -48,8 +50,11 @@ import type { EventHub } from "../events";
 import type { NotificationQueue } from "../jobs";
 import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
+import { homeLook, homeOf, homeWriter, lookHere } from "./home";
 import { relayMcp, type McpAnswer, type McpRelay } from "./mcp";
 import { openSession, type Session } from "./session";
+
+type Look = HomeLook["files"][number];
 
 export interface TerminalsDeps {
   db: Db;
@@ -110,8 +115,12 @@ export interface Terminals {
   files(id: string): Promise<TerminalFiles>;
   /** One file's bytes, passed on piece by piece. */
   fileOut(id: string, path: string, onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
-  /** An archive sluis wrote of what changed, or of all of /workspace with its `.git`, passed on piece by piece. */
-  archiveOut(id: string, which: "changed" | "all", onPiece: (piece: Buffer) => Promise<void>): Promise<void>;
+  /** An archive sluis wrote of what changed, of the files I ticked, or of all of /workspace with its `.git`, passed on piece by piece. */
+  archiveOut(id: string, which: "changed" | "all" | "ticked", onPiece: (piece: Buffer) => Promise<void>, ticked?: readonly string[]): Promise<void>;
+  /** Where each ticked file would go home, and what's there now: for Update originals' yes. Writes nothing. */
+  homeLook(id: string, paths: readonly string[]): Promise<HomeLook>;
+  /** Update originals, on my yes: the ticked files written into the folders they were copied from, over mine that changed since the start only when `overwrite` names them. */
+  home(id: string, paths: readonly string[], overwrite: readonly string[]): Promise<HomeResult>;
   /** The hold on its stream, while there is one. */
   session(id: string): Session | undefined;
   /** Looks at the cluster for every terminal that may still be there, and takes hold of the ones that are: when sluis starts, and when the settings change. */
@@ -554,6 +563,15 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   let stopHearing: () => void = () => undefined;
   const resume = (): Promise<void> => terminals.resume();
 
+  /** Each ticked file, with where it would go home and what's there: from the container's list as it is now. */
+  const looksOf = async (id: string, paths: readonly string[]): Promise<Look[]> => {
+    const row = await mine(id);
+    const listed = await terminals.files(id);
+    if (listed.cant) throw new TerminalRefusal(409, listed.cant);
+    const marks = new Map(listed.files.map((file) => [file.path, file.mark]));
+    return homeLook(row.folders, await readTerminalManifest(db, id), marks, paths);
+  };
+
   const terminals: Terminals = {
     list: async () => (await listTerminals(db)).map(terminalView),
 
@@ -756,10 +774,14 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       }
     },
 
-    archiveOut: async (id, which, onPiece) => {
+    archiveOut: async (id, which, onPiece, ticked = []) => {
       const { cluster, pod } = await reachable(id);
       try {
         let paths: string[] | undefined;
+        if (which === "ticked") {
+          paths = [...new Set(ticked.flatMap((path) => pathInside(path) ?? []))];
+          if (paths.length === 0) throw new TerminalRefusal(400, "Tick a file first.");
+        }
         if (which === "changed") {
           const listed = await terminals.files(id);
           paths = listed.files.filter((file) => file.mark !== "same").map((file) => file.path);
@@ -770,6 +792,50 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await out.finish(said);
       } catch (error) {
         throw refusalOf(error);
+      }
+    },
+
+    homeLook: async (id, paths) => ({ files: await looksOf(id, paths) }),
+
+    home: async (id, paths, overwrite) => {
+      const row = await mine(id);
+      const { cluster, pod } = await reachable(id);
+      const looks = await looksOf(id, paths);
+      const yes = new Set(overwrite);
+      const skipped: HomeResult["skipped"] = [];
+      const going = new Map<string, string>();
+      const said = new Map<string, Look>();
+      for (const look of looks) {
+        if (look.state === "not") skipped.push({ path: look.path, why: look.why ?? "It doesn't go home." });
+        else if (look.state === "yours" && !yes.has(look.path)) skipped.push({ path: look.path, why: "It changed in your folder after you looked. Look again." });
+        else {
+          going.set(look.path, look.to as string);
+          said.set(look.path, look);
+        }
+      }
+      if (going.size === 0) return { written: [], skipped };
+      const manifest = await readTerminalManifest(db, id);
+      const went = new Map(manifest.map(([at, size, mtime]) => [at, { size, mtime }]));
+      // Just before each file is written: what's there now must be what I said yes to.
+      const again = async (at: string) => {
+        const before = said.get(at);
+        const home = homeOf(row.folders, at);
+        if (!before || "why" in home) return "It doesn't go home.";
+        const look = await lookHere(home.root, home.parts, went.get(at));
+        if (look.state === "not") return look.why;
+        if (look.state === "yours" && !yes.has(at)) return "It changed in your folder after you looked. Look again.";
+        return undefined;
+      };
+      const writer = homeWriter(going, again, DOWNLOAD_LIMIT_BYTES);
+      try {
+        const out = await cluster.archiveOut(pod, [...going.keys()], writer.take);
+        const result = await writer.finish(out.said);
+        log.info(`Update originals for terminal ${id}: ${result.written.length} written, ${skipped.length + result.skipped.length} left.`);
+        return { written: result.written, skipped: [...skipped, ...result.skipped] };
+      } catch (error) {
+        const result = await writer.abort();
+        if (result.written.length === 0) throw refusalOf(error);
+        return { written: result.written, skipped: [...skipped, ...result.skipped, { path: "", why: refusalOf(error).message }] };
       }
     },
 

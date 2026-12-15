@@ -25,8 +25,13 @@
  *
  * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
  * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
- * bytes; GET /api/terminals/:id/files/archive?which=changed|all is a .tar sluis wrote of what
- * changed, or of all of /workspace with its .git. Each is streamed as it comes, and held to 2 GB.
+ * bytes; GET /api/terminals/:id/files/archive?which=changed|ticked|all is a .tar sluis wrote of
+ * what changed, of the files I ticked (`path=`, once for each), or of all of /workspace with its
+ * .git. Each is streamed as it comes, and held to 2 GB. Update originals writes the files I
+ * ticked into the folders they were copied from (home.ts, CLAUDE.md, hard rule 9): POST
+ * /api/terminals/:id/files/home/look says where each goes and what's there now, and POST
+ * /api/terminals/:id/files/home writes them, on my yes, over a file of mine that changed since
+ * the start only when I named it in `overwrite`.
  *
  * A terminal on the page is two things, both through this port and its checks, and no socket
  * of its own: GET /api/terminals/:id/stream sends the screen as it is and then what the
@@ -37,7 +42,7 @@
  * the log, and not in an answer's error.
  */
 import path from "node:path";
-import { enabledContextSchema, startFolderSchema, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, homeRequestSchema, MOST_TICKED, startFolderSchema, terminalStartSchema, type ClusterLook, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -271,10 +276,37 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.get("/api/terminals/:id/files/archive", async (c) => {
     const id = idOf(c);
     if (!id) return c.json({ error: NO_SUCH }, 404);
-    const which = c.req.query("which") === "all" ? "all" : "changed";
+    const asked = c.req.query("which");
+    const which = asked === "all" ? "all" : asked === "ticked" ? "ticked" : "changed";
+    const ticked = which === "ticked" ? (c.req.queries("path") ?? []).slice(0, MOST_TICKED) : [];
     const terminal = (await life.list()).find((one) => one.id === id);
     const named = (terminal?.item?.displayId ?? `terminal-${id}`).replace(/[^A-Za-z0-9._-]+/g, "-");
-    return download(c, `${named}-${which === "all" ? "all" : "changed"}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write));
+    return download(c, `${named}-${which}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write, ticked));
+  });
+
+  // Update originals: what's in my folders for the ticked files, and then, on my yes, the write.
+  app.post("/api/terminals/:id/files/home/look", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const body = await jsonBody(c, homeLookRequestSchema, "list of files");
+    if ("response" in body) return body.response;
+    try {
+      return c.json((await life.homeLook(id, body.value.paths)) satisfies HomeLook);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  app.post("/api/terminals/:id/files/home", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const body = await jsonBody(c, homeRequestSchema, "list of files");
+    if ("response" in body) return body.response;
+    try {
+      return c.json((await life.home(id, body.value.paths, body.value.overwrite)) satisfies HomeResult);
+    } catch (error) {
+      return refused(c, error);
+    }
   });
 
   app.get("/api/terminals/:id/task", async (c) => {

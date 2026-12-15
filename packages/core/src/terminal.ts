@@ -127,6 +127,48 @@ export const terminalFilesSchema = z.object({
 });
 export type TerminalFiles = z.infer<typeof terminalFilesSchema>;
 
+/** The most files one download of ticked files, or one Update originals, takes. */
+export const MOST_TICKED = 5000;
+
+/** Ticked files, by their paths under /workspace. */
+const tickedSchema = z.array(z.string().min(1)).min(1, { error: "Tick a file first." }).max(MOST_TICKED, { error: `Tick at most ${MOST_TICKED} files at a time.` });
+
+/** What the page asks before Update originals (POST /api/terminals/:id/files/home/look): the ticked files. */
+export const homeLookRequestSchema = z.object({ paths: tickedSchema });
+
+/**
+ * Where each ticked file goes home to, and what's there now, for Update originals' yes
+ * (PLAN.md M31, "How the work comes home"):
+ * - `made`: there's no file there now, so it's made;
+ * - `replaces`: the file there is as it went in, and the container's takes its place;
+ * - `yours`: the file there changed since the start (`here` says how), and the container's
+ *   overwrites it when I say so;
+ * - `not`: it doesn't go home, and `why` says why.
+ */
+export const homeLookSchema = z.object({
+  files: z.array(
+    z.object({
+      path: z.string(),
+      /** The file on this machine it's written as. Not there for one that doesn't go home. */
+      to: z.string().optional(),
+      state: z.enum(["made", "replaces", "yours", "not"]),
+      here: z.enum(["changed", "made", "removed"]).optional(),
+      why: z.string().optional(),
+    }),
+  ),
+});
+export type HomeLook = z.infer<typeof homeLookSchema>;
+
+/** My Update originals (POST /api/terminals/:id/files/home): the ticked files, and those of them I said may overwrite a file of mine that changed since the start. */
+export const homeRequestSchema = z.object({ paths: tickedSchema, overwrite: z.array(z.string()).max(MOST_TICKED).default([]) });
+
+/** What Update originals did: the files written, and the ones it left, each with why. */
+export const homeResultSchema = z.object({
+  written: z.array(z.object({ path: z.string(), to: z.string() })),
+  skipped: z.array(z.object({ path: z.string(), why: z.string() })),
+});
+export type HomeResult = z.infer<typeof homeResultSchema>;
+
 /** A terminal as the page lists it. */
 export const terminalSchema = z.object({
   id: z.string(),
