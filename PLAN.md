@@ -5445,8 +5445,12 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   Update originals for the ticked files, behind a yes, as How the work comes home says; hard
   rule 9 says it in `CLAUDE.md`. A download of more than one ticked file keeps their list in the
   backend first, since an address holds only a few hundred paths, and the page clicks its link
-  then; in the app's window that waits for the Tried box's look. The design was a prototype
-  first, made more compact and then a line of icons at my word.
+  then. The design was a prototype first, made more compact and then a line of icons at my
+  word. Tried the same day on Minikube with debian:13 (GNU tar, sha256sum), through a backend of
+  0.66.0 on a folder of its own and the page in Chromium, three times over: one file's
+  download, three ticked as a `.tar`, and Update originals over a file I changed on the Mac,
+  with two new ones made and a removed one left, nothing beside them. How the app's window saves
+  a download the page starts waits for the Tried box's look.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 

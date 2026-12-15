@@ -222,7 +222,7 @@ test.describe("Terminals", () => {
       // The work comes home: marked in a tree, downloaded one file or the ticked ones, and written back on my yes.
       await type(page, "write shop/new.txt made here");
       await type(page, "write shop/readme.md # Shop, changed");
-      await page.getByRole("button", { name: "Its files" }).click();
+      await page.getByRole("button", { name: "Its files", exact: true }).click();
       const files = page.getByRole("complementary", { name: "Files" });
       const tree = files.getByRole("tree", { name: "Files under /workspace" });
       await expect(files.getByRole("radio", { name: "What changed" })).toHaveAttribute("aria-checked", "true");
