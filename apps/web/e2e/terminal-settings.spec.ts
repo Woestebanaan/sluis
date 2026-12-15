@@ -252,7 +252,7 @@ test.describe("Settings, Terminals", () => {
     const claude = kind(page, "Claude Code");
     // The start names the secret its program looks for; nothing is saved under that name here.
     await expect(claude).toContainText("CLAUDE_CODE_OAUTH_TOKEN");
-    await expect(claude).toContainText("No secret is saved as claude-code yet. Save it under Secrets.");
+    await expect(claude).toContainText("No secret is saved as claude-code.token yet. Save it under Secrets.");
 
     await claude.getByLabel("A secret's name in Claude Code's container").fill("JIRA_TOKEN");
     await claude.getByLabel("The secret to add to Claude Code").fill("jira.write");
@@ -260,16 +260,54 @@ test.describe("Settings, Terminals", () => {
     await expect(claude).toContainText("Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.");
     await expect
       .poll(async () => ((await fileLines(request))["terminals.profiles"] as { secrets: unknown[] }[])[0]?.secrets)
-      .toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }, { as: "JIRA_TOKEN", secret: "jira.write" }]);
+      .toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.write" }]);
 
     await claude.getByRole("button", { name: "Take JIRA_TOKEN out of Claude Code" }).click();
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { secrets: unknown[] }[])[0]?.secrets).toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }]);
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { secrets: unknown[] }[])[0]?.secrets).toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }]);
 
     // A name the container keeps for itself is refused, and says so.
     await claude.getByLabel("A secret's name in Claude Code's container").fill("SLUIS_KEEP");
     await claude.getByLabel("The secret to add to Claude Code").fill("jira.read");
     await claude.getByRole("button", { name: "Add", exact: true }).click();
     await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("That name is taken by the container itself. Choose another.");
+  });
+
+  test("opens a missing secret's Add on Secrets from its link under a kind, with the cursor in its value", async ({ page, request }) => {
+    await open(page);
+    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+    const claude = kind(page, "Claude Code");
+    // No longest run to start with.
+    await expect(claude.getByLabel("Claude Code: longest run")).toHaveValue("");
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[] | undefined)?.[0]?.name).toBe("Claude Code");
+    expect(((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[])[0]).not.toHaveProperty("longestRunHours");
+
+    await claude.getByRole("link", { name: "Secrets" }).click();
+    const secret = page.getByRole("rowgroup", { name: "claude-code.token" });
+    await expect(secret).toContainText("Terminal: Claude Code");
+    const value = secret.getByRole("group", { name: "Add claude-code.token" }).getByLabel("The value of claude-code.token");
+    await expect(value).toBeFocused();
+    // Once: the address no longer asks, so going back to it doesn't open it again.
+    await expect.poll(() => new URL(page.url()).searchParams.get("secret")).toBeNull();
+    await value.fill("not-a-token");
+    await value.press("Enter");
+    await expect(secret.getByRole("button", { name: "Replace claude-code.token" })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("not-a-token");
+
+    // Saved, the kind says no more that it's missing.
+    await secret.getByRole("link", { name: "Terminal: Claude Code" }).click();
+    await kind(page, "Claude Code").getByRole("button", { expanded: false }).click();
+    await expect(kind(page, "Claude Code")).toContainText("CLAUDE_CODE_OAUTH_TOKEN");
+    await expect(kind(page, "Claude Code")).not.toContainText("No secret is saved as");
+  });
+
+  test("opens New secret with the name filled in when the address asks for one the table hasn't", async ({ page }) => {
+    const listening = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
+    await page.goto("/settings?section=secrets&secret=somewhere.token");
+    await listening;
+    const dialog = page.getByRole("dialog", { name: "A new secret" });
+    await expect(dialog.getByLabel("Name")).toHaveValue("somewhere.token");
+    await expect(dialog.getByLabel("Value")).toBeFocused();
   });
 
   test("gives a kind the addresses it lists as its network, and refuses a name where an address goes", async ({ page, request }) => {

@@ -1,6 +1,6 @@
 {
   "name": "work-planner",
-  "version": "0.65.0",
+  "version": "0.66.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",

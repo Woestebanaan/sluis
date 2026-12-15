@@ -12,7 +12,7 @@
  * ticked in New terminal, which the pretend container runs as its stand-in, with the tools I
  * ticked alone.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -225,26 +225,61 @@ test.describe("Terminals", () => {
       await expect(screen(page)).toContainText("url = https://example.com/shop.git");
       await expect(screen(page)).not.toContainText("a-token");
 
-      // The work comes home: marked, and downloaded, one file or what changed.
+      // The work comes home: marked in a tree, downloaded one file or the ticked ones, and written back on my yes.
       await type(page, "write shop/new.txt made here");
       await type(page, "write shop/readme.md # Shop, changed");
-      await page.getByRole("button", { name: "Its files, to download" }).click();
+      await page.getByRole("button", { name: "Its files", exact: true }).click();
       const files = page.getByRole("complementary", { name: "Files" });
-      await expect(files).toContainText("1 new, 1 changed since the start.");
-      await expect(files.getByRole("link", { name: /shop\/new\.txt/ })).toContainText("new");
-      await expect(files.getByRole("link", { name: /shop\/readme\.md/ })).toContainText("changed");
-      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeHidden();
-      await files.getByRole("button", { name: "Show 2 as they went in" }).click();
-      await expect(files.getByRole("link", { name: /shop\/src\/app\.ts/ })).toBeVisible();
-      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: /shop\/new\.txt/ }).click()]);
+      const tree = files.getByRole("tree", { name: "Files under /workspace" });
+      await expect(files.getByRole("radio", { name: "What changed" })).toHaveAttribute("aria-checked", "true");
+      await expect(tree.getByRole("treeitem", { name: "new.txt" })).toContainText("new");
+      await expect(tree.getByRole("treeitem", { name: "readme.md" })).toContainText("changed");
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeHidden();
+      await files.getByRole("radio", { name: "All files" }).click();
+      // A folder where nothing changed starts closed.
+      await expect(tree.getByRole("treeitem", { name: "src" })).toHaveAttribute("aria-expanded", "false");
+      await tree.getByRole("button", { name: "src" }).click();
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeVisible();
+      await files.getByRole("radio", { name: "What changed" }).click();
+      await expect(tree.getByRole("treeitem", { name: "app.ts" })).toBeHidden();
+
+      // One file, from the arrow its row shows.
+      await tree.getByRole("treeitem", { name: "new.txt" }).hover();
+      const [one] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "Download shop/new.txt" }).click()]);
       expect(one.suggestedFilename()).toBe("new.txt");
       expect(readFileSync(await one.path(), "utf8")).toBe("made here\n");
-      const [changed] = await Promise.all([page.waitForEvent("download"), files.getByRole("link", { name: "What changed" }).click()]);
-      expect(changed.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-changed\.tar$/);
-      const archive = readFileSync(await changed.path(), "latin1");
+
+      // Nothing ticked, nothing to do; the folder's tick ticks what it shows.
+      await expect(files.getByRole("button", { name: "Update originals" })).toBeDisabled();
+      await files.getByRole("checkbox", { name: "Tick shop", exact: true }).click();
+      await expect(files.getByRole("checkbox", { name: "Tick shop/new.txt" })).toBeChecked();
+      await expect(files.getByRole("checkbox", { name: "Tick shop/readme.md" })).toBeChecked();
+      const [ticked] = await Promise.all([page.waitForEvent("download"), files.getByRole("button", { name: "Download the 2 ticked" }).click()]);
+      expect(ticked.suggestedFilename()).toMatch(/^terminal-[a-z0-9]+-ticked\.tar$/);
+      const archive = readFileSync(await ticked.path(), "latin1");
       expect(archive).toContain("shop/new.txt");
       expect(archive).toContain("# Shop, changed");
       expect(archive).not.toContain("shop/src/app.ts");
+
+      // Mine changed meanwhile: the yes says so in red, and Cancel writes nothing.
+      writeFileSync(path.join(shop, "readme.md"), "# Shop, mine\n");
+      await files.getByRole("button", { name: "Update originals" }).click();
+      const home = page.getByRole("dialog", { name: "Update the originals?" });
+      await expect(home.getByRole("region", { name: "Changed in your folder since the start: overwritten" })).toContainText("shop/readme.md");
+      await expect(home.getByRole("region", { name: "New in your folder" })).toContainText("shop/new.txt");
+      await home.getByRole("button", { name: "Cancel" }).click();
+      await expect(home).toBeHidden();
+      expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, mine\n");
+      expect(existsSync(path.join(shop, "new.txt"))).toBe(false);
+
+      await files.getByRole("button", { name: "Update originals" }).click();
+      await home.getByRole("button", { name: "Overwrite and update 2 files" }).click();
+      await expect(home).toBeHidden();
+      await expect(files.getByRole("status")).toContainText("Wrote 2 files into your folder.");
+      expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, changed\n");
+      expect(readFileSync(path.join(shop, "new.txt"), "utf8")).toBe("made here\n");
+      // Its .git stays mine: the sign-in left out of the copy is still in my folder.
+      expect(readFileSync(path.join(shop, ".git/config"), "utf8")).toContain("a-token@example.com");
     } finally {
       rmSync(mine, { recursive: true, force: true });
     }
@@ -444,6 +479,23 @@ test.describe("Terminals", () => {
     expect(await terminals(request)).toEqual([]);
   });
 
+  test("New terminal stays inside a small window with the MCP tree open: Start in sight, and what's between scrolls", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await switchOn(request);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).toBeAttached();
+    const box = await dialog(page).boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= 640, JSON.stringify(box)).toBe(true);
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
+    // The last tool is reached by scrolling inside the dialog.
+    await dialog(page).getByRole("checkbox", { name: "show_view" }).scrollIntoViewIfNeeded();
+    await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).toBeInViewport();
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
+  });
+
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
     await open(page);
@@ -478,7 +530,7 @@ test.describe("Terminals", () => {
     await expect(page.getByTestId("terminals-count")).toHaveCount(0);
   });
 
-  test("says how a program ended, and stops one on my click", async ({ page, request }) => {
+  test("says how a program ended, and stops one from its row in the list", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
     await start(page);
@@ -488,24 +540,49 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(0);
 
     await start(page);
-    await page.getByRole("button", { name: "Stop its program" }).click();
+    // The row's own button: the selected row shows it, and the bar over the terminal has none.
+    const running = list(page).getByRole("listitem").filter({ has: page.getByRole("img", { name: "Running" }) });
+    const stop = running.getByRole("button", { name: "Stop its program" });
+    await expect(stop).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("button", { name: "Stop its program" })).toHaveCount(1);
+    // Another row shows its own while the pointer is on it, or the focus is in it.
+    const ended = list(page).getByRole("listitem").filter({ has: page.getByRole("img", { name: "Ended" }) });
+    const remove = ended.getByRole("button", { name: "Remove, with its container and its files" });
+    await expect(remove).toHaveCSS("opacity", "0");
+    await ended.hover();
+    await expect(remove).toHaveCSS("opacity", "1");
+    await page.mouse.move(800, 600);
+    await expect(remove).toHaveCSS("opacity", "0");
+    await ended.getByRole("link").focus();
+    await expect(remove).toHaveCSS("opacity", "1");
+    await stop.click();
     await expect(page.getByRole("status").filter({ hasText: "Stopped." })).toBeVisible();
     await expect(list(page).getByRole("heading", { name: "Ended 2" })).toBeVisible();
     expect((await terminals(request)).map((one) => one.state)).toEqual(["ended", "ended"]);
   });
 
-  test("removes one only behind a yes", async ({ page, request }) => {
+  test("removes an ended one from its row, only behind a yes", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
     await start(page);
-    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    // While it runs, its row offers Stop and no Remove, and the bar over it offers neither.
+    await expect(page.getByRole("button", { name: "Remove, with its container and its files" })).toHaveCount(0);
+    await type(page, "exit 0");
+    await expect(list(page).getByRole("heading", { name: "Ended 1" })).toBeVisible();
+
+    // It's the selected one, so its row shows Remove.
+    const row = list(page).getByRole("listitem");
+    const remove = row.getByRole("button", { name: "Remove, with its container and its files" });
+    await expect(remove).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("button", { name: "Remove, with its container and its files" })).toHaveCount(1);
+    await remove.click();
     const sure = page.getByRole("dialog", { name: "Remove Shell?" });
     await expect(sure).toContainText("Its container goes from sluis-pretend, with every file in it.");
     await sure.getByRole("button", { name: "Keep it" }).click();
     await expect(sure).toBeHidden();
     expect(await terminals(request)).toHaveLength(1);
 
-    await page.getByRole("button", { name: "Remove, with its container and its files" }).click();
+    await remove.click();
     await sure.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No terminals yet.")).toBeVisible();
     expect(await terminals(request)).toHaveLength(0);

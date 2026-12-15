@@ -18,6 +18,7 @@ import {
   mcpToolsOn,
   networkAddressOf,
   networkOf,
+  secretsOfKinds,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
   terminalMcpSchema,
@@ -187,5 +188,25 @@ describe("a kind of terminal", () => {
   it("starts from text that is itself a kind: every template, and the empty one", () => {
     for (const template of [...TERMINAL_PROFILE_TEMPLATES, EMPTY_TERMINAL_PROFILE]) expect(terminalProfileSchema.parse(template), template.name).toEqual(template);
     expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code"]);
+  });
+
+  it("starts with no longest run, and names a harness's secret as the connections' are, what it's for and what it is", () => {
+    for (const template of TERMINAL_PROFILE_TEMPLATES) expect(template.longestRunHours, template.name).toBeUndefined();
+    // Claude Code, Claude Code with a browser (M32), and Qwen Code.
+    expect(TERMINAL_PROFILE_TEMPLATES.flatMap((template) => template.secrets)).toEqual([
+      { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
+      { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
+      { as: "OPENAI_API_KEY", secret: "qwen-code.key" },
+    ]);
+  });
+
+  it("says which secrets the kinds use, each kind's once, for Settings › Secrets", () => {
+    const claude = { ...shell, name: "Claude Code", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "ANTHROPIC_API_KEY", secret: "claude-code.token" }] };
+    const both = { ...shell, name: "Both", secrets: [{ as: "TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.read" }] };
+    expect(secretsOfKinds([terminalProfileSchema.parse(shell), terminalProfileSchema.parse(claude), terminalProfileSchema.parse(both)])).toEqual([
+      { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Both" },
+      { name: "jira.read", id: "terminals.profiles", title: "Terminal: Both" },
+    ]);
   });
 });

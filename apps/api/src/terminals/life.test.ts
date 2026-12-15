@@ -2,14 +2,15 @@
  * The terminals' own routes and their life (routes.ts, life.ts; PLAN.md M31), on the pretend
  * cluster and a database of the test's own: a start with all of it chosen, what's refused and
  * why, the screen and typing through the stream's two halves, a bell and an end while nobody
- * looks, Stop and Remove, and what sluis finds when it starts again. The secrets here are
+ * looks, Stop and Remove, the files coming home as downloads and with Update originals, and
+ * what sluis finds when it starts again. The secrets here are
  * words that open nothing, and none may be anywhere but in what's handed to the cluster.
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { DEFAULT_SETTINGS, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
 import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
@@ -434,6 +435,60 @@ describe("copies of my folders", () => {
     expect(all.found).toContain("shop/.git/config");
     expect(all.found).toContain("shop/.gitignore");
     expect(all.found).not.toContain("shop/src/app.ts");
+  });
+
+  it("go back into the folders they came from on Update originals, over one of mine that changed only when I say so", async () => {
+    const { app, json, started, until, type, screenUntil } = world();
+    const shop = path.join(mine, "shop");
+    const terminal = await started({ folders: [{ path: shop }] });
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "write shop/src/new.ts made here\rwrite shop/readme.md # Shop, changed\rwrite shop/.git/config theirs\recho done\r");
+    await screenUntil(terminal.id, (screen) => screen.includes("done\r\n"));
+    // Mine changed while the terminal ran.
+    writeFileSync(path.join(shop, "readme.md"), "# Shop, mine\n");
+    const ticked = ["shop/src/new.ts", "shop/readme.md", "shop/.gitignore", "shop/.git/config"];
+
+    const look = await json("POST", `/api/terminals/${terminal.id}/files/home/look`, { paths: ticked });
+    expect(look.status).toBe(200);
+    expect(homeLookSchema.parse(await look.json()).files).toEqual([
+      { path: "shop/.git/config", state: "not", why: "It's in a .git, which Update originals never writes." },
+      { path: "shop/.gitignore", state: "not", why: "It's as it went in." },
+      { path: "shop/readme.md", to: path.join(realpathSync(shop), "readme.md"), state: "yours", here: "changed" },
+      { path: "shop/src/new.ts", to: path.join(realpathSync(shop), "src/new.ts"), state: "made" },
+    ]);
+    // The look wrote nothing.
+    expect(existsSync(path.join(shop, "src/new.ts"))).toBe(false);
+
+    // Without my word for readme.md, mine stays.
+    const first = homeResultSchema.parse(await (await json("POST", `/api/terminals/${terminal.id}/files/home`, { paths: ticked })).json());
+    expect(first.written.map((file) => file.path)).toEqual(["shop/src/new.ts"]);
+    expect(first.skipped.map((file) => file.path).sort()).toEqual(["shop/.git/config", "shop/.gitignore", "shop/readme.md"]);
+    expect(readFileSync(path.join(shop, "src/new.ts"), "utf8")).toBe("made here\n");
+    expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, mine\n");
+    expect(readFileSync(path.join(shop, ".git/config"), "utf8")).toContain("a-token@example.com");
+
+    // With it, the terminal's takes its place.
+    const second = homeResultSchema.parse(await (await json("POST", `/api/terminals/${terminal.id}/files/home`, { paths: ["shop/readme.md"], overwrite: ["shop/readme.md"] })).json());
+    expect(second).toEqual({ written: [{ path: "shop/readme.md", to: path.join(realpathSync(shop), "readme.md") }], skipped: [] });
+    expect(readFileSync(path.join(shop, "readme.md"), "utf8")).toBe("# Shop, changed\n");
+    expect(readdirSync(shop).filter((name) => name.includes(".sluis-"))).toEqual([]);
+
+    // Nothing ticked, or one that isn't there, is refused.
+    expect((await json("POST", `/api/terminals/${terminal.id}/files/home`, { paths: [] })).status).toBe(400);
+    expect((await json("POST", "/api/terminals/nothing-0/files/home", { paths: ["shop/readme.md"] })).status).toBe(404);
+
+    // The ticked files as a download: their list kept first, and named in its address, for this terminal alone.
+    const kept = await json("POST", `/api/terminals/${terminal.id}/files/ticked`, { paths: ["shop/src/new.ts", "shop/readme.md"] });
+    const { list } = (await kept.json()) as { list: string };
+    expect((await app.request(`/api/terminals/${terminal.id}/files/archive?which=ticked&list=not-kept`)).status).toBe(410);
+    expect((await app.request(`/api/terminals/${terminal.id}/files/archive?which=ticked`)).status).toBe(410);
+    const archive = await app.request(`/api/terminals/${terminal.id}/files/archive?which=ticked&list=${list}`);
+    expect(archive.headers.get("content-disposition")).toContain(`terminal-${terminal.id}-ticked.tar`);
+    const found: string[] = [];
+    const reader = readTar({ entry: (entry) => (found.push(entry.path), false), data: () => undefined, done: () => undefined });
+    reader.write(Buffer.from(await archive.arrayBuffer()));
+    reader.finish();
+    expect(found).toEqual(["shop/readme.md", "shop/src/new.ts"]);
   });
 
   it("are refused, and nothing starts, for a folder that holds sluis's data folder or isn't there", async () => {

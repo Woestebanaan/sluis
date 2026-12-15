@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 import { serverNameProblem } from "./mcp-servers";
-import { secretNameSchema } from "./secrets";
+import { secretNameSchema, type SecretUser } from "./secrets";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -263,7 +263,8 @@ export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses"
 /**
  * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
  * and a command to know by heart. A harness's kind names the secret its program looks for; the
- * secret itself is saved under Secrets, and nothing goes in that isn't saved there.
+ * secret itself is saved under Secrets, and nothing goes in that isn't saved there. Its name
+ * there is as the connections' are, what it's for and then what it is: `claude-code.token`.
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
   { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
@@ -273,10 +274,9 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     setup: "npm install -g @anthropic-ai/claude-code",
     // --mcp-config takes several files, so the prompt goes after --, or it's read as a second one.
     command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
-    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
+    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
     network: "internet",
     addresses: [],
-    longestRunHours: 4,
   },
   {
     // For an MCP server I added that runs in the container (PLAN.md M32, "In a terminal"), such as
@@ -286,10 +286,9 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     image: "docker.io/library/node:22",
     setup: 'npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium',
     command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
-    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }],
+    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
     network: "internet",
     addresses: [],
-    longestRunHours: 4,
   },
   {
     name: "Qwen Code",
@@ -298,12 +297,16 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     setup: `npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp ${MCP_CONFIG_PATH} ~/.qwen/settings.json`,
     // -i: the prompt, and then on in the terminal; a prompt alone runs once where there's no terminal.
     command: 'qwen -i "Read /sluis/task.md and start on it"',
-    secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }],
+    secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code.key" }],
     network: "internet",
     addresses: [],
-    longestRunHours: 4,
   },
 ];
+
+/** The secrets the kinds name, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
+export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser[] {
+  return profiles.flatMap((profile) => [...new Set(profile.secrets.map((one) => one.secret))].map((name) => ({ name, id: "terminals.profiles", title: `Terminal: ${profile.name}` })));
+}
 
 /** A kind with nothing filled in but what has to be something. */
 export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };

@@ -453,10 +453,10 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
 
 const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-/** Settings, Secrets: where a token or a key itself is saved. */
-export function SecretsLink({ children }: { children: ReactNode }) {
+/** Settings, Secrets: where a token or a key itself is saved. `secret`: one not saved yet, whose Add opens there, ready for its value. */
+export function SecretsLink({ children, secret }: { children: ReactNode; secret?: string }) {
   return (
-    <Link to="/settings" search={{ section: "secrets" }} className={linkClass}>
+    <Link to="/settings" search={secret ? { section: "secrets", secret } : { section: "secrets" }} className={linkClass}>
       {children}
     </Link>
   );

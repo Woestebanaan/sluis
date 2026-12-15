@@ -528,7 +528,7 @@ export function SettingsPage() {
  */
 function MenuLink({ section, current, describedBy, onPick, className, children }: { section: SettingsSection; current: "page" | "location" | undefined; describedBy?: string | undefined; onPick: () => void; className: string; children: ReactNode }) {
   const router = useRouter();
-  const search = (previous: Record<string, unknown>) => ({ ...previous, section: section === SETTINGS_SECTIONS[0] ? undefined : section, setting: undefined });
+  const search = (previous: Record<string, unknown>) => ({ ...previous, section: section === SETTINGS_SECTIONS[0] ? undefined : section, setting: undefined, secret: undefined });
   return (
     <a
       href={router.history.createHref(router.buildLocation({ to: "/settings", search }).href)}

@@ -25,8 +25,14 @@
  *
  * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
  * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
- * bytes; GET /api/terminals/:id/files/archive?which=changed|all is a .tar sluis wrote of what
- * changed, or of all of /workspace with its .git. Each is streamed as it comes, and held to 2 GB.
+ * bytes; GET /api/terminals/:id/files/archive?which=changed|ticked|all is a .tar sluis wrote of
+ * what changed, of the files I ticked, or of all of /workspace with its .git. Each is streamed as
+ * it comes, and held to 2 GB. The ticked files are posted first (POST …/files/ticked), since an
+ * address holds only a few hundred paths, and the download names them by `list=`. Update originals writes the files I
+ * ticked into the folders they were copied from (home.ts, CLAUDE.md, hard rule 9): POST
+ * /api/terminals/:id/files/home/look says where each goes and what's there now, and POST
+ * /api/terminals/:id/files/home writes them, on my yes, over a file of mine that changed since
+ * the start only when I named it in `overwrite`.
  *
  * A terminal on the page is two things, both through this port and its checks, and no socket
  * of its own: GET /api/terminals/:id/stream sends the screen as it is and then what the
@@ -36,8 +42,9 @@
  * another window still wants me. What a terminal shows is passed on and kept nowhere: not in
  * the log, and not in an answer's error.
  */
+import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { enabledContextSchema, startFolderSchema, terminalStartSchema, type ClusterLook, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -83,9 +90,15 @@ const sizeSchema = z.strictObject({ columns: z.number().int().min(2).max(500), r
 const windowIdSchema = z.string().regex(/^[A-Za-z0-9-]{4,64}$/);
 const lookingSchema = z.strictObject({ window: windowIdSchema, looking: z.boolean() });
 
+/** How long a list of ticked files waits for its download, and how many wait at once. */
+const TICKED_LIST_MS = 10 * 60_000;
+const TICKED_LISTS = 50;
+
 export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void {
   const clusters = deps.clusters ?? clustersFor(deps.sampleData);
   const separator = path.delimiter === ";" ? ";" : ":";
+  /** Ticked files kept for a download, by the word its address carries: each for a few minutes, and only so many at once. */
+  const tickedLists = new Map<string, { terminal: string; paths: string[]; until: number }>();
 
   app.get("/api/terminals/clusters", async (c) => {
     const values = deps.values();
@@ -271,10 +284,53 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.get("/api/terminals/:id/files/archive", async (c) => {
     const id = idOf(c);
     if (!id) return c.json({ error: NO_SUCH }, 404);
-    const which = c.req.query("which") === "all" ? "all" : "changed";
+    const asked = c.req.query("which");
+    const which = asked === "all" ? "all" : asked === "ticked" ? "ticked" : "changed";
+    const kept = which === "ticked" ? tickedLists.get(c.req.query("list") ?? "") : undefined;
+    if (which === "ticked" && (!kept || kept.terminal !== id || kept.until < Date.now())) return c.json({ error: "That list of ticked files is gone. Click Download again." }, 410);
+    const ticked = kept?.paths ?? [];
     const terminal = (await life.list()).find((one) => one.id === id);
     const named = (terminal?.item?.displayId ?? `terminal-${id}`).replace(/[^A-Za-z0-9._-]+/g, "-");
-    return download(c, `${named}-${which === "all" ? "all" : "changed"}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write));
+    return download(c, `${named}-${which}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write, ticked));
+  });
+
+  // The ticked files, kept for the download that follows: its address names them by a word.
+  app.post("/api/terminals/:id/files/ticked", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const body = await jsonBody(c, tickedRequestSchema, "list of files");
+    if ("response" in body) return body.response;
+    const now = Date.now();
+    for (const [word, kept] of tickedLists) if (kept.until < now) tickedLists.delete(word);
+    while (tickedLists.size >= TICKED_LISTS) tickedLists.delete(tickedLists.keys().next().value as string);
+    const list = randomBytes(12).toString("base64url");
+    tickedLists.set(list, { terminal: id, paths: body.value.paths, until: now + TICKED_LIST_MS });
+    return c.json({ list });
+  });
+
+  // Update originals: what's in my folders for the ticked files, and then, on my yes, the write.
+  app.post("/api/terminals/:id/files/home/look", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const body = await jsonBody(c, homeLookRequestSchema, "list of files");
+    if ("response" in body) return body.response;
+    try {
+      return c.json((await life.homeLook(id, body.value.paths)) satisfies HomeLook);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  app.post("/api/terminals/:id/files/home", async (c) => {
+    const id = idOf(c);
+    if (!id) return c.json({ error: NO_SUCH }, 404);
+    const body = await jsonBody(c, homeRequestSchema, "list of files");
+    if ("response" in body) return body.response;
+    try {
+      return c.json((await life.home(id, body.value.paths, body.value.overwrite)) satisfies HomeResult);
+    } catch (error) {
+      return refused(c, error);
+    }
   });
 
   app.get("/api/terminals/:id/task", async (c) => {

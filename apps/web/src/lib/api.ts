@@ -98,7 +98,12 @@ import {
   folderLookSchema,
   type FolderLook,
   terminalFilesSchema,
+  homeLookSchema,
+  homeResultSchema,
+  tickedListSchema,
   type TerminalFiles,
+  type HomeLook,
+  type HomeResult,
   terminalSchema,
   type Terminal,
   type terminalStartSchema,
@@ -284,8 +289,16 @@ export const api = {
   terminalFiles: (id: string): Promise<TerminalFiles> => request(`/api/terminals/${encodeURIComponent(id)}/files`, terminalFilesSchema),
   /** Where one of a terminal's files downloads from: a link's address, which the browser follows itself. */
   terminalFileAddress: (id: string, path: string): string => `/api/terminals/${encodeURIComponent(id)}/files/one?path=${encodeURIComponent(path)}`,
-  /** Where a .tar of what changed, or of all of /workspace, downloads from. */
-  terminalArchiveAddress: (id: string, which: "changed" | "all"): string => `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}`,
+  /** Where a .tar of what changed, of all of /workspace, or of the files I ticked (by the list `terminalTicked` kept), downloads from. */
+  terminalArchiveAddress: (id: string, which: "changed" | "all" | "ticked", list?: string): string =>
+    `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}${list ? `&list=${encodeURIComponent(list)}` : ""}`,
+  /** The ticked files kept for one download, since an address holds only so many: the word its address names them by. */
+  terminalTicked: (id: string, paths: readonly string[]): Promise<{ list: string }> => request(`/api/terminals/${encodeURIComponent(id)}/files/ticked`, tickedListSchema, postJson({ paths })),
+  /** Update originals, before my yes: where each ticked file goes home, and what's there now. Writes nothing. */
+  terminalHomeLook: (id: string, paths: readonly string[]): Promise<HomeLook> => request(`/api/terminals/${encodeURIComponent(id)}/files/home/look`, homeLookSchema, postJson({ paths })),
+  /** Update originals, on my yes: the ticked files written into the folders they were copied from. */
+  terminalHome: (id: string, paths: readonly string[], overwrite: readonly string[]): Promise<HomeResult> =>
+    request(`/api/terminals/${encodeURIComponent(id)}/files/home`, homeResultSchema, postJson({ paths, overwrite })),
   /** A folder of mine as a terminal's copy would take it: refused, with why, as a start would refuse it. Only reads. */
   lookAtFolder: (path: string): Promise<FolderLook> => request("/api/terminals/folder", folderLookSchema, postJson({ path })),
   /** The task's file an item would give a terminal, to read before a start. */

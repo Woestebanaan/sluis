@@ -32,9 +32,9 @@ export function addedTree(server: McpServerView): TreeServer {
 
 const tokensText = (tools: TerminalMcpTool[]) => aboutTokens(tools.reduce((sum, tool) => sum + tool.size, 0)).toLocaleString("en-US");
 
-/** All, some or none: a checkbox that's partly on is lighter, with the count beside it saying how much. */
-const stateOf = (on: number, of: number): boolean | "indeterminate" => (on === 0 ? false : on === of ? true : "indeterminate");
-const PARTLY = "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary/45 data-[state=indeterminate]:text-primary-foreground";
+/** All, some or none: a checkbox that's partly on is lighter, with the count beside it saying how much. Files' tree has the same. */
+export const stateOf = (on: number, of: number): boolean | "indeterminate" => (on === 0 ? false : on === of ? true : "indeterminate");
+export const PARTLY = "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary/45 data-[state=indeterminate]:text-primary-foreground";
 
 export function McpTree({ server, tools, onChange, label = "" }: { server: TreeServer; tools: string[]; onChange: (tools: string[]) => void; label?: string }) {
   const [open, setOpen] = useState(false);

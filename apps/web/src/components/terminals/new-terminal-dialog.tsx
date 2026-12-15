@@ -302,12 +302,14 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      {/* No taller than the window: the title and Start stay put, and what's between them scrolls, as the MCP tree opened makes it long. */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>New terminal</DialogTitle>
           <DialogDescription>A short-lived container. It gets what&apos;s below, and nothing else of sluis.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
+        {/* The margins give the focus rings room inside the box that scrolls. */}
+        <div className="-mx-6 -my-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-6 py-1">
           <Row label="Task">
             {proposal && (
               <div className="flex flex-col gap-0.5">

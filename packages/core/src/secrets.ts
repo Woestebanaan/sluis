@@ -83,7 +83,7 @@ const secretViewSchema = z.object({
   savedAt: z.string().nullable(),
   /** The day it runs out, as I gave it. Null: I gave none. */
   expiresAt: z.string().nullable().default(null),
-  /** The settings that name it, by id, each with its title. */
+  /** The settings and the kinds of terminal that name it, by the setting's id, each with its title. */
   usedBy: z.array(z.object({ id: z.string(), title: z.string() })),
   /** What's wrong between it and a setting that names it, with what to do. */
   problem: z.string().optional(),
@@ -114,6 +114,14 @@ export interface SecretUsage {
   use: SecretUse;
 }
 
+/** What names a secret and takes it of either use: a kind of terminal (terminals.ts). Listed by it, and never a reason to refuse one. */
+export interface SecretUser {
+  name: string;
+  /** The setting it's part of, as a way back to it. */
+  id: string;
+  title: string;
+}
+
 /** Why a secret of one use can't serve a setting that needs the other. */
 export function useMismatch(name: string, saved: SecretUse, usage: Pick<SecretUsage, "title" | "use">): string {
   return usage.use === "write"
@@ -122,16 +130,18 @@ export function useMismatch(name: string, saved: SecretUse, usage: Pick<SecretUs
 }
 
 /**
- * The page's list: every saved secret, and every name a setting uses that isn't saved yet, so
- * what's missing shows where it's added. The ones in use come first, in the settings' order.
+ * The page's list: every saved secret, and every name a setting or a kind of terminal uses that
+ * isn't saved yet, so what's missing shows where it's added. The ones in use come first, in the
+ * settings' order, then the kinds'. A kind takes a secret of either use, so it only says it uses one.
  */
-export function secretsView(saved: readonly SavedSecret[], usages: readonly SecretUsage[]): SecretView[] {
+export function secretsView(saved: readonly SavedSecret[], usages: readonly SecretUsage[], users: readonly SecretUser[] = []): SecretView[] {
   const byName = new Map(saved.map((secret) => [secret.name, secret]));
-  const names = [...new Set([...usages.map((usage) => usage.name), ...saved.map((secret) => secret.name)])];
+  const names = [...new Set([...usages.map((usage) => usage.name), ...users.map((user) => user.name), ...saved.map((secret) => secret.name)])];
   return names.map((name) => {
     const secret = byName.get(name);
     const mine = usages.filter((usage) => usage.name === name);
-    // Not saved: it's for what the first setting that names it needs.
+    const also = users.filter((user) => user.name === name);
+    // Not saved: it's for what the first setting that names it needs, and for reading when only a kind does.
     const use = secret?.use ?? mine[0]?.use ?? "read";
     const wrong = secret ? mine.find((usage) => usage.use !== secret.use) : undefined;
     const both = !secret && mine.some((usage) => usage.use !== use);
@@ -141,7 +151,7 @@ export function secretsView(saved: readonly SavedSecret[], usages: readonly Secr
       saved: secret !== undefined,
       savedAt: secret?.savedAt ?? null,
       expiresAt: secret?.expiresAt ?? null,
-      usedBy: mine.map(({ id, title }) => ({ id, title })),
+      usedBy: [...mine, ...also].map(({ id, title }) => ({ id, title })),
       ...(wrong && secret
         ? { problem: useMismatch(name, secret.use, wrong) }
         : both

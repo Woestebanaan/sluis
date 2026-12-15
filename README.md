@@ -954,7 +954,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    a kind's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
    started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
 2. **Switch terminals on**: **Settings**, **Terminals**, the switch at the top. **kubectl's files** is
-   `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them. The
+   `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them
+   (`;` on Windows, where `~` is your user folder, `C:\Users\<you>`). The
    clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
 3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two commands of kubectl: copy
    them with the button in their corner and run them in a terminal on this computer (PowerShell on Windows). The
@@ -968,6 +969,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
    or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+   Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
+   Secrets with that secret's Add ready for the token.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
