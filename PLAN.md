@@ -855,7 +855,8 @@ conversation. None of them drafts.
   has nothing to suggest. llama.cpp refuses tools and an answer's form in one request, so the
   form is asked in a call without tools. A value goes to the api's check (`…/check`); one it
   refuses goes back to the model once, with why. How many model calls a press may take is the
-  setting "Model calls at a field" (2 to 8, 3 to start with).
+  setting "Model calls at a field" (2 to 8; as sluis comes 3, or 5 while a tool of an MCP server
+  is on).
 
 All three answer 409, with where to turn it on, while fields have no agents ("Field agents",
 under AI) or that field's agent is switched off.
@@ -4485,8 +4486,8 @@ memories.jsonc."): `ai.memories.knowledge` (General knowledge, a switch, on: off
 agent isn't told the general knowledge), `ai.memories.enabled` (Field agents, a switch, on: off
 takes every field's button away),
 `ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
-press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, and 3 as sluis comes. One
-is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
+press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, or `auto`, as sluis comes: 3,
+and 5 while a tool of an MCP server is on (M32, issue #15). One is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
 answers from the item alone). Below them, memories.jsonc's path with Open memories.jsonc, and
 a line that links to the Memories page.
 
@@ -4578,7 +4579,8 @@ in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 secon
 when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.fieldAgents.calls`), of
 which a press mostly uses 2; median 6.5 s and slowest 10.1 s over 105 presses (with 4 calls:
 9.1 s and 14.7 s, and no better answers). The press gives up after 20 s a model call, 60 s at
-the 3 it comes with (`pressTimeoutMs`, 2026-12-15; it was 60 s at any count). Its reading also
+the 3 it comes with and 100 s at the 5 it gets with an MCP server's tool on (`pressTimeoutMs`,
+2026-12-15; it was 60 s at any count). Its reading also
 ends where the model's context leaves no room for another round, as a question's does, with
 older results cleared first while **Compaction** is on (M32, issue #15).
 What a memory keeps in mind adds at most about 300 tokens to its prompt.
@@ -5847,7 +5849,8 @@ that are on at most a sixteenth of it, said on the page when they take more (4,0
 64,000, 8,192 at 131,072; `mcpToolsBudget`); an earlier question's result back as a hundredth
 (`earlierResultChars`, below). The context is what the
 model's server says, since it differs with each llama.cpp (131,072 on the cluster's; 64,000 taken
-when a server doesn't say), and a field's agent gets 2 to 8 model calls.
+when a server doesn't say), and a field's agent gets 2 to 8 model calls: 5 by itself while a
+tool of a server is on.
 
 - [x] **Does the model use a browser well?** (issue #14; 2026-12-15, on `qwen4-35b-a3b` at `low`) First, before anything on the page: eval cases in
   `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
@@ -5894,11 +5897,22 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   two as plain rows changed in `settings.jsonc` until the section's own page is built; a reset
   of Chats empties `mcp_calls` too. Nothing imports the package yet: the api's part for it
   comes with the Settings box.
-- [ ] **A command that's found.** (issue #17) The app opened from the Dock has the system's short `PATH`,
+- [ ] **A command that's found.** (issue #17; built, and still to try from the Dock) The app opened from the Dock has the system's short `PATH`,
   without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
   settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
   full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
   isn't expected to start one: the page says so there.
+  **Decided** (2026-12-15, my answer): a full path, made to work. It didn't: `npx` is a script
+  that asks `env` for `node`, which isn't on the short `PATH` either ("env: 'node': No such
+  file or directory"). **Built**: a command given by its full path is started with its own
+  folder first on its `PATH`, then sluis's (`startPath` in `pool.ts`), so `npx` finds the Node
+  beside it; a `PATH` in the line's `env` is taken as it is. A command that isn't found says to
+  give what `which npx` says (`where npx` on Windows). Not taken: the usual folders (Homebrew's,
+  nvm's), where sluis would have to pick a Node, and asking my shell, which runs its profile and
+  starts a shell on this machine. Tried on Linux with the Dock's `PATH`
+  (`/usr/bin:/bin:/usr/sbin:/sbin`): Playwright MCP 0.0.87 by nvm's `npx` gave its 25 tools in
+  1.5 s, and `npx` by name wasn't found. **Open**: the built app opened from the Dock on the Mac
+  and from the Start menu on Windows, and the App Store's words.
 - [x] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
@@ -6033,7 +6047,7 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   on". "What was sent" opens the input; what came back is the model's to read. The answer's
   three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
   `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
-- [ ] **How many model calls a question and a press get** (issue #15): six and three before. Measured with
+- [x] **How many model calls a question and a press get** (issue #15): six and three before. Measured with
   the eval cases on a browser, then set, with M29's. Measured (2026-12-15,
   `docs/notes/agent-evals.md`, "A browser"): a page a link away takes 5 server calls, which with
   the answer are all six, and reading with care (an outline first) takes one more, so it
@@ -6065,8 +6079,10 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   that are on against a sixteenth, a field's press ends its reading where no round more fits and
   clears like the chat (behind the same setting), with 20 seconds a call, and compaction's own
   events stay in the agent, which logs a line with the counts. Seen: a press that needs a page
-  takes 5 calls (3 of 3; 0 of 3 at the 3 sluis comes with), so README step 20 says to set them
-  with a browser on.
+  takes 5 calls (3 of 3; 0 of 3 at 3). **Decided** (2026-12-15, my answer): a press gets 3, and 5
+  by itself while a tool of an MCP server is on. **Built**: `ai.fieldAgents.calls` is `auto` as
+  sluis comes (core's `fieldAgentCalls`), which the api makes 5 when the press is offered such a
+  tool; a number I chose holds either way. M29's own calls are M29's box.
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer

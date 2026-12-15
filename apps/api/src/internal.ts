@@ -46,6 +46,7 @@ import {
   agentNameSchema,
   FIELD_AGENTS,
   fieldAgentPressIn,
+  fieldAgentCalls,
   fieldAgentsIn,
   fieldCheckRequestSchema,
   fieldNameSchema,
@@ -248,7 +249,8 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   // A press of a field's agent at a field I choose or set (PLAN.md M30): the field's agent, the
   // item as the details show it with what's drafted, what the field takes for it, and how many
-  // model calls the press may take (the setting). The item is one by its id, a draft item among
+  // model calls the press may take (the setting; left to sluis, more while the press is offered a
+  // tool of an MCP server, PLAN.md M32). The item is one by its id, a draft item among
   // them, or one the New item dialog still holds, sent as it stands there. Read only.
   app.post("/internal/field-agents/:field/press", async (c) => {
     const named = suggestedFieldOf(c);
@@ -257,7 +259,8 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
-    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: values()["ai.fieldAgents.calls"] });
+    const serverToolsOn = ((await deps.mcp?.agentTools()) ?? []).length > 0;
+    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: fieldAgentCalls(values()["ai.fieldAgents.calls"], serverToolsOn) });
   });
 
   // What the title's or the description's agent writes from, for an item by its id: its title and

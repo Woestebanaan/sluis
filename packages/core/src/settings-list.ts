@@ -417,7 +417,7 @@ export const SETTINGS = {
     section: "ai",
     title: "Model calls at a field",
     description:
-      "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers.",
+      "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server is on, since a web page takes one call to open and another to read.",
     schema: z.literal(FIELD_AGENT_CALLS).default(DEFAULT_FIELD_AGENT_CALLS),
   }),
   "duplicates.enabled": setting({

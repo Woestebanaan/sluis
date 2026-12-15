@@ -164,11 +164,11 @@
 # A new item that points at a page for its day (M32): the browser reads PayLane's changelog,
 # whose release of 19 November says the old signature header is sent until 1 March 2027.
 # Navigate gives back where the snapshot is, not the page, so reading takes two rounds or more.
-# On qwen4-35b-a3b (2026-12-15, 3 runs each): 0 of 3 at 3 calls, 1 of 3 at 4, 3 of 3 at 5.
+# On qwen4-35b-a3b (2026-12-15, 3 runs each): 0 of 3 at 3 calls, 1 of 3 at 4, 3 of 3 at 5,
+# which is what a press gets by itself with a server's tool on, so the case names no number.
 - id: end-from-a-page
   field: endDate
   browser: true
-  calls: 5
   newItem:
     target: { system: jira, project: SHOP, type: Story }
     fields:

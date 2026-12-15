@@ -24,7 +24,7 @@ export const fieldCaseSchema = z
     asked: z.array(z.strictObject({ question: z.string().min(1), answer: z.string().min(1) })).max(3).optional(),
     /** A draft of mine that waits for the item first, as fields: the press sees the item with it. */
     drafted: z.record(z.string(), z.unknown()).optional(),
-    /** How many model calls the press may take. Left out: the setting's default. */
+    /** How many model calls the press may take. Left out: what the setting gives as sluis comes, 3, or 5 with `browser`. */
     calls: z.number().int().optional(),
     /** Playwright MCP's tools are switched on, playing back the recorded pages (M32, browser.ts): the press may read a page. */
     browser: z.boolean().optional(),

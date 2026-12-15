@@ -23,7 +23,7 @@
  * ends where the model's context leaves no room for another round, as a question's does
  * (last-step.ts, PLAN.md M32), with older results cleared first while the setting
  * `ai.chat.compaction` is on (compaction.ts). It gets 20 seconds a call: 60 at the 3 calls it
- * has unless the setting says more.
+ * has by itself, 100 at the 5 it has while a tool of an MCP server is on (core's `fieldAgentCalls`).
  */
 import { randomUUID } from "node:crypto";
 import { chat, maxIterations, type AnyTextAdapter, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";

@@ -2,7 +2,7 @@
  * The pool against scripted servers (test/scripted-server.mjs over stdio, and one over Streamable
  * HTTP made here): never a real server. Each test's servers start in a folder of its own.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -118,8 +118,25 @@ describe("a server with a command", () => {
 
   it("whose command isn't found says to give its full path", async () => {
     await expect(pool.look("nowhere", { command: "sluis-no-such-command-for-the-test" })).rejects.toThrow(
-      "nowhere couldn't start: its command sluis-no-such-command-for-the-test wasn't found. Give the command's full path.",
+      'nowhere couldn\'t start: its command sluis-no-such-command-for-the-test wasn\'t found. Give its full path as the command: what "which sluis-no-such-command-for-the-test" says in a terminal.',
     );
+    await expect(pool.look("gone", { command: "/nowhere/bin/npx" })).rejects.toThrow("gone couldn't start: its command /nowhere/bin/npx wasn't found, or the program its first line names wasn't. Check its path.");
+  });
+
+  it("given by its full path finds the program beside it, as npx does its node (issue #17)", async () => {
+    // npx is a script that asks `env` for node, and sluis opened from the Dock has neither on its PATH: the same, with a node of another name.
+    const bin = path.join(folder, "made-up node", "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(process.execPath, path.join(bin, "sluis-test-node"));
+    const command = path.join(bin, "made-up-npx");
+    writeFileSync(command, `#!/bin/sh\nexec sluis-test-node "$@"\n`);
+    chmodSync(command, 0o755);
+    const look = await pool.look("beside", { command, args: [SCRIPT] });
+    expect(look.tools.map((tool) => tool.name)).toContain("echo");
+    // Its folder comes first, and the rest of sluis's PATH stays.
+    expect(JSON.parse(textOf(await pool.call("beside", { command, args: [SCRIPT] }, "started_with", { variable: "PATH" }, { holder: "t" })))).toMatchObject({ value: `${bin}${path.delimiter}${process.env.PATH}` });
+    // A PATH of the line's own is taken as it is, so here the program beside it isn't found.
+    await expect(pool.look("own", { command, args: [SCRIPT], env: { PATH: "/usr/bin:/bin" } })).rejects.toThrow(/^own couldn't start: it ended before it answered\. It wrote: .*sluis-test-node.*not found/);
   });
 
   it("that ends by itself says so, and is started again at the next call after a while", async () => {

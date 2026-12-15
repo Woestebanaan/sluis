@@ -11,6 +11,7 @@ import {
   terminalKindsSchema,
   terminalProposalResponseSchema,
   traverseResponseSchema,
+  type AgentMcpTool,
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
@@ -190,13 +191,32 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
       try {
         expect(fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json())).toMatchObject({ calls: 2, agent: { agentsOn: false } });
       } finally {
-        settings.set({ "ai.fieldAgents.calls": 3, "ai.memories.enabled": true });
+        settings.set({ "ai.fieldAgents.calls": "auto", "ai.memories.enabled": true });
       }
     } finally {
       await removeFieldMemory(memories, "priority");
     }
     // A field without a memory is handed over as that: the agent's app says it has none.
     expect(fieldPressSchema.parse(await (await press("points", "jira:SHOP-14")).json()).agent.memory).toBeNull();
+  });
+
+  it("gives a press more model calls while a tool of an MCP server is on, unless I chose a number (PLAN.md M32, issue #15)", async () => {
+    let on: AgentMcpTool[] = [];
+    const served = internal({ mcp: { agentTools: () => Promise.resolve(on), agentCall: () => Promise.reject(new Error("a press isn't made here")), release: () => {} } });
+    const callsOf = async () => {
+      const response = await served.request("/internal/field-agents/priority/press", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify({ itemId: "jira:SHOP-14" }) });
+      return fieldPressSchema.parse(await response.json()).calls;
+    };
+    expect(await callsOf()).toBe(3);
+    on = [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object" } }];
+    expect(await callsOf()).toBe(5);
+    // Three by my own choice stays three.
+    settings.set({ "ai.fieldAgents.calls": 3 });
+    try {
+      expect(await callsOf()).toBe(3);
+    } finally {
+      settings.set({ "ai.fieldAgents.calls": "auto" });
+    }
   });
 
   it("checks the model's value by the check a draft gets, and drafts nothing", async () => {

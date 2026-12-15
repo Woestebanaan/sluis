@@ -12,6 +12,7 @@ import {
   changeFieldMemory,
   FIELD_AGENTS,
   FIELD_MEMORY_LIMITS,
+  fieldAgentCalls,
   fieldAgentOf,
   fieldAgentsOf,
   fieldMemoryChangeSchema,
@@ -488,5 +489,12 @@ describe("PATCH /api/memories/:field's body", () => {
     expect(fieldMemoryChangeSchema.parse({ follows: [] })).toEqual({ follows: [] });
     expect(fieldMemoryChangeSchema.parse({ follows: null })).toEqual({ follows: null });
     for (const follows of [["comment"], ["knowledge"], "title", [3]]) expect([follows, fieldMemoryChangeSchema.safeParse({ follows }).success]).toEqual([follows, false]);
+  });
+});
+
+describe("the model calls a press gets", () => {
+  it("are three, and five while a tool of an MCP server is on; a number I chose holds", () => {
+    expect([fieldAgentCalls("auto", false), fieldAgentCalls("auto", true)]).toEqual([3, 5]);
+    expect([fieldAgentCalls(3, true), fieldAgentCalls(8, false), fieldAgentCalls(2, true)]).toEqual([3, 8, 2]);
   });
 });

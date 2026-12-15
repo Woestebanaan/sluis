@@ -9,8 +9,12 @@
  *   (the SDK's own list: the home folder, `PATH`, the user, the shell and the terminal) and what
  *   its line's `env` adds, never sluis's own. In a folder of its own (`folderOf`), outside the
  *   data folder. A start, an end or a call that failed for the lack of a screen or of the proxy
- *   sluis goes through says so (core's `mcpEnvironmentHint`): its line's `env` adds them. One process for each server, started at the first look or call, stopped after
- *   `idleMs` without one, and when sluis stops.
+ *   sluis goes through says so (core's `mcpEnvironmentHint`): its line's `env` adds them. One
+ *   process for each server, started at the first look or call, stopped after `idleMs` without
+ *   one, and when sluis stops.
+ * - **A command given by its full path has its own folder first on its `PATH`** (`startPath`):
+ *   opened from the Dock, sluis has the system's short `PATH`, and an `npx` started by its path
+ *   looks for `node` there, which is beside it. A `PATH` in the line's `env` is taken as it is.
  * - **Its secrets** are opened for reading only (`openSecrets`), filled in where its line names
  *   them, and go into its environment, headers or address and nowhere else (CLAUDE.md, hard rule
  *   7). What it writes to its error output is kept here alone, its last lines, with each such
@@ -24,9 +28,10 @@
  *   for the model, a question to me or folders.
  */
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, type McpServer } from "@planner/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -344,7 +349,7 @@ export class ServerPool {
       const folder = this.#options.folderOf(server);
       await mkdir(folder, { recursive: true });
       const env = Object.fromEntries(Object.entries(line.env ?? {}).map(([name, value]) => [name, fillSecrets(value, values)]));
-      const transport = new StdioClientTransport({ command: line.command, args: line.args ?? [], env, cwd: folder, stderr: "pipe" });
+      const transport = new StdioClientTransport({ command: line.command, args: line.args ?? [], env: { ...startPath(line.command, env), ...env }, cwd: folder, stderr: "pipe" });
       transport.stderr?.on("data", (chunk: Buffer | string) => errors.add(String(chunk)));
       return transport;
     }
@@ -402,7 +407,7 @@ export class ServerPool {
   /** Why a start failed, as a sentence after "<server> couldn't start:". */
   #startProblem(error: unknown, line: McpServer): string {
     const code = (error as { code?: unknown }).code;
-    if (code === "ENOENT") return `its command ${line.command ?? ""} wasn't found. Give the command's full path.`;
+    if (code === "ENOENT") return notFound(line.command ?? "");
     if (code === "EACCES") return `its command ${line.command ?? ""} can't be run.`;
     if (code === "ECONNREFUSED" || /fetch failed|ECONNREFUSED/i.test(wordsOf(error))) return "nothing answers at its address. Start the server there first.";
     if (code === 401 || code === 403 || error instanceof UnauthorizedError) return `it refused sluis${typeof code === "number" ? ` (${code})` : ""}. Give it the key it asks for in its headers, as a secret. sluis doesn't sign in with a browser.`;
@@ -417,6 +422,24 @@ export class ServerPool {
     if (error instanceof McpError && error.code === ErrorCode.ConnectionClosed) return "ended before it answered: its server stopped.";
     return `failed: ${wordsOf(error)}`;
   }
+}
+
+/**
+ * The `PATH` a command given by its full path is started with: its own folder, then sluis's.
+ * Nothing for a command given by name, which is looked for on sluis's, or when its line's `env`
+ * has a `PATH` (Windows takes the name in any case).
+ */
+function startPath(command: string, env: Readonly<Record<string, string>>): Record<string, string> {
+  const given = Object.keys(env).some((name) => (process.platform === "win32" ? name.toUpperCase() : name) === "PATH");
+  if (given || !path.isAbsolute(command)) return {};
+  return { PATH: [path.dirname(command), getDefaultEnvironment().PATH].filter(Boolean).join(path.delimiter) };
+}
+
+/** A command that isn't there, as a sentence after "<server> couldn't start:", with where its full path is to be read. */
+function notFound(command: string): string {
+  // The system says the same of a script that's there and whose own first line names a program that isn't.
+  if (path.isAbsolute(command)) return `its command ${command} wasn't found, or the program its first line names wasn't. Check its path.`;
+  return `its command ${command} wasn't found. Give its full path as the command: what "${process.platform === "win32" ? "where" : "which"} ${command}" says in a terminal.`;
 }
 
 const timedOut = (error: unknown) => error instanceof McpError && error.code === ErrorCode.RequestTimeout;

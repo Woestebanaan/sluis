@@ -75,7 +75,7 @@ describe("the list of settings", () => {
       "ai.memories.knowledge": true,
       "ai.memories.enabled": true,
       "ai.memories.askBeforeSaving": true,
-      "ai.fieldAgents.calls": 3,
+      "ai.fieldAgents.calls": "auto",
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
       "terminals.enabled": false,

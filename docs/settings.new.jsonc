@@ -254,9 +254,10 @@
   // How many times a field's agent may call the model when you press its button at a field you
   // choose or set, such as Priority: its reading of other items, one call for its answer, and
   // one more when that answer wasn't something the field takes. Fewer is quicker; more lets it
-  // read further before it answers.
-  // One of: 2, 3, 4, 5, 6, 8.
-  // "ai.fieldAgents.calls": 3,
+  // read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server
+  // is on, since a web page takes one call to open and another to read.
+  // One of: "auto", 2, 3, 4, 5, 6, 8.
+  // "ai.fieldAgents.calls": "auto",
 
   // Duplicate detection
   // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a

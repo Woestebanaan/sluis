@@ -25,7 +25,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
+import { AGENT_TOKEN_HEADER, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
 import { editItemFields, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
@@ -180,7 +180,7 @@ const shown = (pressed: Pressed): string => {
 if (!values.show) {
   const tokens = await context();
   console.log(
-    `Field agents: ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each, model ${model}, at most ${callsForAll ?? settings()["ai.fieldAgents.calls"]} model calls a press${callsForAll ? "" : " unless a case says otherwise"}, a context of ${tokens.toLocaleString("en-US")} tokens${givenContext ? " (given)" : ""}${values["no-compaction"] ? ", compaction off" : ""}.\n`,
+    `Field agents: ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each, model ${model}, at most ${callsForAll ?? `${fieldAgentCalls("auto", false)} (${fieldAgentCalls("auto", true)} with a browser)`} model calls a press unless a case says otherwise, a context of ${tokens.toLocaleString("en-US")} tokens${givenContext ? " (given)" : ""}${values["no-compaction"] ? ", compaction off" : ""}.\n`,
   );
 }
 const results: Pressed[] = [];

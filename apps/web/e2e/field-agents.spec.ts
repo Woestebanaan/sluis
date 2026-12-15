@@ -203,9 +203,10 @@ test("Model calls at a field, under AI's Memories: with two, a field's agent ans
   await page.goto("/settings?section=ai");
   const calls = page.getByRole("region", { name: "AI", exact: true }).getByRole("region", { name: "Memories", exact: true }).locator('[data-setting="ai.fieldAgents.calls"]');
   await expect(calls).toContainText("Model calls at a field");
-  await expect(calls.getByRole("combobox")).toHaveText("3: it reads once first");
+  await expect(calls.getByRole("combobox")).toHaveText("Automatic: 3, or 5 with an MCP server's tool on");
   await calls.getByRole("combobox").click();
   await expect(page.getByRole("option")).toHaveText([
+    "Automatic: 3, or 5 with an MCP server's tool on",
     "2: it answers from the item alone",
     "3: it reads once first",
     "4: it reads twice first",

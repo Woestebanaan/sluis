@@ -684,6 +684,6 @@ chat route does. Only the last question is scored. `pnpm eval:fields` gains a ca
   conversation, the prompt and the tools in a context of which they leave one round. On that
   context the page now says 25 tools are more than the 2,048 a sixteenth gives.
 - **A press that needs a page needs 5 calls.** Navigate gives back where the snapshot is, not the
-  page, so reading takes two rounds or more; the 3 sluis comes with leave one. README step 20
-  says to set **Model calls at a field** to 5 with a browser on. The default stays 3, which is
-  what a press at items needs (`docs/notes/memories.md`, 2026-12-12: 92 of 101 presses took two).
+  page, so reading takes two rounds or more; the 3 sluis comes with leave one. A press
+  at items needs 3 (`docs/notes/memories.md`, 2026-12-12: 92 of 101 presses took two), so since 2026-12-15 it gets 3, and 5
+  by itself while a tool of an MCP server is on, unless I chose a number.

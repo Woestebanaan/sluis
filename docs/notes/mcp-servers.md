@@ -290,7 +290,8 @@ container; they're in `CLAUDE.md`. What it takes, checked in the code and on the
   rule 9 keeps it away from.
 - **A field's agent has few calls.** A press makes 2 to 8 model calls, 3 to start with
   (`ai.fieldAgents.calls`), and Playwright MCP's tools are 5,700 tokens on each. Whether a
-  press does anything useful with a browser in three calls is for the eval.
+  press does anything useful with a browser in three calls is for the eval. (It doesn't: it
+  needs 5, and gets them by itself since 2026-12-15; agent-evals.md.)
 
 ## Sources
 

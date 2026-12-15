@@ -472,10 +472,10 @@
     },
     "ai.fieldAgents.calls": {
       "title": "Model calls at a field",
-      "description": "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers.",
-      "default": 3,
-      "type": "number",
+      "description": "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server is on, since a web page takes one call to open and another to read.",
+      "default": "auto",
       "enum": [
+        "auto",
         2,
         3,
         4,

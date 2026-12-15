@@ -540,7 +540,8 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    **Settings**, **AI**, **Memories**: **General knowledge** (section 5), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
    it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
-   a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
+   a press may call the model: by itself 3, or 5 while a tool of an MCP server is on; fewer is quicker, more lets it
+   read more items first).
 
 5. **Tell the agent what it should know.** The agent in the sidebar has a memory of its own: short sentences about
    you and your work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the epic
@@ -1005,8 +1006,10 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
 
    `--isolated` keeps no profile, so nothing stays signed in between questions; `--headless` opens no window.
    sluis starts it with that command in a folder of its own, beside the data folder, so `npx` and Node have to be
-   on this computer. If the app opened from the Dock says the command wasn't found, give its full path (what
-   `which npx` says in a terminal) as `command`. A value in `env` or `headers` that holds a key is kept under
+   on this computer. If the app opened from the Dock says the command wasn't found, give its full path as
+   `command`: what `which npx` says in a terminal (`where npx` on Windows), such as `/opt/homebrew/bin/npx`.
+   sluis then looks for what the command needs in its folder first, so `npx` finds the Node beside it. After a
+   new Node from nvm the path is another one. A value in `env` or `headers` that holds a key is kept under
    **Secrets**, never in `settings.jsonc`: Add proposes each one as a secret.
 2. **Look at its tools**: the round arrow on its row starts it and lists them. The first start downloads the
    package and can take a minute or two. Nothing is on yet. The play button beside it, **Try it**, makes one call
@@ -1018,8 +1021,9 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
    says how many against a sixteenth of the chat model's context (4,000 tokens at 64,000, 8,192 at 131,072); keep
    them under it. For reading pages, `browser_navigate`, `browser_snapshot` and
    `browser_find` are enough. Leave `browser_run_code_unsafe` off: it runs a script in the server's own process.
-   A field's agent reads a page in two rounds or more (the page, then what's on it): with a browser on, set
-   **Model calls at a field** under Settings › AI to 5, or it asks you instead.
+   A field's agent reads a page in two rounds or more (the page, then what's on it), so with a server's tool on
+   it gets 5 model calls a press in place of 3. If you chose a number yourself at **Model calls at a field**
+   under Settings › AI, that holds: choose **Automatic** or 5 there.
 4. **Ask**: "What does https://example.com/release say about the date?" The step under the answer says "Used
    playwright's browser_navigate", with **What was sent** on a click. Under **MCP servers**, **The calls the
    agents made** lists each call for 30 days, with what was sent and never what came back.
