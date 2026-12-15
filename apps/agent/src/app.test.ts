@@ -603,6 +603,8 @@ describe("POST /agent/chat", () => {
       expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe(`I read ${MAX_ITERATIONS - 1} pages.`);
       const cleared = requests.filter((request) => results(request).includes(CLEARED_RESULT));
       expect(cleared.length).toBeGreaterThan(0);
+      // Compaction's own events, with the messages before and after, stay in the agent.
+      expect(stream.filter((event) => event.type === "CUSTOM").map((event) => event.name)).not.toContainEqual(expect.stringMatching(/^compaction:/));
       for (const request of requests) {
         // Every request fits the context, and the newest result always goes whole.
         expect(JSON.stringify(request).length / 4).toBeLessThan(131_072);

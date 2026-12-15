@@ -340,9 +340,6 @@ export function mcpToolProblem(server: string, tool: { name: string; inputSchema
   return undefined;
 }
 
-/** What the tools that are on may take of each question, in tokens (proposed in PLAN.md M32, Budgets): more is said on the page, never refused. */
-export const MCP_TOOLS_BUDGET_TOKENS = 4_000;
-
 // ---------------------------------------------------------------------------
 // What the page shows
 // ---------------------------------------------------------------------------
@@ -524,18 +521,12 @@ const framed = (server: string, tool: string, failed: boolean, body: string) =>
   `${failed ? "What went wrong in" : "The result of"} ${server}'s ${tool}. ${FRAME_SAYS}\n<<<\n${body}\n>>>`;
 
 /**
- * How much of a result from an earlier question goes back to the model with a later one (PLAN.md
- * M32, "Earlier results in a conversation"): sent again with every question, eight whole ones
- * would fill the context. To measure with the eval cases.
- */
-export const MCP_EARLIER_RESULT_CHARS = 2_000;
-
-/**
- * A result as mcpResultText framed it, with its text kept to its first `keep` characters and a
- * line that says the rest was left out. The same text each time, so the model server's cached
+ * A result as mcpResultText framed it, with its text kept to its first `keep` characters (core's
+ * `earlierResultChars`, PLAN.md M32, "Earlier results in a conversation") and a line that says
+ * the rest was left out. The same text each time, so the model server's cached
  * start of the conversation still matches. Any other text, or a short one, comes back as it is.
  */
-export function mcpResultShortened(text: string, keep = MCP_EARLIER_RESULT_CHARS): string {
+export function mcpResultShortened(text: string, keep: number): string {
   const read = readMcpAnswer(text);
   // A tool that isn't on, or a call that got no answer, is sluis's own short sentence.
   const isFramed = text.startsWith("The result of") || text.startsWith("What went wrong in");

@@ -52,6 +52,12 @@ export const evalCaseSchema = z.strictObject({
       terminals: z.boolean().optional(),
       /** Playwright MCP's tools are all switched on, playing back the recorded pages (M32, browser.ts): the turn has them, and the prompt its part on servers' tools. */
       browser: z.boolean().optional(),
+      /**
+       * Questions asked first in the same conversation, each answered by the model as in the app; the
+       * question comes after them with their servers' results shortened as the chat route does
+       * (M32, "Earlier results in a conversation"). Only the last is scored.
+       */
+      before: z.array(z.string().min(1)).max(4).optional(),
     })
     .optional(),
   expect: z.strictObject({

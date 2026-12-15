@@ -363,7 +363,7 @@ export const SETTINGS = {
     section: "ai",
     title: "Compaction",
     description:
-      "Whether the agent clears older tool results from what the chat model is sent when a question nears the model's context, so it can read on: the oldest go first and never the newest, each a line that says it was cleared, and the agent can ask the tool again. Off, a question that fills the context answers with what it has. The conversation in the sidebar keeps every result either way.",
+      "Whether the agent clears older tool results from what the chat model is sent when a question or a field's press nears the model's context, so it can read on: the oldest go first and never the newest, each a line that says it was cleared, and the agent can ask the tool again. Off, one that fills the context answers with what it has. The conversation in the sidebar keeps every result either way.",
     schema: z.boolean().default(true),
   }),
   "ai.embeddings.address": setting({

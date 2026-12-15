@@ -24,7 +24,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, mcpServerTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -34,7 +34,7 @@ import { FieldPressError, pressField } from "./field";
 import { fieldAgentRunner } from "./field-runs";
 import type { AgentEnv } from "./env";
 import { resultCharsOf } from "./context";
-import { compactingResults } from "./compaction";
+import { clearedLine, compactingResults, withoutCompactionEvents } from "./compaction";
 import { answerOnLastStep } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
@@ -132,7 +132,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
     if (!model) return c.json({ error: AI_OFF }, 409);
     const turn = turnOf(params.threadId, params.messages);
     // run_field_agent presses a field's agent here, on this turn's model, and drafts what it gives (field-runs.ts).
-    const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, context: model.context, today: () => new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing });
+    const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, context: model.context, compaction: model.compaction, today: () => new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing });
     // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
     // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
     const fieldQuestion = fieldQuestionOf(params.messages) !== null;
@@ -140,13 +140,15 @@ export function createAgentApp(deps: AgentDeps): Hono {
     // A result is cut at its share of the model's context.
     keepServerToolSchemas(onServers);
     const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId }, { resultChars: resultCharsOf(model.context) });
+    // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back.
+    const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
       adapter: model.adapter,
       // What I had on screen, and the memory the conversation is about, go in front of each question that carries them. The turn above reads the question without them.
-      // And a server's result from an earlier question goes back shortened (M32).
-      messages: withQuestionNotes(withEarlierResultsShortened(params.messages)),
+      // And a server's result from an earlier question goes back shortened, to a hundredth of the context (M32).
+      messages: withQuestionNotes(withEarlierResultsShortened(params.messages, earlierResultChars(contextTokens))),
       threadId: params.threadId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
@@ -158,10 +160,11 @@ export function createAgentApp(deps: AgentDeps): Hono {
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // Older tool results are cleared from what the model is sent as the conversation nears the model's context, unless the setting says not to, and first, so the last step counts what's left. The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
-      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context)]), answerOnLastStep({ calls: MAX_ITERATIONS, context: model.context }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
+      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context, (info) => log.info(clearedLine(info, contextTokens)))]), answerOnLastStep({ calls: MAX_ITERATIONS, context: model.context }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
       abortController,
     });
-    const kept = keepRunning(stream, {
+    // Compaction's own events stay here: they carry messages the window has already.
+    const kept = keepRunning(withoutCompactionEvents(stream), {
       onUnseen: tracked.unseen,
       onEnd: async ({ unseen, error }) => {
         tracked.end();
@@ -269,7 +272,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left.`, 409);
       if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
       // The day in UTC, as the chat's prompt has it.
-      return c.json(await pressField(model.adapter, deps.api, field, item, press.value, pressedMemory(agent) ?? agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...(model.context ? { context: model.context } : {}), ...tracing }));
+      return c.json(await pressField(model.adapter, deps.api, field, item, press.value, pressedMemory(agent) ?? agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...(model.context ? { context: model.context } : {}), ...(model.compaction === false ? { compaction: false } : {}), ...tracing }));
     } catch (error) {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);

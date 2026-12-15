@@ -10,7 +10,7 @@
  * what the model reads, and Add saves the values I keep secret first. A look is my click, and it
  * starts the server.
  */
-import { aboutTokens, MCP_TOOLS_BUDGET_TOKENS, type McpCallView, type McpServerView, type McpServersView, type McpToolView } from "@planner/core";
+import { aboutTokens, mcpToolsBudget, type McpCallView, type McpServerView, type McpServersView, type McpToolView } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronRight, CircleAlert, FolderX, Loader2, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { dateTime, errorMessage, timeOfDay } from "@/lib/format";
+import { useChatContext } from "@/lib/model-server";
 import { queryKeys, useMcpServers } from "@/lib/queries";
 
 const number = (value: number) => value.toLocaleString("en-US");
@@ -388,12 +389,17 @@ export function McpServersControl({ controlId }: SettingControlProps) {
   );
 }
 
-/** `mcp.tools`' control: what the tools that are on take of every question, against what's proposed. */
+/**
+ * `mcp.tools`' control: what the tools that are on take of every question, against what's
+ * proposed: a sixteenth of the chat model's context, as its server says it (core's mcpToolsBudget).
+ */
 export function McpToolsControl({ controlId }: SettingControlProps) {
   const servers = useMcpServers().data?.servers ?? [];
   const on = servers.flatMap((server) => server.tools.filter((tool) => tool.on));
   const total = tokensOf(on);
-  const over = total > MCP_TOOLS_BUDGET_TOKENS;
+  const context = useChatContext();
+  const budget = mcpToolsBudget(context.tokens);
+  const over = total > budget;
   return (
     <div id={controlId} className="flex flex-col gap-1.5 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -407,13 +413,14 @@ export function McpToolsControl({ controlId }: SettingControlProps) {
           )}
         </span>
         <span className={cn("text-xs text-muted-foreground", over && "text-amber-700 dark:text-amber-400")}>
-          {number(total)} of {number(MCP_TOOLS_BUDGET_TOKENS)}, where the model&apos;s context is 64,000
+          {number(total)} of {number(budget)}, a sixteenth of the model&apos;s context of {number(context.tokens)}
+          {context.said ? "" : ", which the agent counts while its server doesn't say"}
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", over ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, (total / MCP_TOOLS_BUDGET_TOKENS) * 100)}%` }} />
+        <div className={cn("h-full rounded-full", over ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, (total / budget) * 100)}%` }} />
       </div>
-      {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {number(MCP_TOOLS_BUDGET_TOKENS)} proposed: every question carries them, and leaves less room for the conversation.</p>}
+      {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {number(budget)} proposed: every question carries them, and leaves less room for the conversation and what the tools find.</p>}
       <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under Servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
     </div>
   );

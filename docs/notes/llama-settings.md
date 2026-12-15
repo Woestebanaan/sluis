@@ -142,7 +142,11 @@ dependencies of its own):
   "400". `llamaAdapter` adds llama.cpp's words to the adapter's `isContextOverflow`.
 - **What it sends the window.** At each clearing, `compaction:started`, `compaction:state` (with
   up to 24 messages, 4,000 characters each, before and after) and `compaction:ended` as custom
-  events in the chat's stream. The panel takes only its own (`takeFieldRunProgress`).
+  events in the chat's stream. The panel took only its own (`takeFieldRunProgress`) and read
+  none of them, so since 2026-12-15 the chat route drops them before the stream leaves the agent
+  (`withoutCompactionEvents` in `compaction.ts`, exported names `COMPACTION_*_EVENT`) and logs
+  one line with the counts instead (`clearedLine`: about how many tokens before, of the
+  context, and after; nothing that was said).
 
 ## Reasoning effort
 

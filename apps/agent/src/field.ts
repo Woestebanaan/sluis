@@ -19,7 +19,11 @@
  *
  * It suggests and never drafts: the value goes back to the page, where it becomes a draft at my
  * click on Use. One press makes at most as many model calls as the setting says: its reading
- * gets two fewer, so the answer and one more for a value sent back always fit.
+ * gets two fewer, so the answer and one more for a value sent back always fit. Its reading also
+ * ends where the model's context leaves no room for another round, as a question's does
+ * (last-step.ts, PLAN.md M32), with older results cleared first while the setting
+ * `ai.chat.compaction` is on (compaction.ts). It gets 20 seconds a call: 60 at the 3 calls it
+ * has unless the setting says more.
  */
 import { randomUUID } from "node:crypto";
 import { chat, maxIterations, type AnyTextAdapter, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
@@ -43,17 +47,24 @@ import {
 } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
+import { compactingResults } from "./compaction";
 import { resultCharsOf, type ContextSource } from "./context";
+import { answerOnLastStep } from "./last-step";
 import { chatModelOptions, keepServerToolSchemas } from "./model";
 import { SERVER_TOOLS } from "./prompt";
 import { refusedInputInWords } from "./refused-input";
 import { toolCallTracing, type ToolCallRecord } from "./tracing";
 
 /**
- * When a press gives up. A model that has to load first takes about 12 s before its first word;
- * a press on a model that's ready was measured at a few seconds (docs/notes/memories.md).
+ * When a press gives up, for each model call it may make. A model that has to load first takes
+ * about 12 s before its first word; a press on a model that's ready was measured at a few seconds
+ * (docs/notes/memories.md), and a page a browser reads takes a few more. 60 s at 3 calls, as
+ * when it was one number.
  */
-const FIELD_TIMEOUT_MS = 60_000;
+const FIELD_MS_PER_CALL = 20_000;
+
+/** How long a press of `calls` model calls has before it gives up. */
+export const pressTimeoutMs = (calls: number): number => calls * FIELD_MS_PER_CALL;
 
 /** The calls a press keeps for after its reading: the answer in its form, and one for a value sent back. */
 const CALLS_AFTER_READING = 2;
@@ -81,8 +92,10 @@ export interface FieldPressOptions {
   asked?: FieldAsked;
   /** Stops the press, as the chat's Stop does a run of a field's agent at many items. */
   signal?: AbortSignal;
-  /** The model's context, which sets how much of a server's result it reads (context.ts). */
+  /** The model's context, which sets how much of a server's result it reads and how far it reads (context.ts). */
   context?: ContextSource;
+  /** Whether older results are cleared as the reading nears the context (`ai.chat.compaction`). Left out: on. */
+  compaction?: boolean;
 }
 
 /** `form`: the answer left out what its kind needs. Without it, the value isn't one the field takes. */
@@ -105,7 +118,7 @@ export async function pressField(
   const couldnt = (first: string, then: string) =>
     new FieldPressError(`${label}'s agent couldn't come up with a value the field takes. Try again, or choose one yourself.`, 502, `first: ${first} Then: ${then}`);
   const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? FIELD_TIMEOUT_MS);
+  const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? pressTimeoutMs(press.calls));
   const stop = () => abortController.abort();
   if (options.signal?.aborted) stop();
   options.signal?.addEventListener("abort", stop, { once: true });
@@ -121,8 +134,13 @@ export async function pressField(
       if (ctx.phase === "structuredOutput") conversation = [...config.messages];
     },
   };
+  const reading = press.calls - CALLS_AFTER_READING;
   const middleware = [
     counting,
+    // Older results cleared first, so the room the reading has is counted after (compaction.ts).
+    ...(options.compaction === false ? [] : [compactingResults(options.context)]),
+    // The reading ends where the context leaves no room for another round. A ceiling past its calls: maxIterations ends it there, and the answer in its form reads all it found.
+    answerOnLastStep({ calls: reading + 1, context: options.context }),
     refusedInputInWords(),
     toolCallTracing((call) => {
       reads.push(call.tool);
@@ -131,7 +149,6 @@ export async function pressField(
     ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
   ];
 
-  const reading = press.calls - CALLS_AFTER_READING;
   // Its own thread each time: a press isn't part of a conversation.
   const threadId = `field-${randomUUID()}`;
   // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.

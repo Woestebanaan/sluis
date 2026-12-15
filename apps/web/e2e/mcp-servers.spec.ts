@@ -75,6 +75,8 @@ test.describe("Settings, MCP servers", () => {
     await expect(tools.getByRole("checkbox", { name: "echo", exact: true })).toBeChecked();
     await expect(server(page, "scripted")).toContainText(/1 of 5 tools, about \d+ tokens/);
     await expect(page.getByRole("main").locator('[data-setting="mcp.tools"]')).toContainText(/On for the chat and the fields' agents: 1 tool, about \d+ tokens of every question/);
+    // Against a sixteenth of the chat model's context, as its server says it: the fake model's 131,072.
+    await expect(page.getByRole("main").locator('[data-setting="mcp.tools"]')).toContainText("of 8,192, a sixteenth of the model's context of 131,072");
     expect(await fileText(page)).toMatch(/"mcp\.tools": \{\s*"scripted": \[\s*"echo"\s*\]/);
 
     // The server's own tick: some on, so all off.

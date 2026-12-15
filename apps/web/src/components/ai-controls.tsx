@@ -15,22 +15,15 @@
  * agent counts a question's model calls, the cut of a tool's result and compaction with (PLAN.md
  * M32). A server that doesn't say gets the agent's own count, CONTEXT_WHEN_UNSAID.
  */
-import { CONTEXT_WHEN_UNSAID, JUDGE_OFF, secretNameOf, USUAL_EFFORTS } from "@planner/core";
+import { CONTEXT_WHEN_UNSAID, JUDGE_OFF, USUAL_EFFORTS } from "@planner/core";
 import { useState } from "react";
 import { TextControl, type SettingControlProps } from "@/components/setting-row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useModelEfforts, useModelList, type Levels, type SavedKey } from "@/lib/model-server";
-import { useSecrets, useSetting } from "@/lib/queries";
+import { useModelEfforts, useModelList, useSavedKey, type Levels } from "@/lib/model-server";
+import { useSetting } from "@/lib/queries";
 
 const hint = "text-xs text-muted-foreground";
 const hintButton = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
-/** The key the api may try at a model's server: the secret the model's key setting names, when it's saved. */
-function useSavedKey(model: "chat" | "embeddings"): SavedKey | null {
-  const named = secretNameOf(useSetting(model === "chat" ? "ai.chat.key" : "ai.embeddings.key").value);
-  const secret = useSecrets().data?.secrets.find((one) => one.name === named);
-  return secret?.saved ? { model, savedAt: secret.savedAt } : null;
-}
 
 /**
  * A model's name: a choice from the server's own list when it gave one, and typed otherwise, or

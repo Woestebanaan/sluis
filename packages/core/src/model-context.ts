@@ -1,10 +1,12 @@
 /**
  * How much of the chat model's context a question may fill (PLAN.md M32, "How many model calls a
  * question and a press get", decided 2026-12-15): the context is what the model's own server
- * says, since it differs with each llama.cpp, and the model calls a question gets, the most of
- * one tool's result the model reads and where older results are cleared follow from it. Pure:
- * the agent asks the server (apps/agent/src/context.ts), counts the conversation
- * (apps/agent/src/last-step.ts) and clears (apps/agent/src/compaction.ts).
+ * says, since it differs with each llama.cpp, and the model calls a question or a press gets,
+ * the most of one tool's result the model reads, how much of an earlier question's result goes
+ * back, where older results are cleared and what the servers' tools may take of every question
+ * follow from it. Pure: the agent asks the server (apps/agent/src/context.ts), counts the
+ * conversation (apps/agent/src/last-step.ts) and clears (apps/agent/src/compaction.ts); the
+ * settings page shows the tools' share (apps/web/src/components/mcp-servers/mcp-settings.tsx).
  */
 import { llamaPropsSchema } from "./settings";
 
@@ -42,6 +44,29 @@ export function resultMaxChars(contextTokens: number): number {
   const chars = Math.floor((contextTokens * RESULT_SHARE * CHARS_PER_TOKEN) / 1000) * 1000;
   return Math.min(MOST_RESULT_CHARS, Math.max(LEAST_RESULT_CHARS, chars));
 }
+
+/**
+ * How much of a server's result goes back to the model once a newer question is asked, in
+ * characters (apps/agent/src/earlier-results.ts): a hundredth of the context, rounded up to
+ * hundreds, from 500 to 10,000. 64,000 tokens give 2,000, which it was before it followed the
+ * context, and 131,072 give 4,000. Each is sent again with every later question.
+ */
+export function earlierResultChars(contextTokens: number): number {
+  const chars = Math.ceil((contextTokens * EARLIER_RESULT_SHARE * CHARS_PER_TOKEN) / 100) * 100;
+  return Math.min(MOST_EARLIER_RESULT_CHARS, Math.max(LEAST_EARLIER_RESULT_CHARS, chars));
+}
+const EARLIER_RESULT_SHARE = 0.01;
+const LEAST_EARLIER_RESULT_CHARS = 500;
+const MOST_EARLIER_RESULT_CHARS = 10_000;
+
+/**
+ * What the MCP servers' tools that are on may take of every question, in tokens: a sixteenth of
+ * the context. 64,000 tokens give 4,000, which it was before it followed the context, and 131,072
+ * give 8,192. More is said on the settings page, never refused: on 32,768 tokens with all 25 of
+ * Playwright MCP's tools the prompt and tools took about 20,000, and a question had room for two
+ * or three calls (docs/notes/agent-evals.md, "Compaction").
+ */
+export const mcpToolsBudget = (contextTokens: number): number => Math.round(contextTokens / 16);
 
 /**
  * What one more model call with tools needs to leave free in a context of `contextTokens`: what

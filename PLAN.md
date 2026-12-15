@@ -4571,7 +4571,10 @@ Budgets: a press at the title or the description takes what it takes today (the 
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
 when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.fieldAgents.calls`), of
 which a press mostly uses 2; median 6.5 s and slowest 10.1 s over 105 presses (with 4 calls:
-9.1 s and 14.7 s, and no better answers). The press gives up after 60 s.
+9.1 s and 14.7 s, and no better answers). The press gives up after 20 s a model call, 60 s at
+the 3 it comes with (`pressTimeoutMs`, 2026-12-15; it was 60 s at any count). Its reading also
+ends where the model's context leaves no room for another round, as a question's does, with
+older results cleared first while **Compaction** is on (M32, issue #15).
 What a memory keeps in mind adds at most about 300 tokens to its prompt.
 
 - [x] **The table and its store** (2026-12-12): `packages/core/src/field-agents.ts` (the
@@ -5792,10 +5795,12 @@ back. Mine to say.
 Budgets, to set when measured. Measured so far: Playwright MCP's 25 tools are about 5,700
 tokens, Brave Search's nine 10,900, SearXNG's five 3,000; one page as `browser_snapshot`
 gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_find` 13 to
-3,600 on three pages. Proposed: the tools that are on at most 4,000 tokens, said on the page when it's
-more; one call at most 60 seconds. Set (2026-12-15): one result at most a tenth of the model's
-context, with a line on how to ask for less (19,000 characters at 64,000 tokens, 39,000 at
-131,072; `resultMaxChars` in `packages/core/src/model-context.ts`). The context is what the
+3,600 on three pages. Proposed: one call at most 60 seconds. Set (2026-12-15): one result at most
+a tenth of the model's context, with a line on how to ask for less (19,000 characters at 64,000
+tokens, 39,000 at 131,072; `resultMaxChars` in `packages/core/src/model-context.ts`); the tools
+that are on at most a sixteenth of it, said on the page when they take more (4,000 tokens at
+64,000, 8,192 at 131,072; `mcpToolsBudget`); an earlier question's result back as a hundredth
+(`earlierResultChars`, below). The context is what the
 model's server says, since it differs with each llama.cpp (131,072 on the cluster's; 64,000 taken
 when a server doesn't say), and a field's agent gets 2 to 8 model calls.
 
@@ -5923,12 +5928,16 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   about eight fill the context. Proposed: once its turn has ended, a result from outside goes
   back to the model as its first lines and a line that says it was cut. Measured with the
   eval cases. Built (2026-12-14): once a newer question is asked, the agent sends a server's
-  result as its first 2,000 characters (`MCP_EARLIER_RESULT_CHARS`) in its frame, with "[The
-  other N characters were left out once its question was answered. Call the tool again if
-  you need them.]" (`apps/agent/src/earlier-results.ts`, core's `mcpResultShortened`). The
-  same text each time, so llama.cpp's cached start still matches; the question being answered
-  keeps its results whole, and the panel keeps them all. The 2,000 is to measure with the eval
-  cases, in **How many model calls**.
+  result as its first hundredth of the model's context in characters (core's
+  `earlierResultChars`: 2,000 at 64,000 tokens, 4,000 at 131,072, 1,000 at 32,768; it was a fixed
+  2,000 until 2026-12-15) in its frame, with "[The other N characters were left out once its
+  question was answered. Call the tool again if you need them.]"
+  (`apps/agent/src/earlier-results.ts`, core's `mcpResultShortened`). The same text each time,
+  so llama.cpp's cached start still matches; the question being answered keeps its results
+  whole, and the panel keeps them all. Measured (2026-12-15) with the eval's `given.before`
+  (`browser-earlier-page-again`, `browser-earlier-answer`): 6 of 6 at 131,072, where the model
+  read the page again rather than answer from the menu that went back, and 5 of 6 at 32,768
+  (`docs/notes/agent-evals.md`, "Every number by the context").
 - [ ] **A tool's input the model server takes.** (issue #16) llama.cpp turns a tool's input into a
   grammar, and none of these servers' was tried against it: one it refuses could fail every
   question while that tool is on. The first box tries Playwright MCP's. For a server added
@@ -5975,9 +5984,14 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   the context the server says shows under the model's name (with the effort levels, from
   `/props`; 64,000 where it doesn't say). Seen (`docs/notes/agent-evals.md`, "Compaction"): no
   harm in the browser cases, which don't read enough to need it; on 32,768 with all 25 of
-  Playwright's tools, the tools fill the context, not the results. Still open: the press's three
-  and its 60 seconds, the earlier results' 2,000 characters, and the page's line on the tools'
-  tokens, which still says the context is 64,000.
+  Playwright's tools, the tools fill the context, not the results. **The rest by the context**
+  (2026-12-15, at my word "Can you find and implement solutions for the open points?"): an
+  earlier question's result goes back as a hundredth of the context, the page measures the tools
+  that are on against a sixteenth, a field's press ends its reading where no round more fits and
+  clears like the chat (behind the same setting), with 20 seconds a call, and compaction's own
+  events stay in the agent, which logs a line with the counts. Seen: a press that needs a page
+  takes 5 calls (3 of 3; 0 of 3 at the 3 sluis comes with), so README step 20 says to set them
+  with a browser on.
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer

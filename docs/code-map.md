@@ -102,9 +102,13 @@ sent, unless the setting `ai.chat.compaction` is off (`apps/agent/src/compaction
 AI's compaction middleware with sluis's own `clearOldestResults`, from core's `compactAt`; the
 setting reaches the agent with its model, `readAgentModel`), and a request llama.cpp refuses as
 too long is cleared and sent again (the adapter learns llama.cpp's words for it in `model.ts`).
+Compaction's own stream events stay in the agent (`withoutCompactionEvents`), which logs a line
+with the counts instead (`clearedLine`). An earlier question's server results go back as a
+hundredth of the context (`earlierResultChars` in `model-context.ts`, `earlier-results.ts`).
 The context the server says shows under the chat model's name on Settings › AI (`ModelContext`
 in `apps/web/src/components/ai-controls.tsx`), from the effort levels' question
-(`modelEfforts` in `apps/api/src/model-list.ts`).
+(`modelEfforts` in `apps/api/src/model-list.ts`), and the MCP servers' tools are measured against
+a sixteenth of it (`mcpToolsBudget`; `useChatContext` in `apps/web/src/lib/model-server.ts`).
 
 **A field's agent is pressed** (M30). At a field I write, the title or the description
 (`TitleField` and `DescriptionField` in `apps/web/src/components/item-fields.tsx`, and the same
@@ -115,7 +119,9 @@ field's memory from the api (`GET /internal/memories/:field`) and makes one mode
 field I choose or set (`useFieldPressAt` in `components/field-suggestion.tsx`): `suggestField` →
 `POST /agent/field` → `pressField` in `apps/agent/src/field.ts`, which asks the api what the
 press starts from (`POST /internal/field-agents/:field/press` → `readFieldPress` in
-`packages/db/src/field-presses.ts`), lets the model read with `fieldAgentTools`, asks for its
+`packages/db/src/field-presses.ts`), lets the model read with `fieldAgentTools` (and the servers'
+tools that are on, with the chat's compaction and last step, and 20 seconds a call:
+`pressTimeoutMs`), asks for its
 answer in a form (`modelFieldAnswerSchema` in `packages/core/src/field-suggestions.ts`), and has
 a value checked (`…/check` → `checkFieldValue`). The answer shows under the field; Use goes the
 way an edit of mine goes (`POST /api/items/:id/draft`), and nothing before it drafts.

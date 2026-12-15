@@ -3,6 +3,8 @@ import type { ApiRefusal, InternalApi } from "@planner/tools";
 import { afterEach, describe, expect, it } from "vitest";
 import { startFakeLlm, type FakeLlm, type FakeMessage, type FakeReply } from "../test/fake-llm";
 import { createAgentApp } from "./app";
+import { pressTimeoutMs } from "./field";
+import { LAST_STEP_NOTE } from "./last-step";
 import { AI_OFF, llamaAdapter } from "./model";
 
 const TOKEN = "agent-token-0123456789abcdef";
@@ -121,15 +123,20 @@ afterEach(async () => {
  * nothing left is "I have what I need.", and `answers` for the call that asks for the answer in
  * its form.
  */
-async function agent(given: Given & { reading?: FakeReply[]; answers?: unknown[]; ai?: boolean } = {}) {
+async function agent(given: Given & { reading?: FakeReply[]; answers?: unknown[]; ai?: boolean; context?: number } = {}) {
   const reading = [...(given.reading ?? [])];
   const answers = [...(given.answers ?? [])];
+  const offered = (request: Record<string, unknown>) => Array.isArray(request.tools) && request.tools.length > 0;
   llm = await startFakeLlm({
-    script: (_messages, request) => (request.response_format ? { text: JSON.stringify(answers.shift() ?? { answer: "nothing", reason: "Nothing more was scripted.", question: null, value: null }) } : (reading.shift() ?? { text: "I have what I need." })),
+    script: (_messages, request) =>
+      request.response_format
+        ? { text: JSON.stringify(answers.shift() ?? { answer: "nothing", reason: "Nothing more was scripted.", question: null, value: null }) }
+        : // A reading call that was left without tools says it has what it needs.
+          ((offered(request) ? reading.shift() : undefined) ?? { text: "I have what I need." }),
   });
   const adapter = llamaAdapter(llm.url, "fake");
   const faked = fakeApi(given);
-  const app = createAgentApp({ env: { api: { url: "http://api.invalid", token: TOKEN } }, api: faked.api, model: async () => (given.ai === false ? null : { adapter, reasoningEffort: "low", context: async () => 131_072 }), now: () => NOW, onToolCall: () => {} });
+  const app = createAgentApp({ env: { api: { url: "http://api.invalid", token: TOKEN } }, api: faked.api, model: async () => (given.ai === false ? null : { adapter, reasoningEffort: "low", context: async () => given.context ?? 131_072 }), now: () => NOW, onToolCall: () => {} });
   const press = async (body: unknown = { field: "priority", itemId: ITEM.id }) => {
     const response = await app.request("/agent/field", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(body) });
     return { status: response.status, body: (await response.json()) as unknown };
@@ -205,6 +212,21 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     expect(fieldPressResponseSchema.parse((await press()).body)).toMatchObject({ calls: 3, reads: ["search_work_items", "search_work_items"] });
     expect(sent()).toHaveLength(3);
     expect(sent()[2]?.response_format).toBeDefined();
+  });
+
+  it("ends its reading where the model's context leaves no room for another round, and answers from what it read", async () => {
+    // 16,384 tokens leave room for another round up to 6,858: after a read the server counts 7,000.
+    const search = (text: string): FakeReply => ({ toolCalls: [{ name: "search_work_items", arguments: { text } }], promptTokens: 7_000 });
+    const { press, sent } = await agent({ press: { calls: 8 }, context: 16_384, reading: [search("a"), search("b"), search("c")], answers: [value("Low")] });
+    expect(fieldPressResponseSchema.parse((await press()).body)).toMatchObject({ answer: { kind: "value" }, calls: 3, reads: ["search_work_items"] });
+    expect(sent().map((request) => (request.tools?.length ?? 0) > 0)).toEqual([true, false, false]);
+    expect(sent()[1]?.messages.at(-1)).toMatchObject({ role: "user", content: LAST_STEP_NOTE });
+    expect(sent()[2]?.response_format).toBeDefined();
+  });
+
+  it("has 20 seconds a model call before it gives up: 60 at the 3 it has unless the setting says more", () => {
+    expect(pressTimeoutMs(3)).toBe(60_000);
+    expect(pressTimeoutMs(8)).toBe(160_000);
   });
 
   it("doesn't read at all when the setting leaves it two calls", async () => {

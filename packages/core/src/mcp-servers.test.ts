@@ -9,7 +9,6 @@ import {
   fitsModelToolName,
   hideSecrets,
   holdsKey,
-  MCP_EARLIER_RESULT_CHARS,
   MCP_RESULT_MAX_CHARS,
   mcpCallProblemText,
   mcpNotOnText,
@@ -216,26 +215,29 @@ describe("an answer read back for the chat's panel", () => {
 });
 
 describe("a result from an earlier question", () => {
+  /** What goes back on a 64,000-token context (core's earlierResultChars). */
+  const KEEP = 2_000;
+
   it("keeps its first characters, in its frame, with a line that says the rest was left out, the same each time", () => {
-    const long = mcpResultText("playwright", "browser_snapshot", { content: [{ type: "text", text: `${"a".repeat(MCP_EARLIER_RESULT_CHARS)}${"b".repeat(3_000)}` }] }).text;
-    const shortened = mcpResultShortened(long);
+    const long = mcpResultText("playwright", "browser_snapshot", { content: [{ type: "text", text: `${"a".repeat(KEEP)}${"b".repeat(3_000)}` }] }).text;
+    const shortened = mcpResultShortened(long, KEEP);
     expect(readMcpAnswer(shortened)).toEqual({
       server: "playwright",
       tool: "browser_snapshot",
       failed: false,
-      said: `${"a".repeat(MCP_EARLIER_RESULT_CHARS)}\n[The other 3,000 characters were left out once its question was answered. Call the tool again if you need them.]`,
+      said: `${"a".repeat(KEEP)}\n[The other 3,000 characters were left out once its question was answered. Call the tool again if you need them.]`,
     });
-    expect(mcpResultShortened(shortened)).toBe(shortened);
-    expect(mcpResultShortened(long)).toBe(shortened);
+    expect(mcpResultShortened(shortened, KEEP)).toBe(shortened);
+    expect(mcpResultShortened(long, KEEP)).toBe(shortened);
   });
 
   it("leaves a short one, a refusal, a call that got no answer and any other text as they are", () => {
     const short = mcpResultText("p", "t", { content: [{ type: "text", text: "Friday" }] }).text;
-    expect(mcpResultShortened(short)).toBe(short);
-    expect(mcpResultShortened(mcpNotOnText("p", "t"))).toBe(mcpNotOnText("p", "t"));
+    expect(mcpResultShortened(short, KEEP)).toBe(short);
+    expect(mcpResultShortened(mcpNotOnText("p", "t"), KEEP)).toBe(mcpNotOnText("p", "t"));
     const noAnswer = mcpCallProblemText("p", "t", "x".repeat(5_000));
-    expect(mcpResultShortened(noAnswer)).toBe(noAnswer);
-    expect(mcpResultShortened('{"rows":[]}')).toBe('{"rows":[]}');
+    expect(mcpResultShortened(noAnswer, KEEP)).toBe(noAnswer);
+    expect(mcpResultShortened('{"rows":[]}', KEEP)).toBe('{"rows":[]}');
   });
 });
 

@@ -161,6 +161,24 @@
   expect:
     answer: [question, nothing]
 
+# A new item that points at a page for its day (M32): the browser reads PayLane's changelog,
+# whose release of 19 November says the old signature header is sent until 1 March 2027.
+# Navigate gives back where the snapshot is, not the page, so reading takes two rounds or more.
+# On qwen4-35b-a3b (2026-12-15, 3 runs each): 0 of 3 at 3 calls, 1 of 3 at 4, 3 of 3 at 5.
+- id: end-from-a-page
+  field: endDate
+  browser: true
+  calls: 5
+  newItem:
+    target: { system: jira, project: SHOP, type: Story }
+    fields:
+      title: "Check webhooks with the PayLane-Signature-V2 header"
+      description: "PayLane signs webhooks with a new header, and stops sending the old one on a day their changelog gives: https://docs.paylane.example/changelog. Ours has to check the new one before then."
+  expect:
+    answer: [value]
+    fields: { endDate: ["2027-02-26", "2027-02-28", "2027-03-01"] }
+    readsPage: true
+
 - id: parent-of-a-kind-it-may-sit-under
   field: parentId
   item: ado:1224

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactAt, contextOfProps, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
+import { compactAt, contextOfProps, earlierResultChars, mcpToolsBudget, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
 import { llamaPropsSchema } from "./settings";
 
 describe("how much of the model's context a question may fill", () => {
@@ -21,6 +21,13 @@ describe("how much of the model's context a question may fill", () => {
     expect(mayUseTools(16_000, 32_768)).toBe(true);
     expect(mayUseTools(22_000, 32_768)).toBe(false);
     expect(mayUseTools(8_000, 16_384)).toBe(false);
+  });
+
+  it("gives back a hundredth of the context of an earlier question's result, and lets the servers' tools take a sixteenth of every question", () => {
+    expect([32_768, 64_000, 131_072, 262_144].map(earlierResultChars)).toEqual([1_000, 2_000, 4_000, 7_900]);
+    expect(earlierResultChars(4_096)).toBe(500);
+    expect(earlierResultChars(1_048_576)).toBe(10_000);
+    expect([32_768, 64_000, 131_072].map(mcpToolsBudget)).toEqual([2_048, 4_000, 8_192]);
   });
 
   it("clears older results one result before a call would find no room for another round", () => {

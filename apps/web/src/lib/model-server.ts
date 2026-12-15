@@ -1,18 +1,20 @@
 /**
  * What the settings page asks a model server under AI (PLAN.md milestones 24 and 28;
- * components/ai-controls.tsx): which models it has, and which effort levels a model has. Both
- * go through the api (apps/api/src/model-list.ts), for the address that's set, and nothing here
- * is kept beyond the page: the answers are shared by the rows that show them, so the agent's
- * effort and the judge's go by one answer.
+ * components/ai-controls.tsx): which models it has, and which effort levels a model has, with
+ * its context. Both go through the api (apps/api/src/model-list.ts), for the address that's set,
+ * and nothing here is kept beyond the page: the answers are shared by the rows that show them,
+ * so the agent's effort, the judge's, the context under the model's name and the tools' share
+ * under MCP servers (PLAN.md M32) go by one answer.
  *
  * The page never has a key. `savedKey` names the saved key the api may try (the chat model's or
  * the embeddings model's secret), which it does at the address that key's setting is used with
  * only; `savedAt` is when that secret was saved, so a key that was replaced is tried anew.
  */
-import type { ModelEfforts } from "@planner/core";
+import { CONTEXT_WHEN_UNSAID, secretNameOf, type ModelEfforts } from "@planner/core";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
+import { useSecrets, useSetting } from "@/lib/queries";
 
 /** What a model server said when asked for its models. `asking`: asked again, with what it said before still shown. */
 export type Listing = { state: "none" } | { state: "asking" } | { state: "listed"; models: string[]; asking: boolean } | { state: "failed"; problem: string; asking: boolean };
@@ -23,6 +25,13 @@ const ADDRESS = /^https?:\/\/[^\s/]+(\/\S*)?$/;
 export interface SavedKey {
   model: "chat" | "embeddings";
   savedAt: string | null;
+}
+
+/** The key the api may try at a model's server: the secret the model's key setting names, when it's saved. */
+export function useSavedKey(model: "chat" | "embeddings"): SavedKey | null {
+  const named = secretNameOf(useSetting(model === "chat" ? "ai.chat.key" : "ai.embeddings.key").value);
+  const secret = useSecrets().data?.secrets.find((one) => one.name === named);
+  return secret?.saved ? { model, savedAt: secret.savedAt } : null;
 }
 
 const tidy = (address: string) => address.trim().replace(/\/+$/, "");
@@ -108,4 +117,16 @@ export function useModelEfforts(address: string, savedKey: SavedKey | null, mode
   if (!askable) return { levels: { state: "none" }, load };
   if (!asked.data) return { levels: { state: "asking" }, load };
   return { levels: levelsOf(asked.data, loading), load };
+}
+
+/**
+ * The chat model's context as the agent counts with it: what its server said with the model's
+ * levels, or CONTEXT_WHEN_UNSAID while it doesn't say (`said` false), as the agent does.
+ */
+export function useChatContext(): { tokens: number; said: boolean } {
+  const address = useSetting("ai.chat.address").value ?? "";
+  const model = useSetting("ai.chat.model").value ?? "";
+  const { levels } = useModelEfforts(address, useSavedKey("chat"), model);
+  const said = levels.state === "none" || levels.state === "asking" ? undefined : levels.context;
+  return said ? { tokens: said, said: true } : { tokens: CONTEXT_WHEN_UNSAID, said: false };
 }

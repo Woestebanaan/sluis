@@ -9,9 +9,13 @@
  *
  * Options: --runs <n> (default 1), --only id,id, --cases <file>, --calls <n> (the setting
  * `ai.fieldAgents.calls` for every case that names none), --today <day> (default 2026-02-04, a
- * day in the sample data's own weeks, so its sprints and dates aren't long past), --show (prints
- * what's said to the model for each case, and calls nothing), and --out results.json, which
- * keeps every answer.
+ * day in the sample data's own weeks, so its sprints and dates aren't long past), --context <n>
+ * (the model's context in tokens; left out, what its server says, as the agent asks it),
+ * --no-compaction (the setting `ai.chat.compaction` off), --show (prints what's said to the model
+ * for each case, and calls nothing), and --out results.json, which keeps every answer.
+ *
+ * A case with `browser: true` has Playwright MCP's tools on, playing back the recorded pages
+ * (browser.ts; PLAN.md M32), as the chat's eval has them: a press may read a page an item points at.
  *
  * The press runs as in the app: the api's internal port in this process on an in-memory
  * database with the sample data, the field's memory saved by the rules a change of mine goes
@@ -21,7 +25,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, FIELD_AGENTS, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
+import { AGENT_TOKEN_HEADER, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
 import { editItemFields, saveSprintsAndTypes, seedSampleData } from "@planner/db";
 import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
@@ -30,8 +34,10 @@ import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
 import { createInternalApp } from "../../apps/api/src/internal";
+import { askContext, contextSource } from "../../apps/agent/src/context";
 import { FieldPressError, pressField } from "../../apps/agent/src/field";
 import { llamaAdapter } from "../../apps/agent/src/model";
+import { browserTools, scriptedBrowser } from "./browser";
 import { checkPress, fieldCaseSchema, type FieldCase } from "./field-checks";
 
 const { values } = parseArgs({
@@ -43,6 +49,8 @@ const { values } = parseArgs({
     out: { type: "string" },
     show: { type: "boolean", default: false },
     calls: { type: "string" },
+    context: { type: "string" },
+    "no-compaction": { type: "boolean", default: false },
     today: { type: "string", default: "2026-02-04" },
     cases: { type: "string", default: new URL("./fields.yaml", import.meta.url).pathname },
   },
@@ -78,7 +86,24 @@ let calls: number | undefined;
 const settings = () => resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.fieldAgents.calls": calls } : {}) } }).values;
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
-const internal = createInternalApp({ db, token: TOKEN, values: settings, memories, log: () => {} });
+/** The browser of the case being pressed, while it's on: a new one for each press, on no page. */
+let browser: ReturnType<typeof scriptedBrowser> | null = null;
+const internal = createInternalApp({
+  db,
+  token: TOKEN,
+  values: settings,
+  memories,
+  log: () => {},
+  // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
+  mcp: {
+    agentTools: () => Promise.resolve(browser ? browserTools : []),
+    agentCall: (call) => {
+      const said = mcpResultText(call.server, call.tool, browser!.call(call.tool, call.input), call.maxChars);
+      return Promise.resolve({ text: said.text, failed: said.failed });
+    },
+    release: () => {},
+  },
+});
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
@@ -87,6 +112,8 @@ const api = createInternalApi({
 const adapter = baseUrl && model ? llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined }) : undefined;
 const today = z.iso.date().parse(values.today);
 const callsForAll = values.calls ? z.coerce.number().int().parse(values.calls) : undefined;
+const givenContext = values.context ? z.coerce.number().int().min(4_096).max(1_048_576).parse(values.context) : undefined;
+const context = givenContext || !baseUrl || !model ? () => Promise.resolve(givenContext ?? CONTEXT_WHEN_UNSAID) : contextSource(() => askContext({ baseUrl, model, apiKey: process.env.LLM_API_KEY || undefined }));
 
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
@@ -109,6 +136,8 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
   await memories.clear();
   ids = 0;
   calls = one.calls ?? callsForAll;
+  // The press asks for the servers' tools that are on, and keeps their schemas itself (field.ts).
+  browser = one.browser ? scriptedBrowser() : null;
   const kept = await saveFieldMemory(memories, field, { task: one.task ?? FIELD_AGENTS[field].task, entries: one.keeps.map((text) => ({ text })) }, "me", clock.now());
   if ("problem" in kept) throw new Error(`Case ${id}: its memory can't be kept. ${kept.problem}`);
   if (one.drafted && "itemId" in item) {
@@ -127,7 +156,13 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
   const started = Date.now();
   const reads: string[] = [];
   try {
-    const pressed = await pressField(adapter, api, field, item, read.value, memory, { today, onToolCall: (call) => void reads.push(call.tool), ...(one.asked ? { asked: one.asked } : {}) });
+    const pressed = await pressField(adapter, api, field, item, read.value, memory, {
+      today,
+      onToolCall: (call) => void reads.push(call.tool),
+      context,
+      ...(values["no-compaction"] ? { compaction: false } : {}),
+      ...(one.asked ? { asked: one.asked } : {}),
+    });
     return { id, run, ms: Date.now() - started, press: pressed, failures: checkPress(one, { answer: pressed.answer, reads: pressed.reads }, { labels }) };
   } catch (thrown) {
     // With what was wrong with the model's two answers, where the press gave up on them.
@@ -142,7 +177,12 @@ const shown = (pressed: Pressed): string => {
   return answer.kind === "value" ? `${answer.shown}  (${answer.reason})` : answer.kind === "question" ? `asks: ${answer.question}` : `nothing: ${answer.why}`;
 };
 
-if (!values.show) console.log(`Field agents: ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each, model ${model}, at most ${callsForAll ?? settings()["ai.fieldAgents.calls"]} model calls a press${callsForAll ? "" : " unless a case says otherwise"}.\n`);
+if (!values.show) {
+  const tokens = await context();
+  console.log(
+    `Field agents: ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each, model ${model}, at most ${callsForAll ?? settings()["ai.fieldAgents.calls"]} model calls a press${callsForAll ? "" : " unless a case says otherwise"}, a context of ${tokens.toLocaleString("en-US")} tokens${givenContext ? " (given)" : ""}${values["no-compaction"] ? ", compaction off" : ""}.\n`,
+  );
+}
 const results: Pressed[] = [];
 for (let run = 1; run <= runs; run++) {
   for (const one of cases) {

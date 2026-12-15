@@ -27,6 +27,8 @@ export interface FieldRunnerDeps {
   /** The chat model of the turn that runs it, and its context. */
   adapter: AnyTextAdapter;
   context?: ContextSource | undefined;
+  /** Whether older results are cleared as a press nears the context (`ai.chat.compaction`). Left out: on. */
+  compaction?: boolean | undefined;
   /** The day it is, as 2026-11-24, for a field that takes a day. */
   today: () => string;
   onToolCall?: (call: ToolCallRecord) => void;
@@ -91,6 +93,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
       const { answer } = await pressField(deps.adapter, deps.api, field, { itemId }, press.value, memory, {
         today: deps.today(),
         ...(deps.context ? { context: deps.context } : {}),
+        ...(deps.compaction === false ? { compaction: false } : {}),
         ...tracing,
         ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
         ...(signal ? { signal } : {}),

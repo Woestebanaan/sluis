@@ -24,11 +24,16 @@
  * in model.ts). A failure to clear sends the call as it was. Earlier questions' results are
  * shortened apart from this (earlier-results.ts).
  *
- * Made for one turn: what it counted and the view it kept go with it.
+ * The middleware tells of each clearing in the chat's stream (`compaction:started`, `:state` with
+ * up to 24 messages before and after, `:ended`); `withoutCompactionEvents` keeps those in the
+ * agent, since the window has the conversation already and its panel reads none of them. The
+ * route logs a line with the counts instead.
+ *
+ * Made for one turn or press: what it counted and the view it kept go with it.
  */
 import { CONTEXT_WHEN_UNSAID, compactAt, tokensOfChars } from "@planner/core";
 import { CONTEXT_OVERFLOW_CODE, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
-import { withCompaction, type CompactionStrategy } from "@tanstack/ai-compaction";
+import { COMPACTION_ENDED_EVENT, COMPACTION_STARTED_EVENT, COMPACTION_STATE_EVENT, withCompaction, type CompactionInfo, type CompactionStrategy } from "@tanstack/ai-compaction";
 import type { ContextSource } from "./context";
 
 /** What a cleared result says in its place. */
@@ -78,9 +83,10 @@ export function clearOldestResults(known: () => Known): CompactionStrategy {
 
 /**
  * `context`: the model's context in tokens, as its server says (context.ts). Left out:
- * CONTEXT_WHEN_UNSAID. `onCleared` hears of each clearing, for the eval's count.
+ * CONTEXT_WHEN_UNSAID. `onCleared` hears of each clearing: the count before (the server's of
+ * the call before, with what came since), the estimate after, and the messages.
  */
-export function compactingResults(context?: ContextSource, onCleared?: () => void): ChatMiddleware {
+export function compactingResults(context?: ContextSource, onCleared?: (info: CompactionInfo) => void): ChatMiddleware {
   let contextTokens = CONTEXT_WHEN_UNSAID;
   const known: Known = {};
   /** The conversation the call under way was sent. */
@@ -116,3 +122,18 @@ export function compactingResults(context?: ContextSource, onCleared?: () => voi
     },
   };
 }
+
+const COMPACTION_EVENTS = new Set<string>([COMPACTION_STARTED_EVENT, COMPACTION_STATE_EVENT, COMPACTION_ENDED_EVENT]);
+
+/** The chat's stream without compaction's own events, which carry messages the window has already. */
+export async function* withoutCompactionEvents<T>(source: AsyncIterable<T>): AsyncIterable<T> {
+  for await (const chunk of source) {
+    const event = chunk as { type?: unknown; name?: unknown };
+    if (event.type === "CUSTOM" && typeof event.name === "string" && COMPACTION_EVENTS.has(event.name)) continue;
+    yield chunk;
+  }
+}
+
+/** The line the agent logs at a clearing: counts only, nothing of what was said. */
+export const clearedLine = (info: CompactionInfo, contextTokens: number): string =>
+  `Older tool results were cleared from what the model is sent: about ${info.before.toLocaleString("en-US")} tokens of the model's ${contextTokens.toLocaleString("en-US")}, then about ${info.after.toLocaleString("en-US")} of the conversation.`;

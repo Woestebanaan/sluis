@@ -37,12 +37,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { AGENT_TOKEN_HEADER, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, mcpServerTools, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
-import { chat, maxIterations, type ChatMiddleware } from "@tanstack/ai";
+import { chat, maxIterations, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -50,6 +50,7 @@ import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
 import { askContext, contextSource, resultCharsOf } from "../../apps/agent/src/context";
 import { compactingResults } from "../../apps/agent/src/compaction";
+import { withEarlierResultsShortened } from "../../apps/agent/src/earlier-results";
 import { answerOnLastStep } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
@@ -234,10 +235,14 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     // As the web app answers: how many items the view's filters find, and in words when that's every item.
     return { opened: true, ...viewOpened(spec, await countView(db, query)) };
   });
-  const started = Date.now();
+  let started = Date.now();
   let answer = "";
   let error: string | undefined;
-  const middleware: ChatMiddleware[] = [
+  /** What the call under way was sent of the conversation, as the chat keeps it: the earlier questions' go back with their answers. */
+  let sent: ModelMessage[] = [];
+  // New for each question, as the chat route makes them for each turn.
+  const middlewareOfTurn = (): ChatMiddleware[] => [
+    { name: "eval-conversation", onConfig: (ctx, config) => void (ctx.phase === "beforeModel" && (sent = config.messages)) },
     // First, as in the chat route, so the last step counts what's left; none with --no-compaction.
     ...(values["no-compaction"] ? [] : [compactingResults(context, () => (cleared += 1))]),
     answerOnLastStep({ calls: steps, context }),
@@ -254,37 +259,55 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       },
     },
   ];
-  try {
-    const stream = chat({
-      adapter,
-      messages: [{ role: "user", content: asked }],
-      threadId: turn.threadId,
-      // As the chat route sends them: a field's question has its part of the prompt after the chat's own, and one tool more.
-      systemPrompts: [fieldQuestion ? `${turnPrompt}\n\n${FIELD_QUESTION_PROMPT}` : turnPrompt],
-      // In the order the chat has them (agentTools).
-      tools: [
-        ...serverTools(api, turn),
-        showView,
-        rememberTool(api, turn),
-        // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
-        runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, context, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
-        ...(kinds ? [proposeTerminalTool(api, turn)] : []),
-        ...(fieldQuestion ? [suggestFieldTool(api)] : []),
-        // A server's tools come after sluis's own, as the chat route has them.
-        ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: resultCharsOf(context) }),
-      ],
-      agentLoopStrategy: maxIterations(steps),
-      modelOptions: chatModelOptions(effort),
-      middleware,
-    });
-    for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
-      if (chunk.type === "TOOL_CALL_START" && typeof chunk.toolCallName === "string") tools.push(chunk.toolCallName);
-      if (chunk.type === "TEXT_MESSAGE_CONTENT" && typeof chunk.delta === "string") answer += chunk.delta;
-      if (chunk.type === "TEXT_MESSAGE_END") answer += "\n";
-      if (chunk.type === "RUN_ERROR") error = String((chunk as { message?: unknown }).message ?? "run error");
+  const earlier = given?.before ?? [];
+  let conversation: ModelMessage[] = [];
+  for (const [index, said] of [...earlier, asked].entries()) {
+    const last = index === earlier.length;
+    if (last) {
+      // Only the last question is scored: what the earlier ones did is the conversation it comes in.
+      for (const kept of [tools, calls, views, suggestions]) kept.length = 0;
+      modelCalls = 0;
+      cleared = 0;
+      started = Date.now();
     }
-  } catch (thrown) {
-    error = thrown instanceof Error ? thrown.message : String(thrown);
+    answer = "";
+    error = undefined;
+    // As the chat route sends them: an earlier question's server results shortened to a hundredth of the context.
+    const messages = withEarlierResultsShortened([...conversation, { role: "user" as const, content: said }], earlierResultChars(await context()));
+    try {
+      const stream = chat({
+        adapter,
+        messages,
+        threadId: turn.threadId,
+        // As the chat route sends them: a field's question has its part of the prompt after the chat's own, and one tool more.
+        systemPrompts: [fieldQuestion ? `${turnPrompt}\n\n${FIELD_QUESTION_PROMPT}` : turnPrompt],
+        // In the order the chat has them (agentTools).
+        tools: [
+          ...serverTools(api, turn),
+          showView,
+          rememberTool(api, turn),
+          // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
+          runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, context, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
+          ...(kinds ? [proposeTerminalTool(api, turn)] : []),
+          ...(fieldQuestion ? [suggestFieldTool(api)] : []),
+          // A server's tools come after sluis's own, as the chat route has them.
+          ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: resultCharsOf(context) }),
+        ],
+        agentLoopStrategy: maxIterations(steps),
+        modelOptions: chatModelOptions(effort),
+        middleware: middlewareOfTurn(),
+      });
+      for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
+        if (chunk.type === "TOOL_CALL_START" && typeof chunk.toolCallName === "string") tools.push(chunk.toolCallName);
+        if (chunk.type === "TEXT_MESSAGE_CONTENT" && typeof chunk.delta === "string") answer += chunk.delta;
+        if (chunk.type === "TEXT_MESSAGE_END") answer += "\n";
+        if (chunk.type === "RUN_ERROR") error = String((chunk as { message?: unknown }).message ?? "run error");
+      }
+    } catch (thrown) {
+      error = thrown instanceof Error ? thrown.message : String(thrown);
+    }
+    if (!last && error) throw new Error(`Case ${id}: its earlier question "${said}" failed: ${error}`);
+    conversation = [...sent, { role: "assistant", content: answer.trim() }];
   }
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));

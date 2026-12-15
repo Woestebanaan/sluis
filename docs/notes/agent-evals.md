@@ -647,3 +647,43 @@ at `low`:
   came in a run that cleared nothing. What it gives is in the agent's test with the fake model: a
   question that keeps reading pages of 39,000 characters on 131,072 gets 20 model calls, where
   without it the room runs out after 11.
+
+## Every number by the context: earlier results, a press, the tools' share (M32, issue #15), 2026-12-15, last
+
+At my word "Can you find and implement solutions for the open points?", the four numbers that
+were still fixed follow the model's context, each with today's value at the 64,000 taken when
+a server doesn't say (core's `model-context.ts`):
+
+| What | Rule | 32,768 | 64,000 | 131,072 |
+|---|---|---|---|---|
+| An earlier question's server result, sent again | a hundredth, in characters, rounded up to hundreds (500 to 10,000; `earlierResultChars`) | 1,000 | 2,000 | 4,000 |
+| The tools that are on, on Settings › MCP servers | a sixteenth (`mcpToolsBudget`) | 2,048 | 4,000 | 8,192 |
+| A press's time | 20 seconds a model call (`pressTimeoutMs`) | | 60 s at 3 calls | |
+
+A press's reading also ends where the context leaves no room for another round, as a
+question's does, and clears older results first while **Compaction** is on. Compaction's own
+events no longer reach the window (`withoutCompactionEvents`), and the agent logs a line with
+the counts. The eval gains a case's `given.before`: earlier questions, answered by the model as
+in the app, with the question coming after them with their server results shortened as the
+chat route does. Only the last question is scored. `pnpm eval:fields` gains a case's
+`browser: true`, `expect.readsPage`, `--context` and `--no-compaction`. `qwen4-35b-a3b` at `low`:
+
+| Cases | Context | Runs | Passed | Seen |
+|---|---|---|---|---|
+| `browser-earlier-page-again`, `browser-earlier-answer` | 131,072 | 3 | 6 of 6 | the page read again (find, then snapshot) in 3 or 4 calls; the answer before it used in 1 call, with no tool |
+| the same | 32,768 | 3 | 5 of 6 | each question that read again cleared older results once; the failure navigated and then had no room for another round |
+| `end-from-a-page` (fields) at 3 calls | 131,072 | 3 | 0 of 3 | one call to read with: a navigate, or a search of items, then a question or nothing |
+| the same at 4 calls | 131,072 | 3 | 1 of 3 | two of three searched items first |
+| the same at 5 calls | 131,072 | 3 | 3 of 3 | navigate, then find; 26 Feb, 28 Feb and 1 Mar 2027; median 12.4 s, slowest 20.9 s |
+| all 27 field cases, each at its own calls | 131,072 | 1 | 27 of 27 | median 6.9 s a press, slowest 14.8 s; median 2 model calls, most 4 |
+
+- **What goes back of an earlier result is enough for the model to see it must read again.** At
+  131,072 the 4,000 characters of the changelog's snapshot are the docs' menu alone (its first
+  release starts at 7,440), and each run read the page again rather than answer from it.
+- **What limits 32,768 with all 25 tools is still the tools.** The one failure had the earlier
+  conversation, the prompt and the tools in a context of which they leave one round. On that
+  context the page now says 25 tools are more than the 2,048 a sixteenth gives.
+- **A press that needs a page needs 5 calls.** Navigate gives back where the snapshot is, not the
+  page, so reading takes two rounds or more; the 3 sluis comes with leave one. README step 20
+  says to set **Model calls at a field** to 5 with a browser on. The default stays 3, which is
+  what a press at items needs (`docs/notes/memories.md`, 2026-12-12: 92 of 101 presses took two).

@@ -484,9 +484,10 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
    It stays on Low unless you've measured better. Under the model's name is its **context**, the tokens a question's
    conversation may hold, as llama.cpp's server says it (its `--ctx-size`, shared by its `--parallel` slots): how many model calls a question
-   gets follows from it. A server that doesn't say is counted as 64,000. **Compaction**, on unless you turn it off,
-   clears older tool results from what the model is sent when a question nears that context, so it can read on;
-   the sidebar keeps them either way. There's no switch for AI: it's on once the chat model has its
+   gets follows from it, and so does how much of an MCP server's result it reads (a tenth) and gets back with a
+   later question (a hundredth). A server that doesn't say is counted as 64,000. **Compaction**, on unless you
+   turn it off, clears older tool results from what the model is sent when a question or a field's press nears
+   that context, so it can read on; the sidebar keeps them either way. There's no switch for AI: it's on once the chat model has its
    address and its name, which **Chat model** says beside its heading (**AI is on**), and off without them, when
    the app shows no agent at all. Each row saves by itself. No restart: the agent asks which chat model before each
    answer, and its sidebar appears on the right of every page.
@@ -1007,8 +1008,11 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
 2. **Look at its tools**: the round arrow on its row starts it and lists them. The first start downloads the
    package and can take a minute or two. Nothing is on yet.
 3. **Switch on a few**: tick the tools the agents may call. Each one costs tokens in every question, and the page
-   says how many; keep them under 4,000. For reading pages, `browser_navigate`, `browser_snapshot` and
+   says how many against a sixteenth of the chat model's context (4,000 tokens at 64,000, 8,192 at 131,072); keep
+   them under it. For reading pages, `browser_navigate`, `browser_snapshot` and
    `browser_find` are enough. Leave `browser_run_code_unsafe` off: it runs a script in the server's own process.
+   A field's agent reads a page in two rounds or more (the page, then what's on it): with a browser on, set
+   **Model calls at a field** under Settings › AI to 5, or it asks you instead.
 4. **Ask**: "What does https://example.com/release say about the date?" The step under the answer says "Used
    playwright's browser_navigate", with **What was sent** on a click. Under **MCP servers**, **The calls the
    agents made** lists each call for 30 days, with what was sent and never what came back.
