@@ -32,7 +32,10 @@ const MARK_TONE: Record<FileMark, string> = {
 };
 
 /** How far in a row of the tree is drawn: one step for each folder over it. */
-const indent = (depth: number) => ({ paddingLeft: `${0.25 + depth * 1}rem` });
+const indent = (depth: number) => ({ paddingLeft: `${0.25 + depth * 0.875}rem` });
+
+/** A tick in the tree: a size smaller than a form's. */
+const SMALL_TICK = "size-3.5 rounded-[3px] [&_svg]:size-3";
 
 /** A folder of the tree, with what's under it while it's open. */
 function FolderRow({ folder, depth, ticked, isOpen, onTick, onOpen, children }: { folder: FolderNode; depth: number; ticked: Set<string>; isOpen: boolean; onTick: (paths: string[], on: boolean) => void; onOpen: () => void; children: React.ReactNode }) {
@@ -41,13 +44,13 @@ function FolderRow({ folder, depth, ticked, isOpen, onTick, onOpen, children }: 
   const changes = folder.files.filter(touched).length;
   return (
     <li role="treeitem" aria-expanded={isOpen} aria-selected={on > 0 && on === paths.length} aria-label={folder.name}>
-      <div className="flex h-7 items-center gap-1.5 rounded-md pr-2 text-sm hover:bg-accent" style={indent(depth)}>
-        <button type="button" tabIndex={-1} aria-hidden className="rounded p-0.5 text-muted-foreground" onClick={onOpen}>
+      <div className="flex h-6 items-center gap-1 rounded-sm pr-1.5 text-[13px] hover:bg-accent" style={indent(depth)}>
+        <button type="button" tabIndex={-1} aria-hidden className="text-muted-foreground" onClick={onOpen}>
           <ChevronRight className={cn("size-3.5 transition-transform", isOpen && "rotate-90")} />
         </button>
-        <Checkbox aria-label={`Tick ${folder.path}`} className={PARTLY} checked={stateOf(on, paths.length)} disabled={paths.length === 0} onCheckedChange={() => onTick(paths, on < paths.length)} />
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={onOpen}>
-          {isOpen ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+        <Checkbox aria-label={`Tick ${folder.path}`} className={cn(SMALL_TICK, PARTLY)} checked={stateOf(on, paths.length)} disabled={paths.length === 0} onCheckedChange={() => onTick(paths, on < paths.length)} />
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={onOpen}>
+          {isOpen ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
           <span className="truncate">{folder.name}</span>
         </button>
         {!isOpen && changes > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{changes}</span>}
@@ -62,12 +65,12 @@ function FileRow({ terminal, file, depth, ticked, onTick }: { terminal: Terminal
   const can = tickable(file);
   return (
     <li role="treeitem" aria-selected={ticked} aria-label={file.name}>
-      <div className="group/file flex h-7 items-center gap-1.5 rounded-md pr-2 text-sm hover:bg-accent" style={indent(depth)}>
+      <div className="group/file flex h-6 items-center gap-1 rounded-sm pr-1.5 text-[13px] hover:bg-accent" style={indent(depth)}>
         {/* Where a folder has its arrow. */}
-        <span className="w-4.5 shrink-0" />
-        {can ? <Checkbox aria-label={`Tick ${file.path}`} checked={ticked} onCheckedChange={(checked) => onTick([file.path], checked === true)} /> : <span className="size-4 shrink-0" />}
-        <button type="button" tabIndex={-1} disabled={!can} className="flex min-w-0 flex-1 items-center gap-1.5 text-left enabled:cursor-pointer" onClick={() => onTick([file.path], !ticked)}>
-          <File className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="w-3.5 shrink-0" />
+        {can ? <Checkbox aria-label={`Tick ${file.path}`} className={SMALL_TICK} checked={ticked} onCheckedChange={(checked) => onTick([file.path], checked === true)} /> : <span className="size-3.5 shrink-0" />}
+        <button type="button" tabIndex={-1} disabled={!can} className="flex min-w-0 flex-1 items-center gap-1 text-left enabled:cursor-pointer" onClick={() => onTick([file.path], !ticked)}>
+          <File className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className={cn("truncate", MARK_TONE[file.mark])}>{file.name}</span>
         </button>
         {file.mark !== "same" && <span className={cn("shrink-0 text-xs", can ? MARK_TONE[file.mark] : "text-muted-foreground", can && "group-hover/file:hidden group-has-[:focus-visible]/file:hidden")}>{MARK_WORDS[file.mark]}</span>}
@@ -77,7 +80,7 @@ function FileRow({ terminal, file, depth, ticked, onTick }: { terminal: Terminal
             download
             aria-label={`Download ${file.path}`}
             title={`Download ${file.name}`}
-            className="hidden shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none group-hover/file:block group-has-[:focus-visible]/file:block hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="hidden shrink-0 rounded-sm text-muted-foreground outline-none group-hover/file:block group-has-[:focus-visible]/file:block hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Download className="size-3.5" />
           </a>
@@ -92,7 +95,7 @@ function HomeLine({ result, onClose }: { result: HomeResult; onClose: () => void
   const [more, setMore] = useState(false);
   const skipped = result.skipped;
   return (
-    <div role="status" className="flex flex-col gap-1 border-t bg-muted/40 px-3 py-2 text-xs">
+    <div role="status" className="flex flex-col gap-1 border-t bg-muted/40 px-3 py-1.5 text-xs">
       <p className="flex items-start gap-1.5">
         <Check className={cn("mt-0.5 size-3.5 shrink-0", result.written.length > 0 ? "text-emerald-600" : "text-muted-foreground")} aria-hidden />
         <span className="flex-1">
@@ -136,7 +139,8 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
   const listed = files.data;
   const changes = listed ? listed.files.filter((file) => file.mark !== "same").length + listed.removed.length : 0;
   const view = chosenView ?? (changes > 0 ? "changed" : "all");
-  const tree = listed && !listed.cant ? fileTree(listed, view) : undefined;
+  const ready = listed !== undefined && !listed.cant && !files.isError;
+  const tree = ready ? fileTree(listed, view) : undefined;
   // What's ticked, of what's there now: a file gone since is ticked no more.
   const there = new Set(listed?.files.map((file) => file.path) ?? []);
   const ticked = [...ticks].filter((path) => there.has(path)).sort();
@@ -179,9 +183,22 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
   const noHome = terminal.folders.length === 0 ? "Nothing was copied in from a folder of yours, so there are no originals." : goesHome.length === 0 && ticked.length > 0 ? "None of the ticked files is new or changed in a folder of yours." : undefined;
 
   return (
-    <aside aria-label="Files" className="flex w-80 shrink-0 flex-col border-l bg-background">
-      <header className="flex items-center gap-1 border-b px-3 py-1.5 text-sm">
-        <h2 className="flex-1 font-medium">Files</h2>
+    <aside aria-label="Files" className="flex w-72 shrink-0 flex-col border-l bg-background">
+      {/* One line: tick all that's shown, the name, which files, and the panel's own buttons. */}
+      <header className="flex items-center gap-1.5 border-b py-1 pr-2 pl-3 text-sm">
+        {ready && <Checkbox aria-label="Tick every file shown" className={cn(SMALL_TICK, PARTLY)} checked={stateOf(shownOn, shown.length)} disabled={shown.length === 0} onCheckedChange={() => tick(shown, shownOn < shown.length)} />}
+        <h2 className="font-medium">Files</h2>
+        {ready && (
+          <ToggleGroup type="single" size="sm" variant="outline" value={view} onValueChange={(value) => value && setView(value as FileView)} aria-label="Which files" className="ml-1">
+            <ToggleGroupItem value="changed" className="h-5 gap-1 px-1.5 text-xs">
+              Changed <span className="tabular-nums text-muted-foreground">{changes}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="all" className="h-5 gap-1 px-1.5 text-xs">
+              All <span className="tabular-nums text-muted-foreground">{listed.files.length}</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        <span className="flex-1" />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground">
@@ -211,18 +228,7 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
         <p className="px-3 py-2 text-xs text-muted-foreground">{files.data.cant} Download all still works where it has tar.</p>
       ) : (
         <>
-          <div className="flex items-center gap-2 border-b px-3 py-1.5">
-            <Checkbox aria-label="Tick every file shown" className={PARTLY} checked={stateOf(shownOn, shown.length)} disabled={shown.length === 0} onCheckedChange={() => tick(shown, shownOn < shown.length)} />
-            <ToggleGroup type="single" size="sm" variant="outline" value={view} onValueChange={(value) => value && setView(value as FileView)} aria-label="Which files">
-              <ToggleGroupItem value="changed" className="h-6 gap-1 px-2 text-xs">
-                Changed <span className="tabular-nums text-muted-foreground">{changes}</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem value="all" className="h-6 gap-1 px-2 text-xs">
-                All <span className="tabular-nums text-muted-foreground">{files.data.files.length}</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
+          <div className="min-h-0 flex-1 overflow-y-auto p-1">
             {tree && tree.children.length > 0 ? (
               <ul role="tree" aria-label="Files under /workspace" aria-multiselectable>
                 {rows(tree, 0)}
@@ -233,40 +239,24 @@ export function FilesPanel({ terminal, onClose }: { terminal: Terminal; onClose:
             {files.data.more && <p className="mt-2 px-2 text-xs text-muted-foreground">There are more files than the list shows. Download all has every one.</p>}
           </div>
           {result && <HomeLine result={result} onClose={() => setResult(undefined)} />}
-          <footer className="flex flex-col gap-2 border-t px-3 py-2">
-            <p className="flex items-center text-xs text-muted-foreground">
-              {ticked.length === 0 ? (
-                "Tick files to download or update them."
-              ) : (
-                <>
-                  <span className="flex-1">
-                    {ticked.length} {ticked.length === 1 ? "file" : "files"} ticked
-                  </span>
-                  <button type="button" className="rounded-sm underline-offset-2 hover:text-foreground hover:underline" onClick={() => setTicks(new Set())}>
-                    Untick all
-                  </button>
-                </>
-              )}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {ticked.length > 0 ? (
-                <Button asChild variant="outline" size="sm">
-                  <a href={download} download>
-                    <Download />
-                    Download
-                  </a>
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" disabled>
+          <footer className="flex gap-1.5 border-t px-2 py-1.5">
+            {ticked.length > 0 ? (
+              <Button asChild variant="outline" size="xs" className="flex-1">
+                <a href={download} download aria-label={`Download the ${ticked.length} ticked`}>
                   <Download />
-                  Download
-                </Button>
-              )}
-              <Button size="sm" disabled={goesHome.length === 0} title={noHome} onClick={() => setHome(true)}>
-                <Upload />
-                Update originals
+                  Download <span className="tabular-nums text-muted-foreground">{ticked.length}</span>
+                </a>
               </Button>
-            </div>
+            ) : (
+              <Button variant="outline" size="xs" className="flex-1" disabled title="Tick files first">
+                <Download />
+                Download
+              </Button>
+            )}
+            <Button size="xs" className="flex-1" disabled={goesHome.length === 0} title={noHome ?? (ticked.length === 0 ? "Tick files first" : undefined)} onClick={() => setHome(true)}>
+              <Upload />
+              Update originals
+            </Button>
           </footer>
           {home && (
             <HomeDialog

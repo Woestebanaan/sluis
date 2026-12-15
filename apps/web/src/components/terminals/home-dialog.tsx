@@ -24,19 +24,18 @@ const filesWord = (count: number) => `${count} ${count === 1 ? "file" : "files"}
 /** A folder of mine as I'd write it: my home as ~. */
 const shortPath = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, "~");
 
-function Group({ title, files, tone = "plain", note, side }: { title: string; files: Look[]; tone?: "plain" | "red" | "muted"; note?: string; side?: (file: Look) => string | undefined }) {
+function Group({ title, files, tone = "plain", side }: { title: string; files: Look[]; tone?: "plain" | "red" | "muted"; side?: (file: Look) => string | undefined }) {
   if (files.length === 0) return null;
   return (
-    <section aria-label={title} className={cn("flex flex-col gap-1 rounded-md border px-3 py-2", tone === "red" && "border-destructive/40 bg-destructive/5")}>
-      <h3 className={cn("flex items-center gap-1.5 text-xs font-medium", tone === "red" && "text-destructive", tone === "muted" && "text-muted-foreground")}>
+    <section aria-label={title} className={cn("flex flex-col gap-0.5", tone === "red" && "-mx-2 rounded-md bg-destructive/5 px-2 py-1.5")}>
+      <h3 className={cn("flex items-center gap-1 text-xs font-medium", tone === "red" && "text-destructive", tone === "muted" && "text-muted-foreground")}>
         {tone === "red" && <TriangleAlert className="size-3.5" aria-hidden />}
         {title}
         <span className="font-normal tabular-nums text-muted-foreground">{files.length}</span>
       </h3>
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      <ul className="flex max-h-36 flex-col gap-0.5 overflow-y-auto">
+      <ul className="flex max-h-28 flex-col overflow-y-auto">
         {files.map((file) => (
-          <li key={file.path} className="flex items-baseline gap-2 text-xs">
+          <li key={file.path} className="flex items-baseline gap-2 text-xs leading-5">
             <span className={cn("min-w-0 flex-1 truncate font-mono", tone === "red" && "text-destructive", tone === "muted" && "text-muted-foreground")} title={file.to ?? file.path}>
               {file.path}
             </span>
@@ -68,7 +67,7 @@ export function HomeDialog({ terminal, paths, onOpenChange, onDone }: { terminal
   const roots = terminal.folders.filter((folder) => going.some((file) => file.path.startsWith(`${folder.name}/`)));
   return (
     <Dialog open onOpenChange={(open) => !write.isPending && onOpenChange(open)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="gap-3 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Update the originals?</DialogTitle>
           <DialogDescription>
@@ -96,8 +95,8 @@ export function HomeDialog({ terminal, paths, onOpenChange, onDone }: { terminal
             {errorMessage(look.error)}
           </p>
         )}
-        <div className="flex flex-col gap-2">
-          <Group title="Changed in your folder since the start" tone="red" note="The terminal's version overwrites yours." files={yours} side={(file) => (file.here ? HERE_WORDS[file.here] : undefined)} />
+        <div className="flex flex-col gap-2.5">
+          <Group title="Changed in your folder since the start: overwritten" tone="red" files={yours} side={(file) => (file.here ? HERE_WORDS[file.here] : undefined)} />
           <Group title="Replaces yours, as it went in" files={replaces} />
           <Group title="New in your folder" files={made} />
           <Group title="Not written" tone="muted" files={not} side={(file) => file.why} />
