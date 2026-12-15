@@ -10,6 +10,19 @@ shown beside it.
 
 ## Unreleased
 
+## 0.66.1 — 2026-12-15
+
+- **Add a terminal's missing secret in one click.** When a kind of terminal names a secret
+  that isn't saved yet, its **Secrets** link opens Settings › Secrets with that secret ready
+  for you to paste it in. Secrets now also lists the secrets your kinds of terminal use, and
+  which kind uses each.
+- **Claude Code and Qwen Code start with new secret names and no time limit.** A new Claude
+  Code kind looks for the secret `claude-code.token`, and a new Qwen Code kind for
+  `qwen-code.key`, named like the other secrets. Neither stops after four hours any more. A
+  kind you made before keeps its own.
+- **New terminal fits a small screen.** With the MCP tools open, the dialog no longer grows
+  past the window: Start stays in sight, and the rest scrolls.
+
 ## 0.66.0 — 2026-12-15
 
 - **Update originals.** In a terminal's **Files**, tick the files you want back and select
