@@ -7,11 +7,12 @@
  * click in the app's own window, and what the tool does is the server's (CLAUDE.md, hard rule 3).
  * The call goes through the api (`POST /api/mcp-servers/:name/try`), which starts the server as
  * a look does, and is kept in the list of calls as mine, with what was sent and never what came
- * back. What came back shows here as the tool said it, up to 20,000 characters.
+ * back. What came back shows here as the tool said it, up to 20,000 characters, with sluis's words
+ * above it when an answer that it failed says what the server was started without (issue #18).
  */
 import { MCP_TRY_SHOWN_CHARS, mcpExampleInput, mcpInputFields, type McpServerView, type McpTryAnswer } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Loader2 } from "lucide-react";
+import { CircleAlert, Loader2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -151,6 +152,12 @@ export function TryMcpTool({ server, open, onOpenChange }: { server: McpServerVi
                     {answer.answer.chars > MCP_TRY_SHOWN_CHARS ? `, the first ${number(MCP_TRY_SHOWN_CHARS)} shown` : ""}
                   </span>
                 </div>
+                {answer.answer.hint && (
+                  <p className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    <span className="break-words">{answer.answer.hint}</span>
+                  </p>
+                )}
                 <pre className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-2.5 font-mono text-xs break-words whitespace-pre-wrap">{answer.answer.text === "" ? "(nothing)" : answer.answer.text}</pre>
               </>
             )}

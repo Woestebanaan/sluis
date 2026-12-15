@@ -408,6 +408,24 @@ describe("Try it (PLAN.md M32, \"What fails\")", () => {
     expect(again.answer).toEqual({ kind: "said", text: "back", chars: 4, failed: false });
   });
 
+  it("says what a server was started without, when its tool's answer that it failed says so (issue #18)", async () => {
+    await servers.close();
+    servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), environment: { DISPLAY: ":0" } });
+    app = new Hono();
+    registerMcpServerRoutes(app, servers);
+    await view(await send("PUT", "/api/mcp-servers/scripted", { servers: { scripted: { ...SCRIPTED, env: { SCRIPT_ECHO_FAILS: "1" } } } }));
+    await view(await send("POST", "/api/mcp-servers/scripted/look"));
+    const headed = "Looks like you launched a headed browser without having a XServer running.";
+    const answer = await tried(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo", input: { text: headed } }));
+    const hint = 'It has no screen to open a window on: sluis starts a server with only the few variables a program needs, never its own. Add "DISPLAY": ":0" to its env, as sluis has it, or start it without a window, as Playwright MCP\'s --headless does.';
+    expect(answer.answer).toEqual({ kind: "said", text: headed, chars: headed.length, failed: true, hint });
+    expect(answer.view.calls[0]!.problem).toBe(`It answered that it failed (${headed.length} characters). ${hint}`);
+    // An agent's call of it is kept with the same words.
+    await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
+    await servers.agentCall({ server: "scripted", tool: "echo", input: { text: headed }, holder: "bat_1", by: "chat" });
+    expect((await servers.view()).calls[0]!.problem).toContain(hint);
+  });
+
   it("is refused before a look, for a tool the look didn't see, for a server there isn't, and without its input", async () => {
     expect(await refusal(await send("POST", "/api/mcp-servers/scripted/try", { tool: "echo", input: {} }))).toEqual({ status: 400, error: "scripted has no tool echo that sluis saw. Look at its tools again." });
     await view(await send("POST", "/api/mcp-servers/scripted/look"));

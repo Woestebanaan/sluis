@@ -8,7 +8,8 @@
  * - **Started as the SDK starts one**: without a shell, with the few variables a program needs
  *   (the SDK's own list: the home folder, `PATH`, the user, the shell and the terminal) and what
  *   its line's `env` adds, never sluis's own. In a folder of its own (`folderOf`), outside the
- *   data folder. One process for each server, started at the first look or call, stopped after
+ *   data folder. A start, an end or a call that failed for the lack of a screen or of the proxy
+ *   sluis goes through says so (core's `mcpEnvironmentHint`): its line's `env` adds them. One process for each server, started at the first look or call, stopped after
  *   `idleMs` without one, and when sluis stops.
  * - **Its secrets** are opened for reading only (`openSecrets`), filled in where its line names
  *   them, and go into its environment, headers or address and nowhere else (CLAUDE.md, hard rule
@@ -23,7 +24,7 @@
  *   for the model, a question to me or folders.
  */
 import { mkdir } from "node:fs/promises";
-import { agentToolNameOf, fillSecrets, isCommandServer, mcpToolSize, secretsOfMcpServer, type McpServer } from "@planner/core";
+import { agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, type McpServer } from "@planner/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -58,6 +59,8 @@ export interface PoolOptions {
   /** sluis's version, which it gives in the handshake. */
   version?: string;
   now?: () => number;
+  /** sluis's own environment, read only to say what a server that failed was started without. Left out: `process.env`. */
+  environment?: Readonly<Record<string, string | undefined>>;
 }
 
 /** How a server is now. */
@@ -127,6 +130,8 @@ interface Slot {
 const seconds = (ms: number) => `${Math.round(ms / 1000)} seconds`;
 
 /** A text for what went wrong, without a stack. */
+/** An error's whole text, for what it says of a screen or a proxy. */
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split("\n")[0]!.trim() || "It failed without saying why.";
 
 export class ServerPool {
@@ -218,7 +223,8 @@ export class ServerPool {
       if (error instanceof StartError) return { ok: false, problem: error.message, ms: ms() };
       // The SDK gives a stopped call the same error as one that ran out of time.
       if (how.signal?.aborted) return { ok: false, problem: `${server}'s ${tool} was stopped.`, ms: ms() };
-      return { ok: false, problem: `${server}'s ${tool} ${this.#callProblem(error)}`, ms: ms() };
+      const lines = this.#slots.get(server)?.connection?.errors.lines() ?? [];
+      return { ok: false, problem: `${server}'s ${tool} ${this.#callProblem(error)}${this.#hint([errorText(error), ...lines], line)}`, ms: ms() };
     } finally {
       this.#holds.touch(server, how.holder);
       this.#rest(server);
@@ -328,7 +334,7 @@ export class ServerPool {
       await client.close().catch(() => undefined);
       const lines = errors.lines();
       const said = lines.length > 0 ? ` It wrote: ${lines.at(-1)}` : "";
-      throw new StartWithLines(`${server} couldn't start: ${this.#startProblem(error, line)}${said}`, lines);
+      throw new StartWithLines(`${server} couldn't start: ${this.#startProblem(error, line)}${said}${this.#hint([errorText(error), ...lines], line)}`, lines);
     }
     return connection;
   }
@@ -354,7 +360,8 @@ export class ServerPool {
     clearTimeout(slot.idle);
     if (connection.stopping) return;
     const lines = connection.errors.lines();
-    slot.state = { kind: "failed", at: this.#now(), why: `${server} ended by itself.${lines.length > 0 ? ` It wrote: ${lines.at(-1)}` : ""}`, errorLines: lines };
+    const hint = this.#hint(lines, JSON.parse(connection.line) as McpServer);
+    slot.state = { kind: "failed", at: this.#now(), why: `${server} ended by itself.${lines.length > 0 ? ` It wrote: ${lines.at(-1)}` : ""}${hint}`, errorLines: lines };
   }
 
   async #end(connection: Connection): Promise<void> {
@@ -384,6 +391,12 @@ export class ServerPool {
       this.#slots.set(server, slot);
     }
     return slot;
+  }
+
+  /** What a failure says of a screen or a proxy the server was started without, as a sentence after it, or nothing. */
+  #hint(said: readonly string[], line: McpServer): string {
+    const hint = mcpEnvironmentHint(said.join("\n"), line, this.#options.environment ?? process.env);
+    return hint ? ` ${hint}` : "";
   }
 
   /** Why a start failed, as a sentence after "<server> couldn't start:". */

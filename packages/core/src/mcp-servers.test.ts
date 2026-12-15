@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  mcpEnvironmentHint,
   mcpExampleInput,
   mcpInputFields,
   mcpResultPlain,
@@ -26,6 +27,7 @@ import {
   secretsNamedIn,
   secretsOfMcpServer,
   secretsOfMcpServers,
+  type McpServer,
 } from "./mcp-servers";
 import { resolveSettings, secretsUsed } from "./settings-layers";
 import { SETTINGS } from "./settings-list";
@@ -316,5 +318,33 @@ describe("Try it (PLAN.md M32, \"What fails\")", () => {
     const view = { servers: [], calls: [], folder: "/data-mcp-servers" };
     expect(mcpTryAnswerSchema.parse({ ms: 12, answer: { kind: "said", text: "hello", chars: 5, failed: false }, view }).answer.kind).toBe("said");
     expect(mcpTryAnswerSchema.safeParse({ ms: 12, answer: { kind: "problem" }, view }).success).toBe(false);
+  });
+});
+
+describe("what a server is started with (PLAN.md M32; issue #18)", () => {
+  const playwright: McpServer = { command: "npx", args: ["@playwright/mcp@0.0.87"] };
+  // Playwright's own words, from a headed browser on a Linux without a screen.
+  const headed = "Error: browserType.launchPersistentContext: Target page, context or browser has been closed\nLooks like you launched a headed browser without having a XServer running.\nSet either 'headless: true' or use 'xvfb-run <your-playwright-app>' before running Playwright.";
+
+  it("says a window had no screen, with the screen sluis has, or that it has none either", () => {
+    expect(mcpEnvironmentHint(headed, playwright, { DISPLAY: ":0", XAUTHORITY: "/run/user/1000/xauth", HOME: "/home/me" })).toBe(
+      'It has no screen to open a window on: sluis starts a server with only the few variables a program needs, never its own. Add "DISPLAY": ":0", "XAUTHORITY": "/run/user/1000/xauth" to its env, as sluis has them, or start it without a window, as Playwright MCP\'s --headless does.',
+    );
+    expect(mcpEnvironmentHint("Missing X server or $DISPLAY", playwright, {})).toBe("It has no screen to open a window on, and sluis has none either. Start it without a window, as Playwright MCP's --headless does.");
+    // Its line gives one already: the failure is something else.
+    expect(mcpEnvironmentHint(headed, { ...playwright, env: { DISPLAY: ":1" } }, { DISPLAY: ":0" })).toBeUndefined();
+  });
+
+  it("says a proxy sluis goes through wasn't given, by its names and never its address", () => {
+    const npx = "npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/@playwright%2fmcp failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org";
+    const hint = mcpEnvironmentHint(npx, playwright, { https_proxy: "http://me:secret@proxy.example:3128", NO_PROXY: "localhost" });
+    expect(hint).toBe("sluis goes through a proxy that a server doesn't get: it starts one with only the few variables a program needs, never its own. Add HTTPS_PROXY and NO_PROXY to its env, with the values sluis has.");
+    expect(hint).not.toContain("secret");
+    expect(mcpEnvironmentHint("net::ERR_TUNNEL_CONNECTION_FAILED at https://example.com", playwright, { HTTP_PROXY: "http://proxy:3128" })).toContain("Add HTTP_PROXY to its env");
+    // Without a proxy of sluis's, given one in its line, or at an address: nothing to say.
+    expect(mcpEnvironmentHint(npx, playwright, { NO_PROXY: "localhost" })).toBeUndefined();
+    expect(mcpEnvironmentHint(npx, { ...playwright, env: { https_proxy: "${secret:proxy}" } }, { HTTPS_PROXY: "http://proxy:3128" })).toBeUndefined();
+    expect(mcpEnvironmentHint(npx, { url: "https://search.example.com/mcp" }, { HTTPS_PROXY: "http://proxy:3128" })).toBeUndefined();
+    expect(mcpEnvironmentHint("Unknown tool: nothing", playwright, { HTTPS_PROXY: "http://proxy:3128", DISPLAY: ":0" })).toBeUndefined();
   });
 });

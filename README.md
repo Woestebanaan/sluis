@@ -1011,6 +1011,9 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
 2. **Look at its tools**: the round arrow on its row starts it and lists them. The first start downloads the
    package and can take a minute or two. Nothing is on yet. The play button beside it, **Try it**, makes one call
    of a tool you choose, on or off, and shows what came back: a browser that won't open shows here first.
+   A server gets only the few variables a program needs, not sluis's own: on Linux a browser with a window needs
+   `"DISPLAY"` in its `env`, and behind a proxy a server needs `HTTPS_PROXY`. A start or a call that failed
+   for the lack of one says which.
 3. **Switch on a few**: tick the tools the agents may call. Each one costs tokens in every question, and the page
    says how many against a sixteenth of the chat model's context (4,000 tokens at 64,000, 8,192 at 131,072); keep
    them under it. For reading pages, `browser_navigate`, `browser_snapshot` and

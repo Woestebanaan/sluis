@@ -3,7 +3,8 @@
  * one. Its tools do what a test needs of a server: answer, take long, end the process, show what
  * it was started with, write to its error output, and change its list. SCRIPT_FAIL_START makes it
  * end before it answers, as a server that can't start does. SCRIPT_PREFIX goes before each
- * tool's name, so two servers' tools can have one name for the model.
+ * tool's name, so two servers' tools can have one name for the model. SCRIPT_ECHO_FAILS makes echo
+ * say back what it was sent as an answer that it failed, as Playwright MCP's tools say theirs.
  */
 import { setTimeout } from "node:timers";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -33,7 +34,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] });
   switch (request.params.name.startsWith(prefix) ? request.params.name.slice(prefix.length) : request.params.name) {
     case "echo":
-      return text(String(input.text ?? ""));
+      return process.env.SCRIPT_ECHO_FAILS ? { ...text(String(input.text ?? "")), isError: true } : text(String(input.text ?? ""));
     case "slow":
       await new Promise((resolve) => setTimeout(resolve, Number(input.ms ?? 1000)));
       return text("done");

@@ -28,8 +28,8 @@ const openSecrets: PoolOptions["openSecrets"] = async (names) => ({
   problems: names.filter((name) => !SECRETS.has(name)).map((name) => `No secret is saved as ${name}.`),
 });
 
-function poolWith(limits: PoolOptions["limits"] = {}): ServerPool {
-  return new ServerPool({ folderOf: (server) => path.join(folder, server), openSecrets, limits, version: "9.9.9" });
+function poolWith(limits: PoolOptions["limits"] = {}, environment: PoolOptions["environment"] = {}): ServerPool {
+  return new ServerPool({ folderOf: (server) => path.join(folder, server), openSecrets, limits, version: "9.9.9", environment });
 }
 
 const textOf = (answer: CallAnswer): string => {
@@ -103,6 +103,17 @@ describe("a server with a command", () => {
     pool.release("t");
     const tried = await pool.call("failing", failing, "echo", {}, { holder: "try", always: true });
     expect(tried).toMatchObject({ ok: false, problem: "failing couldn't start: it ended before it answered. It wrote: second line" });
+  });
+
+  it("that failed for the lack of a screen says so, with the screen sluis has (issue #18)", async () => {
+    await pool.close();
+    pool = poolWith({}, { DISPLAY: ":0", HOME: "/home/me" });
+    const windowed: McpServer = { ...SCRIPTED, env: { SCRIPT_FAIL_START: "Missing X server or $DISPLAY" } };
+    await expect(pool.look("windowed", windowed)).rejects.toThrow(
+      'windowed couldn\'t start: it ended before it answered. It wrote: second line It has no screen to open a window on: sluis starts a server with only the few variables a program needs, never its own. Add "DISPLAY": ":0" to its env, as sluis has it, or start it without a window, as Playwright MCP\'s --headless does.',
+    );
+    // Given one in its line, the failure is something else.
+    await expect(pool.look("windowed", { ...windowed, env: { ...windowed.env, DISPLAY: ":0" } })).rejects.toThrow(/second line$/);
   });
 
   it("whose command isn't found says to give its full path", async () => {

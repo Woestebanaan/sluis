@@ -5899,10 +5899,22 @@ when a server doesn't say), and a field's agent gets 2 to 8 model calls.
   settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
   full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
   isn't expected to start one: the page says so there.
-- [ ] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
+- [x] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
   settings: the entry's `env` adds them, and a start that failed for the lack of one says so.
+  **Built** (2026-12-15): core's `mcpEnvironmentHint` reads what a failure said (a start's
+  error and last lines, an end by itself, a call that failed, and a tool's answer that it
+  failed, as Playwright's "headed browser without having a XServer running") and, for a server
+  with a command whose line doesn't give them, says it had no screen ("Add "DISPLAY": ":0" to
+  its env, as sluis has it, or start it without a window, as Playwright MCP's --headless does";
+  with `WAYLAND_DISPLAY` and `XAUTHORITY` when sluis has them, and that sluis has none either
+  when it hasn't), or that sluis goes through a proxy the server doesn't get ("Add HTTPS_PROXY
+  and NO_PROXY to its env, with the values sluis has": by name, never the value, which can hold
+  a password). The pool adds it to a start, an end and a call (`environment`, `process.env`
+  unless a test gives another); the api to a call's record and Try it's answer. The model gets
+  it with a call that failed, and a tool's answer that it failed as the tool said it, in its
+  frame. Not tried with a window: this machine has no screen.
 - [x] **What fails.** (Try it: issue #19) "Running" says the server answered, not that its browser opens: here it
   failed at the first call, not at the start. A call that failed or ran out of time is an
   answer the model reads and a step that says so. A server that ended is started again at the

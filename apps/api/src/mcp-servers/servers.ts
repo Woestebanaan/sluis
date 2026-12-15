@@ -46,6 +46,7 @@ import {
   secretNameSchema,
   secretsOfMcpServer,
   serverNameProblem,
+  mcpEnvironmentHint,
   mcpResultPlain,
   mcpResultText,
   mcpToolTrySchema,
@@ -87,6 +88,8 @@ export interface McpServersDeps {
   version?: string;
   /** The pool's limits, for the tests. */
   limits?: PoolOptions["limits"];
+  /** sluis's own environment, read only to say what a server that failed was started without (core's mcpEnvironmentHint). Left out: `process.env`. */
+  environment?: Readonly<Record<string, string | undefined>>;
   /** How the chat model's server is asked whether it takes a tool (model-check.ts), for the tests; false asks nothing. */
   modelCheck?: { send?: typeof fetch; timeoutMs?: number } | false;
   now?: () => Date;
@@ -155,6 +158,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     folderOf: (server) => path.join(deps.folder, server),
     openSecrets: (names) => readMcpServerSecrets(db, deps.keys, names),
     ...(deps.limits ? { limits: deps.limits } : {}),
+    ...(deps.environment ? { environment: deps.environment } : {}),
     ...(deps.version ? { version: deps.version } : {}),
   });
   const servers = (): Record<string, McpServer> => deps.values()[SERVERS];
@@ -335,15 +339,34 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     );
   };
 
-  /** Keeps a call in the list, with how long it took and how much came back, or why it failed: never what came back. */
+  /** What a tool's answer that it failed says of a screen or a proxy the server was started without. */
+  const hintOf = (said: string, line: McpServer): { hint?: string } => {
+    const hint = mcpEnvironmentHint(said, line, deps.environment ?? process.env);
+    return hint ? { hint } : {};
+  };
+
+  /**
+   * Keeps a call in the list, with how long it took and how much came back, or why it failed:
+   * never what came back. A tool's answer that it failed is kept as that, with what it says of
+   * the server's environment, which is sluis's words and not the tool's.
+   */
   const kept = async (
     call: { server: string; tool: string; by: McpCallBy; threadId?: string; itemId?: string; field?: string; input: unknown },
     ms: number,
-    outcome: { chars: number; failed: boolean } | { problem: string },
+    outcome: { chars: number; failed: boolean; hint?: string } | { problem: string },
   ): Promise<void> => {
     await recordMcpCall(
       db,
-      { ...call, ms, outcome: "problem" in outcome ? { problem: outcome.problem } : outcome.failed ? { problem: `It answered that it failed (${outcome.chars.toLocaleString("en-US")} characters).` } : { answerChars: outcome.chars } },
+      {
+        ...call,
+        ms,
+        outcome:
+          "problem" in outcome
+            ? { problem: outcome.problem }
+            : outcome.failed
+              ? { problem: `It answered that it failed (${outcome.chars.toLocaleString("en-US")} characters).${outcome.hint ? ` ${outcome.hint}` : ""}` }
+              : { answerChars: outcome.chars },
+      },
       now(),
     ).catch((error: unknown) => log.warn(`A call of ${call.server}'s ${call.tool} couldn't be kept in the list of calls: ${safeErrorText(error)}`));
   };
@@ -487,7 +510,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       await kept(
         { server: call.server, tool: call.tool, by: call.by, ...(call.threadId ? { threadId: call.threadId } : {}), ...(call.itemId ? { itemId: call.itemId } : {}), ...(call.field ? { field: call.field } : {}), input: call.input },
         answer.ms,
-        said ? { chars: said.chars, failed: said.failed } : { problem: answer.ok ? "" : answer.problem },
+        said ? { chars: said.chars, failed: said.failed, ...(said.failed && answer.ok ? hintOf(mcpResultPlain(answer.result).text, line) : {}) } : { problem: answer.ok ? "" : answer.problem },
       );
       if (said) return { text: said.text, failed: said.failed };
       return { text: mcpCallProblemText(call.server, call.tool, answer.ok ? "" : answer.problem), failed: true };
@@ -504,11 +527,12 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       try {
         const answer = await pool.call(name, line, tool, input, { holder, always: true });
         const said = answer.ok ? mcpResultPlain(answer.result) : undefined;
-        await kept({ server: name, tool, by: "me", input }, answer.ms, said ? { chars: said.text.length, failed: said.failed } : { problem: answer.ok ? "" : answer.problem });
+        const hint = said?.failed ? hintOf(said.text, line) : {};
+        await kept({ server: name, tool, by: "me", input }, answer.ms, said ? { chars: said.text.length, failed: said.failed, ...hint } : { problem: answer.ok ? "" : answer.problem });
         return {
           ms: answer.ms,
           answer: said
-            ? { kind: "said", text: said.text.length > MCP_TRY_SHOWN_CHARS ? said.text.slice(0, MCP_TRY_SHOWN_CHARS) : said.text, chars: said.text.length, failed: said.failed }
+            ? { kind: "said", text: said.text.length > MCP_TRY_SHOWN_CHARS ? said.text.slice(0, MCP_TRY_SHOWN_CHARS) : said.text, chars: said.text.length, failed: said.failed, ...hint }
             : { kind: "problem", problem: answer.ok ? "" : answer.problem },
           view: await view(),
         };
