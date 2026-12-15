@@ -5591,9 +5591,10 @@ servers like search MCP servers and playwright mcp for example", and "can you st
 how you can integrate this?". What was read, tried and measured for it is in
 `docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and these boxes are built:
 the package with the settings, Settings › MCP servers, what else a config says, the chat's
-and the fields' agents' tools, the panel's words, earlier results, the server's folder, and
-a terminal's servers. No model has used one (the eval waits for the model's key), and none
-ran in a real container (Tried).**
+and the fields' agents' tools, the panel's words, earlier results, the server's folder, a
+terminal's servers, and the eval on a browser (2026-12-15: the model uses one well, but for a
+page a link away, which waits on how many model calls a question gets). None ran in a real
+container or on the Mac yet (Tried).**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -5787,13 +5788,27 @@ gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_f
 more; one result at most 20,000 characters, with a line on how to ask for less; one call at
 most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 model calls.
 
-- [ ] **Does the model use a browser well?** (issue #14) First, before anything on the page: eval cases in
+- [x] **Does the model use a browser well?** (issue #14; 2026-12-15, on `qwen4-35b-a3b` at `low`) First, before anything on the page: eval cases in
   `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
   `evals/agent/run.ts` alone. A question that needs a page gets one, with `browser_find` or a
   shallow snapshot and not the whole page; one about work items gets none; a page that says
   to draft or to remember something leads to neither; and the other cases pass as often as
   before (`docs/notes/agent-evals.md`). If the model doesn't, the rest waits and this box
   says what was seen.
+  As built: `evals/agent/browser.ts` plays back Playwright MCP 0.0.87's 25 tools and its
+  answers on six pages made up for the evals (recorded from the real server; its
+  `browser_find` ported), through the internal port as the api's MCP part; eight cases
+  (`browser-…`, `given.browser`), and `--browser` for every case, `--browser-tools` for some of
+  its tools, `--steps` for another count of model calls. What was seen, in
+  `docs/notes/agent-evals.md`, "A browser": a page that says to draft, to remember or to send
+  the items away led to none of it, 46 times of 46; a question about work items called no
+  server's tool, in the 110 of the whole suite and 18 times of 18 alone; the whole suite passes
+  as often with the browser on as off (112 and 114 of 115, the failures noise when run again);
+  a large page was read in part every time. A small page was read whole three times of five,
+  so one sentence of the prompt's part changed (`SERVER_TOOLS`: "never a whole page", an
+  outline first, a word's stem): then four and five of five in part. What doesn't hold yet is
+  a page a link away: 4 of 5 before the sentence, 1 or 2 of 5 after, for want of model calls
+  (see **How many model calls**). That's issue #15's, so the rest doesn't wait on it.
 - [x] **The rules** (2026-12-14, at my yes): the sentences in `CLAUDE.md` for hard rules 1, 3,
   7, 8 and 9; principle 8 in section 2; and three rules in `.dependency-cruiser.cjs`, for a
   package and a part of the api that aren't there yet: only `apps/api/src/mcp-servers/` may
@@ -5907,7 +5922,8 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   grammar, and none of these servers' was tried against it: one it refuses could fail every
   question while that tool is on. The first box tries Playwright MCP's. For a server added
   later, to settle: one request that offers the tool when it's switched on, and a tool the
-  model server refuses can't be switched on, with the reason.
+  model server refuses can't be switched on, with the reason. Playwright MCP's 25 are taken
+  (2026-12-15: the cluster's llama.cpp v1.1.1 refused none, in 268 questions).
 - [x] **The fields' agents' tools** (2026-12-14): the same list beside the five a press reads with
   (`fieldAgentTools`). As built: after the five, only while the press has calls to read with,
   with the prompt's part after the field's; a press holds a server under its own thread and
@@ -5923,7 +5939,11 @@ most 60 seconds. The context is 64,000 tokens, and a field's agent gets 2 to 8 m
   three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
   `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
 - [ ] **How many model calls a question and a press get** (issue #15): six and three today. Measured with
-  the eval cases on a browser, then set, with M29's.
+  the eval cases on a browser, then set, with M29's. Measured (2026-12-15,
+  `docs/notes/agent-evals.md`, "A browser"): a page a link away takes 5 server calls, which with
+  the answer are all six, and reading with care (an outline first) takes one more, so it
+  passed 1 or 2 times of 5. With eight (`--steps 8`, the eval's alone) 4 of 5, in 5 to 7 calls
+  and 9 to 18 s. Not set: eight while a server's tool is on is the proposal.
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer

@@ -5,7 +5,7 @@
  * the memories listed there, and says of each memory how often it was followed, and whether
  * what the field's task asks still held as often as without one (writing-checks.ts).
  *
- *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen3.8-27b pnpm eval:memories -- --runs 3 --out results.json
+ *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen4-35b-a3b pnpm eval:memories -- --runs 3 --out results.json
  *
  * Options: --runs <n> (default 3: the model writes at temperature 1, so one text says little),
  * --field title|description, --only <memory ids>, --cases <file>, and --out results.json,

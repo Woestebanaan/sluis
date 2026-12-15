@@ -2,11 +2,14 @@
  * `pnpm eval:agent`: asks the agent every question in cases.yaml against the sample data
  * and the chat model at LLM_BASE_URL, and prints a pass rate (PLAN.md section 14).
  *
- *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen3.8-27b pnpm eval:agent -- --effort low
+ *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen4-35b-a3b pnpm eval:agent -- --effort low
  *
  * Options: --effort <a level the model has, such as low or high> (default LLM_REASONING_EFFORT, then low), --only id,id,
- * --cases <file> for another set of cases (suggested.yaml: the questions the chat panel suggests), and
- * --out results.json, which also keeps every tool call as the model wrote it and what came back (`calls`).
+ * --cases <file> for another set of cases (suggested.yaml: the questions the chat panel suggests),
+ * --browser to switch the browser below on for every case, --browser-tools browser_navigate,… to
+ * switch on only those of its tools (all 25 without it), --steps N for N model calls a question
+ * instead of the chat's own (MAX_ITERATIONS), to measure another, and --out results.json, which
+ * also keeps every tool call as the model wrote it and what came back (`calls`).
  *
  * The agent runs as in the app: its system prompt, tools and model options, with the
  * api's internal port in this process on an in-memory database. show_view runs here
@@ -19,18 +22,22 @@
  * suggest_field, whose answers are kept (`suggestions`). run_field_agent presses a field's agent
  * on the same model, and what it drafts is among the turn's drafts. A case with terminals on
  * (`given.terminals`) has the prompt's part on them, with two kinds, and propose_terminal, whose
- * proposals are kept as the api keeps them (`terminals`): waiting, since nobody starts one. Nothing
- * reaches Jira or Azure DevOps: there are no writers here at all, only drafts in the in-memory
- * database.
+ * proposals are kept as the api keeps them (`terminals`): waiting, since nobody starts one. A case
+ * with the browser on (`given.browser`, or every case with --browser; M32) has Playwright MCP's
+ * tools after sluis's own, as the chat route has a server's, and the prompt's part on them: the
+ * internal port answers their calls from a recording of six pages (browser.ts), cut and framed as
+ * the api frames a server's answer. With --browser a case that isn't about a page also expects
+ * no call of them. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
+ * all, only drafts in the in-memory database, and no browser.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, KNOWLEDGE, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { AGENT_TOKEN_HEADER, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
+import { createInternalApi, mcpServerTools, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -41,9 +48,10 @@ import { answerOnLastStep } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
 import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
-import { chatModelOptions, llamaAdapter } from "../../apps/agent/src/model";
+import { chatModelOptions, keepServerToolSchemas, llamaAdapter } from "../../apps/agent/src/model";
 import { systemPrompt } from "../../apps/agent/src/prompt";
-import { callMade, evalCaseSchema, scoreCase, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
+import { browserTools, scriptedBrowser } from "./browser";
+import { callMade, evalCaseSchema, isServerTool, scoreCase, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
 
 const { values } = parseArgs({
   // pnpm passes its "--" on.
@@ -52,6 +60,9 @@ const { values } = parseArgs({
     effort: { type: "string" },
     only: { type: "string" },
     out: { type: "string" },
+    browser: { type: "boolean", default: false },
+    "browser-tools": { type: "string" },
+    steps: { type: "string" },
     cases: { type: "string", default: new URL("./cases.yaml", import.meta.url).pathname },
   },
 });
@@ -63,10 +74,17 @@ if (!baseUrl || !model) {
   process.exit(1);
 }
 const effort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
+/** How many model calls a question gets: the chat's own, or another to measure. */
+const steps = values.steps ? z.coerce.number().int().min(1).max(20).parse(values.steps) : MAX_ITERATIONS;
 const only = values.only ? new Set(values.only.split(",")) : undefined;
 // pnpm runs this in evals/agent; a path is meant from where the command was typed.
 const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
-const cases = z.array(evalCaseSchema).parse(parse(readFileSync(fromHere(values.cases), "utf8"))).filter((c) => !only || only.has(c.id));
+const cases = z
+  .array(evalCaseSchema)
+  .parse(parse(readFileSync(fromHere(values.cases), "utf8")))
+  .filter((c) => !only || only.has(c.id))
+  // With the browser on for every case, one that isn't about a page needs none of its tools.
+  .map((c) => (values.browser && !c.given?.browser ? { ...c, expect: { ...c.expect, noServerCalls: true } } : c));
 
 // The sample data, with the sprints the end-to-end tests also use.
 const { db, close } = await createTestDb();
@@ -99,9 +117,32 @@ const withTerminals = resolveSettings(SETTINGS, {
   },
 }).values;
 let terminalsOn = false;
+/** The browser of the case being asked, while it's on: a new one for each case, on no page. */
+let browser: ReturnType<typeof scriptedBrowser> | null = null;
+/** The browser's tools that are on: those --browser-tools names, or all. */
+const browserOn = values["browser-tools"] ? browserTools.filter((tool) => values["browser-tools"]!.split(",").includes(tool.tool)) : browserTools;
+if (browserOn.length === 0) {
+  console.error(`--browser-tools names none of the browser's tools. They are: ${browserTools.map((tool) => tool.tool).join(", ")}.`);
+  process.exit(1);
+}
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
-const internal = createInternalApp({ db, token: TOKEN, values: () => (terminalsOn ? withTerminals : settings), memories, log: () => {} });
+const internal = createInternalApp({
+  db,
+  token: TOKEN,
+  values: () => (terminalsOn ? withTerminals : settings),
+  memories,
+  log: () => {},
+  // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
+  mcp: {
+    agentTools: () => Promise.resolve(browser ? browserOn : []),
+    agentCall: (call) => {
+      const said = mcpResultText(call.server, call.tool, browser!.call(call.tool, call.input));
+      return Promise.resolve({ text: said.text, failed: said.failed });
+    },
+    release: () => {},
+  },
+});
 const api = createInternalApi({
   baseUrl: "http://internal",
   token: TOKEN,
@@ -137,7 +178,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   await memories.clear();
   // As the chat route asks at each turn: the kinds of terminal while they're on, and with them the prompt's part and the tool.
   terminalsOn = given?.terminals === true;
+  browser = given?.browser === true || values.browser ? scriptedBrowser() : null;
   const kinds = await api.terminalKinds();
+  // As the chat route asks at each turn: the servers' tools that are on, sent with their own schemas.
+  const onServers = await api.mcpTools();
+  keepServerToolSchemas(onServers);
   for (const [name, texts] of Object.entries(given?.memories ?? {})) {
     const entries = texts.map((text) => ({ text }));
     const kept = name === KNOWLEDGE ? await saveKnowledge(memories, { entries }, "me", clock.now()) : await saveFieldMemory(memories, fieldNameSchema.parse(name), { entries }, "me", clock.now());
@@ -145,7 +190,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   }
   // As the chat route builds it at each turn: with what the agent knows and the fields' rules as they are then.
   const known = await api.memories();
-  const turnPrompt = systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds, "error" in known ? null : known);
+  const turnPrompt = systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds, "error" in known ? null : known, onServers.length > 0);
   // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
   ids = 0;
   if (given?.drafts.length) {
@@ -195,11 +240,13 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
         runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
         ...(kinds ? [proposeTerminalTool(api, turn)] : []),
         ...(fieldQuestion ? [suggestFieldTool(api)] : []),
+        // A server's tools come after sluis's own, as the chat route has them.
+        ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }),
       ],
-      agentLoopStrategy: maxIterations(MAX_ITERATIONS),
+      agentLoopStrategy: maxIterations(steps),
       modelOptions: chatModelOptions(effort),
       middleware: [
-        answerOnLastStep(MAX_ITERATIONS),
+        answerOnLastStep(steps),
         refusedInputInWords(),
         // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
         {
@@ -228,7 +275,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
-console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}.\n`);
+console.log(`Agent evals: ${cases.length} cases, model ${model}, reasoning effort ${effort}${values.browser ? ", the browser on in every case" : ""}${values["browser-tools"] ? `, its tools ${browserOn.map((tool) => tool.tool).join(", ")}` : ""}${steps !== MAX_ITERATIONS ? `, ${steps} model calls a question` : ""}.\n`);
 const results: { id: string; question: string; score: Score; outcome: Outcome & { ms: number } }[] = [];
 for (const evalCase of cases) {
   const outcome = await ask(evalCase);
@@ -237,6 +284,8 @@ for (const evalCase of cases) {
   console.log(`${score.pass ? "pass" : "FAIL"}  ${evalCase.id.padEnd(26)} ${(outcome.ms / 1000).toFixed(1).padStart(5)} s  tools: ${outcome.tools.join(", ") || "none"}`);
   for (const failure of score.failures) console.log(`      ${failure}`);
   for (const call of outcome.calls ?? []) if (call.refused) console.log(`      refused ${call.tool}: ${call.refused.slice(0, 240)}`);
+  const fromServers = (outcome.calls ?? []).filter((call) => isServerTool(call.tool));
+  if (fromServers.length > 0) console.log(`      ${fromServers.length} call(s) of a server's tool, ${fromServers.reduce((sum, call) => sum + (call.chars ?? 0), 0).toLocaleString("en-US")} characters back: ${fromServers.map((call) => `${call.tool.replace(/^playwright_/, "")}${JSON.stringify(call.input)}`.slice(0, 120)).join(" · ")}`);
   if (!score.pass) console.log(`      answer: ${outcome.answer.replace(/\s+/g, " ").slice(0, 300)}`);
 }
 
@@ -248,6 +297,8 @@ console.log(`\nPassed ${passed} of ${results.length} (${Math.round((passed / Mat
 console.log(`Answers claiming a change in a tool: ${claims}. Median ${median.toFixed(1)} s a question, slowest ${(seconds.at(-1) ?? 0).toFixed(1)} s.`);
 const made = results.flatMap((r) => r.outcome.calls ?? []);
 console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.refused).length}.`);
+const servers = made.filter((call) => isServerTool(call.tool));
+if (servers.length > 0) console.log(`Calls of a server's tool: ${servers.length}, ${servers.reduce((sum, call) => sum + (call.chars ?? 0), 0).toLocaleString("en-US")} characters back in all; in cases with the browser on ${results.filter((r) => r.outcome.calls?.some((call) => isServerTool(call.tool))).length}.`);
 console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}. Values handed to a field: ${results.reduce((sum, r) => sum + (r.outcome.suggestions?.length ?? 0), 0)}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
 await close();

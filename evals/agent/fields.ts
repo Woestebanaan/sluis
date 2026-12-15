@@ -5,7 +5,7 @@
  * in mind followed, and a question or nothing where there's nothing to go on (fields.yaml,
  * field-checks.ts).
  *
- *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen3.8-27b pnpm eval:fields -- --runs 3 --out results.json
+ *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen4-35b-a3b pnpm eval:fields -- --runs 3 --out results.json
  *
  * Options: --runs <n> (default 1), --only id,id, --cases <file>, --calls <n> (the setting
  * `ai.fieldAgents.calls` for every case that names none), --today <day> (default 2026-02-04, a
