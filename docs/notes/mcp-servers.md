@@ -293,6 +293,22 @@ container; they're in `CLAUDE.md`. What it takes, checked in the code and on the
   press does anything useful with a browser in three calls is for the eval. (It doesn't: it
   needs 5, and gets them by itself since 2026-12-15; agent-evals.md.)
 
+## In the built app on the Mac (2026-12-17)
+
+What I saw with 0.67.0 opened from the Dock, and what it was:
+
+- **`npx` by name wasn't found**: it's in `/usr/local/bin`, where Node's own installer puts it, and the
+  Dock's `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`. By its full path it started. Since then sluis
+  also looks in `/opt/homebrew/bin` and `/usr/local/bin` (`USUAL_FOLDERS` in `pool.ts`).
+- **npm refused its cache** (`EACCES`, "Your cache folder contains root-owned files"): files of root in
+  `~/.npm`, from an earlier `sudo npm`. npm names the fix itself, a `chown` of that folder.
+- **The agent opened a page and couldn't read it.** `browser_navigate` answers with a link to a file
+  (above), so reading takes a second call, and with all 25 tools on there was no room for one.
+  The same question to the model later, when the page was still open, read it with `browser_find`.
+- **Some sites refuse an automated browser.** `www.accuweather.com` answered 403 "Access Denied", on the
+  Mac and from a headless Chromium on the development machine alike; `knmi.nl`, `wttr.in` and
+  `buienradar.nl` opened there. Nothing in sluis changes that.
+
 ## Sources
 
 - The specification, 2025-11-25: transports, tools and authorization, at the addresses above.

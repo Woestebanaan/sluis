@@ -12,9 +12,12 @@
  *   sluis goes through says so (core's `mcpEnvironmentHint`): its line's `env` adds them. One
  *   process for each server, started at the first look or call, stopped after `idleMs` without
  *   one, and when sluis stops.
- * - **A command given by its full path has its own folder first on its `PATH`** (`startPath`):
- *   opened from the Dock, sluis has the system's short `PATH`, and an `npx` started by its path
- *   looks for `node` there, which is beside it. A `PATH` in the line's `env` is taken as it is.
+ * - **A command is looked for on sluis's `PATH`, then in the usual folders** (`startPath`,
+ *   `USUAL_FOLDERS`): opened from the Dock, sluis has the system's short `PATH`, without
+ *   Homebrew's folder or the one Node's own installer uses, so `npx` wasn't found there as it is
+ *   in a shell (asked for on 2026-12-17). One given by its full path has its own folder first,
+ *   since an `npx` started by its path looks for `node`, which is beside it. A `PATH` in the
+ *   line's `env` is taken as it is.
  * - **Its secrets** are opened for reading only (`openSecrets`), filled in where its line names
  *   them, and go into its environment, headers or address and nowhere else (CLAUDE.md, hard rule
  *   7). What it writes to its error output is kept here alone, its last lines, with each such
@@ -66,6 +69,8 @@ export interface PoolOptions {
   now?: () => number;
   /** sluis's own environment, read only to say what a server that failed was started without. Left out: `process.env`. */
   environment?: Readonly<Record<string, string | undefined>>;
+  /** The folders a command is looked for in after sluis's `PATH`. Left out: USUAL_FOLDERS. For tests. */
+  usualFolders?: readonly string[];
 }
 
 /** How a server is now. */
@@ -349,7 +354,7 @@ export class ServerPool {
       const folder = this.#options.folderOf(server);
       await mkdir(folder, { recursive: true });
       const env = Object.fromEntries(Object.entries(line.env ?? {}).map(([name, value]) => [name, fillSecrets(value, values)]));
-      const transport = new StdioClientTransport({ command: line.command, args: line.args ?? [], env: { ...startPath(line.command, env), ...env }, cwd: folder, stderr: "pipe" });
+      const transport = new StdioClientTransport({ command: line.command, args: line.args ?? [], env: { ...startPath(line.command, env, this.#options.usualFolders ?? USUAL_FOLDERS), ...env }, cwd: folder, stderr: "pipe" });
       transport.stderr?.on("data", (chunk: Buffer | string) => errors.add(String(chunk)));
       return transport;
     }
@@ -425,14 +430,25 @@ export class ServerPool {
 }
 
 /**
- * The `PATH` a command given by its full path is started with: its own folder, then sluis's.
- * Nothing for a command given by name, which is looked for on sluis's, or when its line's `env`
- * has a `PATH` (Windows takes the name in any case).
+ * Where programs are that a Mac's short `PATH` leaves out: Homebrew's folder on Apple's chips
+ * first, as its own shell line has it, then the one Node's installer and Homebrew on Intel use.
+ * Not a version manager's, such as nvm's, where sluis would have to choose a version.
  */
-function startPath(command: string, env: Readonly<Record<string, string>>): Record<string, string> {
+const USUAL_FOLDERS: readonly string[] = process.platform === "win32" ? [] : ["/opt/homebrew/bin", "/usr/local/bin"];
+
+/**
+ * The `PATH` a command is started with, which is also where it's looked for: its own folder when
+ * it's given by its full path, then sluis's `PATH`, then the folders of `usual` that aren't on
+ * it, so nothing on sluis's is passed over. Nothing when that's sluis's own, or when its line's
+ * `env` has a `PATH` (Windows takes the name in any case).
+ */
+function startPath(command: string, env: Readonly<Record<string, string>>, usual: readonly string[]): Record<string, string> {
   const given = Object.keys(env).some((name) => (process.platform === "win32" ? name.toUpperCase() : name) === "PATH");
-  if (given || !path.isAbsolute(command)) return {};
-  return { PATH: [path.dirname(command), getDefaultEnvironment().PATH].filter(Boolean).join(path.delimiter) };
+  if (given) return {};
+  const own = (getDefaultEnvironment().PATH ?? "").split(path.delimiter).filter(Boolean);
+  const beside = path.isAbsolute(command) ? [path.dirname(command)] : [];
+  const added = usual.filter((folder) => !own.includes(folder) && !beside.includes(folder));
+  return beside.length + added.length > 0 ? { PATH: [...beside, ...own, ...added].join(path.delimiter) } : {};
 }
 
 /** A command that isn't there, as a sentence after "<server> couldn't start:", with where its full path is to be read. */

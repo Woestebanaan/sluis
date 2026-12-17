@@ -529,7 +529,7 @@ describe("POST /agent/chat", () => {
     }
   });
 
-  it("gets the model calls its context leaves room for: the call after which one more round wouldn't fit answers, and a server's result is cut at a tenth of the context", async () => {
+  it("gets the model calls its context leaves room for: the call after which one more round wouldn't fit answers and says why, and a server's result is cut at a tenth of the context, or at the room that's left", async () => {
     // A model that never stops looking while it has tools, on a server that says its context is 131,072 and counts 10,000 tokens more at each step.
     const restless = await startFakeLlm({
       script: (messages, request) => {
@@ -552,22 +552,23 @@ describe("POST /agent/chat", () => {
       const model = settingsModel(async () => ({ chat: { baseUrl: restless.url, model: "fake", reasoningEffort: "low" } }));
       const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
       const requests = restless.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
-      // One more round needs 2 × 4,096 written and a result of 13,000 tokens: 21,192. At 20,000 + 10,000 × 9 that's still under 131,072; at 10 steps it isn't.
-      expect(requests).toHaveLength(11);
+      // One more round needs 2 × 4,096 written and the shortest result, 667 tokens: 8,859. With 120,000 counted before it a call still has tools; with 130,000 it answers.
+      expect(requests).toHaveLength(13);
       expect(requests.length).toBeLessThan(MAX_ITERATIONS);
       expect(requests.slice(0, -1).every((request) => request.tools?.length)).toBe(true);
       expect(requests.at(-1)?.tools ?? []).toEqual([]);
-      expect(requests.at(-1)?.messages.at(-1)).toMatchObject({ role: "user", content: LAST_STEP_NOTE });
-      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I read 10 pages.");
-      expect(cuts).toEqual(Array.from({ length: 10 }, () => 39_000));
+      expect(requests.at(-1)?.messages.at(-1)).toMatchObject({ role: "user", content: expect.stringMatching(/the model's context is full.*about 130,\d{3} of its 131,072 tokens\. The tool of MCP servers that is on takes about 50 of those/) });
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I read 12 pages.");
+      // A tenth of the context until less than that is left beside the answer: the count of the call itself says how much.
+      expect(cuts).toEqual([...Array.from({ length: 10 }, () => 39_000), 20_000, 2_000]);
     } finally {
       await restless.close();
     }
-    // A context that a round barely fits: the first call still has tools, since nothing is counted yet, and the second answers.
+    // A context that not even a round fits: the first call still has tools, since nothing is counted yet, and the second answers.
     const small = await startFakeLlm({
       contextTokens: 16_384,
       script: (messages, request) =>
-        Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "get_work_item", arguments: { id: "jira:SHOP-14" } }], promptTokens: 9_000 } : { text: "SHOP-14 is in progress.", promptTokens: 9_500 },
+        Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "get_work_item", arguments: { id: "jira:SHOP-14" } }], promptTokens: 14_000 } : { text: "SHOP-14 is in progress.", promptTokens: 14_500 },
     });
     try {
       const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
@@ -577,6 +578,37 @@ describe("POST /agent/chat", () => {
       expect(requests.map((request) => (request.tools?.length ?? 0) > 0)).toEqual([true, false]);
     } finally {
       await small.close();
+    }
+  });
+
+  it("reads the page it opened on a small context that a browser's tools nearly fill (2026-12-17)", async () => {
+    // Opening a page answers with where it is, not with what's on it, so reading takes a second call. With 32,768 tokens and all of
+    // Playwright MCP's tools on, a question came at 23,000 and had no second call: it answered that it couldn't read the page.
+    const browser = await startFakeLlm({
+      contextTokens: 32_768,
+      script: (messages, request) => {
+        const read = messages.filter((message) => message.role === "tool").map((message) => String(message.content));
+        if (!Array.isArray(request.tools) || request.tools.length === 0) return { text: "I couldn't read it." };
+        if (read.length === 0) return { toolCalls: [{ name: "playwright_browser_navigate", arguments: { url: "https://wttr.in/Amsterdam?format=3" } }], promptTokens: 23_000 };
+        if (read.length === 1) return { toolCalls: [{ name: "playwright_browser_snapshot", arguments: {} }], promptTokens: 23_300 };
+        return { text: read[1]!, promptTokens: 23_500 };
+      },
+    });
+    try {
+      const { api } = fakeApi();
+      const cuts: (number | undefined)[] = [];
+      api.mcpTools = async () => ["browser_navigate", "browser_snapshot"].map((tool) => ({ name: `playwright_${tool}`, server: "playwright", tool, description: "", inputSchema: { type: "object" } }));
+      api.mcpCall = async (call) => {
+        cuts.push(call.maxChars);
+        return { text: call.tool === "browser_navigate" ? "- [Snapshot](.playwright-mcp/page.yml)" : "Amsterdam: +7°C", failed: false };
+      };
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const model = settingsModel(async () => ({ chat: { baseUrl: browser.url, model: "fake", reasoningEffort: "low" } }));
+      const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Open https://wttr.in/Amsterdam?format=3 and tell me the weather")) }));
+      expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("Amsterdam: +7°C");
+      expect(cuts).toEqual([9_000, 9_000]);
+    } finally {
+      await browser.close();
     }
   });
 

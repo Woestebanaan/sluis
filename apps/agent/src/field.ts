@@ -48,8 +48,8 @@ import {
 import type { Meter, Tracer } from "@planner/telemetry";
 import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
 import { compactingResults } from "./compaction";
-import { resultCharsOf, type ContextSource } from "./context";
-import { answerOnLastStep } from "./last-step";
+import type { ContextSource } from "./context";
+import { answerOnLastStep, roomOf } from "./last-step";
 import { chatModelOptions, keepServerToolSchemas } from "./model";
 import { SERVER_TOOLS } from "./prompt";
 import { refusedInputInWords } from "./refused-input";
@@ -135,12 +135,18 @@ export async function pressField(
     },
   };
   const reading = press.calls - CALLS_AFTER_READING;
+  // Its own thread each time: a press isn't part of a conversation.
+  const threadId = `field-${randomUUID()}`;
+  // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.
+  const onServers = reading > 0 ? await api.mcpTools().catch(() => []) : [];
+  keepServerToolSchemas(onServers);
+  const room = roomOf(options.context);
   const middleware = [
     counting,
     // Older results cleared first, so the room the reading has is counted after (compaction.ts).
     ...(options.compaction === false ? [] : [compactingResults(options.context)]),
     // The reading ends where the context leaves no room for another round. A ceiling past its calls: maxIterations ends it there, and the answer in its form reads all it found.
-    answerOnLastStep({ calls: reading + 1, context: options.context }),
+    answerOnLastStep({ calls: reading + 1, room, serverTools: onServers }),
     refusedInputInWords(),
     toolCallTracing((call) => {
       reads.push(call.tool);
@@ -149,12 +155,7 @@ export async function pressField(
     ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
   ];
 
-  // Its own thread each time: a press isn't part of a conversation.
-  const threadId = `field-${randomUUID()}`;
-  // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.
-  const onServers = reading > 0 ? await api.mcpTools().catch(() => []) : [];
-  keepServerToolSchemas(onServers);
-  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) }, { resultChars: resultCharsOf(options.context) });
+  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) }, { resultChars: room.resultChars });
   const system = `${fieldPressPrompt(field, memory)}${external.length > 0 ? `\n\n${SERVER_TOOLS.trim()}` : ""}`;
   const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
   const form = modelFieldAnswerSchema(press.takes);

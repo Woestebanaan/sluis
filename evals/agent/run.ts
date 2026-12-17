@@ -48,10 +48,10 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
-import { askContext, contextSource, resultCharsOf } from "../../apps/agent/src/context";
+import { askContext, contextSource } from "../../apps/agent/src/context";
 import { compactingResults } from "../../apps/agent/src/compaction";
 import { withEarlierResultsShortened } from "../../apps/agent/src/earlier-results";
-import { answerOnLastStep } from "../../apps/agent/src/last-step";
+import { answerOnLastStep, roomOf, type Room } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { effortSchema } from "../../apps/agent/src/env";
 import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
@@ -241,11 +241,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   /** What the call under way was sent of the conversation, as the chat keeps it: the earlier questions' go back with their answers. */
   let sent: ModelMessage[] = [];
   // New for each question, as the chat route makes them for each turn.
-  const middlewareOfTurn = (): ChatMiddleware[] => [
+  const middlewareOfTurn = (room: Room): ChatMiddleware[] => [
     { name: "eval-conversation", onConfig: (ctx, config) => void (ctx.phase === "beforeModel" && (sent = config.messages)) },
     // First, as in the chat route, so the last step counts what's left; none with --no-compaction.
     ...(values["no-compaction"] ? [] : [compactingResults(context, () => (cleared += 1))]),
-    answerOnLastStep({ calls: steps, context }),
+    answerOnLastStep({ calls: steps, room, serverTools: onServers }),
     refusedInputInWords(),
     { name: "eval-model-calls", onConfig: (ctx) => void (ctx.phase === "beforeModel" && (modelCalls += 1)) },
     // Every call as the model wrote it, and what it got back: a refused call is the tools' to fix, not the model's.
@@ -272,6 +272,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     }
     answer = "";
     error = undefined;
+    const room = roomOf(context);
     // As the chat route sends them: an earlier question's server results shortened to a hundredth of the context.
     const messages = withEarlierResultsShortened([...conversation, { role: "user" as const, content: said }], earlierResultChars(await context()));
     try {
@@ -291,11 +292,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
           ...(kinds ? [proposeTerminalTool(api, turn)] : []),
           ...(fieldQuestion ? [suggestFieldTool(api)] : []),
           // A server's tools come after sluis's own, as the chat route has them.
-          ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: resultCharsOf(context) }),
+          ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: room.resultChars }),
         ],
         agentLoopStrategy: maxIterations(steps),
         modelOptions: chatModelOptions(effort),
-        middleware: middlewareOfTurn(),
+        middleware: middlewareOfTurn(room),
       });
       for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
         if (chunk.type === "TOOL_CALL_START" && typeof chunk.toolCallName === "string") tools.push(chunk.toolCallName);

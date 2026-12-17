@@ -7,6 +7,7 @@
  * follow from it. Pure: the agent asks the server (apps/agent/src/context.ts), counts the
  * conversation (apps/agent/src/last-step.ts) and clears (apps/agent/src/compaction.ts); the
  * settings page shows the tools' share (apps/web/src/components/mcp-servers/mcp-settings.tsx).
+ * Where room runs short, results get shorter before a question stops reading (`nextResultChars`).
  */
 import { llamaPropsSchema } from "./settings";
 
@@ -28,6 +29,7 @@ export const MAX_TOKENS_PER_CALL = 4_096;
 
 /** The share of the context one tool's result may take. */
 const RESULT_SHARE = 0.1;
+/** However small the context, and however full: what a search of a page or a short page takes. */
 const LEAST_RESULT_CHARS = 2_000;
 /** However large the context: a result this long is a whole site, and takes a minute to read in. */
 export const MOST_RESULT_CHARS = 100_000;
@@ -69,27 +71,50 @@ const MOST_EARLIER_RESULT_CHARS = 10_000;
 export const mcpToolsBudget = (contextTokens: number): number => Math.round(contextTokens / 16);
 
 /**
- * What one more model call with tools needs to leave free in a context of `contextTokens`: what
- * that call writes, a result it asks for, and what the call after it writes to answer. Two
- * results at once can fill what the answer would write; the server refuses only a request
- * longer than the context, so the answer is cut short then and not refused.
+ * What one more whole round takes of a context of `contextTokens`: all a call with tools may
+ * write, a result as long as one may be, and all the call after it may write to answer.
  */
 export function roomForToolsCall(contextTokens: number): number {
   return 2 * MAX_TOKENS_PER_CALL + tokensOfChars(resultMaxChars(contextTokens));
 }
 
 /**
+ * What a call is counted on to write where room is short, in tokens: a sixteenth of the context,
+ * at most what it may write. 32,768 tokens give 2,048. A call that asks for a tool writes a few
+ * hundred; the answer has more than this, since the last call is sent without the tools.
+ */
+const roomToWrite = (contextTokens: number): number => Math.min(MAX_TOKENS_PER_CALL, Math.round(contextTokens / 16));
+
+/**
+ * How much of the next result the model reads, in characters, with the conversation at `tokens`
+ * of the model's `contextTokens`: what's left beside the answer, in whole thousands, at most
+ * `resultMaxChars` and at least 2,000. So where room is short a page is cut shorter, and the
+ * question still gets to read it (asked for on 2026-12-17, after a question on a small context
+ * opened a page and had no call left to read it).
+ */
+export function nextResultChars(tokens: number, contextTokens: number): number {
+  const left = Math.floor(((contextTokens - tokens - roomToWrite(contextTokens)) * CHARS_PER_TOKEN) / 1000) * 1000;
+  return Math.min(resultMaxChars(contextTokens), Math.max(LEAST_RESULT_CHARS, left));
+}
+
+/**
  * Where clearing older tool results from what the model is sent starts (apps/agent/src/compaction.ts):
- * one result before a call would find no room for another round, so a question goes on rather
- * than answering early.
+ * one result before a call would find no room for another whole round, so a question reads on
+ * with whole results rather than shorter ones.
  */
 export function compactAt(contextTokens: number): number {
   return contextTokens - roomForToolsCall(contextTokens) - tokensOfChars(resultMaxChars(contextTokens));
 }
 
-/** Whether a model call may still use tools, with the conversation at `tokens` of the model's `contextTokens`. */
+/**
+ * Whether a model call may still use tools, with the conversation at `tokens` of the model's
+ * `contextTokens`: while what it writes, the shortest result and the answer after it still fit.
+ * The result is then cut to the room there is (`nextResultChars`). Two results at once can fill
+ * what the answer would write; the server refuses only a request longer than the context, so
+ * the answer is cut short then and not refused.
+ */
 export function mayUseTools(tokens: number, contextTokens: number): boolean {
-  return tokens + roomForToolsCall(contextTokens) <= contextTokens;
+  return tokens + 2 * roomToWrite(contextTokens) + tokensOfChars(LEAST_RESULT_CHARS) <= contextTokens;
 }
 
 /**

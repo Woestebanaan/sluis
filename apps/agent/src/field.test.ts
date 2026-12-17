@@ -215,12 +215,15 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
   });
 
   it("ends its reading where the model's context leaves no room for another round, and answers from what it read", async () => {
-    // 16,384 tokens leave room for another round up to 6,858: after a read the server counts 7,000.
-    const search = (text: string): FakeReply => ({ toolCalls: [{ name: "search_work_items", arguments: { text } }], promptTokens: 7_000 });
+    // 16,384 tokens leave room for another round up to 13,669: after a read the server counts 14,000.
+    const search = (text: string): FakeReply => ({ toolCalls: [{ name: "search_work_items", arguments: { text } }], promptTokens: 14_000 });
     const { press, sent } = await agent({ press: { calls: 8 }, context: 16_384, reading: [search("a"), search("b"), search("c")], answers: [value("Low")] });
     expect(fieldPressResponseSchema.parse((await press()).body)).toMatchObject({ answer: { kind: "value" }, calls: 3, reads: ["search_work_items"] });
     expect(sent().map((request) => (request.tools?.length ?? 0) > 0)).toEqual([true, false, false]);
-    expect(sent()[1]?.messages.at(-1)).toMatchObject({ role: "user", content: LAST_STEP_NOTE });
+    // Told why: the context is full, not that its calls were used.
+    const note = sent()[1]?.messages.at(-1);
+    expect(note).toMatchObject({ role: "user", content: expect.stringMatching(/the model's context is full.* of its 16,384 tokens/) });
+    expect(note?.content).not.toBe(LAST_STEP_NOTE);
     expect(sent()[2]?.response_format).toBeDefined();
   });
 

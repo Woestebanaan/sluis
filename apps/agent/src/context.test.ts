@@ -1,7 +1,7 @@
 import { CONTEXT_WHEN_UNSAID } from "@planner/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm, type FakeLlm } from "../test/fake-llm";
-import { askContext, contextSource, resultCharsOf } from "./context";
+import { askContext, contextSource } from "./context";
 
 describe("the chat model's context, as its server says it", () => {
   let llm: FakeLlm;
@@ -47,10 +47,5 @@ describe("the chat model's context, as its server says it", () => {
     // It can't say now: what it said last still holds.
     expect(await context()).toBe(65_536);
     expect(asks).toBe(4);
-  });
-
-  it("sets the cut of a server's result at a tenth of it", async () => {
-    expect(await resultCharsOf(async () => 131_072)()).toBe(39_000);
-    expect(await resultCharsOf(undefined)()).toBe(19_000);
   });
 });

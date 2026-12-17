@@ -33,9 +33,8 @@ import { requireAppToken } from "./auth";
 import { FieldPressError, pressField } from "./field";
 import { fieldAgentRunner } from "./field-runs";
 import type { AgentEnv } from "./env";
-import { resultCharsOf } from "./context";
 import { clearedLine, compactingResults, withoutCompactionEvents } from "./compaction";
-import { answerOnLastStep } from "./last-step";
+import { answerOnLastStep, roomOf } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
@@ -137,9 +136,10 @@ export function createAgentApp(deps: AgentDeps): Hono {
     // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
     const fieldQuestion = fieldQuestionOf(params.messages) !== null;
     // The MCP servers' tools come after sluis's own, in a fixed order, with their own schemas on the way out. The turn holds a server from its first call to its end.
-    // A result is cut at its share of the model's context.
+    // A result is cut at its share of the model's context, and shorter where less room is left.
     keepServerToolSchemas(onServers);
-    const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId }, { resultChars: resultCharsOf(model.context) });
+    const room = roomOf(model.context);
+    const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId }, { resultChars: room.resultChars });
     // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back.
     const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
     const abortController = new AbortController();
@@ -160,7 +160,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // Older tool results are cleared from what the model is sent as the conversation nears the model's context, unless the setting says not to, and first, so the last step counts what's left. The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
-      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context, (info) => log.info(clearedLine(info, contextTokens)))]), answerOnLastStep({ calls: MAX_ITERATIONS, context: model.context }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
+      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context, (info) => log.info(clearedLine(info, contextTokens)))]), answerOnLastStep({ calls: MAX_ITERATIONS, room, serverTools: onServers }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
       abortController,
     });
     // Compaction's own events stay here: they carry messages the window has already.

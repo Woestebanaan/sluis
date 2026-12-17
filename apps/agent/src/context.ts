@@ -10,7 +10,7 @@
  * says again. A server that isn't llama.cpp doesn't say. Only the model's own address and key
  * are used, as the model's calls use them.
  */
-import { CONTEXT_WHEN_UNSAID, contextOfProps, llamaPropsAddress, resultMaxChars } from "@planner/core";
+import { CONTEXT_WHEN_UNSAID, contextOfProps, llamaPropsAddress } from "@planner/core";
 
 const TIMEOUT_MS = 5_000;
 /** How long what a server said is kept: a context changes only when llama.cpp starts again with another. */
@@ -70,6 +70,3 @@ export function contextSource(ask: () => Promise<Said>, now: () => number = Date
     return typeof kept?.said === "number" ? kept.said : CONTEXT_WHEN_UNSAID;
   };
 }
-
-/** The most of an MCP server's result the model reads, asked at each call: its share of the model's context (core's `resultMaxChars`). */
-export const resultCharsOf = (context: ContextSource | undefined) => async () => resultMaxChars((await context?.()) ?? CONTEXT_WHEN_UNSAID);

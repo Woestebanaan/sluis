@@ -5846,7 +5846,8 @@ tokens, Brave Search's nine 10,900, SearXNG's five 3,000; one page as `browser_s
 gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_find` 13 to
 3,600 on three pages. Proposed: one call at most 60 seconds. Set (2026-12-15): one result at most
 a tenth of the model's context, with a line on how to ask for less (19,000 characters at 64,000
-tokens, 39,000 at 131,072; `resultMaxChars` in `packages/core/src/model-context.ts`); the tools
+tokens, 39,000 at 131,072; `resultMaxChars` in `packages/core/src/model-context.ts`), and less where
+less room is left (`nextResultChars`); the tools
 that are on at most a sixteenth of it, said on the page when they take more (4,000 tokens at
 64,000, 8,192 at 131,072; `mcpToolsBudget`); an earlier question's result back as a hundredth
 (`earlierResultChars`, below). The context is what the
@@ -5899,7 +5900,7 @@ tool of a server is on.
   two as plain rows changed in `settings.jsonc` until the section's own page is built; a reset
   of Chats empties `mcp_calls` too. Nothing imports the package yet: the api's part for it
   comes with the Settings box.
-- [ ] **A command that's found.** (issue #17; built, and still to try from the Dock) The app opened from the Dock has the system's short `PATH`,
+- [ ] **A command that's found.** (issue #17; tried on the Mac and Windows, the App Store's words open) The app opened from the Dock has the system's short `PATH`,
   without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
   settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
   full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
@@ -5909,12 +5910,15 @@ tool of a server is on.
   file or directory"). **Built**: a command given by its full path is started with its own
   folder first on its `PATH`, then sluis's (`startPath` in `pool.ts`), so `npx` finds the Node
   beside it; a `PATH` in the line's `env` is taken as it is. A command that isn't found says to
-  give what `which npx` says (`where npx` on Windows). Not taken: the usual folders (Homebrew's,
-  nvm's), where sluis would have to pick a Node, and asking my shell, which runs its profile and
-  starts a shell on this machine. Tried on Linux with the Dock's `PATH`
+  give what `which npx` says (`where npx` on Windows). Not taken then: the usual folders, and not
+  now: nvm's, where sluis would have to pick a Node, and asking my shell, which runs its profile
+  and starts a shell on this machine. **And the usual folders** (2026-12-17, at my "Yes fix
+  them", after `npx` in `/usr/local/bin` wasn't found on my Mac): a command is looked for on
+  sluis's `PATH`, then in `/opt/homebrew/bin` and `/usr/local/bin` (`USUAL_FOLDERS`). Tried on Linux with the Dock's `PATH`
   (`/usr/bin:/bin:/usr/sbin:/sbin`): Playwright MCP 0.0.87 by nvm's `npx` gave its 25 tools in
-  1.5 s, and `npx` by name wasn't found. **Open**: the built app opened from the Dock on the Mac
-  and from the Start menu on Windows, and the App Store's words.
+  1.5 s, and `npx` by name wasn't found; with the usual folders it is. **Tried by me** in 0.67.0:
+  it works on Windows; on the Mac, opened from the Dock, `npx` by name wasn't found and by its full
+  path it was. **Open**: the App Store's words, and `npx` by name from the Dock in the next version.
 - [x] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
@@ -6085,6 +6089,14 @@ tool of a server is on.
   by itself while a tool of an MCP server is on. **Built**: `ai.fieldAgents.calls` is `auto` as
   sluis comes (core's `fieldAgentCalls`), which the api makes 5 when the press is offered such a
   tool; a number I chose holds either way. M29's own calls are M29's box.
+  **Where room is short** (2026-12-17, at my "Yes fix them"): on my Mac, with all 25 of Playwright's
+  tools on, a question opened a page and had no call left to read it, and the agent gave a reason it
+  made up. A call now has tools while what it writes, the shortest result (2,000 characters) and
+  the answer fit, each write counted as a sixteenth of the context and at most 4,096 tokens
+  (`mayUseTools`): up to 28,005 of 32,768 tokens, where it was 21,576. The result is cut to the room
+  that's left beside the answer (`nextResultChars`). The call that finds no room is told that the
+  context is full, with the numbers and what the servers' tools take, to say so
+  (`outOfRoomNote` in `last-step.ts`). To measure again on the model (`docs/notes/agent-evals.md`).
 - [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
   with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
   tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer
@@ -6140,7 +6152,8 @@ tool of a server is on.
   terminal, with **In a terminal**: README steps 19 and 20's sixth, principle 8, the diagram,
   New terminal in section 15 and the container's table in M31.
 - [ ] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
-  the Mac, and my look.
+  the Mac, and my look. So far (2026-12-17, 0.67.0 on my Mac): its tools came once npm could write its
+  own cache, and the chat opened pages; reading one took a second question, which is fixed above.
 
 **Not in M32:**
 

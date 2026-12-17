@@ -10,6 +10,14 @@ shown beside it.
 
 ## Unreleased
 
+- **The agent reads the page it opened, also on a model with a small context.** With all of a browser's
+  tools on, a question could run out of room after opening a page and answer that it couldn't read it. Now what
+  it reads is cut shorter first, so there's room for it.
+- **When the model's context is full, the agent says so,** with how much of it your MCP servers' tools
+  take and what makes room, in place of a reason it made up.
+- **`npx` is found when sluis is opened from the Dock,** with Node from Homebrew or from its own installer. With
+  nvm you still give its full path.
+
 ## 0.67.0 — 2026-12-17
 
 - **MCP servers for the agents.** Add a server under Settings, MCP servers, as other programs write

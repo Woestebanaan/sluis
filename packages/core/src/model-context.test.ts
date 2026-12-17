@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactAt, contextOfProps, earlierResultChars, mcpToolsBudget, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
+import { compactAt, contextOfProps, earlierResultChars, mcpToolsBudget, llamaPropsAddress, mayUseTools, MAX_TOKENS_PER_CALL, nextResultChars, resultMaxChars, roomForToolsCall, tokensOfChars } from "./model-context";
 import { llamaPropsSchema } from "./settings";
 
 describe("how much of the model's context a question may fill", () => {
@@ -11,16 +11,35 @@ describe("how much of the model's context a question may fill", () => {
     expect(resultMaxChars(1_048_576)).toBe(100_000);
   });
 
-  it("keeps room for one more call with tools: what it writes, a result, and what the answer after it writes", () => {
+  it("lets a call use tools while what it writes, the shortest result and the answer fit", () => {
     expect(tokensOfChars(39_000)).toBe(13_000);
     expect(tokensOfChars(1)).toBe(1);
-    expect(roomForToolsCall(131_072)).toBe(2 * MAX_TOKENS_PER_CALL + 13_000);
-    expect(mayUseTools(131_072 - 21_192, 131_072)).toBe(true);
-    expect(mayUseTools(131_072 - 21_191, 131_072)).toBe(false);
-    // A small context: the agent's own prompt and tools with a browser's, about 16,000 tokens, leave room for a round or two.
-    expect(mayUseTools(16_000, 32_768)).toBe(true);
-    expect(mayUseTools(22_000, 32_768)).toBe(false);
-    expect(mayUseTools(8_000, 16_384)).toBe(false);
+    // 4,096 written twice, and 2,000 characters.
+    expect(mayUseTools(131_072 - 8_859, 131_072)).toBe(true);
+    expect(mayUseTools(131_072 - 8_858, 131_072)).toBe(false);
+    // On a small context a call is counted on to write a sixteenth of it, 2,048 here: the agent's prompt with all of a browser's
+    // tools, 20,000 to 24,000 tokens, leaves a round to read the page it opened. It left none while a whole result had to fit.
+    expect(mayUseTools(24_000, 32_768)).toBe(true);
+    expect(mayUseTools(28_005, 32_768)).toBe(true);
+    expect(mayUseTools(28_006, 32_768)).toBe(false);
+    expect(mayUseTools(14_000, 16_384)).toBe(false);
+  });
+
+  it("cuts the next result to the room that's left beside the answer, never under 2,000 characters", () => {
+    expect(nextResultChars(0, 131_072)).toBe(39_000);
+    expect(nextResultChars(110_000, 131_072)).toBe(39_000);
+    expect(nextResultChars(120_000, 131_072)).toBe(20_000);
+    expect(nextResultChars(22_000, 32_768)).toBe(9_000);
+    expect(nextResultChars(28_000, 32_768)).toBe(8_000);
+    expect(nextResultChars(30_500, 32_768)).toBe(2_000);
+    expect(nextResultChars(40_000, 32_768)).toBe(2_000);
+    // Wherever a call may use tools, the answer's room stays free after it, whatever the result's length.
+    for (const context of [16_384, 32_768, 64_000, 131_072]) {
+      for (let tokens = 1_000; mayUseTools(tokens, context); tokens += 1_000) {
+        const write = Math.min(MAX_TOKENS_PER_CALL, context / 16);
+        expect(tokens + write + tokensOfChars(nextResultChars(tokens + write, context)) + write).toBeLessThanOrEqual(context + 1);
+      }
+    }
   });
 
   it("gives back a hundredth of the context of an earlier question's result, and lets the servers' tools take a sixteenth of every question", () => {
@@ -30,7 +49,8 @@ describe("how much of the model's context a question may fill", () => {
     expect([32_768, 64_000, 131_072].map(mcpToolsBudget)).toEqual([2_048, 4_000, 8_192]);
   });
 
-  it("clears older results one result before a call would find no room for another round", () => {
+  it("clears older results one result before a call would find no room for another whole round", () => {
+    expect(roomForToolsCall(131_072)).toBe(2 * MAX_TOKENS_PER_CALL + 13_000);
     expect(compactAt(131_072)).toBe(131_072 - 21_192 - 13_000);
     expect(compactAt(32_768)).toBe(32_768 - (2 * MAX_TOKENS_PER_CALL + 3_000) - 3_000);
     // Where clearing starts, the call after it still has its tools.

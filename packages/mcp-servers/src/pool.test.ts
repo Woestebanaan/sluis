@@ -28,8 +28,8 @@ const openSecrets: PoolOptions["openSecrets"] = async (names) => ({
   problems: names.filter((name) => !SECRETS.has(name)).map((name) => `No secret is saved as ${name}.`),
 });
 
-function poolWith(limits: PoolOptions["limits"] = {}, environment: PoolOptions["environment"] = {}): ServerPool {
-  return new ServerPool({ folderOf: (server) => path.join(folder, server), openSecrets, limits, version: "9.9.9", environment });
+function poolWith(limits: PoolOptions["limits"] = {}, environment: PoolOptions["environment"] = {}, usualFolders: readonly string[] = []): ServerPool {
+  return new ServerPool({ folderOf: (server) => path.join(folder, server), openSecrets, limits, version: "9.9.9", environment, usualFolders });
 }
 
 const textOf = (answer: CallAnswer): string => {
@@ -137,6 +137,25 @@ describe("a server with a command", () => {
     expect(JSON.parse(textOf(await pool.call("beside", { command, args: [SCRIPT] }, "started_with", { variable: "PATH" }, { holder: "t" })))).toMatchObject({ value: `${bin}${path.delimiter}${process.env.PATH}` });
     // A PATH of the line's own is taken as it is, so here the program beside it isn't found.
     await expect(pool.look("own", { command, args: [SCRIPT], env: { PATH: "/usr/bin:/bin" } })).rejects.toThrow(/^own couldn't start: it ended before it answered\. It wrote: .*sluis-test-node.*not found/);
+  });
+
+  it("given by its name is found in the usual folders too, after sluis's own PATH (2026-12-17)", async () => {
+    // As above, in a folder that isn't on sluis's PATH, as /usr/local/bin isn't on the one the Dock gives.
+    const usual = path.join(folder, "usual", "bin");
+    mkdirSync(usual, { recursive: true });
+    symlinkSync(process.execPath, path.join(usual, "sluis-test-node"));
+    writeFileSync(path.join(usual, "sluis-made-up-npx"), `#!/bin/sh\nexec sluis-test-node "$@"\n`);
+    chmodSync(path.join(usual, "sluis-made-up-npx"), 0o755);
+    const named: McpServer = { command: "sluis-made-up-npx", args: [SCRIPT] };
+    await expect(pool.look("named", named)).rejects.toThrow(/^named couldn't start: its command sluis-made-up-npx wasn't found\./);
+    pool = poolWith({}, {}, [path.dirname(process.execPath), usual]);
+    expect((await pool.look("named", named)).tools.map((tool) => tool.name)).toContain("echo");
+    const pathOf = async (line: McpServer) => (JSON.parse(textOf(await pool.call("named", line, "started_with", { variable: "PATH" }, { holder: "t" }))) as { value: string }).value.split(path.delimiter);
+    // Last, so what's on sluis's PATH already comes first, and a folder that's on it isn't there twice.
+    const own = process.env.PATH!.split(path.delimiter).filter(Boolean);
+    expect(await pathOf(named)).toEqual([...own, ...[path.dirname(process.execPath), usual].filter((each) => !own.includes(each))]);
+    // A PATH of the line's own is the only place it's looked for.
+    await expect(pool.look("own", { ...named, env: { PATH: "/usr/bin:/bin" } })).rejects.toThrow("own couldn't start: its command sluis-made-up-npx wasn't found.");
   });
 
   it("that ends by itself says so, and is started again at the next call after a while", async () => {
