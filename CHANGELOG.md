@@ -10,6 +10,27 @@ shown beside it.
 
 ## Unreleased
 
+## 0.67.0-beta.1 — 2026-12-17
+
+A beta, to try before 0.67.0. It isn't an update: you install it yourself. It changes your data
+folder's database, and an older sluis doesn't open the folder after that. A copy from before the
+change is kept beside the folder, as `data-before-0.67.0-beta.1`; to go back, quit sluis, rename
+`data`, and give the copy that name.
+
+- **MCP servers for the agents.** Add a server under Settings, MCP servers, as other programs write
+  it: a command sluis starts, such as Playwright's browser, or an address. Look at its tools
+  and switch on the ones the agents may call. None is on until you do, and a tool does what its server
+  does without asking you: with a server that changes Jira or Azure DevOps, it changes them.
+- **Try it, and see what was called.** The play button on a server's row makes one call of a tool
+  and shows what came back. Below the servers is each call the agents made, for 30 days.
+- **Your MCP servers in a terminal.** New terminal lists them, and a program in the container
+  gets only the tools you tick. There's a new kind of terminal, Claude Code with a browser.
+- **The agent reads for as long as its model has room.** A question gets as many steps as the
+  model's context allows, up to 20, in place of six, and older results are cleared as it fills up. That's
+  **Compaction** under Settings, AI, where you also see the context your model's server has.
+- **A field's agent gets 5 model calls** in place of 3 while a server's tool is on, so it can
+  read a page. Model calls at a field, under Settings, AI, is Automatic unless you chose a number.
+
 ## 0.66.1 — 2026-12-15
 
 - **Add a terminal's missing secret in one click.** When a kind of terminal names a secret

@@ -3483,7 +3483,9 @@ puts right the docs it makes untrue, and stops for my review.
       the entry is missing. Only that last job can write releases, not the builds that hold the
       update key. On the Mac, `pnpm release mac vX.Y.Z` adds the Mac's update (checked to be that
       version) and writes `latest.json` with the three systems' entries, and refuses to leave
-      the Mac out unless told to. Publishing the draft is mine.
+      the Mac out unless told to. Publishing the draft is mine. A beta (`0.67.0-beta.1`, since
+      2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
+      no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
     - **The apt and dnf repositories** (`.github/workflows/repositories.yml`,
       `scripts/repositories.mjs`): on GitHub Pages, made again whole for each published release
       from the last three, signed with a repository key of their own (README step 17): apt's

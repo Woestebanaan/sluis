@@ -940,6 +940,13 @@ finds the new version within six hours, or at once with **Check for updates** (P
    **apt and dnf repositories**, which puts the `.deb` and `.rpm` in them (step 17); `apt update` sees it a few
    minutes later.
 
+**A beta**, such as 0.67.0-beta.1, goes the same way from the branch it's on, with that version in `package.json`,
+`CHANGELOG.md` and the tag. Its draft is a pre-release, and has to stay one when you publish it
+(`gh release edit v<version> --draft=false --prerelease`): then no copy of sluis updates to it and apt and dnf don't
+get it, so you download it by hand from **Releases**. It gets no `latest.json`. A copy that runs a beta updates to the
+version itself once that's out (0.67.0 after 0.67.0-beta.1), and not to a next beta. The `.deb` is the exception:
+apt takes 0.67.0-beta.1 for newer than 0.67.0, so there you install 0.67.0's `.deb` by hand.
+
 A published release's files don't change: a fix is a new version. `pnpm release` needs GitHub's command line
 signed in (`gh auth login`) with the right to write the repository's releases.
 

@@ -15,6 +15,11 @@
  * latest.json (tauri.conf.json, plugins.updater.endpoints), so a release published without one, or
  * without a system's entry in it, is a failed look for that system's copies: the manifest refuses
  * to leave out the Mac unless told to.
+ *
+ * A beta, vX.Y.Z-beta.N, is a pre-release on GitHub, which is never the latest release: no copy
+ * updates to one, and apt and dnf don't get it (repositories.mjs). It's downloaded by hand, and
+ * gets no latest.json, so one published as a normal release by mistake is a failed look and never
+ * an update for everybody.
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -64,6 +69,9 @@ function versionOf(tag) {
   return found[1];
 }
 
+/** Whether a version is a beta: one with `-…` after its three numbers, such as 0.67.0-beta.1. */
+const isBeta = (version) => version.includes("-");
+
 /** A version's entry in CHANGELOG.md, without its heading: the release's notes and the manifest's. */
 function notesFor(version) {
   const lines = readFileSync(path.join(repo, "CHANGELOG.md"), "utf8").split(/\r?\n/);
@@ -110,8 +118,8 @@ function draft(tag, folder) {
   }
   const release = releaseOf(tag);
   if (!release) {
-    gh(["release", "create", tag, "--draft", "--verify-tag", "--title", `sluis ${version}`, "--notes-file", "-"], { input: notes });
-    console.log(`Made the draft release ${tag}, with CHANGELOG.md's entry for ${version}.`);
+    gh(["release", "create", tag, "--draft", ...(isBeta(version) ? ["--prerelease"] : []), "--verify-tag", "--title", `sluis ${version}`, "--notes-file", "-"], { input: notes });
+    console.log(`Made the draft ${isBeta(version) ? "pre-release" : "release"} ${tag}, with CHANGELOG.md's entry for ${version}.`);
   }
   upload(
     tag,
@@ -137,11 +145,16 @@ function mac(tag) {
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  manifest(tag, { withoutMac: false });
+  if (!isBeta(version)) return manifest(tag, { withoutMac: false });
+  console.log(
+    `\nThe draft ${tag} has the Mac's app too. It's a beta, so it gets no latest.json and no copy updates to it.\n` +
+      `Look it over and publish it as a pre-release: gh release edit ${tag} --draft=false --prerelease`,
+  );
 }
 
 function manifest(tag, { withoutMac }) {
   const version = versionOf(tag);
+  if (isBeta(version)) fail(`${version} is a beta, which no copy updates to, so it gets no latest.json. Publish it as a pre-release: gh release edit ${tag} --draft=false --prerelease`);
   const release = releaseOf(tag);
   if (!release) fail(`There's no release ${tag} yet. Its tag makes the draft (release.yml): wait for that run, then do this again.`);
   const names = new Set(release.assets.map((asset) => asset.name));
