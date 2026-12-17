@@ -1054,7 +1054,7 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
    with the terminal in its list, as sluis's own does; the program has a shell in the container, so it could
    start a server there itself with every tool. Nothing of this was tried on a real cluster yet.
 
-How well the agent uses a browser hasn't been measured yet (PLAN.md M32, "Does the model use a browser well?").
+How well the agent uses a browser was measured on one model (`docs/notes/agent-evals.md`, "A browser").
 
 ### Troubleshooting
 
