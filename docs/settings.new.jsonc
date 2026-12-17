@@ -341,6 +341,14 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "skills.askBeforeSaving": true,
 
+  // Learn by itself
+  // Whether the agent looks back at a conversation once nobody wrote in it for ten minutes,
+  // when it did a fair amount there or you corrected it, and proposes what to keep: a sentence
+  // under Memories, a skill, or a change to one. It uses the chat model while nothing else
+  // does, and stops when you ask something. Off, type /learn in a conversation to have it look
+  // back at that one.
+  // "skills.learnByItself": false,
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in

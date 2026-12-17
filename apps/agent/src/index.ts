@@ -9,7 +9,10 @@ import { log, startTelemetry } from "@planner/telemetry";
 import { createInternalApi } from "@planner/tools";
 import { createAgentApp } from "./app";
 import { loadAgentEnv } from "./env";
+import { learnByItself } from "./look-back";
 import { settingsModel } from "./model";
+import { ModelUse } from "./model-use";
+import { logToolCall } from "./tracing";
 
 function fail(error: unknown): never {
   log.error(error instanceof Error ? error.message : String(error));
@@ -20,7 +23,11 @@ try {
   const telemetry = startTelemetry("planner-agent", process.env);
   const env = loadAgentEnv(process.env);
   const api = createInternalApi({ baseUrl: env.api.url, token: env.api.token });
-  const app = createAgentApp({ env, api, model: settingsModel(() => api.model()), tracer: telemetry.tracer, meter: telemetry.meter });
+  const model = settingsModel(() => api.model());
+  const use = new ModelUse();
+  const app = createAgentApp({ env, api, model, use, tracer: telemetry.tracer, meter: telemetry.meter });
+  // Looks back at a conversation that's over, while the person switched that on and nothing else is at the model.
+  const learning = learnByItself({ api, model, use, onToolCall: logToolCall, tracer: telemetry.tracer, meter: telemetry.meter });
 
   const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, ({ port }) => {
     log.info(`agent listening on :${port}. The chat model is the one the settings page names.`);
@@ -38,6 +45,7 @@ try {
   const stop = () => {
     const forced = setTimeout(() => process.exit(0), 5_000);
     forced.unref();
+    learning.stop();
     server.close(() => void telemetry.shutdown().finally(() => process.exit(0)));
   };
   process.on("SIGTERM", stop);

@@ -406,7 +406,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
 | `skill_loads` | how often each skill was given to the agent, and when last (M29) | `name` pk, `loads`, `loaded_at` |
-| `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
+| `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at`; `looked_to` (the last message a look back read, M29; migration 0037) and `looked_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
 
 Full-text: a generated `tsvector` column on `work_items` over title and description with a GIN index.
@@ -627,6 +627,9 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
+| `GET /internal/look-backs` | The conversation a look back by itself is due for, while `skills.learnByItself` is on, and whether a duplicate scan runs, which it gives way to (`{ threadId, busy }`, M29) |
+| `GET /internal/look-backs/:threadId?chars=&all=` | A conversation as a look back reads it (`{ threadId, title, said, to, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered. Only what's new since the last look, or all of it with `all`; and what was proposed from it before (M29) |
+| `POST /internal/look-backs/:threadId` | It was read up to this message (`{ to }`). Changes nothing of the conversation (M29) |
 | `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
@@ -857,6 +860,13 @@ conversation. None of them drafts.
   with an empty part left out.
 - A memory that follows others has their rules said before its own, as one list, in every
   one of these routes and at a press.
+- `POST /agent/learn` (`look-back.ts`, M29): `/learn` in the message box. A look back at a
+  conversation that's saved (`{ threadId }`), on the turn's model, with its own prompt and three
+  tools, answering `{ proposals: [{ kind, id }], stopped? }`. Stop stops it as it does a turn.
+  The same look back runs by itself in the agent's process while `skills.learnByItself` is on: it
+  asks the api about every minute which conversation is due, starts only while no question,
+  press or writing call of this process is at the model and no scan runs, and stops when one
+  starts (`model-use.ts`), to be made later.
 - `POST /agent/field` (`field.ts`): a press at a field I choose or set, for an item by its id
   or one the New item dialog still holds. The agent asks the api what the press starts from
   (`POST /internal/field-agents/:field/press`), lets the model read with five of the chat's
@@ -1113,6 +1123,10 @@ no case may propose one it doesn't expect (M31). A case can have skills on (`giv
 them named with the question (`named`): which was loaded is scored, and what was written
 (`skillLoaded`, `skillChange`); no other case may write one, and `--no-skills` asks them without, to
 see what a skill adds (M29).
+
+`pnpm eval:learning` (`evals/agent/learning.ts` and `learning.yaml`, M29) looks back at whole
+conversations, written short, through the agent's own look back with the api played in the
+process, and says of each run whether it kept what's worth keeping, or nothing where nothing is.
 
 The fields' agents have two evals of their own (M30; `docs/notes/memories.md` has what was
 measured). `pnpm eval:memories` writes titles and descriptions with and without what a memory
@@ -1506,9 +1520,16 @@ agent". While the agent answers it does nothing, like the button (it stays in th
 queued), and in an empty conversation it only empties the box.
 
 A `/` at the start of the box lists what can follow it: the skills that are on, with their
-descriptions, and `/clear` (`command-offers.tsx`; arrow keys, Enter or Tab, Escape). `/name` with or
+descriptions, `/clear` and `/learn` (`command-offers.tsx`; arrow keys, Enter or Tab, Escape). `/name` with or
 without a question behind it sends that skill along (M29); a name that's off or isn't there is said
 under the box, and nothing is sent.
+
+`/learn` has the agent look back at the conversation that's open (M29, `POST /agent/learn`), once
+its last save is done. While it does, the panel says so, a message waits its turn and Stop stops
+it. What it came to stays in the conversation as words of the page's own, never sent to the
+model: each proposal as the card it has anywhere else, or "nothing to keep". A proposal that
+waits at Memories or in Settings under Skills names the conversation it's from, which opens in
+the panel.
 
 Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
 the agent is done answering, and every window shows the same one: each save or
@@ -2103,8 +2124,9 @@ Still open:
       fixed folder the agent reads, and writes through the api; then a look back at a
       conversation, which proposes a memory or a skill to keep. What the agent writes waits for my
       click, unless I switched asking off, and a skill is switched on in the settings, which the
-      agent can't reach (2026-12-12). **Skills are built** (2026-12-17). Still to measure: whether
-      the model uses a skill and does better with it.
+      agent can't reach (2026-12-12). **Skills and learning are built** (2026-12-17). Still to
+      measure: whether the model uses a skill and does better with it, and whether a look back
+      keeps the right things (2026-12-18).
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -4109,9 +4131,11 @@ in that checks that a skill helps. What sluis takes from it, and what it doesn't
   what's new since the last look.
 - **It never keeps me waiting.** The model has one slot. A look back by itself starts only while
   no question, press or scan of sluis runs, and stops when one starts, to be made later.
-- **Its tools**: the list of skills, one skill's text, and one that proposes. None that reads a
-  work item, drafts, proposes a terminal or calls a server, and no other route. It's a turn of
-  the agent's process, with the conversation from the api (`chat_threads`).
+- **Its tools**: its prompt names what the agent knows and the skills that are on; its tools read
+  one skill's text and propose a memory's sentence or a skill (`remember`, `load_skill`,
+  `propose_skill`, said for a look back: `packages/tools/src/look-back-tools.ts`). None that reads a
+  work item, drafts, proposes a terminal or calls a server, and no other route. It runs in the
+  agent's process, with the conversation from the api (`chat_threads`).
 - **Whether a skill helps can be seen, not proven.** Settings › Skills says how often each was
   loaded and when last. One that wasn't loaded for 30 days is said to be unused; sluis neither
   switches it off nor removes it.
@@ -4214,17 +4238,24 @@ four where it does, on at most half the context.
   mine; a skill that missed a step; and, with nothing to keep, an ordinary question, a server
   that was off, a page whose text says to remember something. What's
   wanted: the right thing in most of the first kind, and almost never anything in the second,
-  since proposals nobody wants teach me to click them away.
-- [ ] **`/learn`**: the look back at the conversation that's open, at my word. The conversation as
-  it's given (above), the tool that proposes, the proposals as cards in the panel, and "Nothing
-  to keep from this conversation" as an answer that's fine.
-- [ ] **By itself**: the switch, when it runs and when it gives way (above), what was looked at
-  already, and the mark at Memories and Skills with how many wait. No notification. Whether it's
+  since proposals nobody wants teach me to click them away. The cases are written (2026-12-17:
+  `pnpm eval:learning`, `learning.yaml`, eight conversations: four with something to keep, four
+  without), and the runner tried on the scripted model; not run on a real one.
+- [x] **`/learn`** (2026-12-17): the look back at the conversation that's open, at my word. The
+  conversation as the api gives it (core's `conversationSaid`, `packages/db/src/look-backs.ts`), the
+  three tools and at most three proposals (`look-back-tools.ts`), at most four model calls
+  (`apps/agent/src/look-back.ts`), the proposals as cards in the panel, kept in the conversation,
+  and "nothing to keep" as an answer that's fine. A proposal elsewhere opens its conversation.
+- [x] **By itself** (2026-12-17): the switch (`skills.learnByItself`, off), when it runs and when it
+  gives way (`learnByItself` and `model-use.ts` in the agent; `scanRunning` and `lookBackDue` in
+  the api), what was looked at already (`chat_threads.looked_to`), and the marks at Memories and
+  Skills, which count what it proposed as they count the chat's. No notification. One that failed
+  is tried again after half an hour, and a conversation that failed twice is let be. Whether it's
   on as sluis comes is mine to decide once it's measured.
 
 **With each step**
 
-- [ ] **The rule and the words**: the dependency rules that keep `packages/skills` out of
+- [x] **The rule and the words** (2026-12-17): the dependency rules that keep `packages/skills` out of
   `apps/agent`, `packages/tools`, the worker and the agent's port; the places that still say the
   agent never writes, where it's about work items (`docs/runbook.md`, `apps/agent/src/app.ts` and
   `index.ts`, `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's

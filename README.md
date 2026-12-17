@@ -28,7 +28,7 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
-| M29: skills for the agent | Being built, not released: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask (step 12). Next: learning from a conversation |
+| M29: skills for the agent | Built, not released: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask; and `/learn`, which looks back at a conversation for what to keep (step 12). Not measured on a model yet |
 | M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
 | M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
@@ -581,6 +581,14 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - Change one by saying so ("from now on a bug report also says how old each bug is"), or with the pencil on its
      row. With **Ask before saving a skill** off, the agent's changes are saved at once, and **Skills** says
      what it wrote. A new one stays off until you switch it on.
+   - **Have it learn from a conversation.** Type `/learn` in the message box when a conversation went the long
+     way, or you corrected the agent: it reads what you said and what it did, and proposes at most three things
+     to keep, a sentence it should know or a skill, each with **Save** and **Don't save**. "Nothing to keep" is a
+     fine answer. It never reads what a page or a work item said, only what you and the agent said.
+   - To have it look back by itself, switch on **Learn by itself** in **Settings**, **Skills**: ten minutes after
+     the last message of a conversation in which the agent did a fair amount or you corrected it, while
+     nothing else is waiting for the model. What it proposes waits at **Memories** and in **Settings**,
+     **Skills**, with the conversation it's from, unless you switched asking off; a skill stays off either way.
 7. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
    Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
    **Memories**:

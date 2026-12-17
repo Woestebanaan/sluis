@@ -59,14 +59,14 @@ export function skillsGiven(messages: readonly unknown[], named: readonly NamedS
   return given;
 }
 
-/** `given`: what this conversation has already (skillsGiven). `resultChars`: the most of an answer the model reads, as a server's result has it. */
-export function loadSkillTool(api: InternalApi, options: { given?: Map<string, string>; resultChars: () => Promise<number> }) {
+/** `given`: what this conversation has already (skillsGiven). `resultChars`: the most of an answer the model reads, as a server's result has it. `counted`: false where a skill is read and not used, so it isn't counted as used (look-back-tools.ts). */
+export function loadSkillTool(api: InternalApi, options: { given?: Map<string, string>; resultChars: () => Promise<number>; counted?: boolean }) {
   const given = options.given ?? new Map<string, string>();
   return loadSkillDef.server(async ({ name, file: asked, from: start }) => {
     // What a model writes in a field it has no use for means nothing was given.
     const file = asked?.trim() && asked.trim() !== SKILL_FILE ? asked.trim() : undefined;
     const from = start ?? 0;
-    const read = await api.skill(name.trim(), { ...(file ? { file } : {}), ...(from > 0 ? { continued: true } : {}) });
+    const read = await api.skill(name.trim(), { ...(file ? { file } : {}), ...(from > 0 || options.counted === false ? { continued: true } : {}) });
     if ("error" in read) return read;
     if (from > 0 && from >= read.text.length) return { error: `There's nothing more: it's ${read.text.length} characters.` };
     const max = await options.resultChars();

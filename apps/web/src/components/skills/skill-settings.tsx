@@ -15,6 +15,7 @@ import { BookOpenText, CircleAlert, FileText, FolderOpen, Loader2, Trash2 } from
 import { useState } from "react";
 import { Problem } from "@/components/item-actions";
 import type { SettingControlProps } from "@/components/setting-row";
+import { ChangeFrom } from "@/components/look-back";
 import { SkillChangeView } from "@/components/skills/skill-change";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -41,7 +42,10 @@ export function SkillsFromAgent() {
   return (
     <section aria-label="From the agent" className="flex flex-col gap-2">
       {changes.map((change) => (
-        <SkillChangeView key={change.id} change={change} />
+        <div key={change.id} className="flex flex-col gap-1">
+          <ChangeFrom threadId={change.threadId} />
+          <SkillChangeView change={change} />
+        </div>
       ))}
       {changes.some((change) => change.status === "saved") && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

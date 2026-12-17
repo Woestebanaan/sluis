@@ -88,6 +88,7 @@ describe("the list of settings", () => {
       "skills.enabled": true,
       "skills.on": [],
       "skills.askBeforeSaving": true,
+      "skills.learnByItself": false,
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,

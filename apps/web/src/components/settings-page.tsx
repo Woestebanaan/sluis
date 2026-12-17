@@ -189,6 +189,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
         <Setting id="skills.enabled" />
         <Setting id="skills.on" />
         <Setting id="skills.askBeforeSaving" />
+        <Setting id="skills.learnByItself" />
       </div>
     ),
   },

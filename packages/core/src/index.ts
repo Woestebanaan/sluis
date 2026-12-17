@@ -36,6 +36,7 @@ export * from "./memories-file";
 export * from "./memory-changes";
 export * from "./memory-talk";
 export * from "./skills";
+export * from "./look-back";
 export * from "./field-question";
 export * from "./field-runs";
 export * from "./chat";

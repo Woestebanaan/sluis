@@ -15,6 +15,8 @@
  * - POST /agent/field: the agent's button at a field I choose or set, such as Priority
  *   (field.ts). It reads what the chat reads and answers with a value the api checked, a
  *   question, or nothing to suggest; the page shows it, and it drafts nothing.
+ * - POST /agent/learn: /learn in the message box (look-back.ts, PLAN.md M29). It looks back at a
+ *   conversation and answers with what it proposed to keep: memories and skills, never a draft.
  * - /agent/mcp: the same tools over MCP (Streamable HTTP).
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
@@ -38,6 +40,8 @@ import { answerOnLastStep, roomOf } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
+import { lookBack, LookBackError } from "./look-back";
+import { ModelUse } from "./model-use";
 import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, namedSkillsOf, withQuestionNotes } from "./notes";
@@ -72,6 +76,8 @@ export interface AgentDeps {
   onToolCall?: (call: ToolCallRecord) => void;
   /** The turns running now. For tests; otherwise each app keeps its own. */
   turns?: RunningTurns;
+  /** Who's at the model, so a look back by itself gives way (look-back.ts). */
+  use?: ModelUse;
 }
 
 /** Why a route can't call the chat model: AI is off or the field's agent is (409), or the api that knows didn't answer (503). */
@@ -94,6 +100,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
   };
 
   const turns = deps.turns ?? new RunningTurns();
+  const use = deps.use ?? new ModelUse();
   const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
@@ -142,6 +149,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId }, { resultChars: room.resultChars });
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
+    const leaveModel = use.begin();
     const stream = chat({
       adapter: model.adapter,
       // What I had on screen, the memory the conversation is about and a skill I named go in front of each question that carries them. The turn above reads the question without them.
@@ -166,6 +174,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       onUnseen: tracked.unseen,
       onEnd: async ({ unseen, error }) => {
         tracked.end();
+        leaveModel();
         // The servers this turn held go to the next in line.
         if (external.length > 0) await deps.api.mcpRelease(turn.batchId).catch(() => undefined);
         if (!unseen || tracked.stopped()) return;
@@ -193,6 +202,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       const body: unknown = await c.req.json().catch(() => undefined);
       const parsed = schema.safeParse(body);
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Send the description as { description }." }, 400);
+      const leaveModel = use.begin();
       try {
         return c.json(await run(parsed.data));
       } catch (error) {
@@ -200,6 +210,8 @@ export function createAgentApp(deps: AgentDeps): Hono {
         if (!(error instanceof WritingError)) throw error;
         log.warn(`${path} failed: ${error.message}`);
         return c.json({ error: error.message }, error.status);
+      } finally {
+        leaveModel();
       }
     });
   /** The chat model for a route other than the chat, or why there's none, as that route's answer. */
@@ -261,6 +273,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const { field, asked, ...item } = parsed.data;
     const label = FIELD_AGENTS[field].label;
     if (!isSuggestedField(field)) return c.json({ error: `${label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409);
+    const leaveModel = use.begin();
     try {
       const model = await routeModel();
       const press = await deps.api.fieldPress(field, item);
@@ -275,6 +288,30 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);
       return c.json({ error: error.message }, error.status);
+    } finally {
+      leaveModel();
+    }
+  });
+
+  // /learn in the message box (PLAN.md M29, step 2; look-back.ts): looks back at a conversation that's
+  // saved, and answers with what it proposed to keep. Stop stops it, as it does an answer there.
+  app.post("/agent/learn", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const threadId = chatIdSchema.safeParse((body as { threadId?: unknown } | undefined)?.threadId);
+    if (!threadId.success) return c.json({ error: "Send the conversation to look back at as { threadId }." }, 400);
+    const abortController = new AbortController();
+    const tracked = turns.start(threadId.data, abortController);
+    const leaveModel = use.begin();
+    try {
+      const model = await routeModel();
+      return c.json(await lookBack(deps.api, model, { threadId: threadId.data, all: true, signal: abortController.signal, onToolCall: deps.onToolCall ?? logToolCall, ...tracing }));
+    } catch (error) {
+      if (!(error instanceof NoChatModelError) && !(error instanceof LookBackError)) throw error;
+      if (error instanceof LookBackError && error.status !== 404) log.warn(`/agent/learn failed: ${error.message}`);
+      return c.json({ error: error.message }, error.status);
+    } finally {
+      leaveModel();
+      tracked.end();
     }
   });
 

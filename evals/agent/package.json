@@ -9,7 +9,8 @@
     "test": "vitest run --passWithNoTests",
     "duplicates": "tsx --env-file-if-exists=../../.env duplicates.ts",
     "memories": "tsx field-memories.ts",
-    "fields": "tsx fields.ts"
+    "fields": "tsx fields.ts",
+    "learning": "tsx learning.ts"
   },
   "dependencies": {
     "@planner/connectors": "workspace:*",

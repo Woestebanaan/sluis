@@ -44,6 +44,7 @@ import { cn } from "cn";
 import { BookOpenText, Bot, Check, MessageSquareMore, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
+import { ChangeFrom } from "@/components/look-back";
 import { MemoryChangeView } from "@/components/memory-change";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -256,7 +257,10 @@ function FromTheAgent({ changes }: { changes: MemoryChange[] }) {
   return (
     <section aria-label="From the agent" className="flex flex-col gap-2">
       {changes.map((change) => (
-        <MemoryChangeView key={change.id} change={change} />
+        <div key={change.id} className="flex flex-col gap-1">
+          <ChangeFrom threadId={change.threadId} />
+          <MemoryChangeView change={change} />
+        </div>
       ))}
       {saved.length > 0 && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

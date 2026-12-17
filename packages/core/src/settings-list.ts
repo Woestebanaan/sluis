@@ -539,6 +539,13 @@ export const SETTINGS = {
     schema: z.boolean().default(true),
     restricted: true,
   }),
+  "skills.learnByItself": setting({
+    section: "skills",
+    title: "Learn by itself",
+    description:
+      "Whether the agent looks back at a conversation once nobody wrote in it for ten minutes, when it did a fair amount there or you corrected it, and proposes what to keep: a sentence under Memories, a skill, or a change to one. It uses the chat model while nothing else does, and stops when you ask something. Off, type /learn in a conversation to have it look back at that one.",
+    schema: z.boolean().default(false),
+  }),
 
   "planning.days": setting({
     section: "planning",

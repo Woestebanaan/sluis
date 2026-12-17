@@ -208,5 +208,5 @@ test("Use skills switched off, the agent has none and / offers none", async ({ p
   await expect(panel.getByText("I have no skills.")).toBeVisible();
   const { box } = await messageBox(page);
   await box.pressSequentially("/");
-  await expect(panel.getByRole("listbox", { name: "Start with" }).getByRole("option")).toHaveText([/^\/clear/]);
+  await expect(panel.getByRole("listbox", { name: "Start with" }).getByRole("option")).toHaveText([/^\/clear/, /^\/learn/]);
 });
