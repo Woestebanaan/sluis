@@ -4103,6 +4103,30 @@ didn't carry over to another family of models and cost it tasks it could do. So:
 - **The look back is made by the model it's for**, where the article had a far stronger one propose
   the changes. Less is to be expected of it, which is why asking first is how sluis comes.
 
+**How far its numbers go** (my reading, 2026-12-17). 63% to 80% counts criteria, often part of a
+task; tasks passed whole went from 0% to 5%. The largest single step, the file put where the
+judge looks, fits that benchmark more than it makes the model better. "Code beats instructions"
+is partly what was tried: 14 changes of code and 4 of instructions. A change was kept for one point
+over three runs, while one task's run can fall from 80% to 0%, so some of the steps kept are likely
+noise. And what it shows is a stronger model improving a harness against a score, checked on tasks
+never tuned on. It doesn't show an agent improving itself: a look back in sluis has the same local
+model, no score and no held-out tasks, and I'm the only check. So `/learn` is a note-taker that
+proposes, not learning, and **Learn by itself stays off until `pnpm eval:learning` shows it
+rarely proposes what isn't worth keeping.**
+
+**To take further, once measured** (from the article, 2026-12-17; not M29's boxes, and not built):
+
+- [ ] **Broken tool calls, counted.** In the eval results of 2026-12-18, how many failures are a call
+  the model wrote wrong: a tool that isn't there, arguments that don't parse or don't fit the
+  form. Repairing those in code before the tool sees them is the one gain the article saw carry
+  over to another family of models. sluis only says a refused call in words today
+  (`apps/agent/src/refused-input.ts`), and the model tries again on a call of its own. If they're
+  many, a repair is likely worth more than any skill.
+- [ ] **A comparison with a margin.** A script that runs the evals on the released code (the
+  baseline copy) and on the change, three runs each, and says whether the difference is more than
+  two runs of the same code differ. Done by hand until now, which is where a mistake like the
+  article's (a score compared with one counted another way) creeps in.
+
 **Learning from a conversation** (proposed 2026-12-17). Hermes Agent calls itself self-improving
 for this: after a number of my turns or of its tool calls, a copy of it rereads the conversation
 and writes memories and skills by itself, without asking unless that's switched on, and nothing
