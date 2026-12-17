@@ -2069,14 +2069,13 @@ Still open:
       filled-in new file, no switch for AI, and short rows. Not built from the issue: an editor
       for the file in the app, a read-only view of the defaults (the filled-in new file shows
       them), and `SYNC_DONE_DAYS` as a setting. Not tried in the built app: a real Jira connection.
-- [ ] M29: skills, learning from a conversation, and files for the agent (below), asked and
-      planned 2026-12-11, brought up to date and given its second step 2026-12-17; nothing
-      built. In three steps: skills (`SKILL.md`) in a fixed folder the agent reads and writes;
-      a look back at a conversation, which proposes a memory or a skill to keep; and a working
-      folder where the agent reaches what I gave it in an explorer on the settings page. What the
-      agent writes waits for my click, and a skill is switched on in the settings, which the
-      agent can't reach (2026-12-12). Rule 8 bounds the files since 2026-12-11. First box:
-      whether the model uses a skill and does better with it, measured against the real model.
+- [ ] M29: skills, and learning from a conversation (below), asked and planned 2026-12-11, given
+      its second step 2026-12-17, when the working folder was dropped. Skills (`SKILL.md`) in a
+      fixed folder the agent reads, and writes through the api; then a look back at a
+      conversation, which proposes a memory or a skill to keep. What the agent writes waits for my
+      click, unless I switched asking off, and a skill is switched on in the settings, which the
+      agent can't reach (2026-12-12). Still to measure: whether the model uses a skill and does
+      better with it.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -3971,7 +3970,7 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   Not built: asking the server which of its models make embeddings before one is picked.
   llama.cpp's list doesn't say, and a try of each model would load each.
 
-### M29. Skills, learning from a conversation, and files for the agent
+### M29. Skills, and learning from a conversation
 Asked on 2026-12-11, on the branch `skills`: "do research how sluis can support skills", then,
 of what the research proposed (skills kept in the database, as text only): "I think the rules
 need to change when using skills to make them useful. I think the skills need be saved in a
@@ -3982,88 +3981,93 @@ folders (read/write)", and "study how you could integrate skills into the new se
 Asked again on 2026-12-17, after trying to teach the agent how to read a web page in a
 conversation, which kept nothing ("Im trying to 'teach' sluis something. But it doesn't
 work."), and "I do wonder how Hermes agent claims to be self improving": "There is still an open
-skill milestone can you update it?" What was read, tried and measured is in
-`docs/notes/skills.md`, and what Hermes Agent does in `docs/notes/memories.md`. **Planned;
-nothing is built.**
+skill milestone can you update it?" The same day: "Add an option to auto save memory and skills.
+Scrap step 3. Add skills first then add learning." Step 3 was the working folder and the
+explorer of 2026-12-11. What was read, tried and measured is in `docs/notes/skills.md`, and what
+Hermes Agent does in `docs/notes/memories.md`.
 
-What it's for, in three steps, each of use without the next (the order is proposed, 2026-12-17;
-before that it was one list):
+What it's for, in two steps, the first of use without the second:
 
 1. **Skills.** The agent takes Agent Skills, the open format (a folder with a `SKILL.md`: a
    name and a description the model always sees, and a body it reads when a task fits). They're
-   in one folder of sluis's own, which the agent can read and write, so it can use a skill's
-   other files and write or improve a skill when I say "from now on, do it like this".
+   in one folder of sluis's own, which the agent reads and writes through the api, so it can use
+   a skill's other files and write or improve a skill when I say "from now on, do it like this".
 2. **Learning from a conversation.** The agent rereads a conversation that's over and proposes
-   what to keep: a sentence it should know, a new skill, or a change to one. Nothing is kept
-   before my click.
-3. **Files.** A working folder of mine, where the agent reads and writes only what I gave it.
+   what to keep: a sentence it should know, a new skill, or a change to one.
+
+What's kept waits for my click on Save, or is saved at once where I switched asking off: one
+switch for memories (`ai.memories.askBeforeSaving`, since M30) and one for skills.
 
 What a memory is and what a skill is: a memory (M30) is a sentence, in every question's prompt; a
 skill is how a kind of task is done, read only when the task fits. "We call the checkout team
 Kassa" is a memory. "To read a web page: open it, then search it for the words the question
 needs, and take a snapshot only of the part you need" is a skill.
 
-**The rules, decided 2026-12-11** (my yes to the wording that day; `CLAUDE.md`). Nothing in this
-update asks for another:
+**The rules, decided 2026-12-11** (my yes to the wording that day; `CLAUDE.md`). Nothing here
+asks for another:
 
 - Hard rule 3 is about work items: agents draft and never change one (its wording since
   2026-12-12). A file or a skill is neither, and no rule in `.dependency-cruiser.cjs` is loosened.
 - Hard rule 8: the agent reads and writes files only in its skills folder and where I gave it
-  access on the settings page, in the app's own window; never the rest of the data folder; it
-  runs no command; and it can't change what it may reach. What an MCP server's tool I switched
-  on reads or writes is that server's (M32).
-- **A write waits for my click**, unless I switched that off: the agent proposes a file's new
-  text, the panel shows it, and it's written when I say so. What the agent changes I see
-  first, for files as for work items. What a look back proposes waits whatever that switch says
-  (proposed).
+  access on the settings page; never the rest of the data folder; it runs no command; and it
+  can't change what it may reach. With step 3 gone there's nowhere else I can give it access to, so
+  its skills folder is all it has. What an MCP server's tool I switched on reads or writes is
+  that server's (M32).
+- **What the agent writes waits for my click**, unless I switched that off: it proposes a skill's
+  new text, the panel shows it, and it's written when I say so.
 
 What holds rule 8:
 
 - **The data folder is closed, apart from `skills/`.** It holds the database, the two keys
-  that seal the tokens (`settings.key`, `write.key`), `settings.jsonc` and `memories.jsonc`; the
-  copy kept before an update (`data-before-<version>`, beside the folder) holds them again. A
-  file tool that reached the keys would give the agent a write token (rules 3 and 7), and one
-  that reached `settings.jsonc` would break M28's rule that nothing the agent calls can see or
-  change it; a memory changes through `remember` and my Save, never as a file. So
-  no path in them is ever read or written, whatever the settings say; a working folder that is
-  the data folder, holds it or is inside it is refused where it's set; and a path is checked
-  after its links are followed.
-- **And kubectl's files** (found 2026-12-17: M31 came after this plan): `~/.kube/config` and the
-  ones the settings name hold a cluster's sign-in, which no agent reaches (rules 7 and 9). They
-  are closed the same way, also inside a working folder. The terminals' copies keep the same paths
-  out already (`apps/api/src/terminals/life.ts`): one list for both.
-- **The file work is the api's, behind the internal port**, like every other tool's. The tools
-  in `packages/tools` call it; the api checks each path against the settings in use and does
-  the reading and writing. `apps/agent` and `packages/tools` import no `node:fs`, which a new
-  dependency rule holds. The model never sees a path of the disk: the two places have names,
-  `skills/…` and `files/…`.
-- **What the agent may reach is three `restricted` settings** (M28): a line changed outside the
-  app's window (an editor, a file copied in, any program) is held until I say yes on the page,
-  and my yes is in the database, not in the folder. `restricted` then also means "or what the
-  agent may read and write".
+  that seal the tokens (`settings.key`, `write.key`), `settings.jsonc` and `memories.jsonc`. What
+  reached the keys would give the agent a write token (rules 3 and 7), and what reached
+  `settings.jsonc` would break M28's rule that nothing the agent calls can see or change it. So a
+  skill is asked for by its name and a file of it by its path inside that skill, and a path is
+  checked after its links are followed: one that leaves `skills/` is refused.
+- **The file work is the api's, behind the internal port**, like every other tool's:
+  `packages/skills` reads and writes the folder, and the internal port is handed only what it may
+  do with it. `apps/agent` and `packages/tools` may not reach it (a dependency rule), and the model
+  never sees a path of the disk.
 - **A skill is switched on in the settings, and only there** (asked 2026-12-12: "skills
   should be toggled on and off from within the settings (when the skill is loaded)"). The
   agent may write a skill, and it can't switch one on: `settings.jsonc` is off limits for it
-  (M28), and `ai.skills.on` is `restricted`, so a line any other program wrote waits for my
+  (M28), and `skills.on` is `restricted`, so a line any other program wrote waits for my
   yes too. A skill that isn't on is in no catalog and can't be loaded.
+- **The agent writes a skill's `SKILL.md` and no other file**, and a skill as a whole: it can't
+  remove one, rename one or write a script.
 - **No command runs.** A skill's scripts are files to read. There's no tool that starts a
   program, and none may be added under this milestone.
+
+**What an article on evolving an agent's harness adds** (read 2026-12-17 at my asking, "Don't
+Train the Model, Evolve the Harness"; `docs/notes/skills.md`). It's the case for this milestone and
+a warning about it: with the model left alone, what's around it took a legal benchmark's criteria
+from 63% to 80% on tasks never tuned on. But most of that came from code (a file put where it's
+looked for, a broken call repaired), and instructions in the prompt, which is what a skill is,
+didn't carry over to another family of models and cost it tasks it could do. So:
+
+- **What code can guarantee isn't a skill.** A step that always goes wrong is sluis's to fix.
+- **A skill is measured with and without**, the same questions and the same model, three runs each,
+  and again when the model changes. One run says little.
+- **One change at a time**, so it's known which one did it.
+- **The look back is made by the model it's for**, where the article had a far stronger one propose
+  the changes. Less is to be expected of it, which is why asking first is how sluis comes.
 
 **Learning from a conversation** (proposed 2026-12-17). Hermes Agent calls itself self-improving
 for this: after a number of my turns or of its tool calls, a copy of it rereads the conversation
 and writes memories and skills by itself, without asking unless that's switched on, and nothing
 in that checks that a skill helps. What sluis takes from it, and what it doesn't:
 
-- **It proposes, and I save.** A look back ends in at most three proposals, each a memory's
-  sentence, a new skill, or a change to a skill, with why and from which conversation. They wait
-  as a change of `remember` does. A lesson that's wrong would be in every question after it, so
-  none gets in unseen. A proposed skill comes in off; **Save and switch on** does both in one
-  click, since that click is mine in the app's window.
+- **It proposes, and what's proposed waits for my Save**, unless I switched asking off for
+  memories or for skills. A look back ends in at most three proposals, each a memory's
+  sentence, a new skill, or a change to a skill, with why and from which conversation. A lesson
+  that's wrong is in every question after it, so saved without asking it still shows until I've
+  looked. A proposed skill comes in off; **Save and switch on** does both in one click, since that
+  click is mine in the app's window.
 - **What it learns from is what I said and what the agent did**: my messages, its answers, and
   its calls with what was sent and whether each worked. What a work item, a page or a server
   answered isn't given to it, only how long it was: that text is other people's, and could ask to
   be kept. It's also most of a conversation's length. The agent's own answers can still repeat
-  some of it, which is one more reason the click stays.
+  some of it, which is one more reason to look at what it keeps.
 - **What's worth keeping**: how I corrected the agent, how I want something done, an approach
   that worked after others didn't, and a skill it used that was wrong or missed a step, which it
   changes rather than adding another beside it. **What isn't**: one question's facts, a work
@@ -4083,24 +4087,20 @@ in that checks that a skill helps. What sluis takes from it, and what it doesn't
   loaded and when last. One that wasn't loaded for 30 days is said to be unused; sluis neither
   switches it off nor removes it.
 
-**Where it is on the Settings page** (M28's page):
+**Where it is on the Settings page**: a section of its own, Skills, as MCP servers is (M32),
+after it in the menu. Before 2026-12-17 this plan had the switches under AI and the list apart;
+the list is where I'd look for the switch.
 
-| What | Where | How | Step |
-|---|---|---|---|
-| The skills | **Skills**, a section of its own under the menu's line, beside Secrets and Memories | Not settings: folders in `<data folder>/skills/<name>/`. A table: name, description, what it holds besides `SKILL.md`, whether it passes the format's check, who changed it last (me or the agent) and when, how often it was loaded and when last, and whether it's on, with a way to its switch; Open, Show folder, Remove. Above it, what the agent proposed, with Save, Save and switch on, and Don't save | 1 |
-| A skill on or off | A row under AI, a part "Skills": every skill found in the folder, with a switch each | `ai.skills.on`, `restricted`: the names of the skills that are on. Its control lists what's in the folder, as the boards' control lists what a tool has (`JiraBoardsControl`, `mapping.jira.boards`). A skill appears there once it's in the folder and passes the check; one that doesn't says why and has no switch | 1 |
-| Skills at all | A row in the same part | `ai.skills.enabled` (a switch, on) | 1 |
-| Look back by itself | A row in the same part | `ai.skills.lookBack` (a switch, off until it's measured). `/learn` works either way | 2 |
-| A write waits for my click | A row in the same part, then in "Files" | `ai.files.askBeforeWriting`, a switch, on, `restricted` | 1 |
-| The working folder | A row under AI, a part "Files" | `ai.files.folder`, `restricted`; not set to start with, so the agent has no files of mine until I choose | 3 |
-| The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`; the nearest one above a file counts, and nothing set is no access. The control is the folder as a tree, each row one of no access, read, or read and write | 3 |
+| What | How | Step |
+|---|---|---|
+| Use skills | `skills.enabled`, a switch, on | 1 |
+| The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, how often it was loaded and when last, a switch, and Read, Open and Remove. One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
+| Ask before saving a skill | `skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
+| Learn by itself | `skills.learnByItself`, a switch, off until it's measured. `/learn` works either way | 2 |
 
-The menu's Skills carries a mark, as Secrets does, for what wants looking at: a proposal that
-waits, a new skill that's still off, a skill the agent wrote or changed since I looked, and one
-that doesn't pass the check. Which those are, and how often a skill was loaded, is
-kept in the database (a row of `app_settings`, as `settings-confirmed` is). What the agent
-proposed is a table of its own, as the memories' changes are: an additive migration, where this
-plan had none.
+Skills carries a mark in the page's menu, and Settings in the app's, for what wants looking at: a
+proposal that waits, and what was saved without asking since I looked. What the agent proposed and
+how often a skill was loaded are two tables: an additive migration.
 
 **Taken as proposed, for me to confirm:**
 
@@ -4108,22 +4108,17 @@ plan had none.
   copy from elsewhere. A skill that's on stays on when it's changed; the agent's change to
   it waited for my click, or shows in the mark.
 - **A write waits the way a change to a memory does** (2026-12-17): kept in the database as it
-  was shown until I save it, checked again then against what the file says. Before, this was
-  TanStack AI's `needsApproval`, which holds the turn while it waits; a look back has no turn to
-  hold, and a page that goes away no longer matters.
-- `/agent/mcp` offers neither the file tools nor the skills to other clients, and a terminal's
-  program doesn't get them through sluis's own server either.
-- Text files only, as UTF-8. The file tools list, read, search and write (a new file, a file's
-  whole text, or one passage replaced). They don't delete, rename or move.
-- A reset of AI takes the `ai.*` lines, and so the working folder, its access and which
-  skills are on, and leaves the skills themselves. A factory reset removes `skills/` with the
-  rest (by name, in `emptyFolder`): a first start has none.
-- The package: `@tanstack/ai-skills` (MIT, one package), its parts wired sluis's way
-  (the note's B) and not its `withSkills` middleware: the catalog is written by `prompt.ts`
-  before the date line, so the cached start of a request only changes when a skill does, and
-  the tool that loads a skill is in the tool list, so the last step drops it with the others.
-  1.0.7 goes with the `@tanstack/ai` 1.13.1 sluis has; 1.0.8 (2026-12-16) asks for 1.15.0, so
-  it comes with an update of TanStack AI or not at all.
+  was shown until I save it, checked again then against what the file says. Not TanStack AI's
+  `needsApproval`, which holds the turn while it waits: a look back has no turn to hold.
+- `/agent/mcp` doesn't offer the skills to other clients, and a terminal's program doesn't get
+  them through sluis's own server either.
+- Text files only, as UTF-8.
+- A reset of AI takes the lines of `skills.*`, and so which skills are on, and leaves the skills
+  themselves. A factory reset removes `skills/` with the rest (by name, in `emptyFolder`).
+- **No package.** The plan had `@tanstack/ai-skills` for its parts. With the catalog written by
+  `prompt.ts`, sluis's own tool to load one and no `withSkills`, only its reader of the frontmatter
+  would be left, and it ties itself to a version of TanStack AI. `yaml`, which sluis has, reads it,
+  with one more try for a description with a colon in it, as the format's guide asks.
 - A press of a field's agent and the two writing buttons take no skill: each has a memory of its
   own (M30).
 - The new tools' names go into `SLUIS_TOOL_NAMES`, so no MCP server's tool can take one.
@@ -4131,30 +4126,28 @@ plan had none.
 **Budgets**, by the model's context as every other number since M32, with the old value at
 64,000; to set when measured. The catalog at most a thirty-second of the context (1,024 tokens at
 32,768, 2,000 at 64,000, 4,096 at 131,072), cut with a note in Skills when it's more. A skill's
-text or a read of a file is cut as a server's result is (a tenth of the context, less where less
-room is left: `nextResultChars`), with a line to read on from. One listing at most 200 entries;
-one search at most 50 matches. A look back is one model call where it finds nothing and at most
+text or a file of it is cut as a server's result is (a tenth of the context, less where less
+room is left: `nextResultChars`), with a line to read on from. A skill names at most 100 of its
+files. A look back is one model call where it finds nothing and at most
 four where it does, on at most half the context.
 
 **Step 1: skills**
 
-- [ ] **Does the model use a skill, and does it help?** First, before anything on the page: eval
-  cases in `evals/agent` with three or four made-up skills, on the package's `withSkills` as it is
-  (before `answerOnLastStep`, or the last call gets the tool back), in `evals/agent/run.ts`
-  alone. Run with `pnpm eval:agent` against the real model, at 131,072 and at 32,768: it loads
+- [ ] **Does the model use a skill, and does it help?** Eval cases in `evals/agent` with made-up
+  skills. Run with `pnpm eval:agent` against the real model, at 131,072 and at 32,768, three
+  times, with skills and without: it loads
   the skill that fits, loads none for a question that needs none, does better with it than
   without on the questions it's for, and the other cases pass as often as before
   (`docs/notes/agent-evals.md`). One of them is the skill for reading a web page, on the browser
-  cases. The package is added here, with `pnpm license:check`. If the
-  model doesn't use them, the rest waits, and this box says what was seen.
+  cases. This was to come before the rest; the model was off on 2026-12-17, so the cases are
+  written first and run when it's back. If the model doesn't use them, this box says what was
+  seen, and `skills.enabled` starts off.
 - [ ] **The skills folder, and the agent reading it**: `skills/` in the data folder
-  (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an
-  update. The api reads it and checks each skill with the package's `parseSkill` and
-  `validateSkill`; the internal port gives the list and one skill's text, of the skills that
-  are on and no other; the agent writes the
-  catalog into its prompt, sorted by name, and loads a skill once a conversation (what's
-  loaded is read from the conversation, since the package remembers it per call only). The
-  panel says the step in words. `evals/agent/run.ts` gets the same.
+  (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an update.
+  The api reads it and checks each skill; the internal port gives the list and one skill's text, of
+  the skills that are on and no other; the agent writes the catalog into its prompt, sorted by name,
+  and loads a skill once a conversation (what's loaded is read from the conversation). The panel
+  says the step in words. `evals/agent/run.ts` gets the same.
 - [ ] **A loaded skill stays.** Compaction clears the oldest results of any tool
   (`clearOldestResults` in `apps/agent/src/compaction.ts`), and a skill comes in as one: cleared,
   the agent goes on without its instructions. It leaves them, and counts them as what every call
@@ -4163,17 +4156,17 @@ four where it does, on at most half the context.
   a model call spent on loading it, the way the note on what's on screen travels. `/clear` and
   `/learn` are sluis's own, so a skill can't have those names.
 - [ ] **The settings of this step** in `packages/core/src/settings-list.ts`, with their checks and
-  sentences; the control of `ai.skills.on`, every skill in the folder with a switch;
+  sentences; the control of `skills.on`, every skill in the folder with a switch;
   `docs/settings.schema.json` follows.
 - [ ] **Settings › Skills**: the section, its table and its mark; the public port's routes
   (list, remove, open). Open goes the way Open settings.jsonc does
   (`apps/desktop/src/open-file.ts`), by a name from the list the api read, never by a path
   from the request.
-- [ ] **The agent writes a skill, and I save it**: when I ask for one or say how something is done
-  from now on. The tool that proposes it (a new skill, or one passage of a file in `skills/`
-  replaced, read first), the check on its path and its form, nothing in it that reads like a
-  token (core's `readsLikeToken`), the table it waits in, and the panel's card with what
-  changes. Saved, it's written whole or not at all. The prompt's part on memories says
+- [ ] **The agent writes a skill, and I save it, or sluis does where I switched asking off**: when I
+  ask for one or say how something is done from now on. The tool that proposes it (a new skill, or
+  one passage of a `SKILL.md` replaced, read first), the check on its path and its form, nothing in
+  it that reads like a token (core's `readsLikeToken`), the table it waits in, and the panel's card
+  with what changes. Saved, it's written whole or not at all. The prompt's part on memories says
   which of the two a thing is.
 
 **Step 2: learning from a conversation**
@@ -4191,46 +4184,22 @@ four where it does, on at most half the context.
 - [ ] **By itself**: the switch, when it runs and when it gives way (above), what was looked at
   already, and the mark at Memories and Skills with how many wait. No notification. Whether it's
   on as sluis comes is mine to decide once it's measured.
-- [ ] **Which skills are used**: each load counted, with the day, in the table.
-
-**Step 3: files**
-
-First mine to answer: whether this step is still wanted as it is. Since M32 an MCP server for
-files, with a folder in its arguments and only its reading tools switched on, gives the agent a
-folder of mine today (not tried). What that doesn't have: access per file and folder in an
-explorer, a write that waits for my click, and the data folder and kubectl's files closed
-whatever I choose.
-
-- [ ] **The file tools**: `list_files`, `read_file`, `search_files` and `write_file`, and the
-  internal port's routes under them. One check decides every path (the two places, the access
-  in use, what's closed, links followed first), with its own tests: `..`, a link out
-  of the folder, a link into the data folder or to kubectl's file, a path that is the folder's own
-  copy. A refusal says in words what the agent may reach instead. A write waits as a skill's does.
-- [ ] **The explorer**: the two settings with their checks, the route's check on the working
-  folder, the control of `ai.files.access`, and Choose for `ai.files.folder`. The
-  public port lists a folder's entries by name, and nothing of what's in a file. Choose opens the
-  system's dialog, which the shell has since M31 (`pick_folder` in `folders.rs`, with words of its
-  own for this); without the shell, under `pnpm dev`, the path is typed.
-- [ ] **How many model calls a question gets**: list, read, read, write is four. Since
-  2026-12-15 (M32) a question gets as many as the model's context leaves room for, at most 20;
-  measured with eval cases whether reading files fits in that.
 
 **With each step**
 
-- [ ] **The rule and the words**: the dependency rule that keeps `node:fs` out of `apps/agent`
-  and `packages/tools`; the places that still say the agent never writes, where it's about work
-  items (`docs/runbook.md`, `apps/agent/src/app.ts` and `index.ts`, `agent-sidebar.tsx`);
-  sections 9, 14 and 15 here, `docs/code-map.md`, and README's steps for a first skill, for
-  `/learn` and for a working folder.
-- [ ] **Tried**: the browser tests on a folder of skills and a working folder made for them;
-  my look at the page; and on a Mac, the working folder in the Mac App Store's shape, which is
-  sandboxed: a folder outside its container needs the system's own folder dialog, and whether
-  the backend can then read it isn't known.
+- [ ] **The rule and the words**: the dependency rules that keep `packages/skills` out of
+  `apps/agent`, `packages/tools`, the worker and the agent's port; the places that still say the
+  agent never writes, where it's about work items (`docs/runbook.md`, `apps/agent/src/app.ts` and
+  `index.ts`, `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's
+  steps for a first skill and for `/learn`.
+- [ ] **Tried**: the browser tests on a folder of skills made for them, and my look at the page.
 
 **Not in M29:**
 
-- **Keeping something without my click**, as Hermes Agent does unless told otherwise, and
-  switching off, merging or removing skills by itself, as its curator does.
+- **The agent in files of mine** (step 3 until 2026-12-17: a working folder, with an explorer to
+  give access per file and folder). An MCP server for files, with a folder in its arguments and only
+  its reading tools switched on, can give it a folder (M32; not tried).
+- **Switching off, merging or removing skills by itself**, as Hermes' curator does.
 - **Testing a skill against versions of itself** and keeping the best, as Nous Research's separate
   project does: it takes a set of examples and a judge for each skill, and many model calls a run.
 - **Searching earlier conversations** for an answer. The look back reads one, the one it's about.
@@ -4240,7 +4209,7 @@ whatever I choose.
   qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
   (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its own
   after this one (my yes, 2026-12-11): a harness is a program with my rights and its own shell,
-  the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it asks for
+  and rule 1 can't be enforced inside it, so it asks for
   a sentence in rule 1 and a rule of its own first. Planned since 2026-12-12 as M31, turned
   around: I start a terminal in a container on a cluster, and the agent can only propose one.
   Asked on 2026-12-13, for after M31 and not worked out: "I want that skills can be 'imported'
@@ -5657,7 +5626,8 @@ After those, each for my yes when it's its turn:
   beside the container in the same namespace.
 - [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on a
   cluster takes a builder and a registry.
-- [ ] **Picking files**, not a whole folder: M29's explorer, if it's built by then.
+- [ ] **Picking files**, not a whole folder. M29's explorer was to do it and is dropped
+  (2026-12-17), so it needs one of its own.
 - [ ] **A repository's commits**, as a `git bundle` to download beside the files.
 - [ ] **Skills in a terminal** (2026-12-13: "I want that skills can be 'imported' by specific
   terminals similar to secrets. But I don't really know how this would work. Lets first focus on
@@ -5750,7 +5720,7 @@ docs.
 **Decided before the first box** (2026-12-13, "I agree on 1,7,8 and 9"): the rules' wording,
 which is in `CLAUDE.md` since. Minikube and kubectl are on my Mac, and the namespace is made
 ready on it. The agent's proposal is left as M30 leaves a change to a memory, which is built;
-Picking files waits on M29, of which nothing is.
+Picking files waited on M29's explorer, which was dropped 2026-12-17.
 
 Decided: Kubernetes only, on Minikube on my Mac for now; sluis uses kubectl's own sign-in and I
 enable its contexts in Settings, from kubectl's file, which is a setting and `~/.kube/config` to

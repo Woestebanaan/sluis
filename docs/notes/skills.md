@@ -376,3 +376,39 @@ Checked when M29 was brought up to date. The sections above are as they were wri
 - **kubectl's files hold a cluster's sign-in** (M31), and the terminals' copies already keep them
   and the data folder out (`apps/api/src/terminals/life.ts`).
 - **The shell has a folder dialog** now, for a terminal's copy (`pick_folder` in `folders.rs`).
+
+## "Don't Train the Model, Evolve the Harness" (read 2026-12-17)
+
+Asked to read before building: <https://huggingface.co/spaces/joelniklaus/harness-optimization>, by
+Joel Niklaus. An open model (DeepSeek V4 Pro) was left as it is, and a loop rewrote only the code
+around it, the harness, on Harvey's Legal Agent Benchmark: Claude Opus 4.8 read the runs so far and
+proposed one change at a time, and a script kept it only when it scored at least a point better on
+24 tasks, three runs each.
+
+| Found | Number |
+|---|---|
+| Criteria passed on 100 tasks never tuned on | 63.4% to 80.1% |
+| Tasks passed whole, the same 100 | 0% to 5.0% |
+| The largest single step: the answer's file put where the judge looks, by code after the run | 72.8% to 79.2% on the 24 |
+| Of the six best harnesses, changed by code rather than by the prompt | 5 |
+| The same harness on a smaller model of the same family | +14.4 points |
+| On a model of another family | +0.4: repairing broken tool calls helped, the tuned instructions cost it tasks it could do |
+| Three general harnesses with the same model | 45.4%, 23.2% and 3.5%, all under the benchmark's own 63.4% |
+
+What its author says limits it: 24 tasks show only the failures those have, one run of a task can
+fall from 80% to 0%, the loop tried 14 changes of code and only 4 of instructions, and the last
+misses looked like the model's own. A bug kept a worse harness once, because its score was compared
+with one computed by an older formula.
+
+What it means for skills and the look back:
+
+- A skill is an instruction in the prompt: the kind that helped early, and that didn't carry over
+  to another model. So it's measured on the model in use, with and without, and again after a
+  change of model.
+- What goes wrong every time belongs in code. The fixes of 2026-12-17 (a call that had no room, a
+  page that took two calls) were of that kind.
+- Compare like with like: the same questions, the same context, three runs, and a margin above what
+  two runs of the same thing differ.
+- The proposer there was much stronger than the model it worked for. sluis's look back asks the same
+  local model, with no score to keep or drop a change by: I'm the one who decides, or nobody when
+  asking is switched off.
