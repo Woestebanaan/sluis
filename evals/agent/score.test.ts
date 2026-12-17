@@ -205,3 +205,26 @@ describe("suggested.yaml", () => {
     }
   });
 });
+
+describe("skills (M29)", () => {
+  const call = (name: string, refused?: string) => ({ tool: "load_skill", input: { name }, result: "", ...(refused ? { refused } : {}) });
+  const outcome = (calls: ReturnType<typeof call>[], skillChanges: { name: string; op: unknown }[] = []) => ({ tools: calls.map((one) => one.tool), calls, views: [], drafts: [], skillChanges, answer: "Bug report: 3." });
+  const written = { name: "weekly", op: { op: "new", description: "The week.", body: "Keep it under ten lines." } };
+
+  it("passes the case whose skill was loaded, and the one that loaded none", () => {
+    const wanted = { id: "s", question: "How do the bugs stand?", expect: { skillLoaded: "bug-report" } };
+    expect(scoreCase(wanted, outcome([call("bug-report")])).pass).toBe(true);
+    expect(scoreCase(wanted, outcome([call("weekly")])).failures).toEqual(["didn't load the skill bug-report; it loaded weekly"]);
+    expect(scoreCase(wanted, outcome([call("bug-report", "No skill bug-report is on.")])).failures).toEqual(["didn't load the skill bug-report"]);
+    const none = { id: "s", question: "What's assigned to Priya?", expect: { noSkillLoaded: true } };
+    expect(scoreCase(none, outcome([])).pass).toBe(true);
+    expect(scoreCase(none, outcome([call("weekly")])).failures).toEqual(["loaded a skill when it shouldn't have: weekly"]);
+  });
+
+  it("passes the skill a case expects written, and fails every other case that writes one", () => {
+    const wanted = { id: "s", question: "Make a skill of it.", expect: { skillChange: { op: { op: "new" } }, skillMentionsAny: ["ten lines"] } };
+    expect(scoreCase(wanted, outcome([], [written])).pass).toBe(true);
+    expect(scoreCase(wanted, outcome([])).failures).toHaveLength(2);
+    expect(scoreCase({ id: "s", question: "How do the bugs stand?", expect: {} }, outcome([], [written])).failures).toEqual([expect.stringMatching(/^wrote or changed 1 skill\(s\) when it shouldn't have/)]);
+  });
+});

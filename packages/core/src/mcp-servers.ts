@@ -317,6 +317,8 @@ export const SLUIS_TOOL_NAMES: readonly string[] = [
   "edit_draft",
   "show_view",
   "remember",
+  "load_skill",
+  "propose_skill",
   "run_field_agent",
   "propose_terminal",
   "suggest_field",

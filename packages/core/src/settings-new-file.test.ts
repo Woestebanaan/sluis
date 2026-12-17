@@ -30,7 +30,7 @@ describe("a new settings.jsonc", () => {
     const ids = lines.flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
     expect(ids).toEqual(Object.keys(SETTINGS));
     const sections = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
-    expect(sections).toEqual(["Connections", "Mapping", "AI", "Terminals", "MCP servers", "Planning", "Notifications", "Background jobs"]);
+    expect(sections).toEqual(["Connections", "Mapping", "AI", "Terminals", "MCP servers", "Skills", "Planning", "Notifications", "Background jobs"]);
     for (const [id, setting] of Object.entries<Setting>(SETTINGS)) {
       const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
       const section = lines.slice(0, at).findLast((line) => line.startsWith("  // ── "));

@@ -27,10 +27,11 @@ import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers } from "./mcp-servers";
+import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
-type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "mcp" | "planning" | "notifications" | "jobs";
+type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "mcp" | "skills" | "planning" | "notifications" | "jobs";
 
 /** What each of those sections is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
 export const SETTING_SECTION_LABELS = {
@@ -39,6 +40,7 @@ export const SETTING_SECTION_LABELS = {
   ai: "AI",
   terminals: "Terminals",
   mcp: "MCP servers",
+  skills: "Skills",
   planning: "Planning",
   notifications: "Notifications",
   jobs: "Background jobs",
@@ -508,6 +510,34 @@ export const SETTINGS = {
     schema: mcpToolsSchema.default({}),
     restricted: true,
     examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
+  }),
+
+  // -------------------------------------------------------------------------
+  // Skills (PLAN.md M29): how a kind of task is done, written down in skills/ in the data folder.
+  // The agent reads the ones that are on and may write one; only I switch one on.
+  // -------------------------------------------------------------------------
+  "skills.enabled": setting({
+    section: "skills",
+    title: "Use skills",
+    description: "Whether the agent in the sidebar is told of the skills that are on, and can write one. Off, they stay where they are and it knows of none.",
+    schema: z.boolean().default(true),
+  }),
+  "skills.on": setting({
+    section: "skills",
+    title: "Skills",
+    description:
+      "The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with a SKILL.md. The agent sees the name and the description of each one that's on with every question, and reads the rest when a question fits. A skill that isn't here is off.",
+    schema: skillsOnSchema.default([]),
+    restricted: true,
+    examples: [["read-web-pages"]],
+  }),
+  "skills.askBeforeSaving": setting({
+    section: "skills",
+    title: "Ask before saving a skill",
+    description:
+      "Whether a skill the agent writes, or a change it makes to one, waits for your click on Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is off until you switch it on either way.",
+    schema: z.boolean().default(true),
+    restricted: true,
   }),
 
   "planning.days": setting({

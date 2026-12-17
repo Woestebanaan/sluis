@@ -157,6 +157,7 @@ packages/connectors  Jira and Azure DevOps: readers (sync) and writers (apply), 
 packages/tools       agent tool definitions (TanStack AI toolDefinition + zod). Read and propose only.
 packages/settings    settings.jsonc in the data folder (PLAN.md M28): the store that reads, watches and writes it. No secret is in that file. Never imported by the agent, the worker's jobs or the agent's port: only the app's own window changes a setting.
 packages/memories    memories.jsonc in the data folder (PLAN.md M30): the store that reads, watches and writes it: what the agent knows and the fields' memories. No token is in that file. Never imported by the agent, its tools, the worker's jobs or the agent's port: they read memories through the api.
+packages/skills      the skills folder, skills/ in the data folder (PLAN.md M29): the store that reads and writes a skill's SKILL.md. Never imported by the agent, its tools, the worker's jobs or the agent's port: they ask the api for a skill by its name.
 packages/clusters    Kubernetes clusters for terminals (PLAN.md M31): kubectl's files read by hand, the client, a terminal as a Job, the namespace's file, and a pretend cluster for sample data. Imported only by apps/api/src/terminals (hard rule 9).
 packages/mcp-servers the MCP servers I added (PLAN.md M32): starts one by its command or reaches one at its address, lists its tools, calls one. Imported only by apps/api/src/mcp-servers.
 packages/telemetry   OpenTelemetry setup shared by the api, the agent and the worker

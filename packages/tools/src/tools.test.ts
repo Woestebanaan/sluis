@@ -45,6 +45,9 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     proposeMemoryChange: async (field, request) => ({ id: "mch_1", field, label: memoryLabel(field), words: `${request.action} at ${field}`, waits: true }),
     proposeTerminal: async (request) => ({ id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) }),
     terminalKinds: async () => null,
+    skills: async () => ({ enabled: true, asks: true, skills: [] }),
+    skill: async () => ({ error: "No skill in this test." }),
+    proposeSkillChange: async () => ({ error: "No skill in this test." }),
     meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);
@@ -137,20 +140,26 @@ describe("edit_draft", () => {
   });
 });
 
+/** What the chat gives the tools for skills. */
+const SKILLS = { resultChars: async () => 10_000 };
+
 describe("the tool list", () => {
   it("reads and proposes, and has no tool that applies", () => {
-    const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true }).map((tool) => tool.name);
+    const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true, skills: SKILLS }).map((tool) => tool.name);
     expect(names).toEqual([...TOOL_NAMES]);
     for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide|start|stop|remove/);
   });
 
   it("is in core's list of sluis's own tool names, which no MCP server's tool may take (PLAN.md M32)", () => {
-    const names = [...agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true }), ...fieldAgentTools(fakeApi()), suggestFieldTool(fakeApi())].map((tool) => tool.name);
+    const names = [...agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true, skills: SKILLS }), ...fieldAgentTools(fakeApi()), suggestFieldTool(fakeApi())].map((tool) => tool.name);
     expect([...new Set(names)].sort()).toEqual([...SLUIS_TOOL_NAMES].sort());
   });
 
-  it("has propose_terminal only while terminals are on, and the MCP endpoint's never", () => {
-    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal"));
+  it("has propose_terminal only while terminals are on and a skill's two only while skills are, and the MCP endpoint's none of them", () => {
+    const names = (options: Parameters<typeof agentTools>[3]) => agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, options).map((tool) => tool.name);
+    expect(names({ skills: SKILLS })).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal"));
+    expect(names({})).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal" && !name.endsWith("_skill")));
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name).join()).not.toContain("skill");
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("propose_terminal");
   });
 
@@ -197,7 +206,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "run_field_agent", "suggest_field", "propose_terminal"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -209,6 +218,8 @@ describe("the tools' own schemas, as the chat model gets them", () => {
     expect(required("edit_draft")).toEqual(["draftId"]);
     expect(required("propose_work_item")).toEqual(["reason", "target", "fields"]);
     expect(required("remember")).toEqual(["action"]);
+    expect(required("load_skill")).toEqual(["name"]);
+    expect(required("propose_skill")).toEqual(["action", "name"]);
     // The field is one of the names, for the model to pick from.
     const field = (parameters.remember?.properties as { field: { enum?: string[] } }).field;
     expect(field.enum).toContain("assigneeId");

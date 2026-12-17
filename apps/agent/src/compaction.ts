@@ -14,6 +14,10 @@
  * prompt with a browser's 25 tools takes half, the room is full after two or three results, and
  * keeping three cleared nothing. Before that first count it keeps the newest three.
  *
+ * What `load_skill` gave is never cleared (PLAN.md M29): those are instructions the model works
+ * by, not something it looked up, and it's told it has them already when it asks again. They
+ * count as the instructions do, with what every call takes.
+ *
  * Only what the model is sent changes: the conversation the chat keeps, and the panel shows, is
  * as it was. The view it cleared is kept for the rest of the turn and grows with each result, so
  * the prompt llama.cpp has cached still matches until the next clearing. It counts with the
@@ -34,6 +38,7 @@
 import { CONTEXT_WHEN_UNSAID, compactAt, tokensOfChars } from "@planner/core";
 import { CONTEXT_OVERFLOW_CODE, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { COMPACTION_ENDED_EVENT, COMPACTION_STARTED_EVENT, COMPACTION_STATE_EVENT, withCompaction, type CompactionInfo, type CompactionStrategy } from "@tanstack/ai-compaction";
+import { LOAD_SKILL } from "@planner/tools";
 import type { ContextSource } from "./context";
 
 /** What a cleared result says in its place. */
@@ -52,18 +57,25 @@ interface Known {
   refused?: boolean;
 }
 
+/** The calls that asked for a skill, by their id: their answers stay. */
+const skillCalls = (messages: readonly ModelMessage[]): Set<string> =>
+  new Set(messages.flatMap((message) => (message.toolCalls ?? []).filter((call) => call.function.name === LOAD_SKILL).map((call) => call.id)));
+
 /**
- * Clears the oldest results, never the newest, at least one, until the conversation is within
+ * Clears the oldest results, never the newest and never a skill's, at least one, until the conversation is within
  * half of `maxTokens` less what every call takes besides it. Before that's known: all but the
  * newest three. After a refusal: all but the newest.
  */
 export function clearOldestResults(known: () => Known): CompactionStrategy {
   return (messages, ctx) => {
-    const results = messages.flatMap((message, index) => (message.role === "tool" ? [index] : []));
+    const skills = skillCalls(messages);
+    const isSkill = (message: ModelMessage) => message.role === "tool" && skills.has(message.toolCallId ?? "");
+    const results = messages.flatMap((message, index) => (message.role === "tool" && !isSkill(message) ? [index] : []));
     const { fixed, refused } = known();
-    const target = refused ? 0 : fixed === undefined ? undefined : Math.max(0, ctx.maxTokens - fixed) / 2;
+    const kept = messages.filter(isSkill).reduce((sum, message) => sum + ctx.estimate(message), 0);
+    const target = refused ? 0 : fixed === undefined ? undefined : Math.max(0, ctx.maxTokens - fixed - kept) / 2;
     const keepFrom = target === undefined ? results.at(-KEEP_BEFORE_COUNTED) : results.at(-1);
-    let total = messages.reduce((sum, message) => sum + ctx.estimate(message), 0);
+    let total = messages.reduce((sum, message) => sum + ctx.estimate(message), 0) - kept;
     const next = [...messages];
     let changed = false;
     for (const index of results) {

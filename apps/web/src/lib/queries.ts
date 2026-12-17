@@ -16,6 +16,10 @@ export const queryKeys = {
   memories: ["memories"] as const,
   // Under "memories": one change the chat agent proposed, read again whenever a memory changes.
   memoryChange: (id: string) => ["memories", "change", id] as const,
+  // Under "settings": which skills are on is a setting.
+  skills: ["settings", "skills"] as const,
+  // Under "skills": one change the chat agent proposed, read again whenever a skill changes.
+  skillChange: (id: string) => ["settings", "skills", "change", id] as const,
   // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
   terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
   jobs: ["jobs"] as const,
@@ -68,6 +72,16 @@ export function useTerminalProposal(id: string | undefined) {
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */
 export function useMemoryChange(id: string) {
   return useQuery({ queryKey: queryKeys.memoryChange(id), queryFn: () => api.memoryChange(id), retry: false });
+}
+
+/** The skills folder with every skill in it, and what the chat agent wrote that wants looking at (PLAN.md M29). Read again when one changes (live-updates.ts); the folder isn't watched, so what I put in it shows at the next look. */
+export function useSkills(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: options.enabled ?? true });
+}
+
+/** One skill the chat agent wrote or changed, as it is now (the card in its conversation). Not asked again when it's gone. */
+export function useSkillChange(id: string) {
+  return useQuery({ queryKey: queryKeys.skillChange(id), queryFn: () => api.skillChange(id), retry: false });
 }
 
 /**
@@ -168,6 +182,17 @@ export function useSetting<Id extends SettingId>(id: Id): SettingState<Id> {
 export function useChangeSettings() {
   const client = useQueryClient();
   return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
+}
+
+/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `skills.on`, whose line goes once none is on. */
+export function useSwitchSkill() {
+  const on = useSetting("skills.on").value;
+  const switching = useChangeSettings();
+  const switchSkill = (name: string, to: boolean) => {
+    const names = [...on.filter((one) => one !== name), ...(to ? [name] : [])].sort();
+    switching.mutate(names.length > 0 ? { set: { "skills.on": names } } : { reset: ["skills.on"] });
+  };
+  return { on, switchSkill, switching };
 }
 
 /** The page shows the settings the api answered with, and what goes by them is read again. */

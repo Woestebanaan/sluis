@@ -28,6 +28,7 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
+| M29: skills for the agent | Being built, not released: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask (step 12). Next: learning from a conversation |
 | M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
 | M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
@@ -554,7 +555,33 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - To have the agent ignore the list for a while, switch **General knowledge** off in **Settings**, **AI**,
      **Memories**. The list stays as it is.
    - At most 3,000 characters together and 300 a sentence: it's said to the model every time.
-6. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
+6. **Give it a skill.** Where a memory is a sentence, a skill is how a kind of task is done: the agent sees its name
+   and description with every question, and reads the rest only when a question fits.
+   - Ask for one in a conversation: "Make a skill of how I want a bug report: count the open bugs first, then
+     name each with who has it, and end with the ones nobody has." It shows under the answer, whole. Select **Save and
+     switch on**.
+   - Or make a folder in `skills`, in the data folder (**Settings**, **Skills**, **Open the folder**), with a file
+     `SKILL.md`, and switch it on in **Settings**, **Skills**. The folder's name is the skill's: small letters, digits
+     and hyphens. Say in the description when to use it:
+
+     ```markdown
+     ---
+     name: bug-report
+     description: How a report on bugs is made. Use it when asked how the bugs stand.
+     ---
+
+     1. Count the bugs that aren't done, in both tools.
+     2. Name each one with who has it, and last the ones nobody has.
+     ```
+
+   - Use it: ask "How do the bugs stand?", and the agent says it read the skill. Or name it yourself: type `/` in
+     the message box and pick it.
+   - A skill from elsewhere is a folder you copy in. Read it before you switch it on: the agent does what it
+     says. Nothing in one is run, so a script in it is only text.
+   - Change one by saying so ("from now on a bug report also says how old each bug is"), or with the pencil on its
+     row. With **Ask before saving a skill** off, the agent's changes are saved at once, and **Skills** says
+     what it wrote. A new one stays off until you switch it on.
+7. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
    Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
    **Memories**:
    the file opens in your editor, with comments that say what each part takes. sluis follows the file while it

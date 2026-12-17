@@ -243,6 +243,7 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 const RESET_SECTIONS: Partial<Record<ResetPart, readonly Setting["section"][]>> = {
   connections: ["connections", "mapping"],
   ai: ["ai"],
+  skills: ["skills"],
   terminals: ["terminals"],
   jobs: ["jobs"],
 };

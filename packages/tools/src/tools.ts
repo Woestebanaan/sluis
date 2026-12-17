@@ -15,6 +15,9 @@
  * for my Start, and starts nothing. The chat has it only while terminals are switched on, and
  * the MCP endpoint never: a harness in a terminal can't ask for another.
  *
+ * `load_skill` and `propose_skill` (PLAN.md M29) are in skill-tools.ts: the chat has them only while
+ * I have the agent use skills, and the MCP endpoint never.
+ *
  * The schemas come from packages/core, so a view the agent opens and a draft it makes
  * are checked by the same definitions as the web app's. The model fills small typed
  * objects; the code here turns them into full drafts (a link's source and raw type, a
@@ -84,6 +87,7 @@ import {
 import { convertSchemaToJsonSchema, toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { ApiProblem, InternalApi } from "./internal-api";
+import { loadSkillDef, loadSkillTool, proposeSkillDef, proposeSkillTool } from "./skill-tools";
 
 const problemSchema = z.object({ error: z.string() });
 
@@ -760,12 +764,20 @@ export function proposeTerminalTool(api: InternalApi, turn: AgentTurn) {
 /**
  * Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. `fieldAgents`
  * presses a field's agent, for run_field_agent. `terminals`: whether terminals are switched on, and so propose_terminal is there.
+ * `skills`: while the person has the agent use skills, what the conversation was given of them and how much of one it reads at once.
  */
-export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: FieldAgentRunner, options: { terminals?: boolean } = {}) {
-  return [...serverTools(api, turn), showViewDef, rememberTool(api, turn), runFieldAgentTool(api, turn, fieldAgents), ...(options.terminals ? [proposeTerminalTool(api, turn)] : [])] as const;
+export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: FieldAgentRunner, options: { terminals?: boolean; skills?: Parameters<typeof loadSkillTool>[1] } = {}) {
+  return [
+    ...serverTools(api, turn),
+    showViewDef,
+    rememberTool(api, turn),
+    ...(options.skills ? [loadSkillTool(api, options.skills), proposeSkillTool(api, turn)] : []),
+    runFieldAgentTool(api, turn, fieldAgents),
+    ...(options.terminals ? [proposeTerminalTool(api, turn)] : []),
+  ] as const;
 }
 
-const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef] as const;
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, loadSkillDef, proposeSkillDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef] as const;
 
 /**
  * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left
@@ -792,6 +804,8 @@ export const TOOL_NAMES = [
   "edit_draft",
   "show_view",
   "remember",
+  "load_skill",
+  "propose_skill",
   "run_field_agent",
   "propose_terminal",
 ] as const;

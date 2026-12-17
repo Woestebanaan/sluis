@@ -48,6 +48,7 @@ import { registerApplyRoutes } from "./apply/routes";
 import { registerAttachmentRoutes } from "./attachment-routes";
 import { registerChatRoutes } from "./chat-routes";
 import { registerMemoryRoutes, type MemoryRouteDeps } from "./memories-routes";
+import { registerSkillRoutes, type SkillRouteDeps } from "./skills-routes";
 import { registerDraftRoutes } from "./drafts-routes";
 import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
@@ -93,6 +94,8 @@ export interface AppDeps {
    * with the process.
    */
   memories?: Pick<MemoryRouteDeps, "memories" | "open">;
+  /** The skills (PLAN.md M29): skills/ in the data folder, and what opens it and a file of it. Without it there are no routes for them. */
+  skills?: Pick<SkillRouteDeps, "skills" | "open">;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
   terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
   /** Settings › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
@@ -271,6 +274,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
   registerMemoryRoutes(app, { db: deps.db, values, ...(deps.memories ?? { memories: memoriesInMemory() }) });
+  if (deps.skills) registerSkillRoutes(app, { db: deps.db, values, ...deps.skills });
   registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
   if (deps.mcpServers) registerMcpServerRoutes(app, deps.mcpServers);
 

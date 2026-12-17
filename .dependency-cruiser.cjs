@@ -97,6 +97,21 @@ module.exports = {
       to: { path: "^(packages/memories/|apps/api/src/memories-routes\\.ts$)", reachable: true },
     },
     {
+      name: "agent-jobs-and-agents-port-no-skills-folder",
+      comment:
+        "Hard rule 8 and PLAN.md M29: the skills folder is in the data folder, and only the api reads and writes it. apps/agent and packages/tools ask the api's internal port for a skill by its name, and propose a change there; the worker's jobs have no use for one. That port (apps/api/src/internal.ts) is handed what it may do with the skills (core's SkillsAccess), never the store, so nothing the agent calls can learn where the folder is, take a skill away or open one. None of them may reach packages/skills or the public port's skill routes, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/skills/|apps/api/src/skills-routes\\.ts$)", reachable: true },
+    },
+    {
+      name: "agent-and-jobs-no-skills-folder-by-name",
+      comment: "The same, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^@planner/skills($|/)" },
+    },
+    {
       name: "internal-port-no-settings-store",
       comment:
         "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.jsonc or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",

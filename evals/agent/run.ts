@@ -10,7 +10,8 @@
  * switch on only those of its tools (all 25 without it), --steps N for at most N model calls a
  * question instead of the chat's own most (MAX_ITERATIONS), --context N to take the model's
  * context as N tokens instead of what its server says (a smaller llama.cpp's), --no-compaction
- * to leave older tool results whole as the setting `ai.chat.compaction` off does, and --out
+ * to leave older tool results whole as the setting `ai.chat.compaction` off does, --no-skills to ask the
+ * cases that have skills without them (what a skill adds is the difference), and --out
  * results.json, which also keeps every tool call as the model wrote it and what came back
  * (`calls`).
  *
@@ -31,17 +32,21 @@
  * tools after sluis's own, as the chat route has a server's, and the prompt's part on them: the
  * internal port answers their calls from a recording of six pages (browser.ts), cut and framed as
  * the api frames a server's answer. With --browser a case that isn't about a page also expects
- * no call of them. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
+ * no call of them. A case with skills (`given.skills`; M29) has them on in a skills folder of the
+ * run's own, the prompt's part on them, and the two tools for them, as every case has; what
+ * `propose_skill` proposed is kept as the api keeps it (`skillChanges`): waiting. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
  * all, only drafts in the in-memory database, and no browser.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
+import { AGENT_TOKEN_HEADER, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
+import { openSkillsStore } from "@planner/skills";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, mcpServerTools, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, suggestFieldTool } from "@planner/tools";
+import { createInternalApi, loadSkillTool, mcpServerTools, proposeSkillTool, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -58,7 +63,7 @@ import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
 import { chatModelOptions, keepServerToolSchemas, llamaAdapter } from "../../apps/agent/src/model";
 import { systemPrompt } from "../../apps/agent/src/prompt";
 import { browserTools, scriptedBrowser } from "./browser";
-import { callMade, evalCaseSchema, isServerTool, scoreCase, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
+import { callMade, evalCaseSchema, isServerTool, scoreCase, skillsLoaded, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
 
 const { values } = parseArgs({
   // pnpm passes its "--" on.
@@ -72,6 +77,7 @@ const { values } = parseArgs({
     steps: { type: "string" },
     context: { type: "string" },
     "no-compaction": { type: "boolean", default: false },
+    "no-skills": { type: "boolean", default: false },
     cases: { type: "string", default: new URL("./cases.yaml", import.meta.url).pathname },
   },
 });
@@ -95,6 +101,9 @@ const cases = z
   .array(evalCaseSchema)
   .parse(parse(readFileSync(fromHere(values.cases), "utf8")))
   .filter((c) => !only || only.has(c.id))
+  // Without skills: a case about writing one isn't asked, and nothing is expected to be loaded.
+  .filter((c) => !values["no-skills"] || !(c.expect.skillChange || c.expect.skillMentionsAny))
+  .map(({ expect: { skillLoaded, ...expect }, ...c }) => ({ ...c, expect: { ...expect, ...(skillLoaded && !values["no-skills"] ? { skillLoaded } : {}) } }))
   // With the browser on for every case, one that isn't about a page needs none of its tools.
   .map((c) => (values.browser && !c.given?.browser ? { ...c, expect: { ...c.expect, noServerCalls: true } } : c));
 
@@ -129,6 +138,11 @@ const withTerminals = resolveSettings(SETTINGS, {
   },
 }).values;
 let terminalsOn = false;
+/** The skills folder of a run, and the skills of the case being asked that are on. */
+const skillsHome = mkdtempSync(join(tmpdir(), "sluis-evals-"));
+process.once("exit", () => rmSync(skillsHome, { recursive: true, force: true }));
+const skills = openSkillsStore(join(skillsHome, SKILLS_FOLDER));
+let skillsOn: string[] = [];
 /** The browser of the case being asked, while it's on: a new one for each case, on no page. */
 let browser: ReturnType<typeof scriptedBrowser> | null = null;
 /** The browser's tools that are on: those --browser-tools names, or all. */
@@ -142,8 +156,9 @@ const memories = memoriesInMemory();
 const internal = createInternalApp({
   db,
   token: TOKEN,
-  values: () => (terminalsOn ? withTerminals : settings),
+  values: () => ({ ...(terminalsOn ? withTerminals : settings), "skills.enabled": !values["no-skills"], "skills.on": skillsOn }),
   memories,
+  skills,
   log: () => {},
   // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
   mcp: {
@@ -186,8 +201,17 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
-  await db.execute(sql.raw("TRUNCATE memory_changes, terminal_proposals"));
+  await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals"));
   await memories.clear();
+  await skills.clear();
+  skillsOn = (given?.skills ?? []).map((skill) => skill.name).sort();
+  for (const { name, description, instructions, files } of given?.skills ?? []) {
+    await skills.change(name, () => ({ next: { description, body: instructions }, done: () => undefined }));
+    for (const [file, text] of Object.entries(files ?? {})) {
+      mkdirSync(dirname(join(skills.folder, name, file)), { recursive: true });
+      writeFileSync(join(skills.folder, name, file), text);
+    }
+  }
   // As the chat route asks at each turn: the kinds of terminal while they're on, and with them the prompt's part and the tool.
   terminalsOn = given?.terminals === true;
   browser = given?.browser === true || values.browser ? scriptedBrowser() : null;
@@ -202,7 +226,10 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   }
   // As the chat route builds it at each turn: with what the agent knows and the fields' rules as they are then.
   const known = await api.memories();
-  const turnPrompt = systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds, "error" in known ? null : known, onServers.length > 0);
+  const usable = await api.skills();
+  if (usable.skills.length !== (values["no-skills"] ? 0 : skillsOn.length)) throw new Error(`Case ${id}: one of its given skills can't be used: ${JSON.stringify(await skills.list())}`);
+  const turnPrompt = systemPrompt(meta, new Date().toISOString().slice(0, 10), kinds, "error" in known ? null : known, onServers.length > 0, skillsPrompt(usable, await context()));
+  const named = values["no-skills"] ? undefined : given?.skills?.find((skill) => skill.name === given.named);
   // Each case's own drafts are numbered from 1, so a question can name its draft item (new:dft_eval1) whichever cases ran before it.
   ids = 0;
   if (given?.drafts.length) {
@@ -273,8 +300,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     answer = "";
     error = undefined;
     const room = roomOf(context);
+    // A skill the person named is in front of the last question, as the chat route puts it there.
+    const alongside = last && named ? { name: named.name, text: named.instructions } : undefined;
+    const words = alongside ? withSkillNote(said, alongside, resultMaxChars(await context())) : said;
     // As the chat route sends them: an earlier question's server results shortened to a hundredth of the context.
-    const messages = withEarlierResultsShortened([...conversation, { role: "user" as const, content: said }], earlierResultChars(await context()));
+    const messages = withEarlierResultsShortened([...conversation, { role: "user" as const, content: words }], earlierResultChars(await context()));
     try {
       const stream = chat({
         adapter,
@@ -287,6 +317,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
           ...serverTools(api, turn),
           showView,
           rememberTool(api, turn),
+          ...(usable.enabled ? [loadSkillTool(api, { given: skillsGiven(conversation, alongside ? [alongside] : []), resultChars: room.resultChars }), proposeSkillTool(api, turn)] : []),
           // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
           runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, context, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
           ...(kinds ? [proposeTerminalTool(api, turn)] : []),
@@ -312,8 +343,9 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   }
   const drafts = (await listDrafts(db, { batchId: turn.batchId })).drafts.map((draft) => ({ op: draft.op, reason: draft.reason }));
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
+  const skillChanges = (await listSkillChangesToSee(db)).map(({ name, op }) => ({ name, op }));
   const terminals = (await db.select().from(terminalProposals)).map(({ task, kind, itemId }) => ({ task, kind, ...(itemId ? { itemId } : {}) }));
-  return { tools, calls, views, drafts, memoryChanges, suggestions, terminals, modelCalls, cleared, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  return { tools, calls, views, drafts, memoryChanges, skillChanges, suggestions, terminals, modelCalls, cleared, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 // Asked once before the cases, as the app has it by its first question: a model that isn't loaded yet says at a later case.
@@ -345,5 +377,7 @@ console.log(`Tool calls: ${made.length}, refused ${made.filter((call) => call.re
 const servers = made.filter((call) => isServerTool(call.tool));
 if (servers.length > 0) console.log(`Calls of a server's tool: ${servers.length}, ${servers.reduce((sum, call) => sum + (call.chars ?? 0), 0).toLocaleString("en-US")} characters back in all; in cases with the browser on ${results.filter((r) => r.outcome.calls?.some((call) => isServerTool(call.tool))).length}.`);
 console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r.outcome.memoryChanges?.length ?? 0), 0)}. Values handed to a field: ${results.reduce((sum, r) => sum + (r.outcome.suggestions?.length ?? 0), 0)}.`);
+const withSkills = results.filter((r) => cases.find((c) => c.id === r.id)?.given?.skills);
+if (withSkills.length > 0) console.log(`Cases with skills${values["no-skills"] ? ", asked without them" : ""}: passed ${withSkills.filter((r) => r.score.pass).length} of ${withSkills.length}; a skill loaded in ${withSkills.filter((r) => skillsLoaded(r.outcome.calls ?? []).length > 0).length}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
 await close();

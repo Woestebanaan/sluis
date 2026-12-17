@@ -15,6 +15,7 @@ import {
   agentDraftsResponseSchema,
   agentMetaSchema,
   agentQueryResponseSchema,
+  agentSkillsSchema,
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
@@ -27,6 +28,8 @@ import {
   fieldTextSchema,
   type FieldText,
   memoryProposalResponseSchema,
+  skillProposalResponseSchema,
+  skillReadSchema,
   tagsInUseSchema,
   terminalKindsSchema,
   terminalProposalResponseSchema,
@@ -42,6 +45,10 @@ import {
   type AgentMeta,
   type AgentQuery,
   type AgentQueryResponse,
+  type AgentSkills,
+  type SkillProposalRequest,
+  type SkillProposalResponse,
+  type SkillRead,
   type CompactItem,
   type CountRequest,
   type CountResponse,
@@ -110,6 +117,12 @@ export interface InternalApi {
    * they switched asking off: the answer says which. What can't be kept comes back as the problem.
    */
   proposeMemoryChange(memory: MemoryName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  /** Whether the person has the agent use skills, and those that are on (PLAN.md M29). None, and not used, when the api can't say. Asked at each turn. */
+  skills(): Promise<AgentSkills>;
+  /** A skill that's on: its instructions, or another file of it. `continued`: only reading on in what it was given, so it isn't counted as used again. */
+  skill(name: string, options?: { file?: string; continued?: boolean }): Promise<SkillRead | ApiProblem>;
+  /** Proposes a new skill or a change to one. It waits for the person's click in the app, unless they switched asking off: the answer says which. */
+  proposeSkillChange(name: string, request: SkillProposalRequest): Promise<SkillProposalResponse | ApiProblem>;
   /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
   terminalKinds(): Promise<TerminalKinds["kinds"]>;
   /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */
@@ -222,6 +235,15 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
     memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
     proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
+    async skills() {
+      const result = await call("GET", "/internal/skills", agentSkillsSchema);
+      return "error" in result ? { enabled: false, asks: true, skills: [] } : result;
+    },
+    skill: (name, { file, continued } = {}) => {
+      const query = new URLSearchParams({ ...(file ? { file } : {}), ...(continued ? { continued: "yes" } : {}) }).toString();
+      return call("GET", `/internal/skills/${encodeURIComponent(name)}${query ? `?${query}` : ""}`, skillReadSchema);
+    },
+    proposeSkillChange: (name, request) => call("POST", `/internal/skills/${encodeURIComponent(name)}/proposals`, skillProposalResponseSchema, request),
     async terminalKinds() {
       const result = await call("GET", "/internal/terminal-kinds", terminalKindsSchema);
       return "error" in result ? null : result.kinds;

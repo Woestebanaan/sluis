@@ -21,6 +21,11 @@
  * that run gives is drafted through the drafts route, as the agent's (hard rule 3). Nothing here imports the apply path or a
  * writer.
  *
+ * The skills that are on (M29) are read here by their name, as their folder has them, and
+ * `propose_skill` proposes a new one or a change to one the way a memory's is proposed: it waits for
+ * my click on the public port, or is written at once while I've switched "Ask before saving a
+ * skill" off. Where the folder is isn't said, and no route switches a skill on or takes one away.
+ *
  * While terminals are switched on, the agent may propose one (M31): the proposal is kept, and
  * waits for my Start on the public port. Nothing here starts, stops or reads a terminal, or
  * imports the code that reaches a cluster (CLAUDE.md, hard rule 9; dependency-cruiser holds it).
@@ -77,6 +82,12 @@ import {
   type SettingsValues,
   type SuggestedField,
   terminalProposalRequestSchema,
+  skillProposalRequestSchema,
+  SkillsFolderError,
+  type AgentSkills,
+  type SkillProposalResponse,
+  type SkillRead,
+  type SkillsAccess,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -105,6 +116,8 @@ import {
   type Db,
   type SettingsKeys,
   proposeTerminal,
+  countSkillLoad,
+  proposeSkillChange,
 } from "@planner/db";
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -136,6 +149,12 @@ export interface InternalDeps {
    * memory is as sluis comes with it and a proposal is refused.
    */
   memories?: MemoriesAccess;
+  /**
+   * The skills, which are folders in the data folder (packages/skills; PLAN.md M29): those that
+   * are on are read here, and one is written only by a proposal that comes in while I've
+   * switched asking off. Where they are isn't said. Without it, the agent has none.
+   */
+  skills?: SkillsAccess;
   /** Queues the scan analyze_item asks for, and reads how it's going. Without it, analyze_item says the worker isn't there. */
   scans?: ScanRequester;
   /** How long analyze_item waits for its scan. */
@@ -180,6 +199,16 @@ export function createInternalApp(deps: InternalDeps): Hono {
   const memories: MemoriesAccess = deps.memories ?? {
     read: () => Promise.resolve(NO_MEMORIES),
     update: () => Promise.reject(new MemoriesFileError("This api has no memories to change.")),
+  };
+  const skills: SkillsAccess = deps.skills ?? {
+    list: () => Promise.resolve([]),
+    read: () => Promise.resolve({ problem: "This api has no skills." }),
+    change: () => Promise.reject(new SkillsFolderError("This api has no skills to change.")),
+  };
+  /** The skills that are on and can be used. */
+  const skillsOn = async () => {
+    const on = new Set(values()["skills.on"]);
+    return on.size === 0 ? [] : (await skills.list()).filter((skill) => on.has(skill.name) && !skill.problem);
   };
   /** A field's agent as the model is told of it: with whether fields have their agents at all. */
   const fieldAgent = async (field: AgentName) => fieldAgentPressIn(await memories.read(), field, values()["ai.memories.enabled"]);
@@ -338,6 +367,66 @@ export function createInternalApp(deps: InternalDeps): Hono {
     }
     const { id, field, label, words, status } = proposed.change;
     return c.json({ id, field, label, words, waits: status === "waiting" });
+  });
+
+  // The skills that are on, by name with when to use each (PLAN.md M29): for the chat's prompt, read at each turn.
+  app.get("/internal/skills", async (c) => {
+    const enabled = values()["skills.enabled"];
+    const on = enabled ? await skillsOn().catch((error: unknown) => {
+      // A folder that can't be read leaves the agent without skills, not without an answer. Settings › Skills says why.
+      log(`The skills couldn't be read: ${safeErrorText(error)}`);
+      return [];
+    }) : [];
+    return c.json({ enabled, asks: values()["skills.askBeforeSaving"], skills: on.map(({ name, description }) => ({ name, description })) } satisfies AgentSkills);
+  });
+
+  // One of them: its instructions, or with ?file= another file of it. Never one that's off.
+  // Counted as used, unless the agent only reads on in what it was given (?continued).
+  app.get("/internal/skills/:name", async (c) => {
+    const name = c.req.param("name");
+    const there = values()["skills.enabled"] ? await skillsOn() : [];
+    const skill = there.find((one) => one.name === name);
+    if (!skill) {
+      return c.json({ error: `No skill ${name} is on.${there.length > 0 ? ` The skills that are on: ${there.map((one) => one.name).join(", ")}.` : " None is."} Only the person switches one on, in Settings under Skills.` }, 404);
+    }
+    const file = c.req.query("file");
+    const read = await skills.read(name, file);
+    if ("problem" in read) return c.json({ error: `${read.problem}${file && skill.files.length > 0 ? ` Its files: ${skill.files.join(", ")}.` : ""}` }, 404);
+    if (!file && !c.req.query("continued")) {
+      await countSkillLoad(db, name, clock.now());
+      await announceSkills();
+    }
+    return c.json({ name, ...(file ? { file } : {}), text: read.text, files: skill.files } satisfies SkillRead);
+  });
+
+  const announceSkills = async () => {
+    try {
+      await notifyEvent(db, { type: "skills.changed" });
+    } catch (error) {
+      log(`Couldn't announce a change to the skills: ${safeErrorText(error)}`);
+    }
+  };
+
+  // A skill the chat agent writes, or a change to one (`propose_skill`): kept as it's shown, waiting
+  // for my click on the public port. Written here only while I've switched asking off. It's never
+  // switched on here: which skills are on is a setting, which nothing on this port changes.
+  app.post("/internal/skills/:name/proposals", async (c) => {
+    const body = await jsonBody(c, skillProposalRequestSchema, "skill");
+    if ("response" in body) return body.response;
+    const settings = values();
+    if (!settings["skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under Skills." }, 409);
+    const name = c.req.param("name");
+    let proposed: Awaited<ReturnType<typeof proposeSkillChange>>;
+    try {
+      proposed = await proposeSkillChange(db, skills, name, body.value, { ask: settings["skills.askBeforeSaving"], on: settings["skills.on"], now: clock.now() });
+    } catch (error) {
+      if (error instanceof SkillsFolderError) return c.json({ error: `${error.message} Tell the person: it's theirs to fix.` }, 409);
+      throw error;
+    }
+    if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
+    await announceSkills();
+    const { id, op, status } = proposed.change;
+    return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["skills.on"].includes(name) } satisfies SkillProposalResponse);
   });
 
   /**

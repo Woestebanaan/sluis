@@ -10,6 +10,14 @@ shown beside it.
 
 ## Unreleased
 
+- **Skills for the agent.** Write down how a kind of task is done, once, and the agent reads it when a question
+  fits: how a bug report is made, how to read a web page. A skill is a folder with a `SKILL.md`, the format other
+  agents use too, in `skills` in sluis's data folder. **Settings**, **Skills** lists them, each with a switch: a new one is off
+  until you switch it on.
+- **The agent writes a skill when you ask.** "Make a skill of this", or "from now on, do it like that". It
+  shows what it wrote under its answer, with **Save**, **Save and switch on** and **Don't save**. To have it save
+  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI.
+- **`/` in the message box** lists the skills that are on. `/bug-report` and your question uses that one.
 - **The agent reads the page it opened, also on a model with a small context.** With all of a browser's
   tools on, a question could run out of room after opening a page and answer that it couldn't read it. Now what
   it reads is cut shorter first, so there's room for it.

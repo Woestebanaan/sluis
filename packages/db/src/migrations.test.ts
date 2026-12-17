@@ -38,6 +38,8 @@ describe("migrations on an empty database", () => {
       "people",
       "placements",
       "relations",
+      "skill_changes",
+      "skill_loads",
       "sprints",
       "sync_state",
       "tags",

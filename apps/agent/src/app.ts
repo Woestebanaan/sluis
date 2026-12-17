@@ -19,12 +19,12 @@
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
  *
- * The agent drafts and never writes. It reaches the api's internal port with its token,
- * which only reads and drafts, and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
+ * The agent drafts and never changes a work item. It reaches the api's internal port with its token,
+ * which reads, drafts and keeps what it proposes to remember (memories, skills), and has no Jira or Azure DevOps token (CLAUDE.md, hard rule 3).
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
-import { agentTools, mcpServerTools, serverTools, showViewDef, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, showViewInputSchema, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta } from "@planner/core";
+import { agentTools, mcpServerTools, serverTools, showViewDef, skillsGiven, suggestFieldTool, type InternalApi } from "@planner/tools";
+import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -40,7 +40,7 @@ import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
 import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
-import { fieldQuestionOf, withQuestionNotes } from "./notes";
+import { fieldQuestionOf, namedSkillsOf, withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, writeDescription, WritingError } from "./writing";
 
 /** The agents whose button writes text, each with its own route here. */
@@ -107,18 +107,13 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (thrown instanceof Response) return thrown;
       throw thrown;
     }
-    let prompt: string;
-    let terminals: boolean;
-    let onServers: Awaited<ReturnType<InternalApi["mcpTools"]>>;
+    let asked: [AgentMeta, Awaited<ReturnType<InternalApi["terminalKinds"]>>, Awaited<ReturnType<InternalApi["memories"]>>, Awaited<ReturnType<InternalApi["mcpTools"]>>, AgentSkills];
     try {
       // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
       // The memories too, read at each turn: what the agent knows and the fields' rules, so a sentence I saved counts at the next question (PLAN.md M30).
       // And the MCP servers' tools that are on, each as I saw it (M32): none when the api can't say.
-      const [known, kinds, memories, external] = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.memories(), deps.api.mcpTools()]);
-      // The day in UTC: around midnight it can be a day off from the person's own. Without the memories when the api couldn't say: the turn goes on.
-      prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds, "error" in memories ? null : memories, external.length > 0);
-      terminals = kinds !== null;
-      onServers = external;
+      // And the skills that are on (M29): none, and no tool for them, when the api can't say.
+      asked = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.memories(), deps.api.mcpTools(), deps.api.skills()]);
     } catch {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
     }
@@ -129,6 +124,11 @@ export function createAgentApp(deps: AgentDeps): Hono {
       return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
     }
     if (!model) return c.json({ error: AI_OFF }, 409);
+    const [known, kinds, memories, onServers, skills] = asked;
+    // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back, and how many skills the model is told of.
+    const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
+    // The day in UTC: around midnight it can be a day off from the person's own. Without the memories when the api couldn't say: the turn goes on.
+    const prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds, "error" in memories ? null : memories, onServers.length > 0, skillsPrompt(skills, contextTokens));
     const turn = turnOf(params.threadId, params.messages);
     // run_field_agent presses a field's agent here, on this turn's model, and drafts what it gives (field-runs.ts).
     const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, context: model.context, compaction: model.compaction, today: () => new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing });
@@ -140,15 +140,13 @@ export function createAgentApp(deps: AgentDeps): Hono {
     keepServerToolSchemas(onServers);
     const room = roomOf(model.context);
     const external = mcpServerTools(deps.api, onServers, { holder: turn.batchId, by: "chat", threadId: params.threadId }, { resultChars: room.resultChars });
-    // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back.
-    const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
     const abortController = new AbortController();
     const tracked = turns.start(params.threadId, abortController);
     const stream = chat({
       adapter: model.adapter,
-      // What I had on screen, and the memory the conversation is about, go in front of each question that carries them. The turn above reads the question without them.
+      // What I had on screen, the memory the conversation is about and a skill I named go in front of each question that carries them. The turn above reads the question without them.
       // And a server's result from an earlier question goes back shortened, to a hundredth of the context (M32).
-      messages: withQuestionNotes(withEarlierResultsShortened(params.messages, earlierResultChars(contextTokens))),
+      messages: withQuestionNotes(withEarlierResultsShortened(params.messages, earlierResultChars(contextTokens)), resultMaxChars(contextTokens)),
       threadId: params.threadId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
@@ -156,7 +154,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       // One prompt, its parts a blank line apart: the adapter would join two with a single newline.
       systemPrompts: [fieldQuestion ? `${prompt}\n\n${FIELD_QUESTION_PROMPT}` : prompt],
       // Only the agent's own tools. Tools a request declares are ignored, so a request can't add any.
-      tools: [...agentTools(deps.api, turn, fieldAgents, { terminals }), ...(fieldQuestion ? [suggestFieldTool(deps.api)] : []), ...external],
+      tools: [...agentTools(deps.api, turn, fieldAgents, { terminals: kinds !== null, ...(skills.enabled ? { skills: { given: skillsGiven(params.messages, namedSkillsOf(params.messages)), resultChars: room.resultChars } } : {}) }), ...(fieldQuestion ? [suggestFieldTool(deps.api)] : []), ...external],
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // Older tool results are cleared from what the model is sent as the conversation nears the model's context, unless the setting says not to, and first, so the last step counts what's left. The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).

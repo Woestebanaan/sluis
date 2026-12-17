@@ -3,7 +3,8 @@
  * terminals: M31). It stays the same from one request to the next, apart from the catalog when
  * a sync changes it, the part on terminals, which is there only while terminals are on and
  * lists their kinds, the part on the MCP servers' tools, only while one is on (M32), and what
- * the agent knows with the fields' rules, which change when a memory does. It comes first, so
+ * the agent knows with the fields' rules, which change when a memory does, and the skills that are
+ * on (M29). It comes first, so
  * llama.cpp reuses its cached prefix. The memories come after the catalog and today's date is
  * its last line, since those change most often.
  */
@@ -99,15 +100,17 @@ function catalog(meta: AgentMeta): string {
   return lines.join("\n");
 }
 
-/** `today`: the day it is, as 2026-11-24, for questions about "the last week". */
+/** `today`: the day it is, as 2026-11-24, for questions about "the last week". `skills`: the part on skills (core's skillsPrompt), empty while the agent uses none. */
 export function systemPrompt(
   meta: AgentMeta,
   today: string,
   terminals: TerminalKinds["kinds"] = null,
   memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledgeOn" | "knowledge" | "fields"> | null = null,
   serverTools = false,
+  skills = "",
 ): string {
-  return `${RULES}\n\n${terminalsPart(terminals)}${serverTools ? SERVER_TOOLS : ""}${catalog(meta)}\n${memoriesPart(memories)}Today is ${today}.`;
+  const remembered = memoriesPart(memories);
+  return `${RULES}\n\n${terminalsPart(terminals)}${serverTools ? SERVER_TOOLS : ""}${catalog(meta)}\n${remembered}${skills ? `${remembered ? "" : "\n"}${skills}\n\n` : ""}Today is ${today}.`;
 }
 
 /**

@@ -8,7 +8,7 @@
 import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
-export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "terminals", "jobs", "keys"] as const;
+export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "skills", "terminals", "jobs", "keys"] as const;
 const resetPartSchema = z.enum(RESET_PARTS);
 export type ResetPart = z.infer<typeof resetPartSchema>;
 
@@ -25,6 +25,10 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
   memories: {
     label: "Memories",
     description: "The general knowledge, what each field's agent does and keeps in mind, and the changes to them the agent proposed: memories.jsonc is taken away. The title's and the description's go back to how sluis came with them.",
+  },
+  skills: {
+    label: "Skills",
+    description: "The skills folder with every skill in it, your own too, which of them are on, and what the agent proposed. Copy out first what you want to keep.",
   },
   terminals: {
     label: "Terminals",

@@ -36,10 +36,12 @@
  */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, type AppVersion, type ResetRequest } from "@planner/core";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
 import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
 import { openMemoriesStore } from "@planner/memories";
+import { openSkillsStore } from "@planner/skills";
 import { openSettingsStore } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -279,6 +281,13 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         log.warn(`The reset couldn't take memories.jsonc away, so the memories in it stay: ${safeErrorText(error)} Take the file away yourself: it's at ${memories.file}.`);
       });
     }
+    // The skills: skills/ in the folder, read again at every ask (M29).
+    const skills = openSkillsStore(path.join(options.folder, SKILLS_FOLDER));
+    if (start.reset?.kind === "parts" && start.reset.parts.includes("skills")) {
+      await skills.clear().catch((error: unknown) => {
+        log.warn(`The reset couldn't take the skills folder away, so the skills in it stay: ${safeErrorText(error)} Take it away yourself: it's at ${skills.folder}.`);
+      });
+    }
     // Two keys. The public port's settings and apply routes get both. The jobs and the agent's
     // port get the first alone, so no job and no agent can open a write token.
     const keys = folderKeys(options.folder);
@@ -408,6 +417,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           open: openInSystem,
         },
         memories: { memories, open: openInSystem },
+        skills: { skills, open: openInSystem },
         reset: { run: runId, request: start.onReset },
         terminals: { clusters, life: terminals },
         mcpServers,
@@ -427,7 +437,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

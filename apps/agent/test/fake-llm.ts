@@ -14,7 +14,7 @@
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, fieldPressPrompt, readMcpAnswer, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
+import { FIELD_AGENTS, fieldPressPrompt, readMcpAnswer, splitQuestionNotes, splitSkillNote, WRITTEN_QUESTION } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -256,6 +256,15 @@ export const defaultScript: FakeScript = (messages, request) => {
       const asked = run.asked?.length ? ` It asked: ${run.asked.map((one) => one.question).join(" ")}` : "";
       return { text: `${run.label ?? "The field"}'s agent drafted ${run.drafted?.length ?? 0}. Review and apply them in the drafts.${asked}` };
     }
+    // A skill (PLAN.md M29): its first line said back, or that it had it already.
+    if (last.name === "load_skill") {
+      const given = last.result as { error?: string; skill?: string; text?: string; note?: string };
+      return { text: given.error ? `That didn't work: ${given.error}` : given.text ? `By ${given.skill}: ${given.text.split("\n")[0]}` : `${given.note}` };
+    }
+    if (last.name === "propose_skill") {
+      const proposed = last.result as { error?: string; waits?: boolean };
+      return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I wrote it down. It waits for your click on Save." : "I wrote it down and saved it, as you switched asking off." };
+    }
     if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
     // A tool of an MCP server (PLAN.md M32): what it said, as the api framed it.
     const server = typeof last.result === "string" ? readMcpAnswer(last.result) : undefined;
@@ -286,6 +295,19 @@ export const defaultScript: FakeScript = (messages, request) => {
     const drop = /^drop (?:the )?(first|second|third|number (\d+))\b/i.exec(question);
     if (drop) return propose("remove", "", drop[2] ? Number(drop[2]) : ["first", "second", "third"].indexOf(drop[1]!.toLowerCase()) + 1);
     return propose(about.startsWith("[About giving") ? "set_task" : "add", question);
+  }
+  // Skills (PLAN.md M29): one the person named is in front of the question; one to write, change or use is said as here.
+  const { skill } = splitSkillNote(lastUserText(messages));
+  if (skill) return { text: `By ${skill.name}, which you named: ${skill.text.split("\n")[0]}` };
+  const write = /^write a skill ([\w-]+): (.+?) Steps: ([\s\S]+)$/i.exec(question);
+  if (write) return { reasoning: "How a kind of task is done.", toolCalls: [{ name: "propose_skill", arguments: { action: "new", name: write[1], description: write[2], instructions: write[3], reason: "Asked for in the chat." } }] };
+  const rewrite = /^in the skill ([\w-]+), (.+) becomes (.+)$/i.exec(question);
+  if (rewrite) return { toolCalls: [{ name: "propose_skill", arguments: { action: "change", name: rewrite[1], find: rewrite[2], replace: rewrite[3], reason: "Asked for in the chat." } }] };
+  const use = /^use the skill ([\w-]+)\b/i.exec(question);
+  if (use) return toolNames(request).includes("load_skill") ? { toolCalls: [{ name: "load_skill", arguments: { name: use[1] } }] } : { text: "I have no skills." };
+  if (/^which skills do you have\b/i.test(question)) {
+    const told = /^The skills that are on:\n((?:- .+\n?)+)/m.exec(textOf(messages[0]?.content))?.[1];
+    return { text: told ? `I have: ${[...told.matchAll(/^- ([\w-]+):/gm)].map((match) => match[1]).join(", ")}.` : "I have none." };
   }
   const id = itemIdIn(question);
   const state = /\bto ([A-Z][\w ]+?)\.?$/.exec(question)?.[1];

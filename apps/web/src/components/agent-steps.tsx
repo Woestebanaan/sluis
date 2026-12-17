@@ -7,6 +7,7 @@
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
  * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
  * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31). A
+ * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
  * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
  * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
  */
@@ -26,7 +27,7 @@ import {
 } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
+import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
@@ -135,6 +136,18 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       const whose = output.field === "knowledge" ? "the general knowledge" : `${label ?? "a field"}'s memory`;
       return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${whose}` : `Proposed a change to ${whose}`, link: { to: "/memories", ...(typeof output.field === "string" ? { search: { memory: output.field } } : {}), label: "Memories" } };
     }
+    case "load_skill": {
+      const name = typeof output.skill === "string" ? output.skill : typeof args.name === "string" ? args.name : "a skill";
+      const what = typeof args.file === "string" && args.file ? `${args.file} of the skill ${name}` : `the skill ${name}`;
+      // Nothing in it: the conversation had it already.
+      return { icon: <BookMarked />, text: running ? `Reading ${what}…` : output.text === "" ? `Goes by ${what}, read earlier` : `Read ${what}` };
+    }
+    case "propose_skill": {
+      if (running) return { icon: <BookMarked />, text: "Writing a skill…" };
+      const name = typeof output.skill === "string" ? output.skill : "";
+      const what = output.op === "new" ? `a new skill: ${name}` : `a change to the skill ${name}`;
+      return { icon: <BookMarked />, text: output.waits === false ? `Saved ${what}` : `Proposed ${what}`, link: { to: "/settings", search: { section: "skills" }, label: "Open" } };
+    }
     case "propose_terminal": {
       if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };
       const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
@@ -207,6 +220,14 @@ function firstLine(text: string): string {
 export function memoryChangeIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "remember" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
+  });
+}
+
+/** The skills these calls wrote or changed, by the ids the api gave the changes, in the order they were made. */
+export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_skill" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
     return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
   });
 }

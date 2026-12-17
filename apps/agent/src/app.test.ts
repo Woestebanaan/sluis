@@ -102,6 +102,10 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
       return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true, followed: [] }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
     },
     checkFieldValue: async () => ({ error: "No press in this test." }),
+    // Switched off here; the test on skills switches them on.
+    skills: async () => ({ enabled: false, asks: true, skills: [] }),
+    skill: async (name) => ({ error: `No skill ${name} is on.` }),
+    proposeSkillChange: async () => ({ error: "No skill to write in this test." }),
     terminalKinds: async () => (options.terminals ? [{ name: "Claude Code", command: "claude" }] : null),
     proposeTerminal: async (request) => {
       terminals.push(request);
@@ -287,6 +291,64 @@ describe("POST /agent/chat", () => {
     llm.requests.length = 0;
     await events(await app(fakeApi().api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Hello")) }));
     expect((llm.requests[0] as { messages: { content: string }[] }).messages[0]?.content).not.toContain("Tools of MCP servers:");
+  });
+
+  it("says which skills are on, gives one's instructions once in a conversation, and has no tool for them while they're switched off (PLAN.md M29)", async () => {
+    const text = "1. Count the open bugs.\n2. Name the oldest.";
+    const asked: unknown[] = [];
+    const skilled = await startFakeLlm({
+      script: (messages) => (messages.at(-1)?.role === "tool" ? { text: "Three are open." } : { toolCalls: [{ name: "load_skill", arguments: { name: "bug-report" } }] }),
+    });
+    const ask = async (api: InternalApi, messages: unknown[]) => {
+      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      skilled.requests.length = 0;
+      await events(
+        await createAgentApp({ env, api, model: fixedModel(skilled.url, "qwen3.8-27b"), onToolCall: () => {} }).request("/agent/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...runInput("How are the bugs?", "thread-skill"), messages }),
+        }),
+      );
+      return skilled.requests as { messages: { role: string; content: string; tool_calls?: unknown[] }[]; tools: { function: { name: string } }[] }[];
+    };
+    const question = (id: string, content: string, metadata?: unknown) => ({ id, role: "user", content, ...(metadata ? { metadata } : {}) });
+    try {
+      const { api } = fakeApi();
+      api.skills = async () => ({ enabled: true, asks: true, skills: [{ name: "bug-report", description: "How a report on bugs is made." }] });
+      api.skill = async (name, options) => {
+        asked.push([name, options]);
+        return { name, text, files: [] };
+      };
+      const [first, second] = await ask(api, [question("q1", "How are the bugs?")]);
+      expect(first?.messages[0]?.content).toContain("The skills that are on:\n- bug-report: How a report on bugs is made.");
+      expect(first?.messages[0]?.content.trimEnd()).toMatch(/Today is [\d-]+\.$/);
+      expect(first?.tools.map((tool) => tool.function.name)).toEqual(expect.arrayContaining(["load_skill", "propose_skill"]));
+      const given = second?.messages.at(-1);
+      expect(given?.role).toBe("tool");
+      expect(JSON.parse(given?.content ?? "")).toEqual({ skill: "bug-report", text });
+      expect(asked).toEqual([["bug-report", {}]]);
+
+      // Asked for again at the next question of the conversation: it has it already, unless it says something else by now.
+      const call = { id: "c1", type: "function", function: { name: "load_skill", arguments: '{"name":"bug-report"}' } };
+      const earlier = [question("q1", "How are the bugs?"), { id: "a1", role: "assistant", content: "", toolCalls: [call] }, { id: "t1", role: "tool", toolCallId: "c1", content: given!.content }, { id: "a2", role: "assistant", content: "Three are open." }];
+      const again = (await ask(api, [...earlier, question("q2", "And now?")]))[1]?.messages.at(-1)?.content ?? "";
+      expect(JSON.parse(again)).toMatchObject({ skill: "bug-report", text: "", note: expect.stringContaining("You have this already") });
+      api.skill = async (name) => ({ name, text: "1. Something else.", files: [] });
+      expect(JSON.parse((await ask(api, [...earlier, question("q2", "And now?")]))[1]?.messages.at(-1)?.content ?? "")).toMatchObject({ text: "1. Something else." });
+
+      // One I named is in front of my question, and isn't given again either.
+      api.skill = async (name) => ({ name, text, files: [] });
+      const named = await ask(api, [question("q1", "/bug-report for SHOP", { skill: { name: "bug-report", text } })]);
+      expect(named[0]?.messages.at(-1)?.content).toBe(`[Skill bug-report, which the person named with /bug-report. Its instructions:]\n${text}\n[End of the skill.]\n\n/bug-report for SHOP`);
+      expect(JSON.parse(named[1]?.messages.at(-1)?.content ?? "")).toMatchObject({ text: "", note: expect.stringContaining("You have this already") });
+
+      api.skills = async () => ({ enabled: false, asks: true, skills: [] });
+      const [off] = await ask(api, [question("q1", "How are the bugs?")]);
+      expect(off?.messages[0]?.content).not.toContain("Skills:");
+      expect(off?.tools.map((tool) => tool.function.name).filter((name) => name.includes("skill"))).toEqual([]);
+    } finally {
+      await skilled.close();
+    }
   });
 
   it("ends a running call of a server's tool on Stop, and gives the server back", async () => {
@@ -1427,6 +1489,19 @@ describe("/agent/mcp", () => {
     };
     expect(called.error !== undefined || called.result?.isError === true).toBe(true);
     expect(remembered).toEqual([]);
+  });
+
+  it("offers no skills: they're for the chat's agent (PLAN.md M29)", async () => {
+    const { api } = fakeApi();
+    api.skills = async () => ({ enabled: true, asks: true, skills: [{ name: "bug-report", description: "How a report on bugs is made." }] });
+    const response = await app(api).request("/agent/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const text = await response.text();
+    expect(text).toContain("search_work_items");
+    expect(text).not.toContain("skill");
   });
 
   it("offers no propose_terminal, even while terminals are on: a harness in a terminal can't ask for another", async () => {

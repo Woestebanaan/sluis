@@ -26,6 +26,7 @@
     "@planner/db": "workspace:*",
     "@planner/memories": "workspace:*",
     "@planner/settings": "workspace:*",
+    "@planner/skills": "workspace:*",
     "@planner/telemetry": "workspace:*",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",

@@ -15,11 +15,15 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { duplicateCandidates, listDrafts, readDrafts, readMemoryChange, readTerminalProposal, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { duplicateCandidates, listDrafts, readDrafts, readMemoryChange, readSkillLoads, readTerminalProposal, removeNamedSecret, resetData, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { memoriesInMemory, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesStore } from "@planner/memories";
 import { sampleItems } from "@planner/core/sample";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openSkillsStore } from "@planner/skills";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
 import { FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
@@ -448,6 +452,87 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
   });
 });
 
+describe("the skills (PLAN.md M29)", () => {
+  let data: string;
+  let skilled: ReturnType<typeof createInternalApp>;
+  let store: ReturnType<typeof openSkillsStore>;
+  const ask = async (method: string, path: string, body?: unknown, token = TOKEN) => {
+    const response = await skilled.request(path, { method, headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: token }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return [response.status, await response.json()] as [number, Record<string, unknown>];
+  };
+  const put = (name: string, text: string) => {
+    mkdirSync(path.join(store.folder, name), { recursive: true });
+    writeFileSync(path.join(store.folder, name, "SKILL.md"), text);
+  };
+  const NEW = { action: "new", description: "Reading a web page.", instructions: "1. Open it." };
+
+  beforeEach(() => {
+    data = mkdtempSync(path.join(tmpdir(), "sluis-internal-skills-"));
+    store = openSkillsStore(path.join(data, "skills"));
+    skilled = internal({ skills: store });
+    put("web", "---\ndescription: Web pages.\n---\nRead it.");
+    put("quiet", "---\ndescription: Off.\n---\nNot for the agent.");
+    put("broken", "No top.");
+    settings.set({ "skills.on": ["broken", "gone", "web"] });
+  });
+  afterEach(async () => {
+    settings.set({ "skills.on": [], "skills.enabled": true, "skills.askBeforeSaving": true });
+    rmSync(data, { recursive: true, force: true });
+    await resetData(db, ["skills"], new Date());
+  });
+
+  it("are those that are on and can be used, with nothing of the others or of where they are", async () => {
+    expect(await ask("GET", "/internal/skills")).toEqual([200, { enabled: true, asks: true, skills: [{ name: "web", description: "Web pages." }] }]);
+    expect(await ask("GET", "/internal/skills/web")).toEqual([200, { name: "web", text: "Read it.", files: [] }]);
+    for (const name of ["quiet", "broken", "gone", "..%2F..%2Fkeys"]) {
+      const [status, body] = await ask("GET", `/internal/skills/${name}`);
+      expect([name, status]).toEqual([name, 404]);
+      expect(JSON.stringify(body)).not.toContain("Not for the agent");
+      expect(JSON.stringify(body)).not.toContain(data);
+    }
+    expect((await ask("GET", "/internal/skills/quiet"))[1].error).toBe("No skill quiet is on. The skills that are on: web. Only the person switches one on, in Settings under Skills.");
+    // Counted as used once: reading on doesn't count, nor does one that isn't given.
+    await ask("GET", "/internal/skills/web?continued=yes");
+    expect(await readSkillLoads(db)).toEqual(new Map([["web", { loads: 1, loadedAt: expect.any(String) }]]));
+    expect((await ask("GET", "/internal/skills", undefined, "wrong"))[0]).toBe(401);
+    settings.set({ "skills.enabled": false });
+    expect(await ask("GET", "/internal/skills")).toEqual([200, { enabled: false, asks: true, skills: [] }]);
+    expect((await ask("GET", "/internal/skills/web"))[0]).toBe(404);
+    expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[0]).toBe(409);
+  });
+
+  it("are only proposed to: a new one waits for my click and is off, whoever asks for what", async () => {
+    const [status, proposed] = await ask("POST", "/internal/skills/pages/proposals", NEW);
+    expect([status, proposed]).toEqual([200, { id: expect.stringMatching(/^skc_/), name: "pages", op: "new", waits: true, on: false }]);
+    expect((await store.list()).map((skill) => skill.name)).toEqual(["broken", "quiet", "web"]);
+    const id = String(proposed.id);
+    for (const path of [`/internal/skills/changes/${id}/save`, `/internal/skills/pages/proposals/${id}/save`, `/api/skills/changes/${id}/save`, "/internal/skills/web"]) {
+      for (const method of ["POST", "PATCH", "PUT", "DELETE"]) expect([method, path, (await skilled.request(path, { method, headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status]).toEqual([method, path, 404]);
+    }
+    // A name that's on without a skill would be on the moment it's written.
+    expect((await ask("POST", "/internal/skills/gone/proposals", NEW))[0]).toBe(409);
+    expect((await ask("POST", "/internal/skills/pages/proposals", { ...NEW, on: true }))[0]).toBe(400);
+    // One whose file can't be read is never written over.
+    const [refused, why] = await ask("POST", "/internal/skills/broken/proposals", { action: "change", instructions: "Mine." });
+    expect([refused, why.error]).toEqual([409, expect.stringContaining("theirs to fix")]);
+  });
+
+  it("are written at once only while I've switched asking off, and stay off then too", async () => {
+    settings.set({ "skills.askBeforeSaving": false });
+    expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[1]).toMatchObject({ waits: false, on: false });
+    expect(await store.read("pages")).toEqual({ text: "1. Open it." });
+    expect((await ask("GET", "/internal/skills/pages"))[0]).toBe(404);
+    expect((await ask("POST", "/internal/skills/web/proposals", { action: "change", find: "Read it.", replace: "Read it all." }))[1]).toMatchObject({ waits: false, on: true });
+    expect((await ask("GET", "/internal/skills/web"))[1]).toMatchObject({ text: "Read it all." });
+  });
+
+  it("are none for an api that was handed none", async () => {
+    skilled = internal();
+    expect(await ask("GET", "/internal/skills")).toEqual([200, { enabled: true, asks: true, skills: [] }]);
+    expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[0]).toBe(409);
+  });
+});
+
 describe("the internal port's route table", () => {
   it("has reads and drafts, and nothing that applies, edits, decides or syncs", () => {
     const routes = app.routes.filter((route) => route.method !== "ALL").map((route) => `${route.method} ${route.path}`);
@@ -460,6 +545,9 @@ describe("the internal port's route table", () => {
         "POST /internal/memories/:field/proposals",
         "GET /internal/meta",
         "GET /internal/settings/model",
+        "GET /internal/skills",
+        "GET /internal/skills/:name",
+        "POST /internal/skills/:name/proposals",
         "GET /internal/tags",
         "GET /internal/terminal-kinds",
         "GET /internal/mcp-tools",
@@ -485,6 +573,8 @@ describe("the internal port's route table", () => {
     // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
     for (const route of routes.filter((one) => one.includes("memories"))) expect(route).not.toMatch(/save|drop|seen|forget/);
     expect(routes.filter((route) => route.includes("memories") && !route.startsWith("GET "))).toEqual(["POST /internal/memories/:field/proposals"]);
+    // A skill that's on is read by its name and a change to one proposed: saving it, switching one on and taking one away are mine, on the public port (M29).
+    expect(routes.filter((route) => route.includes("skill"))).toEqual(["GET /internal/skills", "GET /internal/skills/:name", "POST /internal/skills/:name/proposals"]);
     // A press of a field's agent is handed its item, or its text, and has its value checked; using it is my click on the public port, or a draft of the agent's (M30).
     expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press", "POST /internal/field-agents/:field/text"]);
     // The tools of the MCP servers that are on, a call of one and the release of a hold: adding a server, looking at one or switching a tool on is mine, on the public port (M32).

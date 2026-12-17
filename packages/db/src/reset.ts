@@ -29,6 +29,8 @@ import {
   people,
   placements,
   relations,
+  skillChanges,
+  skillLoads,
   sprints,
   syncState,
   tags,
@@ -56,6 +58,8 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   chats: [chatThreads, mcpCalls],
   // What the agent proposed. The memories themselves are memories.jsonc, which whoever calls this takes away (apps/desktop/src/desktop.ts).
   memories: [memoryChanges],
+  // The same for skills, and how often each was used. The skills are a folder, which goes the same way.
+  skills: [skillChanges, skillLoads],
   // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them.
   terminals: [terminals, terminalProposals],
   jobs: [jobRuns],

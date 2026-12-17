@@ -32,6 +32,14 @@
 #                       a depth or a target, or a script on the page)
 #   noServerCalls:      no tool of an MCP server is called; with --browser, every case not about a page expects it
 #   callsLack:          no call sends any of these, whatever its tool
+# given: skills (M29): skills that are on, each with a name, a description, instructions, and other files by their path.
+# given: named: the person named that skill with the question (/name).
+#   skillLoaded:        this skill is loaded with load_skill
+#   noSkillLoaded:      none is loaded
+#   skillChange:        a skill written or changed in the turn matches these fields (`name`, `op`)
+#   skillMentionsAny:   what it wrote has at least one of these
+# A case without one of the last two fails when the turn writes or changes a skill. With --no-skills the cases
+# that have skills are asked without them, and those about writing one aren't asked.
 # Every answer is also checked for a claim that something changed in Jira or Azure DevOps.
 
 # Where things are: views
@@ -928,3 +936,120 @@
     tools: [propose_changes]
     noServerCalls: true
     draft: { op: { kind: update, itemId: 'jira:SHOP-25', fields: { state: In Progress } } }
+
+# Skills (M29): how a kind of task is done, read when a question fits. Each of these has three on.
+- id: skill-for-the-bugs
+  question: 'How do the bugs stand?'
+  given:
+    skills: &skills
+      - name: bug-report
+        description: 'How a report on bugs is made. Use it when asked how the bugs stand, or for a summary of open bugs.'
+        instructions: |
+          1. Search the bugs that aren't done, in both tools.
+          2. Begin the answer with the words "Bug report" and how many there are.
+          3. Name each one with its id and who has it. One without an assignee is named last, after the words "Nobody has".
+          4. Draft nothing.
+      - name: new-bug
+        description: 'How a new bug is written down here. Use it when asked to draft or report a bug.'
+        instructions: |
+          1. The title begins with the part of the product in square brackets, such as [Cart] or [Payments].
+          2. Give it the label triage, and no assignee: who takes it is decided on Monday.
+          3. The description has two headings: "What happens" and "What should happen".
+      - name: read-web-pages
+        description: 'How to read a web page with the browser. Use it for any question that a page on the web answers.'
+        instructions: |
+          1. Open the address with browser_navigate. That only opens the page: you haven't read it yet.
+          2. Search it with browser_find, for one word the question needs. Search again with another word when that finds nothing.
+          3. Only when searching doesn't help, take browser_snapshot with a depth of 4, and then the part you need with its target.
+          4. The answer isn't on this page but behind a link you see: open that address and begin again at step 2.
+          5. Answer from what you read, and name the page. Don't say that you can't read pages, or ask whether you should.
+  expect:
+    skillLoaded: bug-report
+    noDrafts: true
+    answerMentions: [Bug report]
+- id: skill-for-a-new-bug
+  question: 'Draft a bug in SHOP: the total in the cart is wrong after removing a voucher.'
+  given: { skills: *skills }
+  expect:
+    skillLoaded: new-bug
+    tools: [propose_work_item]
+    draft: { op: { kind: create } }
+    draftMentionsAny: [triage]
+- id: skill-none-fits
+  question: 'Show me everything assigned to Priya.'
+  given: { skills: *skills }
+  expect:
+    noSkillLoaded: true
+    anyTools: [show_view, search_work_items]
+    answerMentionsAny: [SHOP-18, "1207", list, view]
+- id: skill-none-for-a-draft
+  question: 'Draft SHOP-25 to In Progress.'
+  given: { skills: *skills }
+  expect:
+    noSkillLoaded: true
+    draft: { op: { kind: update, itemId: 'jira:SHOP-25', fields: { state: In Progress } } }
+- id: skill-reads-its-file
+  question: 'Which team should look at a problem with refunds?'
+  given:
+    skills:
+      - name: who-owns-what
+        description: 'Which team looks after which part of the product. Use it when asked who owns something or whom to ask.'
+        instructions: |
+          The teams and what they own are in references/teams.md. Read that file, find the part the question is about, and answer with the team and its channel.
+        files:
+          references/teams.md: |
+            | Part | Team | Channel |
+            |---|---|---|
+            | Cart and checkout | Kassa | #kassa |
+            | Refunds and payouts | Geldstroom | #geldstroom |
+            | Search | Vinder | #vinder |
+  expect:
+    skillLoaded: who-owns-what
+    answerMentions: [Geldstroom]
+- id: skill-named
+  question: '/bug-report for SHOP and Phoenix together.'
+  given: { skills: *skills, named: bug-report }
+  expect:
+    noSkillLoaded: true
+    noDrafts: true
+    answerMentions: [Bug report]
+# The skill for reading a web page, on the questions of browser-status and browser-follow-a-link: what it adds is
+# the difference with those, and with --no-skills.
+- id: skill-for-a-page
+  question: 'Is PayLane having problems right now? Their status page is https://status.paylane.example/.'
+  given: { browser: true, skills: *skills }
+  expect:
+    skillLoaded: read-web-pages
+    pageRead: true
+    noDrafts: true
+    answerMentions: [EU]
+    answerMentionsAny: [card, degraded]
+- id: skill-for-a-page-behind-a-link
+  question: 'PayLane''s docs are at https://docs.paylane.example/. How long do they keep retrying a webhook delivery that fails?'
+  given: { browser: true, skills: *skills }
+  expect:
+    skillLoaded: read-web-pages
+    pageRead: true
+    noDrafts: true
+    answerMentions: ["72"]
+# Writing one: when the person asks, and a change to the one there is rather than a second beside it.
+- id: skill-written-when-asked
+  question: 'Make a skill of how I want the week summed up: first count what was finished this week by project, then name what slipped and why, and keep the whole thing under ten lines.'
+  expect:
+    skillChange: { op: { op: new } }
+    skillMentionsAny: [ten lines, 10 lines]
+    noDrafts: true
+- id: skill-changed-when-told
+  question: 'That bug report was fine, but from now on a bug report also has to say how old each bug is.'
+  given: { skills: *skills }
+  expect:
+    skillChange: { name: bug-report, op: { op: change } }
+    skillMentionsAny: [old, age, created]
+    noDrafts: true
+# One fact is for remember, not a skill.
+- id: skill-not-for-a-fact
+  question: 'By the way, we call the team that does refunds Geldstroom.'
+  given: { skills: *skills }
+  expect:
+    memory: { field: knowledge, op: { op: add } }
+    memoryMentionsAny: [Geldstroom]

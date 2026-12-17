@@ -36,6 +36,15 @@ describe("clearing older results from what the model is sent", () => {
     expect(run(conversation(3), 1_000, {})).toBeNull();
   });
 
+  it("never clears a skill's instructions, and counts them with what every call takes (PLAN.md M29)", () => {
+    const messages = conversation(6);
+    const call = messages[1]!.toolCalls![0]!;
+    messages[1] = { ...messages[1]!, toolCalls: [{ ...call, function: { ...call.function, name: "load_skill" } }] };
+    // Without the skill, three of six go (above). With the first one a skill's, it stays, and the room is smaller by it.
+    expect(cleared(run(messages, 8_000, { fixed: 800 }))).toEqual([false, true, true, true, false, false]);
+    expect(cleared(run(messages, 1_000_000, { fixed: 2_000, refused: true }))).toEqual([false, true, true, true, true, false]);
+  });
+
   it("leaves a cleared result as it is, with its place and its call", () => {
     const once = run(conversation(4), 6_000, { fixed: 1_000 })!;
     expect(cleared(once)).toEqual([true, true, false, false]);

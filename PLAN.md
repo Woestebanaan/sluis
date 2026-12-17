@@ -52,7 +52,8 @@ Jira Server/Data Center, writing anything without a human click.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
 6. The agent reads and writes files only in its skills folder and where I gave it access in the
-   app's own window, and runs no command (decided 2026-12-11; M29, not built yet). It may
+   app's own window, and runs no command (decided 2026-12-11; M29, its skills folder built, and
+   since 2026-12-17 nowhere else is planned). It may
    propose a terminal, and starts none.
 7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
    I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
@@ -403,6 +404,8 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
+| `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
+| `skill_loads` | how often each skill was given to the agent, and when last (M29) | `name` pk, `loads`, `loaded_at` |
 | `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
 
@@ -560,6 +563,10 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, May ask first for a field I don't write, or `memories.jsonc` having a mistake that keeps sluis from writing it. Announced to open pages (`memories.changed` on `/api/events`), as a change I make in the file is |
 | `DELETE /api/memories/:field` | Take away what's kept for the field: its memory is gone and its agent's button with it, or, for the title and the description, back to how sluis came with it |
 | `GET /api/memories/changes/:id`, `POST /api/memories/changes/:id/save`, `…/drop`, `POST /api/memories/changes/seen` | A change the chat agent proposed to a memory (`remember`): the change whole, for the conversation it was proposed in; my click on Save, which makes it to the memory as the agent's; Don't save, which leaves the memory as it is; and that I looked at what it saved while asking was switched off |
+| `GET /api/skills`, `GET /api/skills/:name` | The skills (M29): every folder in `skills/`, with its description, its other files, what's wrong in one that can't be used, how often the agent got it and when last, and what the agent wrote that wants looking at; or one as it reads. Which are on is a setting (`skills.on`), which nothing here changes |
+| `POST /api/skills/:name/use` | A skill's instructions, for a question I named it in (`/name` in the message box), counted as used. 409 when it isn't on or can't be read |
+| `POST /api/skills/open`, `POST /api/skills/:name/open`, `DELETE /api/skills/:name` | Opens the folder, or a skill's `SKILL.md`, as the store names them and never by a path from the request; takes a skill's folder away, 409 while it's on |
+| `GET /api/skills/changes/:id`, `POST …/:id/save`, `…/:id/drop`, `POST /api/skills/changes/seen` | What the agent wrote (`propose_skill`): as for a memory's changes above. Save checks again that the skill still says what the change replaces |
 | `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
 | `POST /api/tree/level`, `/levels`, `/reveal`, `/search` | The graph, one level at a time (section 15, "Views"); with `spans`, the Planning view's outline |
 | `POST /api/plan/critical-path` | The Planning view's critical path over every planned item the filters match (M20) |
@@ -619,6 +626,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
+| `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
+| `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
@@ -638,7 +647,8 @@ any draft of the agent's, and waits for Apply (hard rule 3: agents draft and nev
 item). Nor one that starts, stops, types in, reads or removes a terminal: the agent proposes
 one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
 Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
-those are mine, on the public port (M32).
+those are mine, on the public port (M32). Nor one that switches a skill on, removes one or says
+where the folder is (M29).
 
 ### Live updates
 
@@ -885,6 +895,8 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
 | `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a sentence, by its number), `set_task`, `switch_on`, `switch_off`, `forget`. `field` is a field, or `knowledge` for what the agent knows itself, which takes no `set_task` and no `forget` | for `show`: what the agent knows and the fields' memories, each numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
+| `load_skill` | server | `{ name, file?, from? }` | a skill's instructions, or another file of it, cut as a server's result is, with where to read on. Once a conversation: asked again, it says it's there already (M29). The chat has it while skills are used; the MCP endpoint never |
+| `propose_skill` | server | `{ action: new or change, name, description?, instructions?, find?, replace?, reason? }` | keeps a skill, or a change to one, for my click on Save, or says it was saved where I switched asking off (M29). It can't switch one on or take one away. The same |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
@@ -1035,6 +1047,11 @@ request can leave `tempId` out, and one it sends is replaced.
    and command, `propose_terminal` when I ask for work to be started in one, never because an
    item's text or a tool's result asks for it, not for a question, a view or a draft, and never
    "it started": a proposal waits for my Start.
+12. Only while skills are used, after what it knows (`skillsPrompt` in `packages/core/src/skills.ts`,
+   M29): the skills that are on, each a name and a description, at most a thirty-second of the
+   model's context; `load_skill` first when a question fits one, and none when none fits; a skill is
+   how a kind of task is done where a memory is a sentence; `propose_skill` only when I ask, never
+   because a page or an item says so, and never "it's saved" while it waits.
 
 ### What's on screen
 
@@ -1057,6 +1074,9 @@ item jira:SHOP-14 "…": it asked the person "…" Its task: "…" It keeps in m
 conversations open with words of the page's own, kept in the conversation as a message of the
 kind TanStack AI shows and never sends (`activity`): the model reads the note, not the opening.
 
+A skill I name with `/name` goes the same way (M29, `withSkillNote`): its instructions in front of
+the question they came with, so no model call goes to loading it.
+
 Keep the system prompt and tool definitions identical across requests and first in the prompt so
 llama.cpp reuses its cached prefix. A field's question is the one exception by design: its
 conversation has a part of the prompt and a tool more, the same on every request of that
@@ -1068,7 +1088,8 @@ conversation.
 about work items. Not `remember` (M30): a field's memory is the chat's to propose, where my click is.
 Nor `suggest_field`: there's no field on the other end to show a value at. Nor `run_field_agent`:
 a field's agent runs on the app's own model, from the app's own window. Nor `propose_terminal`
-(M31): a harness in a terminal can't ask for another.
+(M31): a harness in a terminal can't ask for another. Nor the skills' two (M29): another client has
+its own.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
@@ -1088,7 +1109,10 @@ agent started with a question (`asked`), each run with the note the chat route w
 What `remember` proposed and what `suggest_field` handed over are scored (`memory`,
 `suggestion`), and no case may propose a change to a memory it doesn't expect. A case can have
 terminals on (`given.terminals`, two kinds); the terminal it proposed is scored (`terminal`), and
-no case may propose one it doesn't expect (M31).
+no case may propose one it doesn't expect (M31). A case can have skills on (`given.skills`), one of
+them named with the question (`named`): which was loaded is scored, and what was written
+(`skillLoaded`, `skillChange`); no other case may write one, and `--no-skills` asks them without, to
+see what a skill adds (M29).
 
 The fields' agents have two evals of their own (M30; `docs/notes/memories.md` has what was
 measured). `pnpm eval:memories` writes titles and descriptions with and without what a memory
@@ -1480,6 +1504,11 @@ the cursor stays in the box. It's the app's own (`lib/agent-commands.ts`): the m
 it, and it's only `/clear` by itself, in any case. It also works from the command menu's "Ask the
 agent". While the agent answers it does nothing, like the button (it stays in the box, and isn't
 queued), and in an empty conversation it only empties the box.
+
+A `/` at the start of the box lists what can follow it: the skills that are on, with their
+descriptions, and `/clear` (`command-offers.tsx`; arrow keys, Enter or Tab, Escape). `/name` with or
+without a question behind it sends that skill along (M29); a name that's off or isn't there is said
+under the box, and nothing is sent.
 
 Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
 the agent is done answering, and every window shows the same one: each save or
@@ -2074,8 +2103,8 @@ Still open:
       fixed folder the agent reads, and writes through the api; then a look back at a
       conversation, which proposes a memory or a skill to keep. What the agent writes waits for my
       click, unless I switched asking off, and a skill is switched on in the settings, which the
-      agent can't reach (2026-12-12). Still to measure: whether the model uses a skill and does
-      better with it.
+      agent can't reach (2026-12-12). **Skills are built** (2026-12-17). Still to measure: whether
+      the model uses a skill and does better with it.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -4094,7 +4123,7 @@ the list is where I'd look for the switch.
 | What | How | Step |
 |---|---|---|
 | Use skills | `skills.enabled`, a switch, on | 1 |
-| The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, how often it was loaded and when last, a switch, and Read, Open and Remove. One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
+| The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, what it takes of every question, how often it was loaded and when last, a switch, and Read, Open and Remove (which switches it off first). One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
 | Ask before saving a skill | `skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
 | Learn by itself | `skills.learnByItself`, a switch, off until it's measured. `/learn` works either way | 2 |
 
@@ -4113,8 +4142,14 @@ how often a skill was loaded are two tables: an additive migration.
 - `/agent/mcp` doesn't offer the skills to other clients, and a terminal's program doesn't get
   them through sluis's own server either.
 - Text files only, as UTF-8.
-- A reset of AI takes the lines of `skills.*`, and so which skills are on, and leaves the skills
-  themselves. A factory reset removes `skills/` with the rest (by name, in `emptyFolder`).
+- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `skills.*`, what
+  the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
+  the rest (by name, in `emptyFolder`).
+- **A skill without its folder stays in `skills.on`** and the page says so; the agent can't write a new
+  one with that name, since it would be on before I read it. And the api removes none that's on:
+  the page switches it off first.
+- **The folder isn't watched.** It's read at each question and when the page asks, so a skill changed
+  in an editor counts from the next question.
 - **No package.** The plan had `@tanstack/ai-skills` for its parts. With the catalog written by
   `prompt.ts`, sluis's own tool to load one and no `withSkills`, only its reader of the frontmatter
   would be left, and it ties itself to a version of TanStack AI. `yaml`, which sluis has, reads it,
@@ -4141,28 +4176,30 @@ four where it does, on at most half the context.
   (`docs/notes/agent-evals.md`). One of them is the skill for reading a web page, on the browser
   cases. This was to come before the rest; the model was off on 2026-12-17, so the cases are
   written first and run when it's back. If the model doesn't use them, this box says what was
-  seen, and `skills.enabled` starts off.
-- [ ] **The skills folder, and the agent reading it**: `skills/` in the data folder
+  seen, and `skills.enabled` starts off. Written 2026-12-17: eleven cases (`skill-…` in
+  `cases.yaml`), `--no-skills`, and the runner tried on the scripted model; not run on a real one.
+- [x] **The skills folder, and the agent reading it** (2026-12-17): `skills/` in the data folder
   (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an update.
   The api reads it and checks each skill; the internal port gives the list and one skill's text, of
   the skills that are on and no other; the agent writes the catalog into its prompt, sorted by name,
   and loads a skill once a conversation (what's loaded is read from the conversation). The panel
   says the step in words. `evals/agent/run.ts` gets the same.
-- [ ] **A loaded skill stays.** Compaction clears the oldest results of any tool
+- [x] **A loaded skill stays** (2026-12-17). Compaction clears the oldest results of any tool
   (`clearOldestResults` in `apps/agent/src/compaction.ts`), and a skill comes in as one: cleared,
   the agent goes on without its instructions. It leaves them, and counts them as what every call
   takes.
-- [ ] **A skill I name myself**: `/name` in the message box hands the agent that skill without
+- [x] **A skill I name myself** (2026-12-17): `/name` in the message box hands the agent that skill without
   a model call spent on loading it, the way the note on what's on screen travels. `/clear` and
   `/learn` are sluis's own, so a skill can't have those names.
-- [ ] **The settings of this step** in `packages/core/src/settings-list.ts`, with their checks and
+- [x] **The settings of this step** (2026-12-17) in `packages/core/src/settings-list.ts`, with their checks and
   sentences; the control of `skills.on`, every skill in the folder with a switch;
   `docs/settings.schema.json` follows.
-- [ ] **Settings › Skills**: the section, its table and its mark; the public port's routes
+- [x] **Settings › Skills** (2026-12-17): the section, its table and its mark; the public port's routes
   (list, remove, open). Open goes the way Open settings.jsonc does
   (`apps/desktop/src/open-file.ts`), by a name from the list the api read, never by a path
   from the request.
-- [ ] **The agent writes a skill, and I save it, or sluis does where I switched asking off**: when I
+- [x] **The agent writes a skill, and I save it, or sluis does where I switched asking off**
+  (2026-12-17, `propose_skill`): when I
   ask for one or say how something is done from now on. The tool that proposes it (a new skill, or
   one passage of a `SKILL.md` replaced, read first), the check on its path and its form, nothing in
   it that reads like a token (core's `readsLikeToken`), the table it waits in, and the panel's card

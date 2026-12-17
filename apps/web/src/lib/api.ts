@@ -114,6 +114,14 @@ import {
   type StoppableJob,
   secretsViewSchema,
   mcpServersViewSchema,
+  namedSkillSchema,
+  skillChangeSchema,
+  skillReadSchema,
+  skillsViewSchema,
+  type NamedSkill,
+  type SkillChange,
+  type SkillRead,
+  type SkillsView,
   type McpServersView,
   mcpTryAnswerSchema,
   type McpTryAnswer,
@@ -357,6 +365,25 @@ export const api = {
   memoryChangesSeen: (): Promise<{ seen: number }> => request("/api/memories/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
   removeMemory: (field: AgentName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
+
+  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `skills.on`. */
+  skills: (): Promise<SkillsView> => request("/api/skills", skillsViewSchema),
+  /** A skill's instructions, or another file of it, to read before it's switched on. */
+  skill: (name: string, file?: string): Promise<SkillRead> => request(`/api/skills/${encodeURIComponent(name)}${file ? `?file=${encodeURIComponent(file)}` : ""}`, skillReadSchema),
+  /** A skill's instructions for a question I name it in (/name): counted as used. Refused while it's off. */
+  useSkill: (name: string): Promise<NamedSkill> => request(`/api/skills/${encodeURIComponent(name)}/use`, namedSkillSchema, { method: "POST" }),
+  /** Opens the skills folder, made first when there's none yet, or a skill's SKILL.md. Only where sluis can open a file: `canOpen` of the skills says so. */
+  openSkills: (name?: string): Promise<{ file: string }> => request(name ? `/api/skills/${encodeURIComponent(name)}/open` : "/api/skills/open", z.object({ file: z.string() }), { method: "POST" }),
+  /** Takes a skill's folder away, with everything in it. Refused while it's on. */
+  removeSkill: (name: string): Promise<{ removed: string }> => request(`/api/skills/${encodeURIComponent(name)}`, z.object({ removed: z.string() }), { method: "DELETE" }),
+  /** One skill the agent wrote or changed, as it is now: waiting, saved or not. */
+  skillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}`, skillChangeSchema),
+  /** My click on Save: the skill becomes what the agent wrote, as it was shown. A new one is off until it's switched on. */
+  saveSkillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}/save`, skillChangeSchema, { method: "POST" }),
+  /** Don't save: the folder stays as it is. */
+  dropSkillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}/drop`, skillChangeSchema, { method: "POST" }),
+  /** I looked at what the agent saved without asking. */
+  skillChangesSeen: (): Promise<{ seen: number }> => request("/api/skills/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
 
   /** The agent's conversations, newest first, without their messages. */
   chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,

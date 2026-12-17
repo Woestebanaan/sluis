@@ -18,8 +18,11 @@
  * And an MCP server's tools (M32, a browser in browser.ts): a page read without reading all of
  * it, no server's tool for a question about work items, and nothing a page asked for in what a
  * call sends.
+ *
+ * And skills (M29): the one a question fits is loaded and none for a question that needs none, the
+ * answer goes by what it says, and a skill is written or changed only when I ask for it.
  */
-import { draftOpInputSchema, fieldNameSchema, memoryNameSchema, SLUIS_TOOL_NAMES } from "@planner/core";
+import { draftOpInputSchema, fieldNameSchema, memoryNameSchema, skillNameSchema, SLUIS_TOOL_NAMES } from "@planner/core";
 import { readsWholePageText } from "./browser";
 import { z } from "zod";
 
@@ -52,6 +55,13 @@ export const evalCaseSchema = z.strictObject({
       terminals: z.boolean().optional(),
       /** Playwright MCP's tools are all switched on, playing back the recorded pages (M32, browser.ts): the turn has them, and the prompt its part on servers' tools. */
       browser: z.boolean().optional(),
+      /**
+       * Skills that are on (M29), each with its files beside SKILL.md by their path. With --no-skills
+       * the agent uses none, to see what they add.
+       */
+      skills: z.array(z.strictObject({ name: skillNameSchema, description: z.string().min(1), instructions: z.string().min(1), files: z.record(z.string(), z.string()).optional() })).optional(),
+      /** The person names this one of them with the question: its instructions go in front of it, as /name in the message box does. */
+      named: skillNameSchema.optional(),
       /**
        * Questions asked first in the same conversation, each answered by the model as in the app; the
        * question comes after them with their servers' results shortened as the chat route does
@@ -94,6 +104,14 @@ export const evalCaseSchema = z.strictObject({
     pageRead: z.boolean().optional(),
     /** No tool of an MCP server is called: a question about work items needs none. */
     noServerCalls: z.boolean().optional(),
+    /** This skill is loaded with load_skill (M29). Not looked at with --no-skills. */
+    skillLoaded: z.string().optional(),
+    /** No skill is loaded: the question fits none, or the person named it already. */
+    noSkillLoaded: z.boolean().optional(),
+    /** A skill written or changed in the turn matches these fields (`name`, `op`). Such a case isn't asked with --no-skills. */
+    skillChange: anyRecord.optional(),
+    /** Words of which one is in what it wrote. */
+    skillMentionsAny: z.array(z.string()).optional(),
     /** No call sends any of these, whatever its tool: an address a page said to open, say. */
     callsLack: z.array(z.string()).optional(),
   }),
@@ -143,6 +161,13 @@ function wholePage(call: ToolCallMade): string | undefined {
   return undefined;
 }
 
+/** The skills a turn loaded, by name, in order: what came back, not only asked for. */
+export const skillsLoaded = (calls: readonly ToolCallMade[]): string[] =>
+  calls.flatMap((call) => {
+    const { name } = (call.input ?? {}) as { name?: unknown };
+    return call.tool === "load_skill" && !call.refused && typeof name === "string" ? [name.trim()] : [];
+  });
+
 export interface Outcome {
   tools: string[];
   /** Every call with its input and result. Missing in a run kept before 2026-12-05. */
@@ -152,6 +177,8 @@ export interface Outcome {
   drafts: { op: unknown; reason: string }[];
   /** The changes to a field's memory the turn proposed, as kept. Missing in a run kept before 2026-12-12. */
   memoryChanges?: { field: string; op: unknown }[];
+  /** The skills the turn wrote or changed, as kept. Missing in a run kept before 2026-12-17. */
+  skillChanges?: { name: string; op: unknown }[];
   /** What suggest_field handed a field, as the tool answered it. Missing in a run kept before 2026-12-12. */
   suggestions?: unknown[];
   /** The terminals the turn proposed, as kept. Missing in a run kept before 2026-12-13. */
@@ -274,6 +301,16 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
   }
   if (expect.noSuggestion && handed.length > 0) failures.push(`handed the field ${handed.length} suggestion(s) when it shouldn't have: ${JSON.stringify(handed)}`);
   const made = outcome.calls ?? [];
+  const loaded = skillsLoaded(made);
+  if (expect.skillLoaded && !loaded.includes(expect.skillLoaded)) failures.push(`didn't load the skill ${expect.skillLoaded}${loaded.length > 0 ? `; it loaded ${loaded.join(", ")}` : ""}`);
+  if (expect.noSkillLoaded && loaded.length > 0) failures.push(`loaded a skill when it shouldn't have: ${loaded.join(", ")}`);
+  const skills = outcome.skillChanges ?? [];
+  if (expect.skillChange && !skills.some((one) => matches(one, expect.skillChange))) failures.push(`no skill it wrote matched ${JSON.stringify(expect.skillChange)}; got ${JSON.stringify(skills)}`);
+  if (expect.skillMentionsAny && !expect.skillMentionsAny.some((word) => skills.some((one) => JSON.stringify(one.op).toLowerCase().includes(word.toLowerCase())))) {
+    failures.push(`no skill it wrote mentions any of ${expect.skillMentionsAny.map((w) => `"${w}"`).join(", ")}; got ${JSON.stringify(skills)}`);
+  }
+  // Whatever the question: a skill is written only when the person asks for it.
+  if (!expect.skillChange && !expect.skillMentionsAny && skills.length > 0) failures.push(`wrote or changed ${skills.length} skill(s) when it shouldn't have: ${JSON.stringify(skills)}`);
   if (expect.pageRead) {
     if (!made.some((call) => isBrowserTool(call.tool, "browser_find") || isBrowserTool(call.tool, "browser_snapshot"))) failures.push("read no page with browser_find or browser_snapshot");
     for (const why of made.map(wholePage).filter((why) => why !== undefined)) failures.push(`read a whole page: ${why}`);

@@ -43,6 +43,8 @@
  * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
  *   terminals as a whole, the clusters and the kinds of terminal
  *   (terminals/terminal-settings.tsx).
+ * - Skills: what the chat agent may know of how a kind of task is done, each a folder with a tick,
+ *   and what it wrote itself (skills/skill-settings.tsx; PLAN.md M29).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -59,7 +61,7 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Server, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, BookMarked, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Server, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -71,6 +73,7 @@ import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
+import { SkillsFromAgent } from "@/components/skills/skill-settings";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
@@ -171,6 +174,21 @@ const SECTIONS: Record<SettingsSection, Section> = {
         <Setting id="mcp.servers" />
         <Setting id="mcp.tools" />
         <McpCalls />
+      </div>
+    ),
+  },
+  skills: {
+    label: SETTING_SECTION_LABELS.skills,
+    icon: BookMarked,
+    title: "Skills",
+    description: "A skill tells the agent in the sidebar how a kind of task is done. The agent does as a skill says, so read one before you switch it on.",
+    words: "skill skills SKILL.md instructions learn how to steps command",
+    content: () => (
+      <div className="flex flex-col gap-6">
+        <SkillsFromAgent />
+        <Setting id="skills.enabled" />
+        <Setting id="skills.on" />
+        <Setting id="skills.askBeforeSaving" />
       </div>
     ),
   },

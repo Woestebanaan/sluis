@@ -16,6 +16,7 @@
     "@planner/mcp-servers": "workspace:*",
     "@planner/memories": "workspace:*",
     "@planner/settings": "workspace:*",
+    "@planner/skills": "workspace:*",
     "@planner/telemetry": "workspace:*",
     "@xterm/addon-serialize": "catalog:",
     "@xterm/headless": "catalog:",

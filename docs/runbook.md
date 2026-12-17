@@ -13,7 +13,7 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
 `settings.jsonc`, every setting that differs from its default (no token is in it), with
 `settings.schema.json` beside it for an editor to check it by; `settings.key`, which seals the
-read tokens and the models' keys; `write.key`, which seals the write tokens; `version.json`, the
+read tokens and the models' keys; `memories.jsonc` and `skills/`, what the agent knows and the skills; `write.key`, which seals the write tokens; `version.json`, the
 version of sluis that last opened it; and a lock while sluis has it open. Beside the folder, after a version changed its database: the copy from before, named
 after the folder and that version (`data-before-0.57.0`; `sluis-before-0.57.0` for
 `pnpm desktop`, `.sluis-dev-before-0.57.0` for `pnpm dev`). One process has a folder at a time: the tools
@@ -95,7 +95,7 @@ when sluis next starts.
 - **A line I changed in the file isn't used.** Settings that decide where a token is sent,
   what a change of yours writes, or what the agent may save without asking (a tool's address,
   the projects, which secret is a token, the mapping, the models' addresses, whether the agent
-  asks before it saves a field's memory) count only as you said yes to them in the app. Changed
+  asks before it saves a memory or a skill, which skills are on) count only as you said yes to them in the app. Changed
   anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
   it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
@@ -140,6 +140,7 @@ first, with the word typed, since nothing of it comes back.
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
 | Chats | Your conversations with the agent |
 | Memories | `memories.jsonc` in the data folder: the general knowledge, and what each field's agent does and keeps in mind. Also the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
+| Skills | `skills/` in the data folder with every skill in it, which were on, how often each was used, and what the agent proposed |
 | Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
 | New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
 
@@ -206,6 +207,20 @@ A second notification about the same item doesn't replace the first, and on Wind
 the Action Center only opens sluis, not the item: what Tauri's plugin can do on a desktop
 (`docs/notes/notifications.md`, "The system's own").
 
+## A skill isn't used
+
+**Settings**, **Skills** lists every folder in `skills/`, in the data folder.
+
+- **It says what's wrong and has no switch.** Its `SKILL.md` can't be read: there's none, its first lines aren't
+  the description between two lines of `---`, or the folder's name isn't small letters, digits and
+  single hyphens. Mend it with the pencil, and come back to the page.
+- **It's off.** A new one is, whoever put it there.
+- **It's on, and the agent doesn't load it** (its count under **Used** stays the same). The agent picks by the
+  description alone, so say in it when to use the skill, in the words you ask with. Or name it
+  yourself: `/` and its name at the start of a message.
+- **The last ones are left out.** The skills that are on may take a thirty-second of the model's context
+  together; the page says when they take more. Switch some off, or shorten their descriptions.
+
 ## Terminals
 
 A terminal is a container on a Kubernetes cluster I switched on (PLAN.md M31, README step 19).
@@ -241,7 +256,8 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 
 ## Check that the agent is shut in
 
-The agent drafts and never writes. It holds no Jira or Azure DevOps token and no key, and reaches
+The agent drafts and never changes a work item. What it wants to keep, a memory or a skill, waits for
+your Save unless you switched asking off. It holds no Jira or Azure DevOps token and no key, and reaches
 the api only through the internal port, which reads and drafts.
 
 1. **What it may do is read and draft.** `apps/api/src/internal.test.ts` lists the internal port's

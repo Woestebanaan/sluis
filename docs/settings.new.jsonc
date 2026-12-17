@@ -320,6 +320,27 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "mcp.tools": {},
 
+  // ── Skills ─────────────────────────────────────────────────────────────────────────────────
+
+  // Use skills
+  // Whether the agent in the sidebar is told of the skills that are on, and can write one. Off,
+  // they stay where they are and it knows of none.
+  // "skills.enabled": true,
+
+  // Skills
+  // The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with
+  // a SKILL.md. The agent sees the name and the description of each one that's on with every
+  // question, and reads the rest when a question fits. A skill that isn't here is off.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.on": [],
+
+  // Ask before saving a skill
+  // Whether a skill the agent writes, or a change it makes to one, waits for your click on
+  // Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is
+  // off until you switch it on either way.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.askBeforeSaving": true,
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in

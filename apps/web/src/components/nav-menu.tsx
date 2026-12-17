@@ -3,7 +3,8 @@
  * with the activity under them (with how many drafts wait for me), then the terminals (with how
  * many rang their bell; PLAN.md M31) and the memories (with how many of the chat agent's
  * changes to one want looking at; memories-page.tsx), as icons with their names in a tooltip;
- * at its bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected item to every page,
+ * at its bottom, Settings (settings-page.tsx), with how many skills the agent wrote want looking at
+ * (PLAN.md M29). Filters carry over from view to view, and the selected item to every page,
  * so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
@@ -15,7 +16,8 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useDrafts, useMemories, useSetting, useTerminals } from "@/lib/queries";
+import { useAiOn, useDrafts, useMemories, useSetting, useSkills, useTerminals } from "@/lib/queries";
+import { settingsSearch } from "@/lib/settings-sections";
 import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
@@ -89,18 +91,31 @@ export function NavMenu() {
       <MemoriesItem focus={focus} current={pathname === "/memories"} />
       {/* At the bottom. Install only while the browser offers it. */}
       <div className="mt-auto flex flex-col items-center gap-1">
-        <MenuItem
-          label="Settings"
-          current={pathname === "/settings"}
-          // Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
-          link={
-            <Link to="/settings" aria-label="Settings" aria-current={pathname === "/settings" ? "page" : undefined}>
-              <Settings />
-            </Link>
-          }
-        />
+        <SettingsItem current={pathname === "/settings"} />
       </div>
     </nav>
+  );
+}
+
+/**
+ * Settings, with how many of the chat agent's skills want looking at (PLAN.md M29): the ones that
+ * wait for my click, and the ones saved while asking was off. With one it opens under Skills.
+ * Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
+ */
+function SettingsItem({ current }: { current: boolean }) {
+  const waiting = useSkills({ enabled: useAiOn() }).data?.fromAgent.length;
+  const label = !waiting ? "Settings" : `Settings: ${waiting} ${waiting === 1 ? "skill" : "skills"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/settings" search={waiting ? settingsSearch("skills") : {}} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <Settings />
+          <MenuCount count={waiting} testId="settings-count" />
+        </Link>
+      }
+    />
   );
 }
 

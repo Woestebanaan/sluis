@@ -23,6 +23,11 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.memories });
     return;
   }
+  // A skill written, changed, used or taken away (PLAN.md M29): Settings, the menu's mark and what / offers follow.
+  if (event.type === "skills.changed") {
+    void client.invalidateQueries({ queryKey: queryKeys.skills });
+    return;
+  }
   // A terminal started, came up, rang its bell, ended or was removed: the page and the menu's count follow.
   if (event.type === "terminals.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.terminals });

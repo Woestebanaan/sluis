@@ -41,16 +41,18 @@ import {
   PLANNER_EVENTS_CHANNEL,
   plannerEventSchema,
   relationSchema,
+  SKILLS_FOLDER,
   versionJobSchema,
   type ItemScan,
   type JobKey,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openMemoriesStore } from "@planner/memories";
 import { openSettingsStore, readSettingsText } from "@planner/settings";
+import { openSkillsStore } from "@planner/skills";
 import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, noteJobRun, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -89,6 +91,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
 // memories.jsonc beside it, followed the same way. No editor opens here: what the app asked to open is kept for a test to read.
 const memories = await openMemoriesStore({ folder, warn: (message) => console.warn(message) });
+// The skills folder beside them, as the desktop app has it.
+const skills = openSkillsStore(path.join(folder, SKILLS_FOLDER));
 const openedFiles: string[] = [];
 
 /** The settings a test starts with, as the lines I'd have set in the window. */
@@ -161,12 +165,13 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
   // Every memory as sluis comes with it: no file, as in a new data folder.
   await memories.clear();
+  await skills.clear();
   openedFiles.length = 0;
   // The people are in the database by now, so "This is me" is someone the sync has seen.
   writeFileSync(store.file, "{}\n");
@@ -440,6 +445,23 @@ app.get("/__test/memories-file", (c) => {
   }
   return c.json({ text });
 });
+app.post("/__test/skill-file", async (c) => {
+  // A file of a skill put in its folder, as I'd copy one in: nothing tells the page.
+  const { file, text } = (await c.req.json()) as { file: string; text: string };
+  const at = path.join(skills.folder, file);
+  mkdirSync(path.dirname(at), { recursive: true });
+  writeFileSync(at, text);
+  return c.json({ ok: true });
+});
+app.get("/__test/skill-file", (c) => {
+  let text: string | null = null;
+  try {
+    text = readFileSync(path.join(skills.folder, c.req.query("file") ?? ""), "utf8");
+  } catch {
+    // Not there.
+  }
+  return c.json({ text });
+});
 app.get("/__test/opened-files", (c) => c.json({ files: openedFiles }));
 app.post("/__test/read-only", async (c) => {
   // A tool without a write token: the app can only draft its changes, as in production today.
@@ -477,6 +499,7 @@ app.route(
     settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed },
     // The file is real; the editor isn't: the path is noted for a test to read.
     memories: { memories, open: async (file) => void openedFiles.push(file) },
+    skills: { skills, open: async (file) => void openedFiles.push(file) },
     terminals: { clusters, life: terminals },
     mcpServers,
   }),
@@ -486,4 +509,4 @@ serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, skills, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

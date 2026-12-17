@@ -85,6 +85,9 @@ describe("the list of settings", () => {
       "terminals.removeAfterHours": 24,
       "mcp.servers": {},
       "mcp.tools": {},
+      "skills.enabled": true,
+      "skills.on": [],
+      "skills.askBeforeSaving": true,
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,
@@ -124,7 +127,7 @@ describe("the list of settings", () => {
     for (const [id, setting] of all) for (const value of Object.keys(setting.choices ?? {})) expect(setting.schema.safeParse(value).success, `${id}: ${value}`).toBe(true);
   });
 
-  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory waits for my click, where a terminal may run, and which MCP servers' tools the agents have", () => {
+  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, and which MCP servers' tools and skills the agents have", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
@@ -156,6 +159,8 @@ describe("the list of settings", () => {
       "terminals.profiles",
       "mcp.servers",
       "mcp.tools",
+      "skills.on",
+      "skills.askBeforeSaving",
     ]);
   });
 

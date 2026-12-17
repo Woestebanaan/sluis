@@ -377,6 +377,24 @@ Checked when M29 was brought up to date. The sections above are as they were wri
   and the data folder out (`apps/api/src/terminals/life.ts`).
 - **The shell has a folder dialog** now, for a terminal's copy (`pick_folder` in `folders.rs`).
 
+## As built (2026-12-17)
+
+What differs from what's above, and why. The code is in `docs/code-map.md`, under Skills.
+
+- **The tool that writes is `propose_skill`**, not a name with "write" in it: the test on the tools' names
+  (`packages/tools/src/tools.test.ts`) refuses one that sounds like it changes something, and this one
+  proposes.
+- **A name is the folder's.** The format wants `name` in the frontmatter the same as the folder; a skill
+  from elsewhere where it differs, or that has none, works under its folder's name.
+- **A description with a colon in it** isn't YAML, and is common in skills found elsewhere. Read once more
+  with that one line as plain text, as the format's guide advises.
+- **The rest of the frontmatter is kept** when the agent changes a skill (`license`, `metadata`,
+  `allowed-tools`); sluis does nothing with it.
+- **`load_skill` gives a skill once a conversation.** Asked again it answers that it's there already,
+  unless the file changed since.
+- **Not measured yet** on a model: whether it loads the right one, and does better with it. The cases are
+  in `evals/agent/cases.yaml` (`skill-…`), with `--no-skills` for the same questions without.
+
 ## "Don't Train the Model, Evolve the Harness" (read 2026-12-17)
 
 Asked to read before building: <https://huggingface.co/spaces/joelniklaus/harness-optimization>, by

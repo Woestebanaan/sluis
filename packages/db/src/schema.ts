@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -555,6 +555,39 @@ export const memoryChanges = pgTable(
   },
   (t) => [index("memory_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
 );
+
+/**
+ * A change to a skill that the agent proposed with `propose_skill` (PLAN.md M29): a new one, or a
+ * passage or the description of one there is. It waits here, as it was shown, until I save it or
+ * drop it in the app's own window; while I've switched asking off it's kept as saved and not
+ * seen. The skill itself is a folder in skills/ in the data folder (packages/skills). Only
+ * packages/db/src/skills.ts reads or writes it.
+ */
+export const skillChanges = pgTable(
+  "skill_changes",
+  {
+    id: text("id").primaryKey(),
+    /** The skill's name, which is its folder's. */
+    name: text("name").notNull(),
+    op: jsonb("op").$type<SkillOp>().notNull(),
+    reason: text("reason"),
+    status: text("status").$type<SkillChangeStatus>().notNull(),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+    /** Null while it wants looking at: it waits, or it was saved without asking and I haven't said I saw it. */
+    seenAt: timestamptz("seen_at"),
+  },
+  (t) => [index("skill_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
+);
+
+/** How often the agent was given a skill, by itself or because I named it, and when last: Settings under Skills shows it. Only packages/db/src/skills.ts reads or writes it. */
+export const skillLoads = pgTable("skill_loads", {
+  name: text("name").primaryKey(),
+  loads: integer("loads").notNull(),
+  loadedAt: timestamptz("loaded_at").notNull(),
+});
 
 /**
  * A terminal I started (PLAN.md M31): what the cluster doesn't keep about it. The item, the kind

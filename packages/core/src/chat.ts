@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { agentQueryOf } from "./agent";
 import { querySchema } from "./schemas";
+import { splitSkillNote } from "./skills";
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -66,7 +67,8 @@ const NOTE = /^(\[(On screen:|About) [^\n]*\])\n\n/;
  */
 export function splitQuestionNotes(text: string): { note?: string; about?: string; question: string } {
   const found: { note?: string; about?: string } = {};
-  let question = text;
+  // A skill I named comes first (skills.ts), and is many lines.
+  let { question } = splitSkillNote(text);
   for (let match = NOTE.exec(question); match; match = NOTE.exec(question)) {
     const kind = match[2] === "About" ? "about" : "note";
     // Each kind once, as the agent writes them: a second one is what I typed.
