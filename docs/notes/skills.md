@@ -355,3 +355,24 @@ What it asks for that isn't there:
   computer."
 
 The milestone is M29 (`PLAN.md`): M28 is the settings file.
+
+## What changed since (2026-12-17)
+
+Checked when M29 was brought up to date. The sections above are as they were written.
+
+- **Compaction clears a loaded skill.** Since M32 the oldest tool results are cleared as a question
+  nears the context, whichever tool they're from (`clearOldestResults` in
+  `apps/agent/src/compaction.ts`), and a skill comes in as a tool's result. The format's guide says
+  to keep it out of that. Earlier questions' results are shortened for MCP servers alone, so a skill
+  stays whole there.
+- **No fixed context, and no six calls.** The numbers above for 64,000 tokens follow the model's
+  context now (core's `model-context.ts`), and a question gets as many calls as that leaves room for.
+- **The package**: `@tanstack/ai-skills` 1.0.8 (2026-12-16, MIT) asks for `@tanstack/ai` ^1.15.0;
+  sluis has 1.13.1, which 1.0.7 takes.
+- **A write that waits** has a pattern in sluis since M30: a change of `remember` is kept in the
+  database until I save it (`packages/db/src/memory-changes.ts`). It needs no turn that waits, which
+  `needsApproval` does.
+- **Conversations are in the database** (`chat_threads`), so the api can hand one to a look back.
+- **kubectl's files hold a cluster's sign-in** (M31), and the terminals' copies already keep them
+  and the data folder out (`apps/api/src/terminals/life.ts`).
+- **The shell has a folder dialog** now, for a terminal's copy (`pick_folder` in `folders.rs`).

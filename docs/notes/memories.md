@@ -40,6 +40,37 @@ From its pages on scheduled tasks and skills (read in part, the rest summarized)
 schedule runs in a session of its own and hands its result to the chat or a file; and the agent
 writes a skill for a way of working it found, freely unless `skills.write_approval` is on.
 
+## How Hermes Agent improves itself (read 2026-12-17)
+
+Asked: "I do wonder how Hermes agent claims to be self improving". Read in its repository
+(<https://github.com/NousResearch/hermes-agent>, `main` on that day), the code and not only the
+pages. The model learns nothing: what changes is text that goes into later prompts.
+
+- **The look back** (`agent/background_review.py`): after a turn, in the background, a copy of
+  the agent rereads the conversation and may write to the memories and the skills, with only the
+  tools for those. It's due after 10 of the person's messages for memories (`memory.nudge_interval`)
+  and 15 rounds of tool calls for skills (`skills.creation_nudge_interval`; `cli-config.yaml.example`).
+  What it writes is kept without asking unless `write_approval` is on, which it isn't as it comes.
+- **What it's told to look for**: a correction of style or of steps, a technique that worked after
+  others didn't, a skill that was wrong or missed a step, with changing a skill before adding one.
+  It's pushed to act ("most sessions produce at least one skill update").
+- **What it's told not to keep**: failures of the environment, one-time tasks, approaches that never
+  worked, and that a tool doesn't work, since such sentences "harden into refusals the agent cites
+  against itself for months after the actual problem was fixed".
+- **The curator** (`agent/curator.py`, its page): every 7 days while idle, skills the agent made and
+  nobody used for 14 days are marked stale, and after 30 days moved to an archive, never deleted.
+  Merging skills that overlap is off as it comes.
+- **Small models**: its memory page says models "roughly under 30B parameters" often say they saved
+  something without calling the tool.
+- **Whether it helps isn't checked.** Nothing in the loop compares a skill with the one before it,
+  and no figures were found. A separate project,
+  <https://github.com/NousResearch/hermes-agent-self-evolution>, does compare, with DSPy and GEPA, on
+  held-out examples, and counts a run as improved only when the gain is significant; of its five
+  phases the first, skills, is built.
+
+What sluis takes from it is step 2 of `PLAN.md` M29: the look back, which proposes and keeps nothing
+before my click.
+
 ## What sluis takes from it
 
 M30 went through several shapes on 2026-12-12; this is the last, "An agent for every
