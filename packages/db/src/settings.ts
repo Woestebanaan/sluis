@@ -457,7 +457,7 @@ export async function forgetModelEfforts(db: Db, now: Date): Promise<void> {
 
 /**
  * Reset's part of what the database keeps for the settings (core's reset.ts, PLAN.md M26 and
- * M35). With the secrets, every secret, so new keys can be made: none is left that the old ones
+ * M37). With the secrets, every secret, so new keys can be made: none is left that the old ones
  * sealed. With settings.jsonc, the layer under it and what goes with its lines: what was found in
  * the tools and whose the read tokens are, the effort levels servers named, and my yes to its
  * restricted lines, so a line the file still holds waits to be asked about, and isn't used. The

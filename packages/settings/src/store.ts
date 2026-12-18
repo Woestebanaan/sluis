@@ -23,10 +23,10 @@
  * - It writes settings.schema.json beside the file, so any editor completes and checks it.
  * - A line under an id its setting had before (`was` in core's list) is read as that setting's.
  *   `rename`, on my click in the app's own window, gives every such line its id of today in
- *   place (M34), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
+ *   place (M36), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
  *   yes to under an earlier id is that setting's yes.
  * - Settings' Reset of settings.jsonc puts the file aside, before the store opens
- *   (`putSettingsFileAside`, PLAN.md M35): it's kept as `RESET_SETTINGS_COPY_FILE`, and every
+ *   (`putSettingsFileAside`, PLAN.md M37): it's kept as `RESET_SETTINGS_COPY_FILE`, and every
  *   setting is at its default until one is set.
  * - A file it makes, when there's none yet or none any more after a reset, is filled in: every
  *   setting is in it as a comment with its default and what it does (core's
@@ -73,7 +73,7 @@ export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
  */
 export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { place: settingPlaceWords, schemaFile: SETTINGS_SCHEMA_FILE });
 /**
- * Settings' Reset of settings.jsonc (PLAN.md M35): the file goes aside, kept as
+ * Settings' Reset of settings.jsonc (PLAN.md M37): the file goes aside, kept as
  * `RESET_SETTINGS_COPY_FILE` (one copy, of the last time), and every setting is at its default
  * until one is set, in the window or in a file sluis makes new. Call it while no store has the
  * folder. A file that's a link is put aside as the link, and what it points at isn't touched.

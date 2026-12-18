@@ -6,8 +6,8 @@
  * line of it waiting for my yes, and a mistake in it said with its line; the Changed filter, a
  * search result opening its row, and the sections: the settings as one list to scroll with the
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
- * part its id names, and Rename them gives a line under an earlier id its id of today (M34).
- * Reset's section (M35), with the desktop app's reset route stood in for: this api has none.
+ * part its id names, and Rename them gives a line under an earlier id its id of today (M36).
+ * Reset's section (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
@@ -528,7 +528,7 @@ test.describe("settings.jsonc and the page", () => {
   const planning = (page: Page) => page.getByRole("region", { name: "Planning", exact: true });
   const renamed = (page: Page) => page.getByRole("region", { name: /^\d+ lines of settings\.jsonc have new names$|^A line of settings\.jsonc has a new name$/ });
 
-  test("lines under an id their setting had before still count, and Rename them gives each its id of today where it is (M34)", async ({ page, request }) => {
+  test("lines under an id their setting had before still count, and Rename them gives each its id of today where it is (M36)", async ({ page, request }) => {
     await writeFile(request, '{\n  // mine\n  "duplicates.enabled": true,\n  "planning.days": "working",\n  "sync.full.at": "03:00", // late\n}\n');
     await page.goto("/settings?section=jobs");
     await expect(renamed(page)).toHaveAccessibleName("2 lines of settings.jsonc have new names");
@@ -898,7 +898,7 @@ test.describe("settings.jsonc and the page", () => {
 });
 
 test.describe("the Settings page's sections", () => {
-  test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M34)", async ({ page, request }) => {
+  test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M36)", async ({ page, request }) => {
     // Terminals on, as the window would switch them on, so their parts show.
     expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true } } })).ok()).toBe(true);
     await page.goto("/settings");
@@ -1532,7 +1532,7 @@ test.describe("AI on the Settings page", () => {
   });
 });
 
-test.describe("Reset, which only the desktop app answers (M35)", () => {
+test.describe("Reset, which only the desktop app answers (M37)", () => {
   test("has a switch for each kind of data in the database and each file, asks with what goes, and sends the parts picked", async ({ page }) => {
     // The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one.
     const asked: unknown[] = [];

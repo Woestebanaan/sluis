@@ -462,7 +462,7 @@ describe("POST /api/settings/confirm", () => {
   });
 });
 
-describe("POST /api/settings/rename (M34)", () => {
+describe("POST /api/settings/rename (M36)", () => {
   it("gives each line under an earlier id its id of today, and says so in the view, with no value changed", async () => {
     await writeOutside('{\n  "duplicates.enabled": true, // for now\n  "planning.days": "working",\n}\n');
     const before = await viewOf(await send(app(), "GET", "/api/settings"));

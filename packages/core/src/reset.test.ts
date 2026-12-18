@@ -11,7 +11,7 @@ describe("resetRequestSchema", () => {
   it("refuses nothing chosen, and a part it doesn't know", () => {
     expect(resetRequestSchema.safeParse({ kind: "parts", parts: [] }).error?.issues[0]?.message).toBe("Pick at least one thing to reset.");
     expect(resetRequestSchema.safeParse({ kind: "parts", parts: ["everything"] }).success).toBe(false);
-    // The parts of before M35, which took settings' lines along: their lines are settings.jsonc's now.
+    // The parts of before M37, which took settings' lines along: their lines are settings.jsonc's now.
     for (const before of ["connections", "ai", "keys"]) expect(resetRequestSchema.safeParse({ kind: "parts", parts: [before] }).error?.issues[0]?.message).toBe(UNKNOWN_RESET_PART);
   });
 });

@@ -9,7 +9,7 @@
  *   selected item, the activity and the memories the selected item, like the menu on the left);
  *   Sync now, as the top bar's button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
  *   Settings' sections (Settings: Secrets) and each part of one, named as the page's headings
- *   and settings.jsonc's name it (Settings: AI › MCP servers, M34); Open settings.jsonc, which hands the file to this
+ *   and settings.jsonc's name it (Settings: AI › MCP servers, M36); Open settings.jsonc, which hands the file to this
  *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
  *   place it's started from, and a row's gear opens it at that setting's line
  *   (setting-row.tsx); Open memories.jsonc, the same for the memories' file, which the
@@ -179,7 +179,7 @@ export function CommandMenu() {
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
     // Each of Settings' sections, by its name, as the page's own menu lists them, and after it each of its parts, named
-    // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M34, core's SETTING_PARTS).
+    // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M36, core's SETTING_PARTS).
     // Reset is only in the app's own window, as in the list beside the page.
     ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).flatMap(({ key, label, icon }): MenuCommand[] => [
       {

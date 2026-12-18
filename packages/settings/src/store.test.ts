@@ -733,7 +733,7 @@ describe("what counts without the file", () => {
   });
 });
 
-describe("lines under an id their setting had before (M34)", () => {
+describe("lines under an id their setting had before (M36)", () => {
   const OLD = '{\n  // My servers\n  "mcp.servers": { "web": { "command": "npx" } },\n  "terminals.profiles": [],\n  "planning.days": "working",\n}\n';
   const servers = { web: { command: "npx" } };
 
@@ -784,7 +784,7 @@ describe("lines under an id their setting had before (M34)", () => {
   });
 });
 
-describe("settings.jsonc put aside by Settings' Reset (M35)", () => {
+describe("settings.jsonc put aside by Settings' Reset (M37)", () => {
   it("keeps the file as it was beside it, and every setting is at its default after", async () => {
     await save('{\n  // mine\n  "planning.days": "working"\n}\n');
     expect(await putSettingsFileAside(folder)).toBe(true);

@@ -1,5 +1,5 @@
 /**
- * Reset, on the settings page (PLAN.md milestone 26, "Reset", made simpler in M35): what the
+ * Reset, on the settings page (PLAN.md milestone 26, "Reset", made simpler in M37): what the
  * desktop app can clear to start over, and the words the page and the api use for each part.
  * One part for each kind of data in the database, and one for each of the files settings.jsonc
  * and memories.jsonc and the skills folder; none takes another along. The database's side is
@@ -11,7 +11,7 @@ import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
 export const RESET_PARTS = ["items", "drafts", "duplicates", "chats", "terminals", "jobs", "secrets", "settings", "memories", "skills"] as const;
-/** A part this sluis doesn't know, such as Connections or New keys from before M35: their lines are settings.jsonc's now, and new keys come with Secrets. */
+/** A part this sluis doesn't know, such as Connections or New keys from before M37: their lines are settings.jsonc's now, and new keys come with Secrets. */
 export const UNKNOWN_RESET_PART = "That isn't a part of Reset this sluis knows. Reload Settings and pick again.";
 const resetPartSchema = z.enum(RESET_PARTS, { error: UNKNOWN_RESET_PART });
 export type ResetPart = z.infer<typeof resetPartSchema>;

@@ -1,5 +1,5 @@
 /**
- * Settings, Reset (PLAN.md milestone 26, "Reset", and M35): clears what sluis keeps on this
+ * Settings, Reset (PLAN.md milestone 26, "Reset", and M37): clears what sluis keeps on this
  * computer, the parts I pick or all of it, and sluis starts again without it
  * (apps/desktop/src/desktop.ts). A switch for each kind of data in the database, then for each of
  * the files in the data folder (core's reset.ts), then this window's choices; none takes another

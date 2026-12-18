@@ -259,7 +259,7 @@ export function useConfirmSettings() {
   });
 }
 
-/** Rename them (M34): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
+/** Rename them (M36): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
 export function useRenameSettingLines() {
   const client = useQueryClient();
   return useMutation({

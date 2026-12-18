@@ -5,7 +5,7 @@
  * from this list, as VS Code's follow from its own.
  *
  * How it stays open to what comes later:
- * - An id says where the Settings page shows it (M34, as VS Code's ids do): `section.part.name`,
+ * - An id says where the Settings page shows it (M36, as VS Code's ids do): `section.part.name`,
  *   the page's section, the part of it the setting is in and its name, or `section.name` for one
  *   a section shows outside its parts. A part that is one setting is that setting
  *   (`terminals.kinds`). The section and the part are read from the id (`settingSection`,
@@ -132,7 +132,7 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
   secretsIn?: (value: unknown) => readonly string[];
   /**
    * The ids it had before. The file is still read by them, and Settings offers to rename such
-   * lines (M34); a proposal of the agent's under one is for this setting.
+   * lines (M36); a proposal of the agent's under one is for this setting.
    */
   was?: readonly string[];
   /** A value or two, for the schema and for an empty field. */
@@ -432,7 +432,7 @@ export const SETTINGS = {
 
   // Skills (PLAN.md M29): how a kind of task is done, written down in skills/ in the data folder.
   // The agent reads the ones that are on and may write one; only I switch one on. In AI since
-  // 2026-12-18, and their ids say so since M34.
+  // 2026-12-18, and their ids say so since M36.
   "ai.skills.enabled": setting({
     was: ["skills.enabled"],
     title: "Use skills",
@@ -690,7 +690,7 @@ export const GONE_SETTINGS: Readonly<Record<string, (value: unknown) => string |
 export type SettingId = keyof typeof SETTINGS;
 export type SettingsValues = ValuesOf<typeof SETTINGS>;
 
-/** settings.jsonc as it was before its lines were given their ids of today (M34), kept beside it: one copy, of the last time. */
+/** settings.jsonc as it was before its lines were given their ids of today (M36), kept beside it: one copy, of the last time. */
 export const RENAMED_COPY_FILE = "settings-before-renaming.jsonc";
 
 /** Every id a setting had before (`was`), with its id of today. */

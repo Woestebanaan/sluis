@@ -82,7 +82,7 @@ describe("changing a line of settings.jsonc", () => {
     expect(changeSettingsText(FILE, { set: { "connections.jira.address": "https://other.atlassian.net" } })).toBe(FILE.replace("https://example.atlassian.net", "https://other.atlassian.net"));
   });
 
-  it("puts a new line below the last of its part, else of its section (M34)", () => {
+  it("puts a new line below the last of its part, else of its section (M36)", () => {
     const text = '{\n  "ai.chat.model": "qwen",\n  "ai.mcp.servers": {},\n  "ai.chat.effort": "low",\n  "planning.days": "working",\n}\n';
     // Beside the MCP servers' line, not below the chat model's that came after it.
     expect(changeSettingsText(text, { set: { "ai.mcp.tools": {} } })).toBe('{\n  "ai.chat.model": "qwen",\n  "ai.mcp.servers": {},\n  "ai.mcp.tools": {},\n  "ai.chat.effort": "low",\n  "planning.days": "working",\n}\n');
@@ -177,7 +177,7 @@ describe("changing a line of settings.jsonc", () => {
   });
 });
 
-describe("giving lines their ids of today (M34)", () => {
+describe("giving lines their ids of today (M36)", () => {
   const RENAMES = { "mcp.servers": "ai.mcp.servers", "mcp.tools": "ai.mcp.tools", "sync.full.at": "jobs.fullSync.at" };
 
   it("renames a line in place, with its value, its comment and its place, and leaves every other line as it was", () => {

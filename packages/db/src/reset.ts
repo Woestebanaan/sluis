@@ -1,5 +1,5 @@
 /**
- * The database's side of Reset on the settings page (PLAN.md milestone 26, "Reset", and M35; the
+ * The database's side of Reset on the settings page (PLAN.md milestone 26, "Reset", and M37; the
  * parts are core's reset.ts). Each part's tables are emptied whole, and no row is ever changed:
  * the synced tables are written only by the sync and the read after an apply, and emptied only
  * here (CLAUDE.md, hard rule 4). The secrets and what's kept for settings.jsonc are emptied by key

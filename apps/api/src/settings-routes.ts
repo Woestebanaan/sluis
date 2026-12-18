@@ -8,7 +8,7 @@
  * restricted lines that were changed outside the app, which aren't used before that: each with
  * what the page showed for it, so a yes is never to a value I didn't see. POST
  * /api/settings/rename gives each line under an id its setting had before its id of today, in
- * place, keeping the file as it was beside it (M34): Rename them, at the top of the page. POST
+ * place, keeping the file as it was beside it (M36): Rename them, at the top of the page. POST
  * /api/settings/open opens the file itself in this computer's editor.
  *
  * GET /api/settings/proposals/:id reads a change the chat agent proposed (PLAN.md M33), each line
@@ -279,7 +279,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     return answer(c);
   });
 
-  // Rename them (M34): every line of the file under an id its setting had before gets its id of today, in place. No
+  // Rename them (M36): every line of the file under an id its setting had before gets its id of today, in place. No
   // value in use changes; the store keeps the file as it was beside it first.
   app.post("/api/settings/rename", async (c) => {
     try {

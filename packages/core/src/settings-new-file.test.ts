@@ -30,7 +30,7 @@ describe("a new settings.jsonc", () => {
     const ids = lines.flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
     expect(ids).toEqual(Object.keys(SETTINGS));
     const headings = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
-    // The page's sections and their parts, in the page's order (M34). Skills and MCP servers are parts of AI, as on the page.
+    // The page's sections and their parts, in the page's order (M36). Skills and MCP servers are parts of AI, as on the page.
     expect(headings).toEqual([
       "Connections › Azure DevOps",
       "Connections › Jira",

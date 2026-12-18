@@ -21,7 +21,7 @@ describe("the Settings page's sections", () => {
     expect(settingsSearch(sectionOf("ai.skills.askBeforeSaving"), "ai.skills.askBeforeSaving")).toEqual({ section: "ai", setting: "ai.skills.askBeforeSaving" });
   });
 
-  it("has a section's parts as the ids name them, in the page's order, and none for what holds no settings (M34)", () => {
+  it("has a section's parts as the ids name them, in the page's order, and none for what holds no settings (M36)", () => {
     expect(partsOf("ai").map(({ label }) => label)).toEqual(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
     expect(partsOf("connections")).toEqual([
       { key: "azureDevOps", label: "Azure DevOps" },

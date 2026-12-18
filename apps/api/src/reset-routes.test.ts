@@ -66,7 +66,7 @@ describe("reset routes", () => {
     expect(await again.json()).toEqual({ error: expect.stringMatching(/already under way/) });
   });
 
-  it("refuse what isn't a reset, and a part from before M35, saying why", async () => {
+  it("refuse what isn't a reset, and a part from before M37, saying why", async () => {
     const reset = control();
     const target = app(reset);
     const nothing = await post(target, { kind: "parts", parts: [] });

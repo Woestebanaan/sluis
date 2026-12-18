@@ -3,7 +3,7 @@
  * Connections and under Mapping; a model's, the skills and the MCP servers under AI. Its heading sits on a line with how it's
  * doing beside it, and the page's menu lists it under its section and brings it into view
  * (settings-page.tsx, lib/settings-sections.ts). Its key is the second part of the ids of the
- * settings in it, and its title is core's (SETTING_PARTS, M34): the same words as the command
+ * settings in it, and its title is core's (SETTING_PARTS, M36): the same words as the command
  * bar's and settings.jsonc's headings.
  */
 import { partTitle, type SettingSection } from "@planner/core";

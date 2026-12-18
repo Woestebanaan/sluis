@@ -5,7 +5,7 @@
  * clock run is changed in place: how often the sync reads what changed, and the times of the
  * nightly full sync and the daily check, in the time zone the worker uses. Each of those is a
  * setting (jobs.syncChanges.*, jobs.fullSync.*, jobs.dailyCheck.*), saved by itself as it's changed, and
- * each of the three is a part of the section, as its settings' ids name it (M34): the page's menu
+ * each of the three is a part of the section, as its settings' ids name it (M36): the page's menu
  * and the command bar bring its row into view. The scan
  * of every open item says how far it got while it runs, and has Stop. Every job only reads from
  * the tools.

@@ -3,7 +3,7 @@
  * title, its id and what it does. Every word typed has to be in a setting somewhere; one found
  * in the title counts most, then the id, then the description, and the list's own order decides
  * between equals. An id can be typed whole (`jobs.fullSync.at`) or by its parts ("full sync"),
- * and so can an id the setting had before (`sync.full.at`, M34).
+ * and so can an id the setting had before (`sync.full.at`, M36).
  */
 import type { Setting, SettingList } from "./settings-list";
 

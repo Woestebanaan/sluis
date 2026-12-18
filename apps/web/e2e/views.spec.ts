@@ -1472,7 +1472,7 @@ test.describe("the command menu", () => {
     }
     await expect(menu).not.toContainText("Type for every other command");
 
-    // A part of a section has a command too, named as the page's heading and settings.jsonc's call it (M34),
+    // A part of a section has a command too, named as the page's heading and settings.jsonc's call it (M36),
     // and a setting found by its words says where it is the same way.
     for (const [typed, command, title, place] of [
       ["skills", "Settings: AI › Skills", "Use skills", "AI › Skills"],

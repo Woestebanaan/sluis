@@ -2,7 +2,7 @@
  * settings.jsonc as text (PLAN.md milestone 28): JSON with comments and commas after the last
  * line, one object with a line per setting, `"area.name": value`. This reads it, and changes a
  * line of it while every other line stays as I wrote it, comments and blank lines included, and
- * gives lines an id of today in place of an earlier one (M34).
+ * gives lines an id of today in place of an earlier one (M36).
  *
  * Reading is strict: a file with a mistake in it is not read in part, since half a file is not
  * what anyone meant. It says where the mistake is, and the store decides what counts meanwhile.

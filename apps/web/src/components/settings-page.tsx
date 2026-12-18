@@ -663,7 +663,7 @@ function WaitingSettings({ view }: { view: SettingsView }) {
 }
 
 /**
- * The lines of settings.jsonc under an id their setting had before (M34): still read, and one
+ * The lines of settings.jsonc under an id their setting had before (M36): still read, and one
  * click gives each its id of today in place, with a copy of the file as it was kept beside it.
  */
 function RenamedLines({ view }: { view: SettingsView }) {

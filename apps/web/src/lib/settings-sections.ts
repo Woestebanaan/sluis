@@ -6,7 +6,7 @@
  *
  * Skills and MCP servers are under AI (since 2026-12-18; they were sections of their own): a
  * heading each in AI's list, as Memories is. The sections that hold settings and their parts
- * are core's (SETTING_SECTIONS, SETTING_PARTS), read from the settings' ids (M34), so the page,
+ * are core's (SETTING_SECTIONS, SETTING_PARTS), read from the settings' ids (M36), so the page,
  * the command bar and settings.jsonc's headings say one thing.
  */
 import { SETTING_PARTS, SETTING_SECTIONS, settingSection, type SettingId, type SettingSection } from "@planner/core";

@@ -109,7 +109,7 @@ export function folderKeys(folder: string): { settings: Buffer; write: Buffer } 
 }
 
 /**
- * New keys, with Settings' Reset of the secrets (PLAN.md M35): both go, and the next folderKeys
+ * New keys, with Settings' Reset of the secrets (PLAN.md M37): both go, and the next folderKeys
  * makes new ones. Only once the secrets they sealed are gone from the database (packages/db's
  * resetData): new keys can't open them. The copy kept before the last update goes too: it holds the old keys, which would still
  * open the tokens in it.

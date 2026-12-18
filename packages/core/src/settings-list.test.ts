@@ -14,7 +14,7 @@ describe("the list of settings", () => {
     for (const id of ids) expect(id).toMatch(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*){1,2}$/);
   });
 
-  it("names each setting by where the page shows it: its section, the part it's in, and its name (M34)", () => {
+  it("names each setting by where the page shows it: its section, the part it's in, and its name (M36)", () => {
     for (const id of ids) {
       const [, second, third] = id.split(".");
       expect(settingSection(id), id).toBeDefined();

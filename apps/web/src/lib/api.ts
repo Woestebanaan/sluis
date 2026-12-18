@@ -262,7 +262,7 @@ export const api = {
    * the line said when the page showed it. Refused when a line says something else by now, so a yes never lands on a value I didn't see.
    */
   confirmSettings: (lines: Readonly<Record<string, unknown>>): Promise<SettingsView> => request("/api/settings/confirm", settingsViewSchema, postJson({ lines })),
-  /** Rename them (M34): every line of settings.jsonc under an id its setting had before gets its id of today. */
+  /** Rename them (M36): every line of settings.jsonc under an id its setting had before gets its id of today. */
   renameSettingLines: (): Promise<SettingsView> => request("/api/settings/rename", settingsViewSchema, postJson({})),
   /** Opens settings.jsonc in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
   openSettingsFile: (): Promise<{ file: string }> => request("/api/settings/open", z.object({ file: z.string() }), { method: "POST" }),
