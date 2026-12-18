@@ -39,11 +39,11 @@ describe("controlOf", () => {
       "mapping.jira.boards",
       "mapping.azureDevOps.kinds",
       "mapping.azureDevOps.boards",
+      "mcp.servers",
+      "mcp.tools",
       "terminals.contexts",
       "terminals.profiles",
       "terminals.removeAfterHours",
-      "mcp.servers",
-      "mcp.tools",
     ]);
   });
 

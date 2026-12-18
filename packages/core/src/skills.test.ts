@@ -1,7 +1,7 @@
 /** What a skill may be called, what the model is told of the skills, and a change the agent proposes to one (skills.ts; PLAN.md M29). */
 import { describe, expect, it } from "vitest";
 import { splitQuestionNotes } from "./chat";
-import { applySkillOp, pieceOf, resolveSkillProposal, skillNameProblem, skillsBudget, skillsOnSchema, skillsPrompt, skillsThatFit, splitSkillNote, withSkillNote, type SkillText } from "./skills";
+import { applySkillOp, pieceOf, resolveSkillProposal, skillNameProblem, skillOffText, skillsBudget, skillsOnSchema, skillsPrompt, skillsThatFit, splitSkillNote, withSkillNote, type SkillText } from "./skills";
 
 const WEB: SkillText = { description: "Reading a web page.", body: "1. Open the page.\n2. Search it.\n3. Answer." };
 const MANY = Array.from({ length: 200 }, (_, index) => ({ name: `skill-${index}`, description: "Does one thing, and is used when that thing has to be done." }));
@@ -51,13 +51,13 @@ describe("what the model is told", () => {
 });
 
 describe("a change the agent proposes", () => {
-  const problem = (name: string, current: SkillText | null, request: Parameters<typeof resolveSkillProposal>[2]) => {
-    const resolved = resolveSkillProposal(name, current, request);
+  const problem = (name: string, current: SkillText | null, request: Parameters<typeof resolveSkillProposal>[2], on = true) => {
+    const resolved = resolveSkillProposal(name, current, request, on);
     return "problem" in resolved ? resolved.problem : undefined;
   };
 
   it("is a new skill with a description and instructions", () => {
-    expect(resolveSkillProposal("web", null, { action: "new", description: WEB.description, instructions: WEB.body })).toEqual({ op: { op: "new", ...WEB } });
+    expect(resolveSkillProposal("web", null, { action: "new", description: WEB.description, instructions: WEB.body }, true)).toEqual({ op: { op: "new", ...WEB } });
     expect(problem("web", WEB, { action: "new", description: "x", instructions: "y" })).toContain("already");
     expect(problem("web", null, { action: "new", instructions: "y" })).toContain("description");
     expect(problem("web", null, { action: "new", description: "x" })).toContain("instructions");
@@ -66,12 +66,20 @@ describe("a change the agent proposes", () => {
     expect(problem("web", null, { action: "new", description: "x", instructions: "Send ghp_abcdefghijklmnop123456 along." })).toContain("token");
   });
 
+  it("is refused for a skill that's off, which the agent can't read: it says so, and a new one takes another name", () => {
+    expect(problem("web", WEB, { action: "change", find: "2. Search it.", replace: "2. Search it well." }, false)).toBe(skillOffText("web"));
+    expect(problem("web", WEB, { action: "change", instructions: "Read it." }, false)).toContain("The skill web is off");
+    expect(problem("web", WEB, { action: "new", description: "x", instructions: "y" }, false)).toContain("already, and it's off. Choose another name");
+    // A skill there isn't yet is nobody's to switch on: it's written as before.
+    expect(problem("web", null, { action: "new", description: WEB.description, instructions: WEB.body }, false)).toBeUndefined();
+  });
+
   it("is a passage that's there once, the whole instructions, or the description", () => {
-    expect(resolveSkillProposal("web", WEB, { action: "change", find: "2. Search it.", replace: "2. Search it for the words you need." })).toEqual({
+    expect(resolveSkillProposal("web", WEB, { action: "change", find: "2. Search it.", replace: "2. Search it for the words you need." }, true)).toEqual({
       op: { op: "change", passage: { was: "2. Search it.", becomes: "2. Search it for the words you need." } },
     });
-    expect(resolveSkillProposal("web", WEB, { action: "change", instructions: "Read it." })).toEqual({ op: { op: "change", passage: { was: WEB.body, becomes: "Read it." } } });
-    expect(resolveSkillProposal("web", WEB, { action: "change", description: "Pages." })).toEqual({ op: { op: "change", description: { was: WEB.description, becomes: "Pages." } } });
+    expect(resolveSkillProposal("web", WEB, { action: "change", instructions: "Read it." }, true)).toEqual({ op: { op: "change", passage: { was: WEB.body, becomes: "Read it." } } });
+    expect(resolveSkillProposal("web", WEB, { action: "change", description: "Pages." }, true)).toEqual({ op: { op: "change", description: { was: WEB.description, becomes: "Pages." } } });
     expect(problem("web", null, { action: "change", instructions: "x" })).toContain("no skill web");
     expect(problem("web", WEB, { action: "change" })).toContain("Say what should change");
     expect(problem("web", WEB, { action: "change", find: "2. Search it." })).toContain("Give replace");

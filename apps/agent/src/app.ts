@@ -15,6 +15,8 @@
  * - POST /agent/field: the agent's button at a field I choose or set, such as Priority
  *   (field.ts). It reads what the chat reads and answers with a value the api checked, a
  *   question, or nothing to suggest; the page shows it, and it drafts nothing.
+ * - POST /agent/learn: /learn in the message box (look-back.ts, PLAN.md M29). It looks back at a
+ *   conversation and answers with what it proposed to keep: memories and skills, never a draft.
  * - /agent/mcp: the same tools over MCP (Streamable HTTP).
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
@@ -38,6 +40,7 @@ import { answerOnLastStep, roomOf } from "./last-step";
 import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
+import { lookBack, LookBackError } from "./look-back";
 import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, namedSkillsOf, withQuestionNotes } from "./notes";
@@ -275,6 +278,26 @@ export function createAgentApp(deps: AgentDeps): Hono {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);
       return c.json({ error: error.message }, error.status);
+    }
+  });
+
+  // /learn in the message box (PLAN.md M29, step 2; look-back.ts): looks back at a conversation that's
+  // saved, and answers with what it proposed to keep. Stop stops it, as it does an answer there.
+  app.post("/agent/learn", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const threadId = chatIdSchema.safeParse((body as { threadId?: unknown } | undefined)?.threadId);
+    if (!threadId.success) return c.json({ error: "Send the conversation to look back at as { threadId }." }, 400);
+    const abortController = new AbortController();
+    const tracked = turns.start(threadId.data, abortController);
+    try {
+      const model = await routeModel();
+      return c.json(await lookBack(deps.api, model, { threadId: threadId.data, signal: abortController.signal, onToolCall: deps.onToolCall ?? logToolCall, ...tracing }));
+    } catch (error) {
+      if (!(error instanceof NoChatModelError) && !(error instanceof LookBackError)) throw error;
+      if (error instanceof LookBackError && error.status !== 404) log.warn(`/agent/learn failed: ${error.message}`);
+      return c.json({ error: error.message }, error.status);
+    } finally {
+      tracked.end();
     }
   });
 

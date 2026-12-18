@@ -153,14 +153,14 @@ describe("the list of settings", () => {
       "ai.embeddings.address",
       "ai.embeddings.key",
       "ai.memories.askBeforeSaving",
+      "skills.on",
+      "skills.askBeforeSaving",
+      "mcp.servers",
+      "mcp.tools",
       "terminals.enabled",
       "terminals.kubeconfig",
       "terminals.contexts",
       "terminals.profiles",
-      "mcp.servers",
-      "mcp.tools",
-      "skills.on",
-      "skills.askBeforeSaving",
     ]);
   });
 

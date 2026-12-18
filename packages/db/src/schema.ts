@@ -582,7 +582,7 @@ export const skillChanges = pgTable(
   (t) => [index("skill_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
 );
 
-/** How often the agent was given a skill, by itself or because I named it, and when last: Settings under Skills shows it. Only packages/db/src/skills.ts reads or writes it. */
+/** How often the agent was given a skill, by itself or because I named it, and when last: Settings, under AI, Skills shows it. Only packages/db/src/skills.ts reads or writes it. */
 export const skillLoads = pgTable("skill_loads", {
   name: text("name").primaryKey(),
   loads: integer("loads").notNull(),

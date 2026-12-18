@@ -1,5 +1,5 @@
 /**
- * Settings › MCP servers (routes.ts, servers.ts; PLAN.md M32) on a real settings.jsonc in a folder
+ * Settings › AI › MCP servers (routes.ts, servers.ts; PLAN.md M32) on a real settings.jsonc in a folder
  * of this test's own, against packages/mcp-servers' scripted server: never a real one. The values
  * here are words that open nothing, and none may come back in an answer.
  */
@@ -272,7 +272,7 @@ describe("for the agents", () => {
   it("refuses a tool that isn't on, or of a server that's gone, and keeps no call of it", async () => {
     await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
     expect(await servers.agentCall({ server: "scripted", tool: "crash", input: {}, holder: "bat_1", by: "chat" })).toEqual({
-      text: "scripted's crash isn't on. Only the tools switched on in Settings, under MCP servers, can be called.",
+      text: "scripted's crash isn't on. Only the tools switched on in Settings, under AI, MCP servers, can be called.",
       failed: true,
     });
     expect(await servers.agentCall({ server: "gone", tool: "echo", input: {}, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" })).toMatchObject({ failed: true });
@@ -448,14 +448,14 @@ describe("for a terminal (PLAN.md M32, \"In a terminal\")", () => {
         secrets: [{ name: "scripted", value: KEY }],
       }),
     );
-    expect(await servers.terminalLine("scripted")).toEqual({ problem: "sluis hasn't looked at scripted yet, so it doesn't know its tools. Look at it under Settings, under MCP servers." });
+    expect(await servers.terminalLine("scripted")).toEqual({ problem: "sluis hasn't looked at scripted yet, so it doesn't know its tools. Look at it in Settings, under AI, MCP servers." });
     await view(await send("POST", "/api/mcp-servers/scripted/look"));
     expect(await servers.terminalLine("scripted")).toEqual({
       form: { how: "command", command: SCRIPTED.command, args: SCRIPTED.args, env: { SCRIPTED_KEY: "${secret:scripted}" } },
       secrets: ["scripted"],
       tools: ["echo", "slow", "crash", "started_with", "change"],
     });
-    expect(await servers.terminalLine("gone")).toEqual({ problem: "gone isn't among your MCP servers any more. Add it again under Settings, under MCP servers, or start the terminal without it." });
+    expect(await servers.terminalLine("gone")).toEqual({ problem: "gone isn't among your MCP servers any more. Add it again in Settings, under AI, MCP servers, or start the terminal without it." });
     // Its form for a container stands in for its line there; one at an address keeps its key with sluis.
     expect(await servers.terminalLine("inside")).toMatchObject({ problem: expect.stringContaining("hasn't looked at inside") });
     await saveMcpLook(db, "inside", { at: new Date().toISOString(), tools: [] }, new Date());

@@ -92,7 +92,7 @@ describe("the skills folder on the page", () => {
 
   it("names one only while it's on, and while skills are used at all", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
-    expect(await answer(await send("POST", "/api/skills/web/use"))).toEqual([409, "The skill web isn't switched on. Switch it on in Settings, under Skills."]);
+    expect(await answer(await send("POST", "/api/skills/web/use"))).toEqual([409, "The skill web isn't switched on. Switch it on in Settings, under AI, Skills."]);
     values["skills.on"] = ["web"];
     values["skills.enabled"] = false;
     expect((await send("POST", "/api/skills/web/use")).status).toBe(409);
@@ -110,8 +110,8 @@ describe("the skills folder on the page", () => {
 
   it("takes one away once it's off, with what waited for it", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
-    const change = await propose("web", { action: "change", find: "Read it.", replace: "Read it all." });
     values["skills.on"] = ["web"];
+    const change = await propose("web", { action: "change", find: "Read it.", replace: "Read it all." });
     expect(await answer(await send("DELETE", "/api/skills/web"))).toEqual([409, "The skill web is switched on. Switch it off first."]);
     values["skills.on"] = [];
     expect((await send("DELETE", "/api/skills/web")).status).toBe(200);

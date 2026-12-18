@@ -205,7 +205,26 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
  * conversation such an agent started with a question, what I answer is handed to the field with
  * suggest_field, as I said it.
  */
+/**
+ * A look back at a conversation (look-back.ts, PLAN.md M29): what I said as "Next time, …" is a
+ * sentence to keep, "Next time, the steps for NAME: …" a skill, and anything else nothing. With
+ * "take your time" in the conversation it thinks for a few seconds, for what stops one.
+ */
+function lookBackReply(messages: FakeMessage[], request: Record<string, unknown>): FakeReply {
+  if (toolResults(messages).length > 0) return { text: "Done." };
+  const asked = lastUserText(messages);
+  const said = [...asked.slice(asked.indexOf("<<<"), asked.lastIndexOf(">>>")).matchAll(/^The person: Next time, (?:the steps for ([\w-]+): )?(.+)$/gm)];
+  const toolCalls = said.map(([, name, words]) =>
+    name && toolNames(request).includes("propose_skill")
+      ? { name: "propose_skill", arguments: { action: "new", name, description: `How ${name} is done.`, instructions: words, reason: "The person said so in the conversation." } }
+      : { name: "remember", arguments: { action: "add", field: "knowledge", text: words, reason: "The person said so in the conversation." } },
+  );
+  const slowly = /take your time/i.test(asked) ? { delayMs: 4_000 } : {};
+  return toolCalls.length > 0 ? { ...slowly, reasoning: "That's worth keeping.", toolCalls } : { ...slowly, text: "Nothing to keep." };
+}
+
 export const defaultScript: FakeScript = (messages, request) => {
+  if (textOf(messages[0]?.content).startsWith("You look back at a conversation")) return lookBackReply(messages, request);
   // A press at a field the person chooses or sets (field.ts).
   const press = fieldPressOf(messages);
   if (press) return fieldPressReply(press, messages, request);
@@ -335,7 +354,7 @@ export const defaultScript: FakeScript = (messages, request) => {
   const echo = /^echo (.+) with (\S+?)\.?$/i.exec(question);
   if (echo) {
     const tool = `${echo[2]!}_echo`;
-    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under MCP servers.` };
+    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under AI, MCP servers.` };
     return { reasoning: "The person wants it said back by that server.", toolCalls: [{ name: tool, arguments: { text: echo[1] } }] };
   }
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.

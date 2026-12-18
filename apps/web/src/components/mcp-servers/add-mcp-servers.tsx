@@ -1,5 +1,5 @@
 /**
- * Add and Change on Settings › MCP servers (PLAN.md M32, "On the Settings page"): a config pasted
+ * Add and Change on Settings › AI › MCP servers (PLAN.md M32, "On the Settings page"): a config pasted
  * as other programs keep it, or written, and what sluis reads in it before anything is saved
  * (core's mcp-paste.ts). Every value of a server's env and headers is kept as a secret unless I
  * say it's plain (my "ok", 2026-12-14): Add saves it under Secrets, for reading, and names it in

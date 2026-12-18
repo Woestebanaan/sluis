@@ -12,11 +12,21 @@ shown beside it.
 
 - **Skills for the agent.** Write down how a kind of task is done, once, and the agent reads it when a question
   fits: how a bug report is made, how to read a web page. A skill is a folder with a `SKILL.md`, the format other
-  agents use too, in `skills` in sluis's data folder. **Settings**, **Skills** lists them, each with a switch: a new one is off
+  agents use too, in `skills` in sluis's data folder. **Settings**, **AI**, **Skills** lists them, each with a switch: a new one is off
   until you switch it on.
 - **The agent writes a skill when you ask.** "Make a skill of this", or "from now on, do it like that". It
   shows what it wrote under its answer, with **Save**, **Save and switch on** and **Don't save**. To have it save
-  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI.
+  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI. It changes
+  only a skill that's on: of one that's off it says so, since it can't read it until you switch it on.
+- **`/learn` has the agent look back at a conversation** and propose what to keep for later ones: a sentence it
+  should know, a new skill or a change to one, at most three, each with **Save**. "Nothing to keep" is a fine
+  answer. It reads what you said and what it did, never what a page or a work item said. A skill it writes
+  stays off until you switch it on.
+- **MCP servers are under AI in Settings now,** after Skills: what the agent knows, how it does a kind of task
+  and which servers' tools it has are in one place. A new `settings.jsonc` lists them under AI too; a file you
+  have already stays as it is. The command menu's **Settings: MCP servers** is gone with the section: type
+  "mcp" there to find its settings, or pick **Settings: AI**. Resetting AI leaves the servers and the skills
+  as they are.
 - **`/` in the message box** lists the skills that are on. `/bug-report` and your question uses that one.
 - **The agent reads the page it opened, also on a model with a small context.** With all of a browser's
   tools on, a question could run out of room after opening a page and answer that it couldn't read it. Now what

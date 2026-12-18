@@ -6,4 +6,5 @@
 export * from "./internal-api";
 export * from "./mcp-tools";
 export * from "./skill-tools";
+export * from "./look-back-tools";
 export * from "./tools";

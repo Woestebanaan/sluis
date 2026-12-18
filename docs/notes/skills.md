@@ -395,6 +395,53 @@ What differs from what's above, and why. The code is in `docs/code-map.md`, unde
 - **Not measured yet** on a model: whether it loads the right one, and does better with it. The cases are
   in `evals/agent/cases.yaml` (`skill-…`), with `--no-skills` for the same questions without.
 
+## Learning from a conversation, as built (2026-12-17)
+
+- **It runs in the agent's process**, as a chat turn does: `POST /agent/learn` for `/learn`, and a timer for
+  by itself. The api gives the conversation already turned into lines (`conversationSaid`), so what a tool
+  answered never leaves the api's process: the agent couldn't hand it to the model by mistake.
+- **"Gives way"** is counted in that process (`model-use.ts`): a question, a press of a field's agent and a
+  writing button each hold the model while they run, and a look back by itself stops the moment one begins.
+  A duplicate scan is the api's; the agent asks about one every five seconds while it looks back.
+- **Its tools are the chat's own**, said for a look back: `remember` for sentences alone (no task, switch or
+  whole memory), `load_skill` without counting as a use, and `propose_skill`. At most three proposals,
+  counted by the tool, not the model.
+- **What it came to is kept in the conversation**, as an activity message TanStack AI never sends to the
+  model, so the next question goes on as if `/learn` hadn't been typed.
+- **Not measured yet.** The cases are in `evals/agent/learning.yaml`, run with `pnpm eval:learning`.
+
+## After a review (2026-12-18)
+
+Asked: "Can you study the plan? And review m29", then "What do you think about the self improvement /
+learning? Would it work?", and of the answer: "Yes simplify it". What was found by reading the code,
+and what changed. Nothing here was measured on a model.
+
+- **Looking back by itself is taken out; `/learn` stays.** What spoke against it: a question takes
+  three to eight tool calls (`docs/notes/desktop.md`), so "five calls in a conversation" was nearly
+  every conversation; four conversations with nothing to keep, three runs each, can't show that it
+  rarely proposes something unwanted (twelve runs without one still allow one in five, by the rule
+  of three); nothing checked that what it kept helped; and it was most of the step's parts: the
+  timer, who's at the model, which conversation is due, how far each was read, two columns.
+- **The sections above describe it as built on 2026-12-17**: "by itself", "gives way" and
+  `model-use.ts` are history. Migration 0037 went with it, unreleased.
+- **A file of a skill stayed in the context for good.** Compaction left every answer of
+  `load_skill`, also another file of a skill and each piece after a cut, each up to a tenth of the
+  context, and `load_skill` answered "you have this already" to a second ask. Now only the
+  instructions stay; a file is cleared like any result and given again.
+- **A hidden file could be read**: the list left out names that start with a dot, the read didn't,
+  so `.git/config` of a cloned skill was one call away.
+- **`find` without `replace` took the passage out**: the tool filled in an empty `replace`, so core's
+  "Give replace too" never spoke.
+- **A look back wasn't told why a call failed**, only that it did, which is too little to tell a
+  call written wrong from a server that was off. It's told one of four kinds now, picked by the
+  shape of sluis's own answer; a server's or an item's words still never reach it.
+- **A "Don't save" wasn't known in the next conversation.** It's told the last ten from anywhere now.
+- **The evals measure less than they seem to.** In all four conversations with something to keep I
+  state the rule, which the chat's prompt already tells the agent to propose then. And a pass
+  means a proposal names a word. `--then` asks a question afterwards, without and with what was
+  kept; two cases have one.
+- **Open**: the agent can propose a change to a skill that's off, which it can't read.
+
 ## "Don't Train the Model, Evolve the Harness" (read 2026-12-17)
 
 Asked to read before building: <https://huggingface.co/spaces/joelniklaus/harness-optimization>, by

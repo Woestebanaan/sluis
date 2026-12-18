@@ -880,20 +880,20 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "MCP servers", "Skills", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
     const title = (name: string) => page.getByRole("main").getByRole("heading", { name, exact: true, level: 2 });
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Connections", "Mapping", "AI", "Terminals", "MCP servers", "Skills", "Planning", "Notifications", "Background jobs"]);
+    // Skills and MCP servers are parts of AI, each under a heading of its own there.
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs"]);
+    await expect(ai(page).getByRole("heading", { level: 3 })).toHaveText(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
 
     // A section picked in the menu comes to the top of the list, and is in the address.
     for (const [link, address] of [
       ["Mapping", /\/settings\?section=mapping$/],
       ["AI", /\/settings\?section=ai$/],
       ["Terminals", /\/settings\?section=terminals$/],
-      ["MCP servers", /\/settings\?section=mcp$/],
-      ["Skills", /\/settings\?section=skills$/],
       ["Planning", /\/settings\?section=planning$/],
       ["Notifications", /\/settings\?section=notifications$/],
       ["Background jobs", /\/settings\?section=jobs$/],
@@ -904,7 +904,7 @@ test.describe("the Settings page's sections", () => {
       await expect(sections(page).getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
       await expect(sections(page).locator('[aria-current="page"]')).toHaveCount(1);
       await expect(title(link)).toBeInViewport();
-      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(9);
+      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(7);
     }
 
     // What isn't a setting shows on its own, in place of the list.
@@ -922,7 +922,7 @@ test.describe("the Settings page's sections", () => {
     // And back to the list, at the section picked.
     await sections(page).getByRole("link", { name: "Planning" }).click();
     await expect(title("Planning")).toBeInViewport();
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(9);
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(7);
   });
 
   test("the search and Changed stay at the top while the list scrolls, and what's found shows from its start", async ({ page }) => {
@@ -1009,16 +1009,27 @@ test.describe("the Settings page's sections", () => {
     await parts("Connections").getByRole("link", { name: "Jira" }).click();
     await expect(parts("Connections").getByRole("link", { name: "Jira" })).toHaveAttribute("aria-current", "location");
     await expect(tool(page, "Jira").getByRole("heading", { name: "Jira", exact: true })).toBeInViewport();
-    // A part isn't in the address: its section is, and Connections is where the page starts.
-    await expect(page).toHaveURL(/\/settings$/);
+    // A part is in the address, after its section; Connections is where the page starts, and isn't named.
+    await expect(page).toHaveURL(/\/settings\?part=jira$/);
 
     // Another section's parts take their place when it's the one in view.
     await sections(page).getByRole("link", { name: "AI" }).click();
     await expect(parts("Connections")).toHaveCount(0);
-    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Memories", "Duplicate detection"]);
+    // Picking a section takes the part out of the address.
+    await expect(page).toHaveURL(/\/settings\?section=ai$/);
+    await expect(parts("AI").getByRole("link")).toHaveText(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
     await parts("AI").getByRole("link", { name: "Duplicate detection" }).click();
     await expect(ai(page).getByRole("heading", { name: "Duplicate detection", exact: true })).toBeInViewport();
-    await expect(page).toHaveURL(/\/settings\?section=ai$/);
+    await expect(page).toHaveURL(/\/settings\?section=ai&part=duplicates$/);
+    // Skills and MCP servers are parts of AI, each with its settings.
+    await parts("AI").getByRole("link", { name: "Skills" }).click();
+    await expect(parts("AI").getByRole("link", { name: "Skills" })).toHaveAttribute("aria-current", "location");
+    await expect(ai(page).getByRole("region", { name: "Skills", exact: true }).getByRole("switch", { name: "Use skills", exact: true })).toBeInViewport();
+    await expect(page).toHaveURL(/\/settings\?section=ai&part=skills$/);
+    await parts("AI").getByRole("link", { name: "MCP servers" }).click();
+    await expect(ai(page).getByRole("region", { name: "MCP servers", exact: true }).getByRole("heading", { name: "MCP servers", exact: true })).toBeInViewport();
+    await expect(ai(page).getByRole("region", { name: "MCP servers", exact: true }).locator('[data-setting="mcp.servers"]')).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\?section=ai&part=mcp$/);
     // Memories holds the memories' settings: General knowledge first.
     await parts("AI").getByRole("link", { name: "Memories" }).click();
     await expect(parts("AI").getByRole("link", { name: "Memories" })).toHaveAttribute("aria-current", "location");
@@ -1034,6 +1045,21 @@ test.describe("the Settings page's sections", () => {
     // The list is scrolled to it.
     await expect(page.getByRole("main").getByRole("heading", { name: "Background jobs", exact: true, level: 2 })).toBeInViewport();
     await page.goto("/settings?section=nonsense");
+    await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
+  });
+
+  test("open on the part of a section the address names, and on the section's top when it has no such part", async ({ page }) => {
+    await page.goto("/settings?section=ai&part=skills");
+    await expect(sections(page).getByRole("link", { name: "AI", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(sections(page).getByRole("list", { name: "In AI" }).getByRole("link", { name: "Skills" })).toHaveAttribute("aria-current", "location");
+    await expect(ai(page).getByRole("heading", { name: "Skills", exact: true, level: 3 })).toBeInViewport();
+    await expect(ai(page).getByRole("heading", { name: "Chat model", exact: true })).not.toBeInViewport();
+
+    await page.goto("/settings?section=ai&part=nonsense");
+    await expect(sections(page).getByRole("link", { name: "AI", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("main").getByRole("heading", { name: "AI", exact: true, level: 2 })).toBeInViewport();
+    // Skills and MCP servers were sections of their own before 2026-12-18: their old addresses name none now.
+    await page.goto("/settings?section=skills");
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
   });
 

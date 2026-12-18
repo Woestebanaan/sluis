@@ -14,7 +14,8 @@ export type ResetPart = z.infer<typeof resetPartSchema>;
 
 export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: string }> = {
   connections: { label: "Connections", description: "Jira and Azure DevOps, their tokens, who you are in each, and the mapping." },
-  ai: { label: "AI", description: "The chat and embeddings models with their keys, and whether field agents and duplicate detection run." },
+  // Skills and MCP servers are under AI on the Settings page (2026-12-18), and aren't part of this.
+  ai: { label: "AI", description: "The chat and embeddings models with their keys, and whether field agents and duplicate detection run. The skills and the MCP servers stay." },
   items: {
     label: "Work items",
     description: "Everything read from your tools: items, links, history, comments, boards and sprints. While a tool is still connected, they're read again when sluis starts.",

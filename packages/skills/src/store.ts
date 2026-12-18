@@ -7,6 +7,9 @@
  *   lead out of the folder: a name is letters, digits and hyphens, and a path is checked after
  *   its links are followed, so a link to anything outside `skills/` is refused, a skill's own
  *   folder too (CLAUDE.md, hard rule 8: the rest of the data folder holds the keys).
+ * - What's hidden isn't a skill's: a file or folder whose name starts with a dot is neither
+ *   listed nor read. A skill that came by `git clone` has a `.git/config`, which can hold the
+ *   token it was cloned with (hard rule 7).
  * - It writes a skill's SKILL.md and nothing else, one change at a time, through a file beside
  *   it and a rename, so it's never half written. It writes over none it can't read.
  * - The folder is made when the first skill is written, or when I open it.
@@ -20,6 +23,10 @@ import { readSkillFile, writeSkillFile, type SkillFile } from "./file";
 const MOST_BYTES = 1_000_000;
 /** How deep a skill's other files are looked for. */
 const DEEPEST = 4;
+/** What's hidden isn't a skill's: a name that starts with a dot. A `.git` can hold the token a skill was cloned with. */
+const isHidden = (name: string) => name.startsWith(".");
+/** Whether a path inside a skill goes through something hidden. */
+const throughHidden = (within: string) => within.split(/[\\/]/).some((part) => isHidden(part) && part !== "." && part !== "..");
 
 export interface SkillsStore extends SkillsAccess {
   /** The skills folder, for the page. */
@@ -66,7 +73,7 @@ export function openSkillsStore(folder: string): SkillsStore {
       const entries = await readdir(path.join(folder, name, ...within), { withFileTypes: true }).catch(() => []);
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         if (found.length >= SKILL_LIMITS.files) return;
-        if (entry.name.startsWith(".") || (within.length === 0 && entry.name === SKILL_FILE)) continue;
+        if (isHidden(entry.name) || (within.length === 0 && entry.name === SKILL_FILE)) continue;
         // A link isn't followed here: what it names is read only when it stays inside.
         if (entry.isDirectory() && depth < DEEPEST) await look([...within, entry.name], depth + 1);
         else if (entry.isFile()) found.push([...within, entry.name].join("/"));
@@ -132,7 +139,7 @@ export function openSkillsStore(folder: string): SkillsStore {
         if (codeOf(error) === "ENOENT") return [];
         throw new SkillsFolderError(`The skills folder can't be read: ${reasonOf(error)}. It's ${folder}.`, { cause: error });
       });
-      const folders = entries.filter((entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink())).map((entry) => entry.name);
+      const folders = entries.filter((entry) => !isHidden(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())).map((entry) => entry.name);
       return Promise.all(folders.sort((a, b) => a.localeCompare(b)).map(found));
     },
     async read(name, file) {
@@ -140,9 +147,9 @@ export function openSkillsStore(folder: string): SkillsStore {
       if (!skill) return { problem: `There's no skill ${name}.` };
       if ("problem" in skill) return { problem: `The skill ${name} can't be used. ${skill.problem}` };
       if (file === undefined || file === SKILL_FILE) return { text: skill.body };
-      // Its own files alone: not another skill's, whatever the path says.
+      // Its own files alone: not another skill's, whatever the path says. And none that's hidden, by the path asked for or by where a link leads.
       const [own, real] = await Promise.all([inside(name), inside(name, file)]);
-      if (!own || !real || !real.startsWith(`${own}${path.sep}`) || !(await stat(real)).isFile()) return { problem: `The skill ${name} has no file ${file}.` };
+      if (!own || !real || !real.startsWith(`${own}${path.sep}`) || throughHidden(file) || throughHidden(path.relative(own, real)) || !(await stat(real)).isFile()) return { problem: `The skill ${name} has no file ${file}.` };
       const read = await textOf(real);
       return "problem" in read ? { problem: `${file} of the skill ${name} can't be read: ${read.problem}.` } : read;
     },
@@ -165,7 +172,7 @@ export function openSkillsStore(folder: string): SkillsStore {
       return inTurn(async () => {
         // By its name in the list: one whose name a skill can't have is removed too. A link goes, not what it names.
         const entries = await readdir(folder).catch((): string[] => []);
-        if (!entries.includes(name) || name.startsWith(".")) return false;
+        if (!entries.includes(name) || isHidden(name)) return false;
         await rm(path.join(folder, name), { recursive: true, force: true });
         return true;
       });

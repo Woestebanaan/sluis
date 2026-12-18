@@ -1,5 +1,5 @@
 /**
- * Settings › MCP servers' routes (PLAN.md M32), on the public port alone: the internal port has
+ * Settings › AI › MCP servers' routes (PLAN.md M32), on the public port alone: the internal port has
  * none of them, so the agent can't add a server, look at one or switch a tool on (CLAUDE.md, hard
  * rule 3). What each does is in servers.ts.
  *

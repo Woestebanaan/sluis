@@ -1,5 +1,5 @@
 /**
- * Skills (PLAN.md M29), in Settings under Skills and in the agent's sidebar: a folder I put in
+ * Skills (PLAN.md M29), in Settings under AI, Skills, and in the agent's sidebar: a folder I put in
  * the skills folder is listed and off, is read before it's switched on, and is then told to the
  * agent, which reads it when I ask; /name in the message box sends it along; a skill the agent
  * writes shows whole and is saved, or saved and switched on, at my click; with asking switched
@@ -46,7 +46,7 @@ async function ask(page: Page, question: string) {
 }
 
 test("says where the folder is while there's no skill, and opens it", async ({ page, request }) => {
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   const main = page.getByRole("main");
   await expect(main.getByText("No skills yet")).toBeVisible();
   await main.getByRole("button", { name: "Open the folder" }).click();
@@ -57,7 +57,7 @@ test("a skill I put in the folder is off, is read first, and once switched on th
   await put(request, "bug-report/SKILL.md", REPORT);
   await put(request, "bug-report/references/teams.md", "Checkout is Kassa.");
   await put(request, "half/SKILL.md", "Nothing at the top.");
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   await expect(tick(page, "bug-report")).not.toBeChecked();
   await expect(row(page, "bug-report")).toContainText("How a report on bugs is made.");
   await expect(row(page, "bug-report")).toContainText("Not yet");
@@ -90,14 +90,16 @@ test("a skill I put in the folder is off, is read first, and once switched on th
 
 test("/name sends a skill along: offered while I type, and refused in words while it's off", async ({ page, request }) => {
   await put(request, "bug-report/SKILL.md", REPORT);
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   await tick(page, "bug-report").click();
   await expect(tick(page, "bug-report")).toBeChecked();
   const { panel, box } = await messageBox(page);
 
   await box.pressSequentially("/");
   const offers = panel.getByRole("listbox", { name: "Start with" });
-  await expect(offers.getByRole("option")).toHaveText([/^\/clear/, /^\/bug-report/]);
+  // The app's own two first, then the skills that are on.
+  await expect(offers.getByRole("option")).toHaveText([/^\/clear/, /^\/learn/, /^\/bug-report/]);
+  await box.press("ArrowDown");
   await box.press("ArrowDown");
   await expect(offers.getByRole("option", { selected: true })).toContainText("How a report on bugs is made.");
   await box.press("Enter");
@@ -140,7 +142,7 @@ test("a skill the agent writes shows whole, waits for my click, and one click sw
   // It waits in Settings too, and the menu says so.
   await expect(menuLink(page)).toHaveAccessibleName("Settings: 1 skill from the agent wants looking at");
   await menuLink(page).click();
-  await expect(page).toHaveURL(/section=skills/);
+  await expect(page).toHaveURL(/section=ai&part=skills/);
   const fromAgent = page.getByRole("main").getByRole("region", { name: "From the agent" });
   await card(fromAgent, "A new skill: weekly").getByRole("button", { name: "Save and switch on" }).click();
   await expect(fromAgent).toHaveCount(0);
@@ -162,7 +164,7 @@ test("a skill the agent writes shows whole, waits for my click, and one click sw
 });
 
 test("with asking switched off it's saved at once, wants looking at, and is off until I switch it on", async ({ page, request }) => {
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   const asks = page.getByRole("main").getByRole("switch", { name: "Ask before saving a skill", exact: true });
   await expect(asks).toBeChecked();
   await asks.click();
@@ -183,7 +185,7 @@ test("with asking switched off it's saved at once, wants looking at, and is off 
 
 test("a skill is removed with its folder once I say so, also one that's on, and one whose folder is gone is switched off", async ({ page, request }) => {
   await put(request, "bug-report/SKILL.md", REPORT);
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   await tick(page, "bug-report").click();
   await expect(tick(page, "bug-report")).toBeChecked();
   await row(page, "bug-report").getByRole("button", { name: "Remove bug-report" }).click();
@@ -200,7 +202,7 @@ test("a skill is removed with its folder once I say so, also one that's on, and 
 
 test("Use skills switched off, the agent has none and / offers none", async ({ page, request }) => {
   await put(request, "bug-report/SKILL.md", REPORT);
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   await tick(page, "bug-report").click();
   await page.getByRole("main").getByRole("switch", { name: "Use skills", exact: true }).click();
   await expect(page.getByRole("main").locator('[data-setting="skills.enabled"]').getByRole("status")).toHaveText("Saved.");
@@ -208,5 +210,5 @@ test("Use skills switched off, the agent has none and / offers none", async ({ p
   await expect(panel.getByText("I have no skills.")).toBeVisible();
   const { box } = await messageBox(page);
   await box.pressSequentially("/");
-  await expect(panel.getByRole("listbox", { name: "Start with" }).getByRole("option")).toHaveText([/^\/clear/]);
+  await expect(panel.getByRole("listbox", { name: "Start with" }).getByRole("option")).toHaveText([/^\/clear/, /^\/learn/]);
 });

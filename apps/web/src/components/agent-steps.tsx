@@ -31,6 +31,7 @@ import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, 
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
+import { partSearch } from "@/lib/settings-sections";
 import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
@@ -146,7 +147,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (running) return { icon: <BookMarked />, text: "Writing a skill…" };
       const name = typeof output.skill === "string" ? output.skill : "";
       const what = output.op === "new" ? `a new skill: ${name}` : `a change to the skill ${name}`;
-      return { icon: <BookMarked />, text: output.waits === false ? `Saved ${what}` : `Proposed ${what}`, link: { to: "/settings", search: { section: "skills" }, label: "Open" } };
+      return { icon: <BookMarked />, text: output.waits === false ? `Saved ${what}` : `Proposed ${what}`, link: { to: "/settings", search: partSearch("ai", "skills"), label: "Open" } };
     }
     case "propose_terminal": {
       if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };

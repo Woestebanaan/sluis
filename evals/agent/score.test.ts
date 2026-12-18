@@ -76,6 +76,31 @@ describe("what a case can ask of a turn's calls and its answer", () => {
     expect(scoreCase(both, outcome([call("search_work_items", { where: "blocked = yes" }), call("count_work_items", { where: "status = todo" })])).pass).toBe(false);
   });
 
+  it("finds a query's words wherever the query has them: in its where, or in a filter", () => {
+    const shop = { id: "x", question: "How many bugs are open?", expect: { queryMentions: ["SHOP"] } };
+    const outcome = (calls: ReturnType<typeof call>[]) => ({ tools: calls.map((made) => made.tool), calls, views: [], drafts: [], answer: "Two." });
+    expect(scoreCase(shop, outcome([call("count_work_items", { projects: ["SHOP"], kinds: ["bug"] })])).pass).toBe(true);
+    expect(scoreCase(shop, outcome([call("count_work_items", { where: "project = shop and kind = bug" })])).pass).toBe(true);
+    expect(scoreCase(shop, outcome([call("show_view", { view: "list", query: { projects: ["SHOP"] } })])).pass).toBe(true);
+    expect(scoreCase(shop, outcome([call("count_work_items", { kinds: ["bug"] })])).failures).toEqual(['no query names "SHOP"; got ["bug"]']);
+    // An item read by its id is no query.
+    expect(scoreCase(shop, outcome([call("get_work_item", { id: "jira:SHOP-18" })])).pass).toBe(false);
+  });
+
+  it("doesn't take a word looked for in titles, an exception or a filter's own name for what a query names", () => {
+    const shop = { id: "x", question: "How many bugs are open?", expect: { queryMentions: ["SHOP"] } };
+    const outcome = (calls: ReturnType<typeof call>[]) => ({ tools: calls.map((made) => made.tool), calls, views: [], drafts: [], answer: "Two." });
+    // Bugs with "SHOP" in their title aren't SHOP's bugs.
+    expect(scoreCase(shop, outcome([call("count_work_items", { text: "SHOP", kinds: ["bug"] })])).pass).toBe(false);
+    expect(scoreCase(shop, outcome([call("show_view", { view: "list", query: { kinds: ["bug"], also: { ids: ["jira:SHOP-18"] } } })])).pass).toBe(false);
+    const kind = { ...shop, expect: { queryMentions: ["kind"] } };
+    expect(scoreCase(kind, outcome([call("count_work_items", { kinds: ["bug"] })])).pass).toBe(false);
+    // Every word in one query, not one here and one there.
+    const both = { ...shop, expect: { queryMentions: ["SHOP", "bug"] } };
+    expect(scoreCase(both, outcome([call("count_work_items", { projects: ["SHOP"] }), call("count_work_items", { kinds: ["bug"] })])).pass).toBe(false);
+    expect(scoreCase(both, outcome([call("count_work_items", { projects: ["SHOP"], kinds: ["bug"] })])).pass).toBe(true);
+  });
+
   it("fails an answer that says what it mustn't", () => {
     const score = scoreCase(blocked, { tools: [], calls: [call("search_work_items", { where: "blocked = yes" })], views: [], drafts: [], answer: "Nothing blocks SHOP-14." });
     expect(score.failures).toEqual(['the answer says "nothing blocks"']);

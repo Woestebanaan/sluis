@@ -1,5 +1,5 @@
 /**
- * Try it on a server's row of Settings › MCP servers (PLAN.md M32, "What fails"; issue #19): one
+ * Try it on a server's row of Settings › AI › MCP servers (PLAN.md M32, "What fails"; issue #19): one
  * call of a tool I choose, with what I write for it, to see that a call works before an agent
  * makes one: "Running" says the server answered, not that its browser opens.
  *

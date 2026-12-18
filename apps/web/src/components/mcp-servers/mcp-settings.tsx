@@ -1,5 +1,6 @@
 /**
- * Settings › MCP servers (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
+ * MCP servers, a part of AI on the Settings page since 2026-12-18 and a section of its own before
+ * (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
  * showed it: a server a row, with how it is now and how many of its tools are on for the agents,
  * and its tools under it, a tick on each, in columns every row shares. Under them, what the
  * tools that are on take of each question, and the calls the agents made, and mine with Try it
@@ -437,7 +438,7 @@ export function McpToolsControl({ controlId }: SettingControlProps) {
         <div className={cn("h-full rounded-full", over ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, (total / budget) * 100)}%` }} />
       </div>
       {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {number(budget)} proposed: every question carries them, and leaves less room for the conversation and what the tools find.</p>}
-      <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under Servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
+      <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under MCP servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
     </div>
   );
 }
@@ -450,8 +451,9 @@ export function McpCalls() {
   if (!calls) return null;
   return (
     <section aria-label="The calls the agents made" className="flex flex-col gap-2">
-      <header className="flex flex-col gap-0.5 border-b pb-2">
-        <h3 className="text-sm font-semibold">The calls the agents made</h3>
+      {/* A heading under the part's own (ai-settings.tsx), as the embeddings model's is under Duplicate detection. */}
+      <header className="flex flex-col gap-1">
+        <h4 className="text-sm font-medium">The calls the agents made</h4>
         <p className="text-sm text-muted-foreground">Each call of a server&apos;s tool, and yours with Try it, with what was sent, kept 30 days. Never what came back.</p>
       </header>
       {calls.length === 0 ? (

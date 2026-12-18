@@ -36,7 +36,7 @@ import type { ContextSource } from "./context";
 export const LAST_STEP_NOTE =
   "(From the app, not the person: this question has used all its steps, so tools are off now. Answer with what the tools returned: what you found, what you couldn't check, and what the person could ask next. Don't say you'll look further.)";
 
-/** The MCP servers' tools a question carries: how many, and about what they take of it, as Settings › MCP servers counts them. */
+/** The MCP servers' tools a question carries: how many, and about what they take of it, as Settings › AI › MCP servers counts them. */
 interface ServerToolsCarried {
   count: number;
   tokens: number;
@@ -49,7 +49,7 @@ const number = (count: number) => count.toLocaleString("en-US");
 /** What the last call is told when the context has no room for another: why, in numbers, and what makes room. */
 export function outOfRoomNote(tokens: number, contextTokens: number, tools: ServerToolsCarried): string {
   const carried = tools.count > 0 ? ` The ${tools.count === 1 ? "tool" : `${number(tools.count)} tools`} of MCP servers that ${tools.count === 1 ? "is" : "are"} on ${tools.count === 1 ? "takes" : "take"} about ${number(tools.tokens)} of those with every question.` : "";
-  const room = `${tools.count > 0 ? "switching off the tools they don't need under Settings, MCP servers, " : ""}a new conversation, or a model with a larger context`;
+  const room = `${tools.count > 0 ? "switching off the tools they don't need in Settings, under AI, MCP servers, " : ""}a new conversation, or a model with a larger context`;
   return `(From the app, not the person: the model's context is full, so tools are off now. This question fills about ${number(tokens)} of its ${number(contextTokens)} tokens.${carried} Answer with what the tools returned: what you found and what you couldn't check. If something is missing from your answer, say why: the model's context is full, with those numbers, and what makes room is ${room}. Don't give another reason, and don't say you'll look further.)`;
 }
 

@@ -3,6 +3,9 @@
  * page's menu, which of them hold settings, the address of a section and of a setting's row,
  * and the places in the page the menu brings into view and follows while it scrolls. Here,
  * apart from the page, so a section's own file can use them without importing the page.
+ *
+ * Skills and MCP servers are under AI (since 2026-12-18; they were sections of their own): a
+ * heading each in AI's list, as Memories is. Core's list has their settings in AI too.
  */
 import { SETTINGS, type SettingId } from "@planner/core";
 
@@ -11,11 +14,11 @@ import { SETTINGS, type SettingId } from "@planner/core";
  * settings.jsonc and show as one list to scroll; then, under a line in the menu, what isn't a
  * setting, each on its own. The first shows when the address names none.
  */
-export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "terminals", "mcp", "skills", "planning", "notifications", "jobs", "secrets", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs", "secrets", "about", "reset"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The sections that hold settings. */
-export const LIST_SECTIONS = ["connections", "mapping", "ai", "terminals", "mcp", "skills", "planning", "notifications", "jobs"] as const satisfies readonly SettingsSection[];
+export const LIST_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const satisfies readonly SettingsSection[];
 export const isListSection = (key: SettingsSection): boolean => (LIST_SECTIONS as readonly SettingsSection[]).includes(key);
 
 /** The address of a section, and of a setting's row in it: no `?section=` for the first, which shows by itself. */
@@ -23,6 +26,9 @@ export const settingsSearch = (key: SettingsSection, setting?: SettingId): { sec
   ...(key === SETTINGS_SECTIONS[0] ? {} : { section: key }),
   ...(setting ? { setting } : {}),
 });
+
+/** The address of a part of a section, which is a heading in it: Skills under AI. A part that isn't there shows its section's top. */
+export const partSearch = (key: SettingsSection, part: string): { section?: SettingsSection; part: string } => ({ ...settingsSearch(key), part });
 
 /** The section a setting's row is in. */
 export const sectionOf = (id: SettingId): SettingsSection => SETTINGS[id].section;

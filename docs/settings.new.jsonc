@@ -259,6 +259,39 @@
   // One of: "auto", 2, 3, 4, 5, 6, 8.
   // "ai.fieldAgents.calls": "auto",
 
+  // Use skills
+  // Whether the agent in the sidebar is told of the skills that are on, and can write one. Off,
+  // they stay where they are and it knows of none.
+  // "skills.enabled": true,
+
+  // Skills
+  // The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with
+  // a SKILL.md. The agent sees the name and the description of each one that's on with every
+  // question, and reads the rest when a question fits. A skill that isn't here is off.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.on": [],
+
+  // Ask before saving a skill
+  // Whether a skill the agent writes, or a change it makes to one, waits for your click on
+  // Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is
+  // off until you switch it on either way.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.askBeforeSaving": true,
+
+  // MCP servers
+  // The MCP servers sluis knows, each by its name, as other programs keep them under
+  // mcpServers: the command sluis starts it with, its arguments and its env, or its url and
+  // headers. A key is named as ${secret:name}, never written here, and never in the arguments.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.servers": {},
+
+  // MCP servers: tools that are on
+  // For each server, the tools the chat's and the fields' agents have, which they use without
+  // asking you. A tool that isn't here is off. A terminal gets the ones you tick in New
+  // terminal instead.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.tools": {},
+
   // Duplicate detection
   // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a
   // chat model it still runs, by words.
@@ -303,43 +336,6 @@
   // How many hours an ended terminal's container stays on its cluster, for its files. Then the
   // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
   // "terminals.removeAfterHours": 24,
-
-  // ── MCP servers ────────────────────────────────────────────────────────────────────────────
-
-  // Servers
-  // The MCP servers sluis knows, each by its name, as other programs keep them under
-  // mcpServers: the command sluis starts it with, its arguments and its env, or its url and
-  // headers. A key is named as ${secret:name}, never written here, and never in the arguments.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mcp.servers": {},
-
-  // Tools that are on
-  // For each server, the tools the chat's and the fields' agents have, which they use without
-  // asking you. A tool that isn't here is off. A terminal gets the ones you tick in New
-  // terminal instead.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mcp.tools": {},
-
-  // ── Skills ─────────────────────────────────────────────────────────────────────────────────
-
-  // Use skills
-  // Whether the agent in the sidebar is told of the skills that are on, and can write one. Off,
-  // they stay where they are and it knows of none.
-  // "skills.enabled": true,
-
-  // Skills
-  // The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with
-  // a SKILL.md. The agent sees the name and the description of each one that's on with every
-  // question, and reads the rest when a question fits. A skill that isn't here is off.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "skills.on": [],
-
-  // Ask before saving a skill
-  // Whether a skill the agent writes, or a change it makes to one, waits for your click on
-  // Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is
-  // off until you switch it on either way.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "skills.askBeforeSaving": true,
 
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 

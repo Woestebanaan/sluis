@@ -239,19 +239,33 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 // A change, and a reset
 // ---------------------------------------------------------------------------
 
-/** The sections of the page a part of Reset puts back as they were on the first start. */
-const RESET_SECTIONS: Partial<Record<ResetPart, readonly Setting["section"][]>> = {
-  connections: ["connections", "mapping"],
-  ai: ["ai"],
-  skills: ["skills"],
-  terminals: ["terminals"],
-  jobs: ["jobs"],
+/** The part of Reset that puts a section of the page back as it was on the first start. Planning and Notifications have none. */
+const RESET_OF_SECTION: Partial<Record<Setting["section"], ResetPart>> = {
+  connections: "connections",
+  mapping: "connections",
+  ai: "ai",
+  terminals: "terminals",
+  jobs: "jobs",
 };
+
+/**
+ * The part of Reset that takes a setting's line, if one does: its section's, but for two kinds
+ * in AI's section, which a reset of AI leaves (reset.ts). The skills' settings go with Skills,
+ * a part of Reset by itself that takes the skills folder too, and no part takes the MCP
+ * servers: both as before they came under AI (2026-12-18). By the start of their ids.
+ */
+function resetPartOf(id: SettingId): ResetPart | undefined {
+  if (id.startsWith("skills.")) return "skills";
+  if (id.startsWith("mcp.")) return undefined;
+  return RESET_OF_SECTION[(SETTINGS[id] as Setting).section];
+}
 
 /** The lines a reset takes out of settings.jsonc (reset.ts): each chosen part's settings, back to their defaults. */
 export function settingsResetBy(parts: readonly ResetPart[]): SettingId[] {
-  const sections = new Set(parts.flatMap((part) => RESET_SECTIONS[part] ?? []));
-  return settingIds.filter((id) => sections.has((SETTINGS[id] as Setting).section));
+  return settingIds.filter((id) => {
+    const part = resetPartOf(id);
+    return part !== undefined && parts.includes(part);
+  });
 }
 
 /** The secrets a reset takes along: the tokens the connections name, and the keys the models name. */

@@ -106,6 +106,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
     skills: async () => ({ enabled: false, asks: true, skills: [] }),
     skill: async (name) => ({ error: `No skill ${name} is on.` }),
     proposeSkillChange: async () => ({ error: "No skill to write in this test." }),
+    lookBack: async () => ({ error: "There's no such conversation.", status: 404 }),
     terminalKinds: async () => (options.terminals ? [{ name: "Claude Code", command: "claude" }] : null),
     proposeTerminal: async (request) => {
       terminals.push(request);

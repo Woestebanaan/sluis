@@ -54,6 +54,7 @@ import { AssistantMessage, ShareScreenButton, UserMessage } from "@/components/a
 import { QueuedMessages } from "@/components/agent-queue";
 import { CommandOffers, offerId } from "@/components/command-offers";
 import { FieldQuestionLine, FieldQuestionOpening } from "@/components/field-question";
+import { LookBackMessage } from "@/components/look-back";
 import { MemoryOpeningMessage, MemoryTalkLine } from "@/components/memory-talk";
 import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
@@ -61,11 +62,11 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarContent, SidebarFooter, SidebarHeader } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
-import { agentCommand, offersFor, skillNamedIn, type Offer } from "@/lib/agent-commands";
+import { agentCommand, isCommand, offersFor, skillNamedIn, type Offer } from "@/lib/agent-commands";
 import { agentExamples } from "@/lib/agent-examples";
 import { errorText, fresh, fromStored, startingConversation, THREAD_KEY, useSavedConversation, type Conversation } from "@/lib/agent-conversations";
 import { messageContent, nextToSend, withText, without, type QueuedMessage } from "@/lib/agent-queue";
-import { stopAgentTurn } from "@/lib/agent-writing";
+import { lookBackAt, stopAgentTurn } from "@/lib/agent-writing";
 import { api, ApiError } from "@/lib/api";
 import { useAskAgent, useHandToField } from "@/lib/ask-agent";
 import { useChanges } from "@/lib/changes";
@@ -73,6 +74,7 @@ import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
 import { fieldQuestionIn, handedIn, questionOpening } from "@/lib/field-question";
 import { takeFieldRunProgress } from "@/lib/field-run-progress";
+import { lookBackMessage } from "@/lib/look-back";
 import { knowledgeOpening, openingMessage, talkOf } from "@/lib/memory-talk";
 import { queryKeys, useItem, useMemories, useMeta, useSetting, useSkills } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
@@ -240,10 +242,11 @@ export function AgentSidebar() {
   // A question from elsewhere on the page (the command menu) expands it; the conversation sends it.
   // So does a conversation about a memory, asked for at a field or on the Memories page.
   // And a question of a field's agent, whose button was pressed in the details.
-  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken } = useAskAgent();
+  // Or an earlier conversation, the one a proposal is from.
+  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken, earlier, earlierTaken } = useAskAgent();
   useEffect(() => {
-    if (question || talk || fieldQuestion) setOpen(true);
-  }, [question, talk, fieldQuestion, setOpen]);
+    if (question || talk || fieldQuestion || earlier) setOpen(true);
+  }, [question, talk, fieldQuestion, earlier, setOpen]);
   // It starts once the last conversation has loaded and the agent is free, as /clear does: an answer
   // that's still coming would be lost with the conversation it's in.
   const free = conversation !== null && !busy;
@@ -259,6 +262,13 @@ export function AgentSidebar() {
     startQuestion(fieldQuestion.asked);
     // `startQuestion` is this render's, as `startTalk` is.
   }, [fieldQuestion, free, fieldQuestionTaken]);
+  const shownThread = conversation?.threadId;
+  useEffect(() => {
+    if (!earlier || !free) return;
+    earlierTaken(earlier.id);
+    if (earlier.threadId !== shownThread) openStored(earlier.threadId);
+    // `openStored` is this render's too.
+  }, [earlier, free, earlierTaken, shownThread]);
   const showView = useCallback((spec: ViewSpec) => void navigate({ to: "/views/$type", params: { type: spec.view }, search: toSearch(spec) }), [navigate]);
 
   return (
@@ -460,6 +470,9 @@ function ChatConversation({
   const [sentPast, setSentPast] = useState<Error>();
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   const [skillProblem, setSkillProblem] = useState<string | null>(null);
+  // /learn: the agent is looking back at this conversation (PLAN.md M29).
+  const [learning, setLearning] = useState(false);
+  const [learnProblem, setLearnProblem] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   // The names a view's conditions may use, as the query line knows them. Kept in a ref: the tools are made once.
@@ -578,15 +591,15 @@ function ChatConversation({
 
   const editingQueued = queue.some((message) => message.id === editingId) ? editingId : null;
   const held = stopped || (error !== undefined && error !== sentPast);
-  const next = nextToSend(queue, { answering: isLoading || fetching, held, editing: editingQueued });
+  const next = nextToSend(queue, { answering: isLoading || fetching || learning, held, editing: editingQueued });
   // The queue goes on by itself: its first message, once the answer before it is done.
   useEffect(() => {
     if (!next) return;
     setQueue((queue) => without(queue, next.id));
     start(next.text, next.screen);
   }, [next, start]);
-  /** Answering, or about to: a queued message is on its way. */
-  const busy = isLoading || fetching || next !== null;
+  /** Answering, or about to: a queued message is on its way. Or looking back. */
+  const busy = isLoading || fetching || learning || next !== null;
   // A message I sent is open to change only while the agent is free.
   const editingSent = !busy && messages.some((message) => message.id === editingId) ? editingId : null;
   // The stored copy this conversation matches, by the api's clock: loaded, saved here, or taken from another device.
@@ -594,7 +607,7 @@ function ChatConversation({
   const onSaved = useCallback((updatedAt: string) => {
     if (!known.current || updatedAt > known.current) known.current = updatedAt;
   }, []);
-  const { problem: saveProblem, adopted, pending } = useSavedConversation(threadId, messages, isLoading, onSaved, onSaving);
+  const { problem: saveProblem, adopted, pending, settled } = useSavedConversation(threadId, messages, isLoading, onSaved, onSaving);
   useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   const holding = busy || input.trim() !== "" || queue.length > 0 || editingSent !== null;
   useEffect(() => onHold(holding), [holding, onHold]);
@@ -622,7 +635,7 @@ function ChatConversation({
   // The queue too: it takes its height from the conversation's.
   useEffect(() => {
     void bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, isLoading, queue.length]);
+  }, [messages, isLoading, learning, queue.length]);
 
   const setSharing = (next: boolean) => {
     setSharingState(next);
@@ -639,10 +652,35 @@ function ChatConversation({
   const deliver = (text: string) => {
     goOn();
     const now = shared ? screen : null;
-    if (!isLoading && !fetching && queue.length === 0) return start(text, now);
+    setLearnProblem(null);
+    if (!isLoading && !fetching && !learning && queue.length === 0) return start(text, now);
     queued.current += 1;
     const message: QueuedMessage = { id: `${QUEUED}${queued.current}`, text, ...(now ? { screen: now } : {}) };
     setQueue((queue) => [...queue, message]);
+  };
+
+  const messagesNow = useRef(messages);
+  messagesNow.current = messages;
+  /**
+   * The agent looks back at this conversation and proposes what to keep. It reads the stored copy, so the
+   * last answer's save goes first. What it came to stays in the conversation, as words of the page's own.
+   */
+  const learn = async () => {
+    setLearnProblem(null);
+    if (!messages.some((message) => message.role === "user")) {
+      setLearnProblem("There's nothing to look back at yet: ask something first.");
+      return;
+    }
+    setLearning(true);
+    try {
+      await settled();
+      const result = await lookBackAt(threadId);
+      if (!result.stopped || result.proposals.length > 0) setMessages([...messagesNow.current, lookBackMessage(result, `learned-${Date.now().toString(36)}`)]);
+    } catch (error) {
+      setLearnProblem(`Couldn't look back at this conversation. ${errorText(error)}`);
+    } finally {
+      setLearning(false);
+    }
   };
 
   /** From the message box, or an example. */
@@ -657,19 +695,26 @@ function ChatConversation({
       if (messages.length > 0) onNew(true);
       return;
     }
+    if (agentCommand(trimmed) === "learn") {
+      if (busy) return;
+      setInput("");
+      void learn();
+      return;
+    }
     setInput("");
     deliver(trimmed);
   };
 
   // A question from elsewhere on the page (the command menu): sent, or queued while the agent answers.
-  // Only /clear waits for the agent to be free, as it does in the message box.
+  // Only /clear and /learn wait for the agent to be free, as they do in the message box.
   const { question, taken } = useAskAgent();
   useEffect(() => {
     if (!question) return;
-    const clear = agentCommand(question.text) === "clear";
-    if (clear && busy) return;
+    const command = agentCommand(question.text);
+    if (command && busy) return;
     taken(question.id);
-    if (!clear) deliver(question.text);
+    if (!command) deliver(question.text);
+    else if (command === "learn") void learn();
     else if (messages.length > 0) onNew();
     // `deliver` is this render's: it reads the queue and the screen as they are now.
   }, [question, busy, taken, messages.length, onNew]);
@@ -715,7 +760,7 @@ function ChatConversation({
   const last = messages.at(-1);
   // Reasoning shows as "Thinking…": while waiting for the first words, and while the last part is thinking.
   const thinking = isLoading && (!last || last.role === "user" || last.parts.at(-1)?.type === "thinking" || last.parts.every((part) => part.type !== "text" || !part.content));
-  const notice = skillProblem ?? deleteProblem ?? saveProblem ?? problem;
+  const notice = skillProblem ?? learnProblem ?? deleteProblem ?? saveProblem ?? problem;
 
   return (
     <>
@@ -766,10 +811,11 @@ function ChatConversation({
               <AssistantMessage key={message.id} message={message} thinking={thinking && index === messages.length - 1} />
             ) : message.role === "activity" ? (
               // The page's own words, which the model never gets: what a conversation about a memory opens with,
-              // or one a field's agent started with a question. Each draws nothing for the other's.
+              // or one a field's agent started with a question, and what /learn came to. Each draws nothing for the others'.
               <Fragment key={message.id}>
                 <MemoryOpeningMessage message={message} />
                 <FieldQuestionOpening message={message} />
+                <LookBackMessage message={message} />
               </Fragment>
             ) : null,
           )
@@ -778,6 +824,12 @@ function ChatConversation({
           <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
             Thinking…
+          </p>
+        )}
+        {learning && (
+          <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+            Looking back at this conversation…
           </p>
         )}
         {/* The sidebar is there only while AI is on, with a chat model (Settings, under AI): turned off meanwhile, the agent says so here. */}
@@ -884,7 +936,7 @@ function MessageBox({
   const [pickedName, setPickedName] = useState<string | null>(null);
   const offers = value === closedAt ? [] : offersFor(value, skills);
   const picked = offers.find((offer) => offer.name === pickedName) ?? offers[0];
-  const take = (name: string) => onChange(name === "clear" ? "/clear" : `/${name} `);
+  const take = (name: string) => onChange(isCommand(name) ? `/${name}` : `/${name} `);
   const move = (by: number) => {
     const at = offers.findIndex((offer) => offer.name === picked?.name);
     setPickedName(offers[(at + by + offers.length) % offers.length]?.name ?? null);

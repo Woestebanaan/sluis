@@ -26,6 +26,7 @@
     "eval:agent": "pnpm --filter @planner/evals eval",
     "eval:memories": "pnpm --filter @planner/evals memories",
     "eval:fields": "pnpm --filter @planner/evals fields",
+    "eval:learning": "pnpm --filter @planner/evals learning",
     "eval:duplicates": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/evals duplicates"
   },
   "devDependencies": {

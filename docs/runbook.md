@@ -209,7 +209,7 @@ the Action Center only opens sluis, not the item: what Tauri's plugin can do on 
 
 ## A skill isn't used
 
-**Settings**, **Skills** lists every folder in `skills/`, in the data folder.
+**Settings**, **AI**, **Skills** lists every folder in `skills/`, in the data folder.
 
 - **It says what's wrong and has no switch.** Its `SKILL.md` can't be read: there's none, its first lines aren't
   the description between two lines of `---`, or the folder's name isn't small letters, digits and
@@ -220,6 +220,18 @@ the Action Center only opens sluis, not the item: what Tauri's plugin can do on 
   yourself: `/` and its name at the start of a message.
 - **The last ones are left out.** The skills that are on may take a thirty-second of the model's context
   together; the page says when they take more. Switch some off, or shorten their descriptions.
+
+## A look back proposes nothing
+
+`/learn` in the message box (PLAN.md M29). Nothing looks back by itself: that was taken out on 2026-12-18.
+
+- **"Nothing to keep" every time.** It's the usual answer, and it's given what you said and what the agent did,
+  never what a page or a work item answered. Say the lesson in a message of yours ("next time, open it
+  with ?format=3"), and `/learn` again.
+- **"There's nothing to look back at yet."** The conversation has no message of yours.
+- **It proposes the same again.** It's told what it proposed from that conversation before, what still waits,
+  and the last ten you didn't save from any conversation; an older one you dropped may come back. Say in the
+  conversation that it isn't wanted.
 
 ## Terminals
 

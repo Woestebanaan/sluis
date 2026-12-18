@@ -21,6 +21,7 @@ export * from "./terminal-proposals";
 export * from "./mcp-calls";
 export * from "./memory-changes";
 export * from "./skills";
+export * from "./look-backs";
 export * from "./field-presses";
 export * from "./draft-store";
 export * from "./agent-reads";

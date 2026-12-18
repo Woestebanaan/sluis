@@ -1,7 +1,7 @@
 /**
  * The MCP servers I added, as the api holds them (PLAN.md M32): the one place in the api that
  * imports `packages/mcp-servers`, with `routes.ts` beside it (`.dependency-cruiser.cjs`). It keeps
- * one pool of servers for this run, and what Settings › MCP servers does with them: list them
+ * one pool of servers for this run, and what Settings › AI › MCP servers does with them: list them
  * with how each is now, look at one (my click, which starts it), switch its tools for the agents,
  * add servers from a pasted config, change one, remove one, and try one of its tools.
  *
@@ -545,9 +545,9 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
 
     terminalLine: async (name) => {
       const line = servers()[name];
-      if (!line) return { problem: `${name} isn't among your MCP servers any more. Add it again under Settings, under MCP servers, or start the terminal without it.` };
+      if (!line) return { problem: `${name} isn't among your MCP servers any more. Add it again in Settings, under AI, MCP servers, or start the terminal without it.` };
       const look = (await readMcpLooks(db))[name];
-      if (!look) return { problem: `sluis hasn't looked at ${name} yet, so it doesn't know its tools. Look at it under Settings, under MCP servers.` };
+      if (!look) return { problem: `sluis hasn't looked at ${name} yet, so it doesn't know its tools. Look at it in Settings, under AI, MCP servers.` };
       const form = terminalFormOf(line);
       return { form, secrets: secretsOfTerminalForm(form), tools: look.tools.map((tool) => tool.name) };
     },

@@ -1,6 +1,6 @@
 /**
  * A part of a section of the Settings page (PLAN.md milestone 28): a tool's settings under
- * Connections and under Mapping, a model's under AI. Its heading sits on a line with how it's
+ * Connections and under Mapping; a model's, the skills and the MCP servers under AI. Its heading sits on a line with how it's
  * doing beside it, and the page's menu lists it under its section and brings it into view
  * (settings-page.tsx, lib/settings-anchors.ts).
  */

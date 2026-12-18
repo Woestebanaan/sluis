@@ -14,9 +14,11 @@
  * prompt with a browser's 25 tools takes half, the room is full after two or three results, and
  * keeping three cleared nothing. Before that first count it keeps the newest three.
  *
- * What `load_skill` gave is never cleared (PLAN.md M29): those are instructions the model works
- * by, not something it looked up, and it's told it has them already when it asks again. They
- * count as the instructions do, with what every call takes.
+ * A skill's instructions are never cleared (PLAN.md M29): the model works by them, it didn't
+ * look them up, and it's told it has them already when it asks again. They count as the
+ * instructions do, with what every call takes. Another file of a skill that `load_skill` gave is
+ * something looked up: it's cleared like any result, and given again when asked for. Each can
+ * be a tenth of the context, so kept too, a few would fill it for the rest of the conversation.
  *
  * Only what the model is sent changes: the conversation the chat keeps, and the panel shows, is
  * as it was. The view it cleared is kept for the rest of the turn and grows with each result, so
@@ -38,7 +40,7 @@
 import { CONTEXT_WHEN_UNSAID, compactAt, tokensOfChars } from "@planner/core";
 import { CONTEXT_OVERFLOW_CODE, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { COMPACTION_ENDED_EVENT, COMPACTION_STARTED_EVENT, COMPACTION_STATE_EVENT, withCompaction, type CompactionInfo, type CompactionStrategy } from "@tanstack/ai-compaction";
-import { LOAD_SKILL } from "@planner/tools";
+import { asksInstructions, LOAD_SKILL } from "@planner/tools";
 import type { ContextSource } from "./context";
 
 /** What a cleared result says in its place. */
@@ -57,12 +59,12 @@ interface Known {
   refused?: boolean;
 }
 
-/** The calls that asked for a skill, by their id: their answers stay. */
+/** The calls that asked for a skill's instructions, by their id: their answers stay. */
 const skillCalls = (messages: readonly ModelMessage[]): Set<string> =>
-  new Set(messages.flatMap((message) => (message.toolCalls ?? []).filter((call) => call.function.name === LOAD_SKILL).map((call) => call.id)));
+  new Set(messages.flatMap((message) => (message.toolCalls ?? []).filter((call) => call.function.name === LOAD_SKILL && asksInstructions(call.function.arguments)).map((call) => call.id)));
 
 /**
- * Clears the oldest results, never the newest and never a skill's, at least one, until the conversation is within
+ * Clears the oldest results, never the newest and never a skill's instructions, at least one, until the conversation is within
  * half of `maxTokens` less what every call takes besides it. Before that's known: all but the
  * newest three. After a refusal: all but the newest.
  */

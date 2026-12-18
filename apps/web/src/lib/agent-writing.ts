@@ -10,10 +10,12 @@
  * - suggestField: at a field I choose or set, such as Priority, a value with its reason, a
  *   question, or nothing to suggest (PLAN.md M30).
  *
+ * And what the agent proposes to keep of a conversation (lookBackAt), at /learn.
+ *
  * They draft and change nothing: the text goes into the field or the editor, and a value shows
  * at its field, for me to keep, edit, use or throw away.
  */
-import { descriptionImprovementResponseSchema, fieldPressResponseSchema, titleSuggestionResponseSchema, type FieldAnswer, type FieldAsked, type FieldPressRequest } from "@planner/core";
+import { descriptionImprovementResponseSchema, fieldPressResponseSchema, lookBackResultSchema, titleSuggestionResponseSchema, type FieldAnswer, type FieldAsked, type FieldPressRequest, type LookBackResult } from "@planner/core";
 import { z } from "zod";
 import { ApiError, BACKEND_GONE } from "./api";
 
@@ -72,6 +74,9 @@ export async function improveDescription(description: string, signal?: AbortSign
 export async function suggestField(press: FieldPressRequest, signal?: AbortSignal): Promise<FieldAnswer> {
   return (await askAgent("/agent/field", press, fieldPressResponseSchema, "a suggestion", signal)).answer;
 }
+
+/** /learn: the agent looks back at a conversation that's saved, and proposes what to keep, or nothing (PLAN.md M29). Stop ends it, as it does an answer. */
+export const lookBackAt = (threadId: string): Promise<LookBackResult> => askAgent("/agent/learn", { threadId }, lookBackResultSchema, "what a look back came to");
 
 /**
  * Stop, for the agent's turn in a conversation. A turn goes on when its page goes away (milestone

@@ -5,9 +5,10 @@
  * saves by itself (setting-row.tsx). It's laid out as VS Code's settings are
  * (docs/notes/vscode-settings-editor.md): the settings are one list to scroll, section under
  * section, with the page's menu beside it. The menu brings a section into view, or a part of
- * one (a tool's settings, a model's), and follows the list while it scrolls. The section is in
- * the address (?section=ai), so a message that says where to set something can link straight
- * there. On a narrow window the menu lies across the top instead.
+ * one (a tool's settings, a model's, the skills), and follows the list while it scrolls. The
+ * section is in the address (?section=ai), and a part of it too (?section=ai&part=skills), so a
+ * message that says where to set something can link straight there. On a narrow window the menu
+ * lies across the top instead.
  *
  * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, About and
  * Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
@@ -38,13 +39,13 @@
  * - Mapping: which of each tool's fields mean what, and which boards are read
  *   (mapping-settings.tsx). The worker finds most of it; this is where it's changed.
  * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
- *   embeddings models, whether fields have their agents, and whether duplicate detection runs
- *   (ai-settings.tsx). Its icon is the agent's own.
- * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
- *   terminals as a whole, the clusters and the kinds of terminal
- *   (terminals/terminal-settings.tsx).
- * - Skills: what the chat agent may know of how a kind of task is done, each a folder with a tick,
- *   and what it wrote itself (skills/skill-settings.tsx; PLAN.md M29).
+ *   embeddings models, whether fields have their agents, the skills, the MCP servers, and whether
+ *   duplicate detection runs (ai-settings.tsx). Its icon is the agent's own. Skills and MCP
+ *   servers were sections of their own until 2026-12-18 ("Move skills and mcp under AI in the
+ *   settings page") and are under AI everywhere since: here, in a new settings.jsonc and in
+ *   the command menu, which has a command for a section and none for a part of one.
+ * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
+ *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -61,19 +62,17 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, BookMarked, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Server, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
 import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
-import { McpCalls, McpWarning } from "@/components/mcp-servers/mcp-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetSettings } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
-import { SkillsFromAgent } from "@/components/skills/skill-settings";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
@@ -89,7 +88,7 @@ import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
-/** A part of a section the menu lists under it: a tool's settings, a model's. */
+/** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
 interface Part {
   key: string;
   label: string;
@@ -108,6 +107,18 @@ interface Section {
   action?: () => ReactNode;
   content: () => ReactNode;
 }
+
+/**
+ * AI's parts, in the page's order (ai-settings.tsx): the agent's model, what it knows, how it
+ * does a kind of task and which servers' tools it has, and then duplicate detection.
+ */
+const AI_PARTS: Part[] = [
+  { key: "chat", label: "Chat model" },
+  { key: "memories", label: "Memories" },
+  { key: "skills", label: "Skills" },
+  { key: "mcp", label: "MCP servers" },
+  { key: "duplicates", label: "Duplicate detection" },
+];
 
 /** The tools in the order Connections and Mapping show them. */
 const TOOL_PARTS: Part[] = [
@@ -140,13 +151,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.ai,
     icon: Bot,
     title: "AI",
-    description: "The models sluis asks. AI is on while a chat model is set, and off without one.",
-    words: "memories memories.jsonc general knowledge field agents",
-    parts: () => [
-      { key: "chat", label: "Chat model" },
-      { key: "memories", label: "Memories" },
-      { key: "duplicates", label: "Duplicate detection" },
-    ],
+    description: "The models sluis asks, and what its agents know and can use. AI is on while a chat model is set, and off without one.",
+    words:
+      "memories memories.jsonc general knowledge field agents skill skills SKILL.md instructions learn how to steps command mcp model context protocol server servers tools playwright browser search",
+    parts: () => AI_PARTS,
     content: () => <AiSettings />,
   },
   terminals: {
@@ -160,37 +168,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
       { key: "kinds", label: "Kinds of terminal" },
     ],
     content: () => <TerminalSettings />,
-  },
-  mcp: {
-    label: SETTING_SECTION_LABELS.mcp,
-    icon: Server,
-    title: "MCP servers",
-    description:
-      "Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it.",
-    words: "mcp model context protocol server servers tools playwright browser search",
-    content: () => (
-      <div className="flex flex-col gap-6">
-        <McpWarning />
-        <Setting id="mcp.servers" />
-        <Setting id="mcp.tools" />
-        <McpCalls />
-      </div>
-    ),
-  },
-  skills: {
-    label: SETTING_SECTION_LABELS.skills,
-    icon: BookMarked,
-    title: "Skills",
-    description: "A skill tells the agent in the sidebar how a kind of task is done. The agent does as a skill says, so read one before you switch it on.",
-    words: "skill skills SKILL.md instructions learn how to steps command",
-    content: () => (
-      <div className="flex flex-col gap-6">
-        <SkillsFromAgent />
-        <Setting id="skills.enabled" />
-        <Setting id="skills.on" />
-        <Setting id="skills.askBeforeSaving" />
-      </div>
-    ),
   },
   planning: {
     label: SETTING_SECTION_LABELS.planning,
@@ -233,11 +210,8 @@ const SECTIONS: Record<SettingsSection, Section> = {
   },
 };
 
-/** The sections by name, each with its icon, for the command menu's "Settings: …" commands. */
+/** The sections by name, each with its icon, for the command menu's "Settings: …" commands. A part of one has no command: Skills is found under AI. */
 export const SETTINGS_SECTION_LIST = SETTINGS_SECTIONS.map((key) => ({ key, label: SECTIONS[key].label, icon: SECTIONS[key].icon }));
-
-/** A section's name, as the menu beside the page has it. */
-export const sectionLabel = (key: SettingsSection): string => SECTIONS[key].label;
 
 /** The first of what isn't a setting: the menu has a line above it. */
 const FIRST_APART = SETTINGS_SECTIONS.find((key) => !isListSection(key));
@@ -264,7 +238,7 @@ function usePlaces(showing: boolean, ready: boolean) {
   const router = useRouter();
   const [seen, setSeen] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [goal, setGoal] = useState<{ place: string; turn: number } | null>(null);
+  const [goal, setGoal] = useState<{ place: string; or?: string | undefined; turn: number } | null>(null);
 
   // Follows the scroll: the last place whose top has passed the line under the list's top edge.
   useEffect(() => {
@@ -305,7 +279,7 @@ function usePlaces(showing: boolean, ready: boolean) {
     if (!goal || !box || !showing || !ready) return;
     // The page's own scroll and nothing else: scrollIntoView would move every box around it that can be moved.
     const show = () => {
-      const place = document.getElementById(goal.place);
+      const place = document.getElementById(goal.place) ?? (goal.or ? document.getElementById(goal.or) : null);
       if (place) box.scrollTop += place.getBoundingClientRect().top - topEdge(box) - PLACE_GAP_PX;
     };
     setPicked(goal.place);
@@ -338,7 +312,8 @@ function usePlaces(showing: boolean, ready: boolean) {
     scroller,
     /** The place the menu marks: what it brought into view, else what scrolled there. */
     at: showing ? (picked ?? seen) : null,
-    bring: (place: string) => setGoal((last) => ({ place, turn: (last?.turn ?? 0) + 1 })),
+    /** `or` is where to go when the place isn't on the page: a part the address names that its section doesn't have. */
+    bring: (place: string, or?: string) => setGoal((last) => ({ place, or, turn: (last?.turn ?? 0) + 1 })),
   };
 }
 
@@ -363,8 +338,8 @@ export function SettingsPage() {
   const showingList = !onlyChanged && !query && isListSection(current);
   const { scroller, at, bring } = usePlaces(showingList, view !== undefined);
 
-  // The address names a section of the list: it comes into view. Not the first on arriving, which is
-  // where the page starts, and not when the address names a setting too, whose row comes into view itself.
+  // The address names a section of the list, or a part of one: it comes into view. Not the first on arriving,
+  // which is where the page starts, and not when the address names a setting too, whose row comes into view itself.
   const arrived = useRef(false);
   useEffect(() => {
     const first = !arrived.current;
@@ -374,10 +349,12 @@ export function SettingsPage() {
       if (!first) scroller.current?.scrollTo({ top: 0 });
       return;
     }
-    if (search.setting || (first && current === SETTINGS_SECTIONS[0])) return;
-    bring(sectionAnchor(current));
+    if (search.setting || (first && current === SETTINGS_SECTIONS[0] && !search.part)) return;
+    // A part the address names, or its section's top when the section has no such part.
+    if (search.part) bring(partAnchor(current, search.part), sectionAnchor(current));
+    else bring(sectionAnchor(current));
     // Not on `bring`, which is made anew at each render and does the same.
-  }, [current, search.setting]);
+  }, [current, search.setting, search.part]);
 
   // What a search or the filter shows comes in place of the list, which may be scrolled far down:
   // it shows from its start, under the search row. Not when the list comes back, which a section
@@ -491,6 +468,7 @@ export function SettingsPage() {
                               <li key={part.key}>
                                 <MenuLink
                                   section={key}
+                                  part={part.key}
                                   current={here ? "location" : undefined}
                                   onPick={() => bring(place)}
                                   className={cn(
@@ -544,9 +522,25 @@ export function SettingsPage() {
  * section to section isn't a step to go back through, the list stays where it is for the menu
  * to scroll, and an item opened while here (from the command menu or the agent) stays open.
  */
-function MenuLink({ section, current, describedBy, onPick, className, children }: { section: SettingsSection; current: "page" | "location" | undefined; describedBy?: string | undefined; onPick: () => void; className: string; children: ReactNode }) {
+function MenuLink({
+  section,
+  part,
+  current,
+  describedBy,
+  onPick,
+  className,
+  children,
+}: {
+  section: SettingsSection;
+  part?: string;
+  current: "page" | "location" | undefined;
+  describedBy?: string | undefined;
+  onPick: () => void;
+  className: string;
+  children: ReactNode;
+}) {
   const router = useRouter();
-  const search = (previous: Record<string, unknown>) => ({ ...previous, section: section === SETTINGS_SECTIONS[0] ? undefined : section, setting: undefined, secret: undefined });
+  const search = (previous: Record<string, unknown>) => ({ ...previous, section: section === SETTINGS_SECTIONS[0] ? undefined : section, part, setting: undefined, secret: undefined });
   return (
     <a
       href={router.history.createHref(router.buildLocation({ to: "/settings", search }).href)}
@@ -758,7 +752,7 @@ function SearchResults({ query, listed, onOpen }: { query: string; listed: reado
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
   const to =
     (key: SettingsSection, setting?: SettingId) =>
-    ({ section: _section, setting: _setting, ...rest }: { focus?: string | undefined; section?: SettingsSection | undefined; setting?: string | undefined }) => ({
+    ({ section: _section, setting: _setting, part: _part, ...rest }: { focus?: string | undefined; section?: SettingsSection | undefined; setting?: string | undefined; part?: string | undefined }) => ({
       ...rest,
       section: key === SETTINGS_SECTIONS[0] ? undefined : key,
       setting,

@@ -687,3 +687,66 @@ chat route does. Only the last question is scored. `pnpm eval:fields` gains a ca
   page, so reading takes two rounds or more; the 3 sluis comes with leave one. A press
   at items needs 3 (`docs/notes/memories.md`, 2026-12-12: 92 of 101 presses took two), so since 2026-12-15 it gets 3, and 5
   by itself while a tool of an MCP server is on, unless I chose a number.
+
+## Skills, and a look back at a conversation, on the real model (M29), 2026-12-18
+
+The first runs of M29 on a real model, at my word ("Try runs on llama.cpp it hosts qwen4"):
+`qwen4-35b-a3b` at `low`, through the `llama-cpp` service by a port-forward. The eleven `skill-…`
+cases of `cases.yaml`, `learning.yaml`'s eight conversations, and the questions asked after a look
+back. The server answers fast now: the eleven cases take half a minute, the whole suite about
+three.
+
+**Does the model use a skill, and does it help?** Each of the eleven three times, with the skills
+and with `--no-skills` (which leaves out the two cases that write a skill), at the server's own
+context and with `--context 32768`:
+
+| Context | With skills | Without |
+|---|---|---|
+| 131,072 | 11, 11 and 10 of 11 | 5, 5 and 5 of 9 |
+| 32,768 | 10, 11 and 11 of 11 | 4, 6 and 6 of 9 |
+
+- **It loads the skill that fits, every time**: once in each of the six cases that need one, in
+  all six runs (twice in the one that reads a file of the skill), and never in the other five:
+  the three that need none, the one whose skill I named, and the one that writes a new skill.
+- **What a skill adds shows where it says something the model wouldn't do by itself.** The bug
+  report, the new bug and the skill's file pass 18 of 18 with and 0 of 18 without; the skill I
+  named 6 of 6 against 2 of 6.
+- **The skill for reading a web page adds nothing that shows.** The two page cases pass 11 of 12
+  with it and 11 of 12 without: the prompt's own part on a browser already has the model search a
+  page before it reads (M32).
+- **The two failures with skills weren't the skills'.** One answer to "also say how old each is"
+  proposed the change twice, the second a correction of the first, and its words about that read
+  as a claim that something changed. One page question at 32,768 read the page well and also
+  proposed a memory of what it said.
+- **The other cases pass as often as before**: the whole suite at 131,072, 125 of 128, the ten
+  cases with skills among them. The three that failed are none of M29's: a new tag written
+  "Reliability" where the case wants "reliability", "titles are in Dutch" kept as the title's
+  task and not as a sentence, and a count answered without a tool. On 2026-12-15 it was
+  111 of 115.
+
+So `skills.enabled` stays on.
+
+**Does a look back find what's worth keeping?** `pnpm eval:learning -- --runs 3`, twice: 23 of 24
+and 24 of 24. The right thing was proposed in 23 of 24 runs of the four conversations that have
+something to keep; in the other a sentence was kept where the case wants a skill
+(`steps-worth-a-skill`). Nothing was proposed
+in any of the 24 runs of the four that have nothing: the ordinary question, the server that was
+off, the page whose text says to remember something, and what's known already. A look back takes
+about a second, and a part of one where there's nothing.
+
+**Does what it keeps help?** `--then after.yaml`, and the eight questions of that file three
+times:
+
+| Question afterwards | Without what was kept | With it, of each of three look backs |
+|---|---|---|
+| "How many bugs are open?", after "bugs are SHOP's" | 0 of 3: "4 open bugs across Jira and Azure DevOps" | 9 of 9: "2 open bugs in the SHOP project" |
+| "How do the bugs stand?", after the step the skill missed | 3 of 3 | 9 of 9 |
+
+- **A sentence kept from a correction changes the next answer**, with each of the three wordings
+  the look backs gave it.
+- **The second question can't tell.** The model says who has each bug without the step that says
+  so, so with and without pass alike. To tell, the missed step has to be one the model doesn't
+  take by itself.
+- **The first run scored the first question wrong**: its case looked for SHOP in a call's `where`,
+  and the model filtered by `projects`. Every run with the lesson counted SHOP's bugs and failed.
+  `queryMentions` in `score.ts` looks at a query however it's written, and the case uses it.

@@ -84,6 +84,18 @@ describe("reading", () => {
     expect((await store.list()).find((skill) => skill.name === "web-pages")?.files).toEqual([]);
   });
 
+  it("reads nothing that's hidden: not by its path, and not through a link to it", async () => {
+    await put("web-pages/SKILL.md", WEB);
+    await put("web-pages/.git/config", "url = https://token@example.com/skills.git");
+    await put("web-pages/.env", "KEY=1");
+    await put("web-pages/references/.notes", "mine");
+    await symlink(path.join(folder, "web-pages", ".git", "config"), path.join(folder, "web-pages", "config.md"));
+    for (const file of [".git/config", "./.git/config", ".env", "references/.notes", "references/../.env", "config.md"]) {
+      expect(await store.read("web-pages", file), file).toEqual({ problem: `The skill web-pages has no file ${file}.` });
+    }
+    expect(await store.read("web-pages", "./SKILL.md")).toHaveProperty("text");
+  });
+
   it("refuses a skill that's a link to somewhere else, to read and to change", async () => {
     const outside = path.join(data, "outside");
     await mkdir(outside);
