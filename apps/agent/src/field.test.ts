@@ -74,6 +74,7 @@ function fakeApi(given: Given = {}) {
     proposeTerminal: notUsed,
     lookBack: notUsed,
     terminalKinds: async () => null,
+    readSettings: notUsed,
     skills: notUsed,
     skill: notUsed,
     proposeSkillChange: notUsed,

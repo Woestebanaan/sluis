@@ -51,6 +51,7 @@ import { createApplier } from "../../api/src/apply/applier";
 import { writersFromSettings } from "../../api/src/apply/writers";
 import type { ApiEnv } from "../../api/src/env";
 import { createEventHub } from "../../api/src/events";
+import { settingsStateForAgent } from "../../api/src/agent-settings";
 import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
@@ -437,7 +438,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, settingsState: () => settingsStateForAgent(store.state()), sampleData, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

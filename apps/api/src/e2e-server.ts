@@ -65,6 +65,7 @@ import { createEventHub } from "./events";
 import { createTerminals } from "./terminals/life";
 import { agentMcp } from "./terminals/mcp";
 import { clustersFor } from "./terminals/routes";
+import { settingsStateForAgent } from "./agent-settings";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
 import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
@@ -509,4 +510,4 @@ serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, skills, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, settingsState: () => settingsStateForAgent(store.state()), sampleData: true, memories, skills, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

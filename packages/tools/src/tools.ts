@@ -71,6 +71,10 @@ import {
   said,
   showViewInputSchema,
   showViewOutputSchema,
+  agentSettingsReadingSchema,
+  readSettingsInputSchema,
+  showSettingInputSchema,
+  showSettingOutputSchema,
   unlabeledFalseNote,
   sourceSchema,
   systemOfItemId,
@@ -761,6 +765,32 @@ export function proposeTerminalTool(api: InternalApi, turn: AgentTurn) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// read_settings and show_setting: sluis's own settings, read and shown (PLAN.md M33)
+// ---------------------------------------------------------------------------
+
+const readSettingsDef = toolDefinition({
+  name: "read_settings",
+  description:
+    "Reads sluis's own settings as its settings page shows them, to answer a question about them or find why something of sluis doesn't work: each setting's value, where it's from and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name and when they run out, the background jobs' last runs, the clusters' networks, how the last terminals ended). Without a section: a line for each section with what's wrong in it, to choose one. It runs no check and changes nothing, and a secret's value is never in it.",
+  inputSchema: readSettingsInputSchema,
+  outputSchema: orProblem(agentSettingsReadingSchema),
+});
+
+/** `read_settings`, bound to the internal api. The chat's alone: not the fields' agents', not the MCP endpoint's. */
+function readSettingsTool(api: InternalApi) {
+  return readSettingsDef.server(async ({ section }) => api.readSettings(section));
+}
+
+/** A client tool: the page opens the settings at the row, as it opens a view for show_view. */
+const showSettingDef = toolDefinition({
+  name: "show_setting",
+  description:
+    "Opens the settings page at one setting's row, for the person to change it there: a setting read_settings marks restricted, which only they change, or one they ask where to find. Say first what to change and why.",
+  inputSchema: showSettingInputSchema,
+  outputSchema: showSettingOutputSchema,
+});
+
 /**
  * Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. `fieldAgents`
  * presses a field's agent, for run_field_agent. `terminals`: whether terminals are switched on, and so propose_terminal is there.
@@ -773,11 +803,13 @@ export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: Field
     rememberTool(api, turn),
     ...(options.skills ? [loadSkillTool(api, options.skills), proposeSkillTool(api, turn)] : []),
     runFieldAgentTool(api, turn, fieldAgents),
+    readSettingsTool(api),
+    showSettingDef,
     ...(options.terminals ? [proposeTerminalTool(api, turn)] : []),
   ] as const;
 }
 
-const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, loadSkillDef, proposeSkillDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef] as const;
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, loadSkillDef, proposeSkillDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef, readSettingsDef, showSettingDef] as const;
 
 /**
  * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left
@@ -807,5 +839,7 @@ export const TOOL_NAMES = [
   "load_skill",
   "propose_skill",
   "run_field_agent",
+  "read_settings",
+  "show_setting",
   "propose_terminal",
 ] as const;

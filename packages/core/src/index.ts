@@ -63,3 +63,4 @@ export * from "./settings-search";
 export * from "./settings-values";
 export * from "./reset";
 export * from "./version";
+export * from "./agent-settings";

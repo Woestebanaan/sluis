@@ -191,7 +191,8 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
  * what the agent knows itself, "Change what you know, number 1: Sprints run three weeks."
  * proposes those words for its first sentence and "Forget what you know, number 1" proposes
  * taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
- * that item while it has propose_terminal (and says terminals are off otherwise), anything else
+ * that item while it has propose_terminal (and says terminals are off otherwise), "Check the
+ * settings" (or "… for terminals") reads them and "Show the setting <id>" opens one's row, anything else
  * answers in words. After a tool result, it says what happened in one sentence.
  *
  * In a conversation about a memory (the question has the app's [About …] note) it goes by the
@@ -284,6 +285,16 @@ export const defaultScript: FakeScript = (messages, request) => {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I wrote it down. It waits for your click on Save." : "I wrote it down and saved it, as you switched asking off." };
     }
+    if (last.name === "read_settings") {
+      if (result.error) return { text: `I couldn't read the settings: ${result.error}` };
+      const read = result as { sections?: { title: string; wrong: string[] }[]; title?: string; settings?: unknown[] };
+      if (read.sections) {
+        const wrong = read.sections.filter((section) => section.wrong.length > 0);
+        return { text: wrong.length > 0 ? `Something is wrong in ${wrong.map((section) => section.title).join(", ")}: ${wrong[0]!.wrong[0]}` : "Nothing is wrong in the settings." };
+      }
+      return { text: `I read ${read.title ?? "a section"}: ${read.settings?.length ?? 0} settings.` };
+    }
+    if (last.name === "show_setting") return { text: result.error ? `That didn't work: ${result.error}` : "I opened it in Settings, for you to change there." };
     if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
     // A tool of an MCP server (PLAN.md M32): what it said, as the api framed it.
     const server = typeof last.result === "string" ? readMcpAnswer(last.result) : undefined;
@@ -378,6 +389,11 @@ export const defaultScript: FakeScript = (messages, request) => {
       text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:SHOP-1). Not items: UTF-8, `#1207`.",
     };
   }
+  // This app's own settings (PLAN.md M33): read, a section or all of them, and one opened at its row.
+  const checkSettings = /^check the settings(?: for (\w+))?\.?$/i.exec(question);
+  if (checkSettings) return { reasoning: "The settings say it.", toolCalls: [{ name: "read_settings", arguments: checkSettings[1] ? { section: checkSettings[1].toLowerCase() } : {} }] };
+  const showSetting = /^show the setting (\S+?)\.?$/i.exec(question);
+  if (showSetting) return { reasoning: "The person changes it there.", toolCalls: [{ name: "show_setting", arguments: { id: showSetting[1] } }] };
   if (/^think\b/i.test(question)) return { delayMs: 1_500, reasoning: "Let me think about this for a while.", text: "Done thinking." };
   const view = /\b(graph|board|list)\b/i.exec(question)?.[1]?.toLowerCase();
   if (/^(open|show)\b/i.test(question) && view) {

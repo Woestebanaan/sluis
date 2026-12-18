@@ -332,6 +332,8 @@ export const SLUIS_TOOL_NAMES: readonly string[] = [
   "run_field_agent",
   "propose_terminal",
   "suggest_field",
+  "read_settings",
+  "show_setting",
 ];
 
 /**

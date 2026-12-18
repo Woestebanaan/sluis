@@ -621,7 +621,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /internal/drafts` | Create drafts (author `agent`) in one batch per agent turn |
 | `PATCH /internal/drafts/:id` | Change a draft that waits, mine or the agent's (`DraftEdit`: fields to set or take out, the type, the reason); it keeps its author and still waits for me to apply it |
 | `GET /internal/meta` | Projects, types, states and people, and who's asking (`me`, whom the settings page names), for the agent's system prompt |
-| `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
+| `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). No other secret is on this port: no token of a tool |
+| `GET /internal/settings?section=` | sluis's own settings for `read_settings` (M33): a section of the settings page, each setting with its value in use, where it's from, whether it's restricted, a line that waits for my yes and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name with whether each is saved and when it runs out, the jobs' last runs, the clusters' networks, how the terminals on the list stand); without a section, a line for each with what's wrong in it. The api hands this port the settings' state to read, never the store. A secret is said by its name, never its value. Reads only, and runs no check |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
@@ -650,7 +651,8 @@ item). Nor one that starts, stops, types in, reads or removes a terminal: the ag
 one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
 Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
 those are mine, on the public port (M32). Nor one that switches a skill on, removes one or says
-where the folder is (M29).
+where the folder is (M29). Nor one that changes a setting: the agent reads them (M33), and a
+change is mine on the public port.
 
 ### Live updates
 
@@ -904,6 +906,8 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `load_skill` | server | `{ name, file?, from? }` | a skill's instructions, or another file of it, cut as a server's result is, with where to read on. Once a conversation: asked again, it says it's there already (M29). The chat has it while skills are used; the MCP endpoint never |
 | `propose_skill` | server | `{ action: new or change, name, description?, instructions?, find?, replace?, reason? }` | keeps a skill, or a change to one, for my click on Save, or says it was saved where I switched asking off (M29). It can't switch one on or take one away. The same |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
+| `read_settings` | server | `{ section? }`: a section of the settings page | that section's settings and what sluis last found, or a line for each section with what's wrong in it (M33). Reads only, runs no check, and never a secret's value. The chat's only: not the fields' agents', not the MCP endpoint's |
+| `show_setting` | client | `{ id }`: a setting's id as `read_settings` gives it | the settings page opened at that row (`?section=…&setting=…`), for me to change it there; an id that isn't a setting's comes back as the problem. The same |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
 
@@ -6565,7 +6569,8 @@ tool of a server is on.
 
 Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it able to help debug
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
-yes. **Nothing of it is built: it waits for my answers at its end.**
+yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
+are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
 them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
@@ -6626,7 +6631,10 @@ changes hard rules 7, 8 and 9, so their words come first, for my yes:
   and reads none.", becomes: "It may propose a terminal (rule 9); it starts none and types in
   none. It reads a terminal's screen only after it asks and I allow that one read in the app's
   own window, each time again: the lines sluis keeps of that screen, with the values of the
-  secrets that went into it blanked out, and nothing else of the terminal."
+  secrets that went into it blanked out. Of a terminal it reads, unasked, only how it stands
+  and how it ended, as the list shows it, and never its files." (Agreed 2026-12-18, "yes, agree
+  to all"; the last sentence written in when CLAUDE.md was changed, in place of "and nothing
+  else of the terminal", which would have kept from `read_settings` how terminals ended.)
 - Rule 9 gets, after "The agent, its tools, the worker's jobs and the agent's port never reach
   it.": "A screen I allowed the agent to read is handed to the agent's port by the api, as the
   settings' values are."
@@ -6703,7 +6711,11 @@ go.
 
 **The boxes, after my yes:**
 
-- [ ] The reading, in core and the api, with its tests.
+- [x] The reading, in core and the api, with its tests (2026-12-18): `agentSettingsReading` in
+  `packages/core/src/agent-settings.ts`, gathered by `apps/api/src/agent-settings.ts` and
+  answered on `GET /internal/settings`; `read_settings` and `show_setting` in the chat, with
+  the prompt's part on them ("This app's settings") and their steps in the chat panel. The
+  clusters' last looks aren't kept yet: a look is the settings page's, and the reading says so.
 - [ ] The proposal: the table, the routes, the card, and browser tests.
 - [ ] A kind tested: the check from the settings, the test container, its result under the kind
   and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
@@ -6711,6 +6723,8 @@ go.
   route, the blanking out with its tests, and an eval of a screen that tries to steer it.
 - [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
   `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
+  `read_settings` and `show_setting` came with the reading; `propose_settings` and
+  `read_terminal` come with their boxes.
 - [ ] Tried in the app on my own settings.
 
 **For my answer:**

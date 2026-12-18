@@ -456,6 +456,11 @@ export async function readSyncState(db: Db, source: Source, project: string): Pr
   return row ?? null;
 }
 
+/** Every project's last reads, by tool and project: what the agent reads of the connections (PLAN.md M33). */
+export async function listSyncStates(db: Db): Promise<SyncStateRow[]> {
+  return db.select().from(syncState).orderBy(syncState.source, syncState.project);
+}
+
 export async function saveSyncState(
   db: Db,
   source: Source,

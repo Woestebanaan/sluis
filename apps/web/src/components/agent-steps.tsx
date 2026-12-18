@@ -16,9 +16,12 @@ import {
   fieldNameSchema,
   fieldRunSchema,
   fieldSuggestionSchema,
+  isSettingId,
   isTempId,
   newItemId,
   readMcpAnswer,
+  SETTING_SECTION_LABELS,
+  SETTINGS,
   showViewInputSchema,
   SLUIS_TOOL_NAMES,
   viewSpecFromInput,
@@ -27,11 +30,11 @@ import {
 } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
+import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Settings, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
-import { partSearch } from "@/lib/settings-sections";
+import { isListSection, partSearch, sectionOf, settingsSearch, type SettingsSection } from "@/lib/settings-sections";
 import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
@@ -153,6 +156,20 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };
       const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
       return { icon: <SquareTerminal />, text: `Proposed a ${kind} terminal${typeof output.item === "string" ? ` for ${shortId(output.item)}` : ""}: it waits for your Start` };
+    }
+    case "read_settings": {
+      // The settings this app has, read as the settings page shows them (PLAN.md M33).
+      const section = typeof args.section === "string" && isListSection(args.section as SettingsSection) ? (args.section as SettingsSection) : undefined;
+      const title = section ? SETTING_SECTION_LABELS[section as keyof typeof SETTING_SECTION_LABELS] : undefined;
+      if (running) return { icon: <Settings />, text: title ? `Reading the settings: ${title}…` : "Reading the settings…" };
+      return { icon: <Settings />, text: title ? `Read the settings: ${title}` : "Read the settings", link: { to: "/settings", search: section ? settingsSearch(section) : {}, label: "Open" } };
+    }
+    case "show_setting": {
+      const id = typeof args.id === "string" && isSettingId(args.id) ? args.id : undefined;
+      const title = id ? SETTINGS[id].title : "a setting";
+      if (running) return { icon: <Settings />, text: `Opening ${title} in Settings…` };
+      if (!id || output.error) return { icon: <Settings />, text: "Couldn't open that setting", tone: "problem" };
+      return { icon: <Settings />, text: `Opened ${title} in Settings`, link: { to: "/settings", search: settingsSearch(sectionOf(id), id), label: "Open again" } };
     }
     case "suggest_field": {
       if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };

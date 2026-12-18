@@ -275,6 +275,27 @@ test("show_view opens the view the agent picked", async ({ page }) => {
   await expect(panel.locator("[data-role=user]")).toHaveCount(2);
 });
 
+test("read_settings reads this app's own settings, and show_setting opens a setting's row for me to change (PLAN.md M33)", async ({ page }) => {
+  await page.goto("/views/list");
+  // The sample data's read token for Jira runs out soon: what's wrong is said in its section.
+  const panel = await ask(page, "Check the settings");
+  await expect(panel.getByText("Read the settings").first()).toBeVisible();
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText(/Something is wrong in Connections(, AI)?: The secret jira\.read runs out on/);
+
+  await ask(page, "Check the settings for terminals");
+  await expect(panel.getByText("Read the settings: Terminals")).toBeVisible();
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I read Terminals: 5 settings.");
+
+  await ask(page, "Show the setting terminals.removeAfterHours");
+  await expect(page).toHaveURL(/\/settings\?section=terminals&setting=terminals\.removeAfterHours/);
+  await expect(panel.getByText("Opened Remove an ended terminal after in Settings")).toBeVisible();
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I opened it in Settings, for you to change there.");
+
+  // An id that isn't a setting opens nothing, and the model is told so.
+  await ask(page, "Show the setting no.such");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("That didn't work: There's no setting no.such.");
+});
+
 test("shows Thinking… while the model reasons, and never the reasoning itself", async ({ page }) => {
   await page.goto("/views/list");
   const panel = await ask(page, "Think hard about the backlog");

@@ -39,10 +39,17 @@
  * sluis's own MCP server: the agent asks at each message to its MCP endpoint which of its tools
  * I switched off (`mcp.sluis.toolsOff`), and offers another MCP client and a terminal's program
  * the rest. Nothing here switches one.
+ *
+ * The agent reads sluis's own settings (M33): a section of the settings page as the page shows
+ * it, with what sluis last found and keeps (agent-settings.ts). It's handed the settings' state
+ * to read, never the store, so nothing here writes settings.jsonc, and no token is in what it
+ * reads: a secret is said by its name.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  AGENT_SETTINGS_SECTIONS,
   DEFAULT_SETTINGS,
+  readSettingsInputSchema,
   myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
@@ -127,6 +134,7 @@ import {
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { readAgentSettings, type SettingsStateForAgent } from "./agent-settings";
 import { newId } from "./ids";
 import { jsonBody } from "./input";
 import { SyncUnavailableError, type NotificationQueue, type ScanRequester } from "./jobs";
@@ -139,8 +147,8 @@ export interface InternalDeps {
   token: string;
   /**
    * What opens the chat model's key for /internal/settings/model (the "settings" key). The agent gets
-   * the chat model from here and nothing else of the settings: no connection and no token of
-   * Jira or Azure DevOps (CLAUDE.md, hard rule 3).
+   * the chat model's key from here and no other secret: no token of Jira or Azure DevOps
+   * (CLAUDE.md, hard rule 3). The settings it reads name a secret, never hold one (M33).
    */
   keys?: SettingsKeys;
   /**
@@ -149,6 +157,14 @@ export interface InternalDeps {
    * here changes a setting. Without it, every setting is at its default.
    */
   values?: () => SettingsValues;
+  /**
+   * Where each setting's value is from, what waits for my yes and what's wrong in the file, to
+   * read for `read_settings` (M33): the store's state, handed in, never the store itself.
+   * Without it, every value counts as its default's and the file has nothing wrong.
+   */
+  settingsState?: () => SettingsStateForAgent;
+  /** CONNECTORS_MODE=fixtures: the reading says the connections aren't used. */
+  sampleData?: boolean;
   /**
    * The memories, which are a file in the data folder (packages/memories): read here, and
    * changed only by a proposal that comes in while I've switched asking off. Without it, every
@@ -230,6 +246,14 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
     return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+  });
+
+  // sluis's own settings, a section of the page or a line for each (PLAN.md M33): read-only, with what sluis last found.
+  app.get("/internal/settings", async (c) => {
+    const asked = c.req.query("section");
+    const section = asked === undefined ? undefined : readSettingsInputSchema.shape.section.safeParse(asked);
+    if (section && !section.success) return c.json({ error: `There's no section ${asked} on the settings page. Ask for one of: ${AGENT_SETTINGS_SECTIONS.join(", ")}, or for none to see them all.` }, 400);
+    return c.json(await readAgentSettings({ db, values, state: deps.settingsState, sampleData: deps.sampleData, now: () => clock.now() }, section?.data));
   });
 
   // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.

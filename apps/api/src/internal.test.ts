@@ -27,7 +27,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
-import { FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
+import { agentSettingsOverviewSchema, agentSettingsSectionSchema, FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
 /** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
@@ -586,6 +586,61 @@ describe("looking back at a conversation (PLAN.md M29, step 2)", () => {
   });
 });
 
+describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
+  const SECRET_VALUE = "a-token-that-never-leaves";
+  const settingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
+
+  it("says each section with what's wrong in it, and a section's settings with what sluis last found, never a secret's value", async () => {
+    const own = testSettings({
+      "jira.readToken": "${secret:jira.read}",
+      "terminals.enabled": true,
+      "terminals.profiles": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
+    });
+    await saveNamedSecret(db, settingsKeys, { name: "jira.read", use: "read", value: SECRET_VALUE, expiresAt: "2026-12-20" }, new Date("2026-12-01T00:00:00Z"));
+    try {
+      const reading = internal({
+        values: own.values,
+        sampleData: true,
+        settingsState: () => ({ from: { "jira.readToken": "file" }, held: { "jira.address": "https://elsewhere.example.com" }, problems: [{ id: "planning.days", line: 3, message: "Give a number of days." }] }),
+        clock: { now: () => new Date("2026-12-18T12:00:00Z"), newId: (prefix) => `${prefix}_1` },
+      });
+      const ask = async (path: string) => {
+        const response = await reading.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } });
+        return [response.status, await response.text()] as const;
+      };
+
+      const [status, text] = await ask("/internal/settings");
+      expect(status).toBe(200);
+      const overview = agentSettingsOverviewSchema.parse(JSON.parse(text));
+      const wrong = Object.fromEntries(overview.sections.map((one) => [one.section, one.wrong.join("\n")]));
+      expect(wrong.connections).toContain("The secret jira.read runs out on 2026-12-20.");
+      expect(wrong.connections).toContain("Jira's address was changed outside the app, and waits for the person's yes");
+      expect(wrong.terminals).toContain("The secret llama isn't saved, and Terminal: Qwen Code names it.");
+      expect(wrong.planning).toContain("Line 3 of settings.jsonc: Give a number of days.");
+
+      const [, connections] = await ask("/internal/settings?section=connections");
+      const section = agentSettingsSectionSchema.parse(JSON.parse(connections));
+      expect(section.settings.find((setting) => setting.id === "jira.readToken")).toMatchObject({ value: "${secret:jira.read}", from: "file", restricted: true });
+      expect(section.found.join("\n")).toContain("The secret jira.read (for reading) is saved, last on 2026-12-01, runs out on 2026-12-20. Named by Jira: read token.");
+      expect(section.found.join("\n")).toContain("sluis runs on sample data");
+      expect(connections).not.toContain(SECRET_VALUE);
+      expect(text).not.toContain(SECRET_VALUE);
+    } finally {
+      await removeNamedSecret(db, "jira.read", new Date());
+    }
+  });
+
+  it("refuses a section the settings page hasn't, in words", async () => {
+    const response = await call("GET", "/internal/settings?section=everything");
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe("There's no section everything on the settings page. Ask for one of: connections, mapping, ai, terminals, planning, notifications, jobs, or for none to see them all.");
+  });
+
+  it("is the agent's alone", async () => {
+    expect((await call("GET", "/internal/settings", undefined, null)).status).toBe(401);
+  });
+});
+
 describe("the internal port's route table", () => {
   it("has reads and drafts, and nothing that applies, edits, decides or syncs", () => {
     const routes = app.routes.filter((route) => route.method !== "ALL").map((route) => `${route.method} ${route.path}`);
@@ -598,6 +653,7 @@ describe("the internal port's route table", () => {
         "GET /internal/memories/:field",
         "POST /internal/memories/:field/proposals",
         "GET /internal/meta",
+        "GET /internal/settings",
         "GET /internal/settings/model",
         "GET /internal/skills",
         "GET /internal/skills/:name",
@@ -635,6 +691,8 @@ describe("the internal port's route table", () => {
     // The tools of sluis's own MCP server that are off, the tools of the MCP servers that are on, a call of one and the release of a hold: adding a server, looking at one or switching a tool is mine, on the public port (M32).
     expect(routes.filter((route) => route.includes("mcp"))).toEqual(["GET /internal/mcp-tools", "GET /internal/sluis-mcp-tools", "POST /internal/mcp-calls", "POST /internal/mcp-holds/release"]);
     for (const route of routes.filter((one) => !one.includes("look-backs"))) expect(route).not.toMatch(/servers|look|switch|secret/);
+    // The settings are read, and nothing on this port changes one: that's my click on the public port (M33).
+    expect(routes.filter((route) => route.includes("settings"))).toEqual(["GET /internal/settings", "GET /internal/settings/model"]);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });
@@ -662,12 +720,16 @@ describe("the internal port's route table", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ chat: { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "medium", compaction: true, apiKey: "llama-key" } });
 
-      // No route of this port answers with a setting, a connection, a token or the list of secrets, whatever is asked.
-      for (const path of ["/internal/settings", "/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings", "/internal/secrets", "/internal/secrets/jira.read", "/api/secrets", "/api/secrets/jira.read"]) {
+      // No route of this port answers with a connection's token or the list of secrets, whatever is asked.
+      for (const path of ["/internal/settings/jira", "/internal/settings/azure-devops", "/internal/settings/connections", "/api/settings", "/internal/secrets", "/internal/secrets/jira.read", "/api/secrets", "/api/secrets/jira.read"]) {
         expect((await port.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).status, path).toBe(404);
       }
       const everything = await Promise.all(["/internal/meta", "/internal/settings/model", "/internal/tags", "/internal/drafts"].map(async (path) => (await port.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));
       expect(everything.join("\n")).not.toMatch(/jira-read-token|jira-write-token|ado-read-token|ado-write-token/);
+      // The settings it reads (M33) name a secret and never hold one: not even the chat model's key, which only /internal/settings/model opens.
+      const read = await Promise.all(["", "?section=connections", "?section=ai", "?section=terminals"].map(async (query) => (await port.request(`/internal/settings${query}`, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).text()));
+      expect(read.join("\n")).toContain("https://example.atlassian.net");
+      expect(read.join("\n")).not.toMatch(/jira-read-token|jira-write-token|ado-read-token|ado-write-token|llama-key/);
 
       // The same port follows the settings: the key is the secret the setting names now, and there's no model once the chat model has no name.
       settings.set({ "ai.chat.key": "${secret:work.llm}" });

@@ -17,7 +17,8 @@
  * holds a secret's name (secrets-routes.ts; CLAUDE.md, hard rule 7). A kind of terminal's config
  * file is text in the file, so one that holds a saved secret's value is refused. Changing a setting changes
  * nothing in Jira or Azure DevOps, and starts nothing but a read. The public port only: the
- * internal port has none of these routes, so the agent can't see or change a setting, and the
+ * internal port has none of these routes. The agent reads the settings through its own port,
+ * handed their state and never the store (agent-settings.ts, PLAN.md M33), and changes none: the
  * file is written for nobody but the app's own window (hard rule 1).
  */
 import {

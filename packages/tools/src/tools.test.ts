@@ -46,6 +46,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     proposeTerminal: async (request) => ({ id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) }),
     lookBack: async () => ({ error: "No conversation in this test." }),
     terminalKinds: async () => null,
+    readSettings: async (section) => ({ error: `No settings in this test${section ? ` (${section})` : ""}.` }),
     skills: async () => ({ enabled: true, asks: true, skills: [] }),
     skill: async () => ({ error: "No skill in this test." }),
     proposeSkillChange: async () => ({ error: "No skill in this test." }),
@@ -169,6 +170,36 @@ describe("the tool list", () => {
     const show = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).find((tool) => tool.name === "show_view") as { execute?: unknown };
     expect(show.execute).toBeUndefined();
   });
+
+  it("gives the chat read_settings and show_setting, and the MCP endpoint and the fields' agents neither (PLAN.md M33)", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_settings", "show_setting"]));
+    for (const names of [serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name), fieldAgentTools(fakeApi()).map((tool) => tool.name)]) {
+      expect(names).not.toContain("read_settings");
+      expect(names).not.toContain("show_setting");
+    }
+    const show = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).find((tool) => tool.name === "show_setting") as { execute?: unknown };
+    expect(show.execute).toBeUndefined();
+  });
+});
+
+describe("read_settings (PLAN.md M33)", () => {
+  it("asks the api for the section, or for none, and hands the model what it answers", async () => {
+    const asked: (string | undefined)[] = [];
+    const api = fakeApi({
+      readSettings: async (section) => {
+        asked.push(section);
+        return { now: "2026-12-18T12:00:00.000Z", sections: [{ section: "jobs", title: "Background jobs", settings: 6, wrong: ["Nightly full sync: its last run failed."] }], file: [] };
+      },
+    });
+    const tools = agentTools(api, { batchId: "bat_1" }, noRunner);
+    expect(await run(tools, "read_settings", {})).toMatchObject({ sections: [{ section: "jobs", wrong: ["Nightly full sync: its last run failed."] }] });
+    await run(tools, "read_settings", { section: "terminals" });
+    expect(asked).toEqual([undefined, "terminals"]);
+  });
+
+  it("hands on what the api refused, in its words", async () => {
+    expect(await run(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner), "read_settings", { section: "ai" })).toEqual({ error: "No settings in this test (ai)." });
+  });
 });
 
 describe("list_tags", () => {
@@ -208,7 +239,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -217,6 +248,8 @@ describe("the tools' own schemas, as the chat model gets them", () => {
     expect(required("list_drafts")).toEqual([]);
     expect(required("get_work_item")).toEqual(["id"]);
     expect(required("show_view")).toEqual(["view"]);
+    expect(required("read_settings")).toEqual([]);
+    expect(required("show_setting")).toEqual(["id"]);
     expect(required("edit_draft")).toEqual(["draftId"]);
     expect(required("propose_work_item")).toEqual(["reason", "target", "fields"]);
     expect(required("remember")).toEqual(["action"]);
