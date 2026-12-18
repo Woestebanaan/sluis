@@ -2196,7 +2196,8 @@ Still open:
       sluis's twelve, each filled from a field of each tool, and each tool's own fields from its
       catalog, which show, filter, change through a draft and get an agent the same way. A
       field's agent belongs to an entry by its key, and its kind follows from the entry's type.
-      The Memories page gets simpler: one list of field agents and Add a field agent, shown in a
+      A field has an agent for each place its button is. The Memories page gets simpler: one
+      entry per field, Add a field agent, and a section per place on a field's page, shown in a
       prototype's pictures. First box: my yes to the design and its seven choices.
 
 ### M0. Scaffold
@@ -6974,25 +6975,34 @@ way, and a fourth tool's fields come with its catalog, not with code.
   draft. Each writer writes a tool's field by its type. Hard rules 1 to 4 don't change: only the
   sync writes the snapshot, and only my click applies.
 - **The field agents follow the dictionary.** A field's agent belongs to an entry by its key, not
-  to a fixed list: `AgentName` becomes sluis's twelve and any `<tool>:<id>` in the catalog. One
-  field has one agent, wherever the field is: the New item dialog's title and description use
-  the Title's and the Description's (choice 6). Its kind follows from the entry's type: text and long text
+  to a fixed list, and to a place: where its button is, a part of the app's window. Today's
+  places are the Details side panel (which a draft item's details and the chat's
+  `run_field_agent` use too) and the New item dialog; a later one, such as the list, is a new
+  place and not a new kind of agent. An agent's name is the field's key, with `@<place>` for a
+  place other than the details: `title`, `title@newItem`, `jira:customfield_10001`.
+  `memories.jsonc`'s `newTitle` and `newDescription` read as `title@newItem` and
+  `description@newItem`. A place without an agent of its own uses the Details side panel's
+  (choice 6). Its kind follows from the entry's type: text and long text
   write; one of a list, a person, a work item and a sprint choose; several of a list, a number,
   a day and tags set. The task proposed for a tool's field is made from its name and type ("Say
   which Risk fits the item, from its options and the Risk of items like it."), and a press offers
   only the field's options and is checked as a draft of it would be. `memories.jsonc` keeps its
   keys, so every memory in it reads as before; the memory of a field that's gone stays, marked,
   until I remove it.
-- **The Memories page is simpler**, as the second prototype showed it. The menu has General
-  knowledge, then Field agents: one list of the fields that have an agent, whoever's field it
-  is, a tool's own with its tool's dot. There are no headings by where a button is, and no list
-  of the fields without one: **Add a field agent** under the list finds any field of the
-  dictionary by its name (sluis's first, then each tool's own, each with its type), and picking
-  one shows its proposed task with Add its agent, as a field without one does now. A field's
-  side has one line under its name: whose field it is, its type, what its agent does and where
-  its button is. What fills sluis's fields in each tool is Mapping's, in Settings, not this
-  page's. Follows goes (choice 7). The first prototype, with the places kept, "No agent yet"
-  grouped by tool and a box on each field, was longer, not simpler.
+- **The Memories page is simpler**, as the third prototype showed it. The menu has General
+  knowledge, then Field agents: one entry for each field that has an agent at any place,
+  whoever's field it is, a tool's own with its tool's dot. There's no list of the fields without
+  one: **Add a field agent** under the list finds any field of the dictionary by its name
+  (sluis's first, then each tool's own, each with its type). A field's page has its name, a line
+  saying whose field it is and its type, and **a section for each place its button is**: the
+  Details side panel, and the New item dialog for the fields it has (Title, Description,
+  Parent). A section with an agent has what a memory's side has now: On, Talk about it, Reset or
+  Remove, what it keeps in mind, its task, May ask first for a field it writes, and Follows. A
+  section without one shows the task proposed for it with Add its agent; the New item dialog's
+  says it uses the Details side panel's, with **Give it its own agent**. What fills sluis's
+  fields in each tool is Mapping's, in Settings, not this page's. Of the earlier two prototypes,
+  the first ("No agent yet" grouped by tool, a box of the field's mapping) was longer, not
+  simpler, and the second had one agent per field, where I want one per place.
 
 **Whether it helps GitHub (M34).** Some. A GitHub Project's own fields (Size, Team, any
 single-select, number, date or iteration) show, filter, change and get agents without Mapping
@@ -7014,15 +7024,12 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
    agent finds all of them by name.
 5. **The memory of a field that's gone** is kept and marked until I remove it, rather than
    removed with the field.
-6. **One agent per field, the New item dialog's included.** Its title uses the Title's agent,
-   whose task is the same today. Its description uses the Description's, whose task gets a
-   sentence for a new item (write a first one from the title and my notes), said only in the
-   dialog, as May ask first's is said only when it's on. What `newTitle` and `newDescription`
-   keep in mind that the Title's and the Description's don't is added to theirs, once. Measured
-   again with `field-memories.yaml` before it replaces them.
-7. **Follows goes.** It was there so the New item dialog's two kept the rules of the Title's
-   and the Description's; with one agent per field nothing else writes a field. A `follows` in
-   `memories.jsonc` is read and left unused, and the page says so once.
+6. **A place without an agent of its own uses the Details side panel's**, and Give it its own
+   agent makes one there, starting from that one's task. As sluis comes, the New item dialog's
+   Title and Description have their own (today's `newTitle` and `newDescription`, with their
+   tasks and rules), and its Parent uses the details'.
+7. **Follows stays as it is**, in a place's section: the New item dialog's Title still follows
+   the Details side panel's Title as sluis comes, and any agent can follow another.
 
 - [ ] **My yes** to the design and the seven choices.
 - [ ] **The catalog**: each reader lists each project's fields (Jira's fields with the create
@@ -7040,8 +7047,8 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   for any field; the agent's tools read them and draft them, with eval cases.
 - [ ] **The field agents**: `AgentName` from the dictionary, the kind from the type, the proposed
   task, a press at a tool's field (its options, the check), `memories.jsonc` with the new keys,
-  the New item dialog on the Title's and the Description's agents, Follows taken out, and the
-  simpler Memories page. Browser tests, and cases in
+  an agent per place with `newTitle` and `newDescription` read as the New item dialog's,
+  Give it its own agent, and the Memories page with a section per place. Browser tests, and cases in
   `field-memories.yaml`.
 - [ ] **The words**: this plan's sections 6, 7, 8, 14 and 15, the code map, the README and the
   changelog.
