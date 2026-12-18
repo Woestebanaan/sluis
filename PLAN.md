@@ -6797,6 +6797,75 @@ go.
 asked); a proposal of a kind of terminal or an MCP server, which are restricted; and the
 cluster's own words about a terminal's pod (its events), which only the clusters' package reads.
 
+### M34. The settings file and the page share one structure
+
+Asked on 2026-12-18, of my own settings.jsonc: "this json doesn't follow the settings page UI.
+the mcp is not a part of the ai settings", and then "I want the page also to follow the
+settings.jsonc but I currently like the structure of the page better". Written here first for
+my yes.
+
+**Today.** An id is `area.name` (M28), and the page's section is a field of its own beside it
+(`section` in core's list). The two drifted: 32 settings' ids don't say where the page shows
+them. `mcp.*`, `skills.*` and `duplicates.*` are under AI, `jira.*` and `azureDevOps.*` under
+Connections, `sync.*` and `dailyCheck.*` under Background jobs, the embeddings model under
+Duplicate detection, and the field agents' calls under Memories. A new line goes beside its
+area, so my file's MCP lines sit at the end, after the terminals'.
+
+**How VS Code does it.** settings.json is one flat object of dotted ids, in my order, which it
+never sorts. Its Settings page is built from the ids: a table of contents maps id patterns to
+its tree (`editor.*` to Text Editor, `editor.cursor*` to its Cursor part). The structure lives
+in the names.
+
+**How it would work here.**
+
+- An id is `section.part.name`: the page's section, the part of it the setting is shown in, and
+  its name; `section.name` for one a section shows outside its parts, and a part that is one
+  setting is that setting (`terminals.kinds`). The section and the part are read from the id,
+  and `section` goes from the list: the page follows the file. A section's parts come from the
+  ids in the list's order, each with its title. A test renders the page and holds every
+  setting's row to the section and the part its id names, so they can't drift again.
+- The file stays flat, one line a setting, as VS Code's is: no nesting. A new line goes under
+  the last line of its part, else of its section, else at the end. My order is never sorted.
+- Every renamed setting keeps its old id in `was` (M28): a file with old names is read as it
+  is, and works. Settings says once, at its top, how many lines have new names, with **Rename
+  them**: my click renames each line in place, with its value, its comment and its place, in
+  one write, and a copy of the file as it was stays beside it. A restricted setting's yes goes
+  with its line. Nothing renames a line by itself.
+- What follows: every place in the code that names an id; the agent's own reach
+  (`AGENT_OWN_REACH`); Reset's parts; `docs/settings.new.jsonc` and the schema; the README's and
+  the runbook's words. A change the agent proposed under an old id is applied under the new one.
+  The secrets keep their names: `${secret:…}` names a secret, not a setting.
+
+**The new names** (unchanged: `mapping.*`, `ai.chat.*`, the other `ai.memories.*`,
+`terminals.enabled`, `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
+
+| Section › part | Was | Becomes |
+|---|---|---|
+| Connections › Jira | `jira.address`, `.email`, `.projects`, `.readToken`, `.writeToken`, `.me` | `connections.jira.address`, and so on |
+| Connections › Azure DevOps | `azureDevOps.organization`, `.projects`, `.readToken`, `.writeToken`, `.me` | `connections.azureDevOps.organization`, and so on |
+| AI › Memories | `ai.fieldAgents.calls` | `ai.memories.fieldAgentCalls` |
+| AI › Skills | `skills.enabled`, `skills.on`, `skills.askBeforeSaving` | `ai.skills.enabled`, `ai.skills.on`, `ai.skills.askBeforeSaving` |
+| AI › MCP servers | `mcp.servers`, `mcp.tools`, `mcp.sluis.toolsOff` | `ai.mcp.servers`, `ai.mcp.tools`, `ai.mcp.sluisToolsOff` |
+| AI › Duplicate detection | `duplicates.enabled`, `duplicates.judgeEffort` | `ai.duplicates.enabled`, `ai.duplicates.judgeEffort` |
+| AI › Duplicate detection | `ai.embeddings.address`, `.model`, `.key` | `ai.duplicates.embeddingsAddress`, `ai.duplicates.embeddingsModel`, `ai.duplicates.embeddingsKey` |
+| Terminals › Clusters | `terminals.kubeconfig`, `terminals.contexts` | `terminals.clusters.kubeconfig`, `terminals.clusters.contexts` |
+| Terminals › Kinds of terminal | `terminals.profiles` | `terminals.kinds` |
+| Background jobs › Sync changes | `sync.changes.enabled`, `sync.changes.everyMinutes` | `jobs.syncChanges.enabled`, `jobs.syncChanges.everyMinutes` |
+| Background jobs › Nightly full sync | `sync.full.enabled`, `sync.full.at` | `jobs.fullSync.enabled`, `jobs.fullSync.at` |
+| Background jobs › Daily check | `dailyCheck.enabled`, `dailyCheck.at` | `jobs.dailyCheck.enabled`, `jobs.dailyCheck.at` |
+
+- [ ] The ids as above, with `was`, the section and the part read from the id, and the test.
+- [ ] A new line under its part; Rename them on the page, with the copy beside the file.
+- [ ] Everything that names an id, the new file, the schema and the docs.
+- [ ] Tried on my own settings.jsonc.
+
+**For my answer:**
+
+1. The ids follow the page, `section.part.name`, as in the table; the page is built from them.
+2. Old names are renamed on my click, not by themselves when sluis starts (which would write my
+   file without a click).
+3. Flat, as VS Code's, not nested.
+
 ## 20. Questions to ask me along the way
 
 Answered so far: the inputs of section 5, the cluster's CNI (k3s with flannel, so no rules by
