@@ -43,6 +43,13 @@ shown beside it.
   change too: a card in the chat shows each setting with its value now and the new one, and only your **Apply**
   changes them. It can't propose a change to a setting only you change (where a token goes, what's written, where a
   terminal runs), nor to what it may reach itself, and it never sees a secret's value.
+
+- **A simpler Memories page.** The menu has one entry for each field that has an agent, and **Add a field
+  agent** finds the others by their name. A field's page has a section for each place its button is: the
+  Details side panel, and the New item dialog for the title, the description and the parent, each with an
+  agent of its own.
+- **The New item dialog's Parent can have an agent of its own.** Until you give it one, its button uses the
+  details' Parent agent. **Give it its own agent**, on Parent's page in Memories, starts it from that one's task.
 - **A link to the Mac's Local Network setting.** When a cluster on your own network doesn't answer in
   Settings › Terminals, macOS may be keeping sluis off it: **Open Local Network settings** under the cluster
   takes you to the switch.

@@ -1174,16 +1174,18 @@ changes flow and questions for the agent. The phone's routes under `/m` went in 
 notification clicks.
 
 There's no page per item, and no drafts page. The page's title is "sluis", and its icon is the
-top bar's mark: a wave in one stroke over a straight line, on a sky that goes from pale
-(`#FFC4B0`) to warm coral (`#FF6F61`). The stroke is navy (`#1B3B6F`) along the line and up the
-wave's back, and fades to white where the crest curls back in (`components/logo.tsx`). The
-drawing is mine, given as a file on 2026-11-25. Its colours are fixed, the same in the light and
-the dark theme. (Until v0.49.3 the mark was lucide's Blend, two circles, on a tile that followed
-the theme; v0.49.4 had the same wave in cream on a red stamp, for an hour; a great wave after
-Hokusai was drawn before that and never released.) The drawing is kept once, in
-`components/logo-drawing.json`. `docs/logo.svg` is the mark as a file;
-`apps/web/scripts/render-icons.mjs` writes it, the favicon and the desktop app's icon from
-that drawing. On every route the layout has:
+desktop app's icon, the one drawing everywhere since 2026-12-18 ("use the desktop icon
+everywhere"): a wave in one stroke over a straight line, cream (`#F7F1E3`) on red (`#B8352B`),
+the drawing I gave on 2026-12-05. The top bar in a browser shows it as its mark
+(`components/logo.tsx`). Its colours are fixed, the same in the light and the dark theme. (Until
+v0.49.3 the mark was lucide's Blend, two circles, on a tile that followed the theme; v0.49.4 had
+this drawing for an hour; from v0.49.5 to 2026-12-18 the web's mark was a navy wave fading to
+white on a coral sky, which this drawing replaced as the desktop app's icon on 2026-12-05 and
+everywhere else on 2026-12-18; a great wave after Hokusai was drawn before that and never released.) The drawing is
+kept once, in `apps/desktop/shell/src-tauri/icons/icon.svg`. `apps/web/scripts/render-icons.mjs`
+writes from it the Mac's `icon.png`, `public/app-icon.svg` (a copy, which the web may read where
+it may not import the desktop's files), the favicon and `docs/logo.svg`, the icon as a file. On
+every route the layout has:
 
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
@@ -1773,10 +1775,14 @@ settings are off limits for the agent, and a memory is what it may propose to im
 memory section in the settingspage to a dedicated memorypage and add a button below the terminal
 button in the main menu?"). Since that day it has a menu of its own on the left, as Settings
 has its sections, and the memory picked in it on the right (`?memory=title` in the address, so
-a link opens one): **General knowledge** first, then the fields that have an agent, each
-with how many sentences it holds, "off" for one that's switched off and a mark where the chat
-agent proposed something, and under **No agent yet** the fields without one. A field's side
-has what it keeps in mind, where a sentence is changed in place, removed or added, with who
+a link opens one): **General knowledge** first, then under **Field agents** each field that has
+an agent at any place, with how many sentences its Details side panel's agent holds, "off" for
+one that's switched off and a mark where the chat agent proposed something, and **Add a field
+agent**, which finds a field without one by its name (since 2026-12-18, M35; until then the
+menu grouped the agents by place, with the fields without one under No agent yet). A field's
+page has a section for each place its button is, the Details side panel and, for the title,
+the description and the parent, the New item dialog; `?memory=newTitle` opens Title's page at
+the dialog's section. A section has what its agent keeps in mind, where a sentence is changed in place, removed or added, with who
 wrote each and when, and beside that its task; in its heading the switch that takes the
 field's button away and keeps the memory, Talk about it, and Reset (the title's and the
 description's, back to how sluis came with them) or Remove; **May ask first** for the two
@@ -2198,6 +2204,20 @@ Still open:
       tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
       `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
       but the rules', the first being whether the model uses a browser well.
+- [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
+      built. The issues of a GitHub Project are read beside Jira's and Azure DevOps's, shown
+      in every view, matched for duplicates across the three, and changed through the same
+      apply path. A spike first, reading only; then room for a third tool with no change in
+      what the app does; then reading; then writing. Ten choices wait for my yes, and hard
+      rules 1 to 3 get GitHub in their words. First box: those.
+- [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
+      2026-12-18; nothing built. Every field of a work item becomes an entry of one dictionary:
+      sluis's twelve, each filled from a field of each tool, and each tool's own fields from its
+      catalog, which show, filter, change through a draft and get an agent the same way. A
+      field's agent belongs to an entry by its key, and its kind follows from the entry's type.
+      A field has an agent for each place its button is. The Memories page gets simpler: one
+      entry per field, Add a field agent, and a section per place on a field's page, shown in a
+      prototype's pictures. First box: my yes to the design and its seven choices.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -4822,12 +4842,14 @@ can copy the behaviour + follow the behaviour of other field agents to be consis
   memories.jsonc it's `"follows": ["title"]`, left out for what sluis comes with. Copying
   another's rules once, in place of following them, is a matter of typing them in: following
   keeps them the same, which a copy wouldn't.
-- **Where they show**: the Memories page calls every one of them a field agent and groups
-  them by where the button is ("I would call all field agents: "Field agent" and categorize
-  where they are located … This makes the memory page more understandable"): its menu has
-  **Details side panel** (the item's fields), **New item dialog** (these two) and **No agent
-  yet**, and a side is headed "Field agent: Title" with its place first in the line under it,
-  as the Follow… menu groups them too. `remember`
+- **Where they show**: the Memories page calls every one of them a field agent and shows
+  where the button is ("I would call all field agents: "Field agent" and categorize where they
+  are located … This makes the memory page more understandable"). Until 2026-12-18 its menu
+  grouped them under **Details side panel**, **New item dialog** and **No agent yet**; since
+  then (M35) a field has one entry and its page a section for each place, headed by the place,
+  and the Follow… menu still groups them by place. The dialog's Parent has an agent of its
+  own too since then, `newParent`, which has no memory as sluis comes: its button uses the
+  item's Parent until I give it one (M35, choice 6). `remember`
   takes their names (or "New item title"), and its show says what a memory follows;
   following is changed on the page and in the file only. The chat agent's rules for fields
   are the item's fields' only, each with what it follows. A press at an item's field, the
@@ -5162,7 +5184,8 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Every field at once** ("fill in what's missing"), and the buttons in the list and on the
   board: the details and the New item dialog first. One field's agent at many items is the
   chat's (`run_field_agent`, the box above).
-- **A field of a tool that sluis doesn't have** (a custom field), and the comment box.
+- **A field of a tool that sluis doesn't have** (a custom field), and the comment box. The first
+  is planned in M35.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
@@ -6799,6 +6822,334 @@ go.
 **Not in M33:** checks the agent starts (a token tried, a cluster looked at, a model server
 asked); a proposal of a kind of terminal or an MCP server, which are restricted; and the
 cluster's own words about a terminal's pod (its events), which only the clusters' package reads.
+
+### M34. GitHub Projects as a third tool
+Asked on 2026-12-13: "can you make a plan to implement:
+https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
+Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
+**Planned; nothing is built.** What the spike finds goes in `docs/notes/github-api.md`.
+
+What it's for: sluis reads the issues of one or more GitHub Projects, shows them in the graph,
+the list, the board and Planning beside Jira's and Azure DevOps's, finds duplicates across all
+three, and applies drafts to GitHub through the same apply path. Nothing about the other two
+changes.
+
+How big: one connector about the size of each of the other two (`jira/` is 1,726 lines and
+1,290 of tests, `azure-devops/` 1,628 and 1,353), and a sweep through the rest, which assumes
+two tools. Counted on 2026-12-13: 101 source files outside the tests name a tool; 17 tables
+are `Record<Source, …>`, which the compiler finds; and 46 either/or branches
+(`system === "jira" ? … : …`) would quietly take GitHub for Azure DevOps, which it doesn't.
+
+**The rules.** Hard rules 1 to 3 in `CLAUDE.md` name Jira and Azure DevOps. Their words get
+GitHub ("Jira, Azure DevOps or GitHub"), and nothing in them loosens. The dependency rules
+already match any `packages/connectors/src/*/writer.ts`, so `github/writer.ts` is held by them
+the day it exists. My yes to the words comes before the sweep (CLAUDE.md: the hard rules are
+mine to change).
+
+**What holds rule 2 for GitHub's GraphQL.** A reader's HTTP client can't send PUT, PATCH or
+DELETE, and POSTs only to the read-only paths its reader lists (`http.ts`). GitHub's GraphQL is
+one path, `POST /graphql`, for reads and writes alike, and a path can't tell them apart. So the
+reader's client takes GraphQL only as one of a fixed set of queries written in
+`github/reader.ts`, sent as written with their variables; any other body is refused before
+it's sent, and a test holds that none of the set is a mutation. Mutations (the rank, and what
+REST can't do) are only in `github/writer.ts`, on the writer's own client, as for the other
+two. It matters more here than elsewhere: a classic token that reads a private repository can
+also write to it (choice 7), as a classic Jira token can, so GitHub's read token isn't
+read-only by itself.
+
+**The choices** (the issue's seven, with what I picked there, and three the code asked; for me
+to confirm):
+
+1. **A project is a GitHub Project** (its owner and number, or its address); only the issues in
+   it are read, from whichever repositories they're in. Whole repositories would lose Status,
+   sprints and dates.
+2. **Pull requests and draft issues** in a project are left out. `pnpm sync:check` says how
+   many there were.
+3. **An issue in two connected projects** is one work item, whose state, sprint and project
+   fields come from the first project in the connection's list that holds it.
+4. **Several assignees**: the first shows. A change replaces that one, through GitHub's add and
+   remove, and leaves the others.
+5. **Delete** isn't offered for a GitHub item: its details say to delete it on GitHub (the API
+   has it only in GraphQL, and it's permanent).
+6. **Attachments** are refused for GitHub items, with why: the API has no upload. An image
+   pasted into a description is refused the same way.
+7. **A personal account's project** works with a classic token, and Settings says plainly that
+   this read token can also write to its private repositories. An organization's project takes
+   fine-grained tokens, one to read and one to write, as the other tools have.
+8. *(new)* **Where a new issue goes.** An issue belongs to a repository and a project doesn't,
+   and a create draft names only a project and a type (`draftTargetSchema`). Proposed: the New
+   item dialog asks for the repository when the project is GitHub's, offering the repositories
+   its items are in, the one used last first; the draft's target gets `repository`, optional,
+   so the drafts already stored still read. The issue is created there and added to the
+   project.
+9. *(new)* **A card moved to a done column, and a closed issue.** A board's columns are its
+   project's Status options, and an issue is also open or closed. Proposed: a move sets Status,
+   a move into a column whose category is done also closes the issue (as completed) and one out
+   of it reopens it; a closed issue is done whatever its Status says, and one closed as not
+   planned is removed. That's two writes, so a second one refused is a partial write
+   (`PartialWriteError`), as Jira's workflows already give. The other way: set Status only, and
+   leave closing to the project's own workflows.
+10. *(new)* **A kind without issue types.** Issue types are an organization's, so a personal
+    account's repositories may have none (the spike says). Proposed: the kind comes from the
+    type by its name, mapped under Mapping as for the other two; else from a label named there
+    (`bug`, `epic`); else task, GitHub's own first type.
+
+**What goes where:**
+
+| sluis | GitHub | Note |
+|---|---|---|
+| Work item id | `gh:owner/repo#123` | Typed as `owner/repo#123`, or `repo#123` while one repository is read; `#123` stays Azure DevOps's (`apps/web/src/lib/editing.ts`) |
+| Description, comments | The issue's body and comments | Markdown already: no converter |
+| Kind | Issue type by name | Choice 10 |
+| Parent | Sub-issues | 100 per parent, eight levels deep |
+| Links | Blocked by and blocking, relates to, closed as duplicate | Relates to is new: the spike sees it answer |
+| State, board column | The project's Status field, and open or closed | One board per project, its Status options in order as columns, each option's category under Mapping; choice 9 |
+| Sprint | The project's iteration field | An iteration's start and length give the sprint's days |
+| Priority, points, start, end | The project's fields, picked under Mapping | A single-select priority maps its options to 1 to 4 |
+| Tags, assignee | Labels, assignees | Choice 4 |
+| Rank | The item's position in the project | Read and written through GraphQL only |
+| Revision | The issue's `updated_at` and the project's field values | Below |
+| A person | A login: `github-user:<login>`, or their email when it's public | A new column, `people.github_login` |
+| Me | `GET /user` with the read token | `whoAmI` |
+
+**What a sync reads, and what it costs.** A project has no "changed since" for its own fields:
+the items list filters `updated:` by the day only, and means the issue. Proposed, for the spike
+to settle: a full sync reads the project's items whole, 100 a page, with their field values and
+the issues they hold; a changes poll reads each repository's issues with `since`, and the
+project's items whole again, and hands on every item it read. The revision is the issue's
+`updated_at` with a short hash of the project fields sluis maps, so a version is written only
+when something sluis shows changed (`upsertSyncedItems` in `packages/db/src/sync.ts` writes a
+version for a new revision, and the snapshot for every item handed in). The rank stays out of
+the revision: a card moved would otherwise give every card after it a new version. GitHub
+allows 5,000 REST requests an hour, and GraphQL 5,000 points of its own, and the poll runs every
+2 minutes by default. `http.ts` learns GitHub's way of saying slow down: 403 or 429 with
+`x-ratelimit-remaining: 0` and `x-ratelimit-reset`, `retry-after` for a secondary limit, and a
+GraphQL answer of 200 with `errors`, which becomes an error in words.
+
+**Budgets** (proposed; the spike sets them, then they hold):
+
+- A full read of a project of 2,000 items: at most 60 requests and 60 s.
+- A changes poll every 2 minutes on a project of 5,000 items: at most a third of the hourly
+  limit. A sync that meets the limit waits for its reset and says so in its run on Settings'
+  jobs, rather than failing.
+- The views' budgets (M9, M11, M12, M20) don't move: GitHub's items are rows like the others.
+- No new dependency: `fetch` and zod, no Octokit or GraphQL client, so rule 5's check stays as
+  it is.
+
+- [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
+  naming GitHub.
+- [ ] **The spike**, against a real project of mine of each owner I have (an organization's
+  and a personal account's), reading only, through `gh api` with my own login (after my
+  `gh auth refresh -s read:project`), so no token passes through a file or a log here. It
+  settles the issue's "Not confirmed yet": the update and delete endpoints of a project's
+  items, the relates-to endpoints, whether a personal account has issue types, whether a
+  project item's `updated_at` moves when only a project field changes, and where issue status
+  (in public preview) overlaps Status. And: REST or GraphQL for the project's items
+  (requests, points and time per 100); the order the items come in, and what a rank is built
+  from; whether an image in a private repository's description shows in the app; what the
+  budgets above should be. Written in `docs/notes/github-api.md` with the links. Nothing is
+  written to GitHub in the spike: the writes are tried from the app's window, by me (the
+  writing box).
+- [ ] **Room for a third tool, and nothing else changes.** `sourceSchema` gets `"github"`, and
+  so does a relation's `source.system`; each tool's named slot gets GitHub's: the connections
+  (`connectedTools`), `Meta.writable`, the mapping's parts, `Discovery.found`, "me",
+  `PersonSighting` and `people`, the readers' and writers' wiring (`config.ts`, `live.ts`,
+  `writersFromSettings`). Each of the 46 either/or branches becomes a `Record<Source, …>` or a
+  `switch` that ends in `never`, so the compiler finds all of them for a fourth tool, and
+  eslint's `no-restricted-syntax` refuses a new `system === "jira" ? … : …`. GitHub shows
+  nowhere until it's connected. One migration: `people.github_login`, nothing breaking. The
+  sample data keeps its two tools and GitHub's sample items are a set of their own, for the
+  tests that need them, so no count in the browser tests moves. Done when typecheck, lint, the
+  tests and the browser tests pass unchanged.
+- [ ] **Reading.** The connection in Settings (`github.projects`, a list of project addresses
+  or `owner/number`, and `github.readToken`, `github.writeToken` and `github.me` as the others
+  have, with choice 7's words), github.com only; Mapping's part (`mapping.github.*`: the kinds,
+  each Status option's category, the iteration, priority, points, start and end fields), found
+  by `discover()` as the others' are. `http.ts`: GitHub as a tool, its limits, GraphQL's errors
+  and the fixed queries. `packages/connectors/src/github/reader.ts` and `map.ts`: the items,
+  parents, links and comments; the catalog (types, each project as a board, iterations as
+  sprints); `countByType`, `discover` and `whoAmI`. Recorded fixtures from my project with
+  `pnpm fixtures:record`, scrubbed (`scrub.ts` learns logins, repository names, avatar
+  addresses and node ids); the fake tool's GitHub side; the reader's tests on them.
+  Placements from Status, and Planning's days from the date fields and the iteration's. The
+  ids (the table). The query line's `tool = github`, the filter bar's Tool, GitHub's color
+  (`SOURCE_DOT`, `docs/notes/tool-styles.md`) and words (`SOURCE_LABELS`, "issue", "status",
+  "labels"). The agent's prompt and tools name three tools, and its evals get cases with a
+  GitHub item, with `pnpm eval:agent` no lower than before. Done when my project is read into
+  the app with every count per type matching GitHub's (`pnpm sync:verify`), and the budgets
+  hold.
+- [ ] **Writing**: `packages/connectors/src/github/writer.ts`, reached only through the apply
+  path. A field edit (title, body, labels, assignee, type, parent as a sub-issue, the project's
+  fields), a move (choice 9), a rank (GraphQL's `updateProjectV2ItemPosition`), a create
+  (choice 8: in the repository, added to the project, its fields set), links (blocked by,
+  relates to), a comment; delete and attachments refused (choices 5 and 6). GitHub has no
+  revision check, so the applier's read before the write is the conflict check, as for Jira.
+  The fake writer, and the writer's tests on recorded answers. Done when I've made each kind of
+  change from the app's window, in a test project, with my write token, and seen it in GitHub.
+- [ ] **Duplicates across three tools.** The scan and the judge already take any two items.
+  "Same work" for two GitHub items drafts closing one as a duplicate of the other
+  (`duplicateOf`); across tools it stays this app's own link, as today. The duplicate eval
+  gets a GitHub pair.
+- [ ] **The words**: `CLAUDE.md` (what sluis is, hard rules 1 to 3, the layout's
+  `packages/connectors`), the README (connecting GitHub: which token for which owner, and what
+  it can do), `docs/runbook.md` (a limit met, a token that lost a project), `docs/code-map.md`,
+  and this plan's sections 1, 3, 5, 8 (a part "GitHub" beside Jira's and Azure DevOps's), 13
+  and 15.
+
+**Not in M34:**
+
+- **Pull requests and draft issues** (choice 2), and **a project's own views** (its filters
+  and layouts).
+- **GitHub Enterprise Server**, on an address of its own.
+- **Matching a GitHub person to the same person in Jira or Azure DevOps** when GitHub gives no
+  email: they're two people until a later step matches them.
+- **Attachments and delete** (choices 5 and 6), and **webhooks**: the desktop app takes nothing
+  from outside.
+- **Issue status and the other fields in public preview** that move from the project onto the
+  issue, until they're out of preview.
+
+### M35. The fields as a dictionary, and the field agents on it
+Asked on 2026-12-18: "can you make a plan that every field of an work item is something like a
+dictionary? so its not fixed. would this help integrate GitHub?", then, after my answer that a
+dictionary for the tools' own fields beside sluis's would be the smaller step, "update the plan
+and make the fields a dictionary and make the field agents follow this same design. can you make
+a prototype and show me the memory page", and on its pictures "actually I thought the memory
+page could be simplified when the fields are in a dictionary". **Planned; nothing is built.**
+Both prototypes were a patch of the Memories page behind a flag, with made-up fields, shown in
+pictures and not committed.
+
+What it's for: a work item has twelve fields sluis knows (`FIELD_NAMES`), each a column of
+`work_items` and a field of `workItemSchema`. A tool's other fields are read with the item and
+kept whole in `work_items.raw`, but nothing shows, filters or changes them: M30 left them out ("a
+field of a tool that sluis doesn't have"). With M35 every field of an item is an entry of one
+dictionary, keyed by the field's key, and a field's agent belongs to any entry. Jira's custom
+fields, Azure DevOps's own and a GitHub Project's show, filter, change and get agents the same
+way, and a fourth tool's fields come with its catalog, not with code.
+
+**The design.**
+
+- **A field is an entry**: a key, a name, a type, and for a list its options. The types: text,
+  long text, one of a list, several of a list, a person, a number, a day, a work item, a sprint,
+  tags.
+- **Two kinds of entry.** *sluis's fields* are the twelve the views use (Title, Description,
+  Type, Status, Assignee, Priority, Sprint, Labels, Points, Parent, Start date, End date). They
+  keep the keys they have (`title`, `assigneeId`, …), and each is filled from a field of each
+  tool as Mapping says: Title from Jira's `summary`, Azure DevOps's `System.Title`, a GitHub
+  issue's title. *A tool's own fields* have the key `<tool>:<its own id>`
+  (`jira:customfield_10001`, `ado:Microsoft.VSTS.Common.Risk`, `github:<the project field's
+  id>`), and come from that tool's catalog.
+- **Where the values are.** An item's values are one dictionary, `work_items.fields` (jsonb),
+  written by the sync as every column is. sluis's twelve stay in their typed columns as well, as
+  the views' index: the graph, the board, the list and Planning sort and filter on them within
+  the budgets of M9, M11, M12 and M20, which a path into jsonb doesn't hold at a million items.
+  One mapping fills both from the same values, so they can't disagree, and a tool's field that
+  fills one of sluis's isn't kept a second time.
+- **The catalog.** Each reader's `readCatalog()` also lists each project's fields: the key, the
+  name, the type, the options, whether it can be written, and for GitHub whether it's the
+  issue's or the project's. Kept per tool and project in a new table, `tool_fields`, and read
+  again at each full sync. A field gone from its tool leaves the dictionary; old versions keep
+  its values.
+- **A change is a draft, as always.** `editableFieldsSchema` gets `fields`, `{ [key]: value or
+  null }`, for the tools' own fields, checked against the catalog (the type, the options, and
+  whether it can be written) as a field edit is checked now; sluis's twelve keep their names in a
+  draft. Each writer writes a tool's field by its type. Hard rules 1 to 4 don't change: only the
+  sync writes the snapshot, and only my click applies.
+- **The field agents follow the dictionary.** A field's agent belongs to an entry by its key, not
+  to a fixed list, and to a place: where its button is, a part of the app's window. Today's
+  places are the Details side panel (which a draft item's details and the chat's
+  `run_field_agent` use too) and the New item dialog; a later one, such as the list, is a new
+  place and not a new kind of agent. An agent says its field (`writes`) and its place. The
+  details' agent is named by the field's key (`title`, later `jira:customfield_10001`); the
+  New item dialog's keep the names they have in `memories.jsonc`, `newTitle` and
+  `newDescription`, with `newParent` beside them, so the file reads as before (decided while
+  building it, 2026-12-18: the page shows places, not names, and a rename to `title@newItem`
+  gained nothing). A tool's field that gets a place other than the details is named
+  `<key>@<place>` then. A place without an agent of its own uses the Details side panel's
+  (choice 6): `agentServing` in `packages/core/src/field-agents.ts` picks it at a press. Its kind follows from the entry's type: text and long text
+  write; one of a list, a person, a work item and a sprint choose; several of a list, a number,
+  a day and tags set. The task proposed for a tool's field is made from its name and type ("Say
+  which Risk fits the item, from its options and the Risk of items like it."), and a press offers
+  only the field's options and is checked as a draft of it would be. `memories.jsonc` keeps its
+  keys, so every memory in it reads as before; the memory of a field that's gone stays, marked,
+  until I remove it.
+- **The Memories page is simpler**, as the third prototype showed it. The menu has General
+  knowledge, then Field agents: one entry for each field that has an agent at any place,
+  whoever's field it is, a tool's own with its tool's dot. There's no list of the fields without
+  one: **Add a field agent** under the list finds any field of the dictionary by its name
+  (sluis's first, then each tool's own, each with its type). A field's page has its name, a line
+  saying whose field it is and its type, and **a section for each place its button is**: the
+  Details side panel, and the New item dialog for the fields it has (Title, Description,
+  Parent). A section with an agent has what a memory's side has now: On, Talk about it, Reset or
+  Remove, what it keeps in mind, its task, May ask first for a field it writes, and Follows. A
+  section without one shows the task proposed for it with Add its agent; the New item dialog's
+  says it uses the Details side panel's, with **Give it its own agent**. What fills sluis's
+  fields in each tool is Mapping's, in Settings, not this page's. Of the earlier two prototypes,
+  the first ("No agent yet" grouped by tool, a box of the field's mapping) was longer, not
+  simpler, and the second had one agent per field, where I want one per place.
+
+**Whether it helps GitHub (M34).** Some. A GitHub Project's own fields (Size, Team, any
+single-select, number, date or iteration) show, filter, change and get agents without Mapping
+naming each, and M34's Mapping part needs only sluis's twelve. It doesn't take away what's hard
+in M34: room for a third tool, the connector, the guard on GraphQL, the two layers and the
+hierarchy, the changes poll, conflicts and the rules' words. Either can go first. With M35 first,
+M34's reader fills the dictionary from its first day, so that part isn't done twice.
+
+**The choices** (for me to confirm, each with what I'd pick):
+
+1. **sluis's twelve stay in their columns beside the dictionary.** The other way, only in the
+   dictionary, makes every view's query a path into jsonb and breaks the budgets.
+2. **A tool's field is known by its own id** (`<tool>:<id>`), so a field renamed in its tool keeps
+   its memory and its drafts. By name would join a Team in two tools, and break on a rename.
+3. **A field with one name in two tools** (Jira's Team, GitHub's Team) is two entries. Joining
+   them as one field is later, if at all.
+4. **Which of a tool's fields show** in the details: those with a value on at least one item
+   read, since a Jira site has hundreds of custom fields; the rest under Show all. Add a field
+   agent finds all of them by name.
+5. **The memory of a field that's gone** is kept and marked until I remove it, rather than
+   removed with the field.
+6. **A place without an agent of its own uses the Details side panel's**, and Give it its own
+   agent makes one there, starting from that one's task. As sluis comes, the New item dialog's
+   Title and Description have their own (today's `newTitle` and `newDescription`, with their
+   tasks and rules), and its Parent uses the details'.
+7. **Follows stays as it is**, in a place's section: the New item dialog's Title still follows
+   the Details side panel's Title as sluis comes, and any agent can follow another.
+
+- [ ] **My yes** to the design and the seven choices. The design of the Memories page and an
+  agent per place, with choices 6 and 7: "implement this" (2026-12-18), built in the box below.
+  Choices 1 to 5, about the catalog and the values, wait.
+- [x] **The agents per place and the Memories page, for sluis's own fields** (2026-12-18): the New
+  item dialog's Parent has its own agent, `newParent`, used once it has a memory and the item's
+  Parent's before that (`agentAt`, `placesOf`, `agentServing`, and the press route by the
+  subject's place); the Memories page has one entry per field, Add a field agent, and a field's
+  page with a section per place, with Give it its own agent. Core and api tests, and browser
+  tests in `memories.spec.ts` and `field-agents.spec.ts`.
+- [ ] **The catalog**: each reader lists each project's fields (Jira's fields with the create
+  screens' options, each Azure DevOps type's fields with their allowed values; GitHub's in M34),
+  the table `tool_fields` (migration, additive), and `discover()` says what it found. Which calls
+  give the options, and at what cost, is read first and written in `docs/notes/tool-fields.md`
+  (verify). Recorded fixtures for each tool.
+- [ ] **The values**: each `map.ts` fills `fields` from what it reads already, checked by type;
+  `work_items.fields` (migration, additive) is filled at the next full sync; a version carries
+  it, so the activity shows a change in one.
+- [ ] **Showing and filtering**: More fields in the details (each of the tool's fields with its
+  value), a tool's field as a column of the list, and the query's condition on a field by its key
+  (is, empty, before and after) with an index. Measured at a million items, within the budgets.
+- [ ] **Changing**: a draft's `fields`, its checks, each writer's write by type, and a conflict as
+  for any field; the agent's tools read them and draft them, with eval cases.
+- [ ] **The field agents at a tool's fields**: `AgentName` from the dictionary, the kind from the
+  type, the proposed task, a press at a tool's field (its options, the check), `memories.jsonc`
+  with the new keys, a tool's field in Add a field agent with its tool's dot and type, and its
+  page's line saying whose field it is. Browser tests, and cases in `field-memories.yaml`.
+- [ ] **The words**: this plan's sections 6, 7, 8, 14 and 15, the code map, the README and the
+  changelog.
+
+**Not in M35:**
+
+- **Fields a tool works out itself** (Jira's sums, formulas) and **types sluis has no form for**
+  (a cascading select, a table): shown as text, and not changed from here.
+- **A board, its swimlanes, or Planning laid out by a tool's field.**
+- **Making a field in a tool** (a new custom field in Jira).
+- **One field across tools** (choice 3).
 
 ### M36. The settings file and the page share one structure
 

@@ -123,7 +123,7 @@ test("a value the field doesn't take goes back to the chat agent, and nothing sh
 test("May ask first is a switch on the side of a field I write, and off as sluis comes", async ({ page, request }) => {
   await page.goto("/memories?memory=title");
   const memories = page.getByRole("region", { name: "Memories", exact: true });
-  const form = memories.getByRole("region", { name: "Field agent: Title", exact: true });
+  const form = memories.getByRole("region", { name: "Title", exact: true }).getByRole("region", { name: "Details side panel", exact: true });
   const may = form.getByRole("switch", { name: "May ask first" });
   await expect(may).not.toBeChecked();
   await expect(may).toHaveAccessibleDescription("With too little to go on, it asks one question in place of writing.");
@@ -137,7 +137,7 @@ test("May ask first is a switch on the side of a field I write, and off as sluis
   await give(request, "priority");
   await page.reload();
   await memories.getByRole("navigation", { name: "Memories", exact: true }).getByRole("button", { name: "Priority", exact: true }).click();
-  const priority = memories.getByRole("region", { name: "Field agent: Priority", exact: true });
+  const priority = memories.getByRole("region", { name: "Priority", exact: true }).getByRole("region", { name: "Details side panel", exact: true });
   await expect(priority.getByRole("switch", { name: "On" })).toBeVisible();
   await expect(priority.getByRole("switch", { name: "May ask first" })).toHaveCount(0);
 });

@@ -3,15 +3,17 @@
  * menu of the memories on the left and the one picked on the right, as Settings has its
  * sections.
  *
- * The menu lists the general knowledge (what the agent in the sidebar knows), then every field
- * agent by where its button is ("Details side panel", "New item dialog", AGENT_PLACE_LABELS),
- * and under "No agent yet" every field that hasn't one, so a new memory needs no dialog: picking
- * one shows the task proposed for it, to add. Each is called "Field agent: <field>" on its side,
- * with its place first in the line under it. A memory's side
- * has its sentences, each changed in place, the memories it follows with their rules, and for a
- * field its task beside that. What the agent proposed for a memory shows on top of that
- * memory, with a count at it in the menu. Which memory is picked is in the address
- * (`?memory=title`), so a conversation's link opens the memory it was about.
+ * The menu lists the general knowledge (what the agent in the sidebar knows), then under "Field
+ * agents" each field that has an agent at any place, one entry for the field, and Add a field
+ * agent, which finds a field that has none by its name (PLAN.md M35). A field's page has a
+ * section for each place its button is (AGENT_PLACE_LABELS: the Details side panel, and the New
+ * item dialog for its title, description and parent), each that place's own agent: its
+ * sentences, each changed in place, the memories it follows with their rules, and its task
+ * beside that. A place without an agent shows the task proposed for it to add, or, in the New
+ * item dialog, that its button uses the details' until I give it its own. What the agent
+ * proposed for a memory shows on top of that memory's section, with a count at the field in the
+ * menu. Which memory is picked is in the address (`?memory=title`, `?memory=newTitle`), so a
+ * conversation's link opens the field it was about, at that memory's section.
  *
  * They're kept in memories.jsonc in the data folder, which is mine to edit as text too: Settings,
  * under AI, Memories, and the command menu hand it to this computer's editor. A mistake in the
@@ -21,34 +23,41 @@
  */
 import {
   AGENT_PLACE_LABELS,
+  agentAt,
   FIELD_AGENTS,
+  FIELD_NAMES,
   FIELD_MEMORY_LIMITS,
   KNOWLEDGE,
   KNOWLEDGE_LABEL,
   KNOWLEDGE_LIMITS,
   type AgentName,
+  type AgentPlace,
   type FieldAgent,
   type FieldMemory,
   type FieldMemoryChange,
   type FieldMemoryEntry,
+  type FieldName,
   type Knowledge,
   type KnowledgeChange,
   type MemoriesView,
   type EntryAuthor,
   type MemoryChange,
   type MemoryName,
+  placesOf,
 } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { BookOpenText, Bot, Check, MessageSquareMore, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { BookOpenText, Bot, Check, MessageSquareMore, PanelRight, Pencil, Plus, RotateCcw, SquarePlus, Trash2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { ChangeFrom } from "@/components/look-back";
 import { MemoryChangeView } from "@/components/memory-change";
 import { Button } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -78,17 +87,18 @@ function Fill({ used, room, more }: { used: number; room: number; more?: string 
   );
 }
 
-/** A memory's side: its name with what's said of it, what stands at the name's end, and its content. A region named after it. */
-function Side({ icon, title, about, actions, children }: { icon: ReactNode; title: string; about: string; actions?: ReactNode; children: ReactNode }) {
+/** A memory's side: its name with what's said of it, what stands at the name's end, and its content. A region named after it. `level` 3: a place's section on a field's page. */
+function Side({ icon, title, about, actions, level = 2, children }: { icon: ReactNode; title: string; about: string; actions?: ReactNode; level?: 2 | 3; children: ReactNode }) {
   const titleId = useId();
+  const TitleTag = level === 2 ? "h2" : "h3";
   return (
     <section aria-labelledby={titleId} className="@container flex min-w-0 flex-1 flex-col gap-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id={titleId} className="flex items-center gap-2 font-semibold [&_svg]:size-4 [&_svg]:text-muted-foreground">
+          <TitleTag id={titleId} className="flex items-center gap-2 font-semibold [&_svg]:size-4 [&_svg]:text-muted-foreground">
             {icon}
             {title}
-          </h2>
+          </TitleTag>
           <p className="text-sm text-muted-foreground">{about}</p>
         </div>
         {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
@@ -353,6 +363,14 @@ const EXAMPLE_RULES: Partial<Record<FieldAgent["writes"], string>> = {
 const NEW_ITEM_WORDS: Partial<Record<AgentName, string>> = {
   newTitle: "Writes the title from the description.",
   newDescription: "Writes a first description from the title and your notes.",
+  newParent: "Suggests the item the new one belongs under, from what it says and others like it.",
+};
+
+/** Each place's icon, at its section on a field's page. */
+const PLACE_ICONS = { item: PanelRight, newItem: SquarePlus } as const satisfies Record<AgentPlace, unknown>;
+const PlaceIcon = ({ place }: { place: AgentPlace }) => {
+  const Icon = PLACE_ICONS[place];
+  return <Icon aria-hidden />;
 };
 
 /**
@@ -466,13 +484,14 @@ function FieldSide({ agent, memory, all, changes }: { agent: FieldAgent; memory:
 
   return (
     <Side
-      icon={<Bot aria-hidden />}
-      title={`Field agent: ${FIELD_AGENTS[agent.writes].label}`}
-      about={`${AGENT_PLACE_LABELS[agent.place]} · ${NEW_ITEM_WORDS[agent.field] ?? KIND_WORDS[agent.kind]}`}
+      level={3}
+      icon={<PlaceIcon place={agent.place} />}
+      title={AGENT_PLACE_LABELS[agent.place]}
+      about={NEW_ITEM_WORDS[agent.field] ?? KIND_WORDS[agent.kind]}
       actions={
         asking ? (
           <span role="group" aria-label={agent.fromStart ? `Reset ${label}'s memory?` : `Remove ${label}'s memory?`} className="flex flex-wrap items-center gap-1.5 text-sm">
-            {agent.fromStart ? "Back to how sluis came with it?" : "Remove it, and its button?"}
+            {agent.fromStart ? "Back to how sluis came with it?" : agent.place === "item" ? "Remove it, and its button?" : `Remove it? Its button here uses the ${AGENT_PLACE_LABELS.item}'s again.`}
             <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => remove.mutate()}>
               {agent.fromStart ? "Reset" : "Remove"}
             </Button>
@@ -588,7 +607,7 @@ function NoAgentSide({ agent, changes }: { agent: FieldAgent; changes: MemoryCha
   const save = useMutation({ mutationFn: api.changeMemory, onSuccess: show });
   const tooLong = task.length > FIELD_MEMORY_LIMITS.task;
   return (
-    <Side icon={<Plus aria-hidden />} title={`Field agent: ${agent.label}`} about={`${AGENT_PLACE_LABELS[agent.place]} · None yet. ${KIND_WORDS[agent.kind]} Once it has a task, ${agent.label} gets its button in an item's details.`}>
+    <Side level={3} icon={<PlaceIcon place={agent.place} />} title={AGENT_PLACE_LABELS[agent.place]} about={`None yet. ${KIND_WORDS[agent.kind]} Once it has a task, ${agent.label} gets its button in an item's details.`}>
       <FromTheAgent changes={changes} />
       <div className="flex max-w-2xl flex-col gap-1.5">
         <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs font-medium">
@@ -621,8 +640,134 @@ function NoAgentSide({ agent, changes }: { agent: FieldAgent; changes: MemoryCha
   );
 }
 
+/**
+ * A place without an agent of its own, where the item's is used (the New item dialog's Parent, as
+ * sluis comes): Give it its own agent defines one there, starting from the item's task.
+ */
+function SharedPlace({ agent, details, changes }: { agent: FieldAgent; details: FieldAgent | undefined; changes: MemoryChange[] }) {
+  const show = useShowMemory();
+  const give = useMutation({ mutationFn: () => api.changeMemory({ field: agent.field, change: { task: details?.memory?.task ?? agent.proposedTask } }), onSuccess: show });
+  const itemLabel = AGENT_PLACE_LABELS.item;
+  return (
+    <Side
+      level={3}
+      icon={<PlaceIcon place={agent.place} />}
+      title={AGENT_PLACE_LABELS[agent.place]}
+      about={
+        details?.memory
+          ? `No agent of its own: its button here uses the ${itemLabel}'s, with its task and what it keeps in mind.`
+          : `No agent of its own: its button here uses the ${itemLabel}'s, which has none yet, so there's no button here either.`
+      }
+    >
+      <FromTheAgent changes={changes} />
+      <div className="flex flex-col gap-1.5">
+        <div>
+          <Button type="button" size="sm" variant="outline" disabled={give.isPending} onClick={() => give.mutate()}>
+            <Plus /> {give.isPending ? "Adding…" : "Give it its own agent"}
+          </Button>
+        </div>
+        <Problem text={give.isError ? errorMessage(give.error) : null} />
+      </div>
+    </Side>
+  );
+}
+
+/** The id of a memory's section on its field's page, which a link to that memory scrolls to. */
+const sectionId = (name: AgentName) => `memory-${name}`;
+
+/**
+ * A field's page: its name, and a section for each place its button is, each that place's own
+ * agent. `focus` is the memory the address named: its section is scrolled to when it isn't the
+ * first, as a link to the New item dialog's title opens Title's page there.
+ */
+function FieldPage({ field, focus, all, changesAt }: { field: FieldName; focus: MemoryName; all: FieldAgent[]; changesAt: (name: MemoryName) => MemoryChange[] }) {
+  const titleId = useId();
+  const places = placesOf(field);
+  const label = FIELD_AGENTS[field].label;
+  const details = all.find((one) => one.field === field);
+  const page = useRef<HTMLElement>(null);
+  const before = useRef<MemoryName | null>(null);
+  // To the memory's section, or for the field's own the page's top, at a link to it once the page is open.
+  useEffect(() => {
+    if (focus !== field) document.getElementById(sectionId(focus as AgentName))?.scrollIntoView({ block: "start" });
+    else if (before.current !== null) page.current?.scrollIntoView({ block: "nearest" });
+    before.current = focus;
+  }, [focus, field]);
+  return (
+    <section ref={page} aria-labelledby={titleId} className="flex min-w-0 flex-1 flex-col gap-4">
+      <header className="flex flex-col gap-0.5">
+        <h2 id={titleId} className="flex items-center gap-2 font-semibold [&_svg]:size-4 [&_svg]:text-muted-foreground">
+          <Bot aria-hidden />
+          {label}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {places.length > 1 ? `Its button is in the ${places.map((place) => AGENT_PLACE_LABELS[place]).join(" and the ")}, each with an agent of its own.` : `Its button is in the ${AGENT_PLACE_LABELS.item}.`}
+        </p>
+      </header>
+      {places.map((place) => {
+        const name = agentAt(field, place);
+        const agent = all.find((one) => one.field === name);
+        if (!name || !agent) return null;
+        return (
+          // Made anew for each memory, so what I was typing at one doesn't show at the next.
+          <div key={name} id={sectionId(name)} className="scroll-mt-4 rounded-lg border p-4">
+            {agent.memory ? (
+              <FieldSide agent={agent} memory={agent.memory} all={all} changes={changesAt(name)} />
+            ) : place === "item" ? (
+              <NoAgentSide agent={agent} changes={changesAt(name)} />
+            ) : (
+              <SharedPlace agent={agent} details={details} changes={changesAt(name)} />
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** What a field's agent does, in a word or two, beside its name in Add a field agent. */
+const KIND_SHORT = { write: "writes its text", choose: "chooses one", set: "sets a value" } as const satisfies Record<FieldAgent["kind"], string>;
+
+/** The fields that have no agent at any place, to find by name: picking one opens its page, where its task is proposed. */
+function AddFieldAgent({ fields, onPick }: { fields: FieldName[]; onPick: (field: FieldName) => void }) {
+  const [open, setOpen] = useState(false);
+  if (fields.length === 0) return null;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="mt-1 w-full justify-start px-2.5 font-normal text-muted-foreground">
+          <Plus /> Add a field agent
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-0">
+        <Command label="Add a field agent">
+          <CommandInput placeholder="Find a field by its name" />
+          <CommandList className="max-h-[26rem]">
+            <CommandEmpty>No field without an agent by that name.</CommandEmpty>
+            <CommandGroup heading="Fields without an agent">
+              {fields.map((field) => (
+                <CommandItem
+                  key={field}
+                  value={FIELD_AGENTS[field].label}
+                  onSelect={() => {
+                    setOpen(false);
+                    onPick(field);
+                  }}
+                >
+                  <span className="min-w-0 truncate">{FIELD_AGENTS[field].label}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">{KIND_SHORT[FIELD_AGENTS[field].kind]}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // ---------------------------------------------------------------------------
-// The page: the menu, and the memory picked in it
+// The page: the menu, and the field picked in it
 // ---------------------------------------------------------------------------
 
 /** A memory in the menu: what it holds at its end, and before that how many of the agent's changes wait at it. */
@@ -727,27 +872,35 @@ function Memories() {
   if (query.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (query.isError) return <Problem text={errorMessage(query.error, "Couldn't read the memories.")} />;
   const { agentsOn, knowledgeOn, knowledge, fields, fromAgent, file } = query.data;
-  const withAgent = fields.filter((agent) => agent.memory && agent.place === "item");
-  const newItem = fields.filter((agent) => agent.memory && agent.place === "newItem");
-  const without = fields.filter((agent) => !agent.memory);
   const changesAt = (name: MemoryName) => fromAgent.filter((change) => change.field === name);
+  // A field's agents at every place, and whether any of them has a memory: those fields are in the menu, the others in Add a field agent.
+  const agentsOf = (field: FieldName) => fields.filter((one) => one.writes === field && one.memory);
+  const withAgent = FIELD_NAMES.filter((field) => agentsOf(field).length > 0);
+  const without = FIELD_NAMES.filter((field) => agentsOf(field).length === 0);
   const opening = fromAgent[0]?.field ?? KNOWLEDGE;
   if (first === null) setFirst(opening);
   const picked: MemoryName = mine ?? first ?? opening;
-  const agent = fields.find((one) => one.field === picked);
-  const entryOf = (one: FieldAgent, shown?: string) => (
-    <MenuEntry
-      key={one.field}
-      picked={picked === one.field}
-      icon={<Bot aria-hidden />}
-      label={one.label}
-      {...(shown ? { shown } : {})}
-      holds={!one.memory?.on ? "off" : one.memory.entries.length > 0 ? String(one.memory.entries.length) : undefined}
-      waiting={changesAt(one.field).length}
-      dim={!one.memory?.on}
-      onPick={() => setMine(one.field)}
-    />
-  );
+  // A memory picked by its name opens its field's page: the New item dialog's title opens Title's.
+  const pickedField: FieldName | null = picked === KNOWLEDGE ? null : FIELD_AGENTS[picked].writes;
+  const entryOf = (field: FieldName) => {
+    // What its Details side panel's agent keeps in mind, or the first other place's while that has none.
+    const agents = agentsOf(field);
+    const main = agents.find((one) => one.place === "item") ?? agents[0];
+    const kept = main?.memory?.entries.length ?? 0;
+    const off = main !== undefined && !main.memory?.on;
+    return (
+      <MenuEntry
+        key={field}
+        picked={pickedField === field}
+        icon={<Bot aria-hidden />}
+        label={FIELD_AGENTS[field].label}
+        holds={off ? "off" : kept > 0 ? String(kept) : undefined}
+        waiting={fromAgent.filter((change) => change.field !== KNOWLEDGE && FIELD_AGENTS[change.field].writes === field).length}
+        dim={off}
+        onPick={() => setMine(field)}
+      />
+    );
+  };
   // Why the agent reads nothing here, or no field shows its button, whatever its memory says.
   // AI has no switch: it's on while the chat model has its address and its name (PLAN.md M28).
   const off = !ai
@@ -779,23 +932,19 @@ function Memories() {
               dim={!knowledgeOn}
               onPick={() => setMine(KNOWLEDGE)}
             />
-            <Heading>{AGENT_PLACE_LABELS.item}</Heading>
-            {withAgent.map((one) => entryOf(one))}
-            {newItem.length > 0 && <Heading>{AGENT_PLACE_LABELS.newItem}</Heading>}
-            {newItem.map((one) => entryOf(one, FIELD_AGENTS[one.writes].label))}
-            {without.length > 0 && <Heading>No agent yet</Heading>}
-            {without.map((one) => (
-              <MenuEntry key={one.field} picked={picked === one.field} icon={<Plus aria-hidden />} label={one.label} waiting={changesAt(one.field).length} dim onPick={() => setMine(one.field)} />
-            ))}
+            <Heading>Field agents</Heading>
+            {withAgent.map(entryOf)}
+            {/* A field picked in Add a field agent stands here while it's open, so the menu shows where I am. */}
+            {pickedField !== null && !withAgent.includes(pickedField) && entryOf(pickedField)}
+            <li>
+              <AddFieldAgent fields={without} onPick={setMine} />
+            </li>
           </ul>
         </nav>
-        {/* Made anew for each memory, so what I was typing at one doesn't show at the next. */}
-        {!agent ? (
+        {pickedField === null ? (
           <KnownSide knowledge={knowledge} on={knowledgeOn} changes={changesAt(KNOWLEDGE)} />
-        ) : agent.memory ? (
-          <FieldSide key={agent.field} agent={agent} memory={agent.memory} all={fields} changes={changesAt(agent.field)} />
         ) : (
-          <NoAgentSide key={agent.field} agent={agent} changes={changesAt(agent.field)} />
+          <FieldPage key={pickedField} field={pickedField} focus={picked} all={fields} changesAt={changesAt} />
         )}
       </div>
     </div>

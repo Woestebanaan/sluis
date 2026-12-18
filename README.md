@@ -524,11 +524,13 @@ Its drafts wait for you in each item's details, where you apply or discard them.
      agent proposes the rule, and it waits for your **Save** the same way.
    - **Memories**, in the menu on the left, lists every memory: select a field there to change its task, add, change
      or remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or
-     the description's to how sluis came with it, or **Remove** another field's. A field under **No agent yet**
-     shows the task proposed for it: **Add its agent** gives it one without the sidebar. **May ask first**, for the
-     title and the description, lets their agent ask one question in place of writing when the description gives
-     it too little. The menu groups the field agents by where their button is: **Details side panel** for an item's
-     fields, **New item dialog** for that dialog's own two.
+     the description's to how sluis came with it, or **Remove** another field's. **Add a field agent**, under the
+     list, finds a field without one by its name and shows the task proposed for it: **Add its agent** gives it one
+     without the sidebar. **May ask first**, for the title and the description, lets their agent ask one question in
+     place of writing when the description gives it too little. A field's page has a section for each place its
+     button is: **Details side panel** for an item's fields, and **New item dialog** for the title, the description
+     and the parent, each with an agent of its own. The dialog's Parent uses the details' until you select **Give it
+     its own agent**.
    - The title's and the description's agents, in both places, come with a few rules to start with, shown as
      **sluis**'s: change or remove them as you like, and **Reset** brings them back.
    - **Follows**, under what a memory keeps in mind, lists other memories whose rules it keeps to as well, with

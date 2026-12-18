@@ -72,6 +72,7 @@ import {
   AGENT_NAMES,
   agentNameSchema,
   FIELD_AGENTS,
+  fieldAgentPressAt,
   fieldAgentPressIn,
   fieldAgentCalls,
   fieldAgentsIn,
@@ -378,7 +379,9 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
     const serverToolsOn = ((await deps.mcp?.agentTools()) ?? []).length > 0;
-    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: fieldAgentCalls(values()["ai.memories.fieldAgentCalls"], serverToolsOn) });
+    // An unsaved item is the New item dialog's: its own agent for the field when it has one (PLAN.md M35), else the item's.
+    const agent = fieldAgentPressAt(await memories.read(), named.field, "newItem" in body.value ? "newItem" : "item", values()["ai.memories.enabled"]);
+    return c.json({ agent, ...press.value, calls: fieldAgentCalls(values()["ai.memories.fieldAgentCalls"], serverToolsOn) });
   });
 
   // What the title's or the description's agent writes from, for an item by its id: its title and

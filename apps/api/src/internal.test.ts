@@ -147,7 +147,7 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
   it("says which names there are at one it doesn't know, and presses none of the New item dialog's agents here", async () => {
     const unknown = await call("GET", "/internal/memories/newComment");
     expect(unknown.status).toBe(404);
-    expect(((await unknown.json()) as { error: string }).error).toBe(`There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription"].join(", ")}.`);
+    expect(((await unknown.json()) as { error: string }).error).toBe(`There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription", "newParent"].join(", ")}.`);
     expect((await call("GET", "/internal/memories/knowledge")).status).toBe(404);
     // Their buttons write in the dialog, through the agent's own routes: the field routes are for an item's fields.
     expect((await call("POST", "/internal/field-agents/newTitle/press", { itemId: "jira:SHOP-14" })).status).toBe(404);
@@ -246,6 +246,22 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
     expect(await checked("jira:SHOP-1")).toEqual({ ok: true, fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false });
     expect(await checked("jira:SHOP-14")).toMatchObject({ ok: false });
     expect(await drafts()).toBe(before);
+  });
+
+  it("reads the New item dialog's own Parent for a press there once it has a memory, and the item's Parent before that and at an item (PLAN.md M35)", async () => {
+    const at = new Date("2026-12-18T09:00:00Z");
+    const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Gift cards at checkout" } };
+    const agentFor = async (subject: object) => fieldPressSchema.parse(await (await call("POST", "/internal/field-agents/parentId/press", subject)).json()).agent;
+    await saveFieldMemory(memories, "parentId", { task: "Find the epic it belongs under." }, "me", at);
+    try {
+      expect(await agentFor({ newItem })).toMatchObject({ field: "parentId", memory: { task: "Find the epic it belongs under." } });
+      await saveFieldMemory(memories, "newParent", { task: "Find the epic a new story belongs under." }, "me", at);
+      expect(await agentFor({ newItem })).toMatchObject({ field: "newParent", place: "newItem", memory: { task: "Find the epic a new story belongs under." } });
+      expect(await agentFor({ itemId: "jira:SHOP-14" })).toMatchObject({ field: "parentId" });
+    } finally {
+      await removeFieldMemory(memories, "newParent");
+      await removeFieldMemory(memories, "parentId");
+    }
   });
 
   it("says in words what it can't be asked", async () => {

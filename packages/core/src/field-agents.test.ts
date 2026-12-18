@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import { FIELD_NAMES } from "./drafts/field-edit";
 import {
   AGENT_NAMES,
+  agentAt,
   agentNameSchema,
+  agentServing,
   asSluisCameWithIt,
   changeFieldMemory,
   FIELD_AGENTS,
@@ -24,6 +26,7 @@ import {
   memoryEntryId,
   NEW_ITEM_AGENTS,
   ownEntries,
+  placesOf,
   pressedMemory,
   readsLikeToken,
   rulesKept,
@@ -64,9 +67,9 @@ describe("the fields", () => {
     expect(FIELD_AGENTS.description.task).toHaveLength(1_312);
   });
 
-  it("are a work item's fields, then the New item dialog's two, each by a name of its own", () => {
-    expect(AGENT_NAMES).toEqual([...FIELD_NAMES, "newTitle", "newDescription"]);
-    expect(NEW_ITEM_AGENTS).toEqual(["newTitle", "newDescription"]);
+  it("are a work item's fields, then the New item dialog's own, each by a name of its own", () => {
+    expect(AGENT_NAMES).toEqual([...FIELD_NAMES, "newTitle", "newDescription", "newParent"]);
+    expect(NEW_ITEM_AGENTS).toEqual(["newTitle", "newDescription", "newParent"]);
     for (const name of AGENT_NAMES) expect([name, agentNameSchema.safeParse(name).success]).toEqual([name, true]);
     expect(agentNameSchema.safeParse("comment").success).toBe(false);
     expect(agentNameSchema.safeParse("knowledge").success).toBe(false);
@@ -91,6 +94,31 @@ describe("the fields", () => {
     expect(task).toContain('after "Title:"');
     expect(task).toContain('after "Notes:"');
     expect(task).toContain("Don't make up facts");
+  });
+
+  it("gives the New item dialog a parent agent of its own, which has no memory until I give it one, and follows the item's Parent as sluis comes", () => {
+    expect(FIELD_AGENTS.newParent).toEqual({ label: "New item parent", kind: "choose", task: expect.any(String), fromStart: false, writes: "parentId", place: "newItem", follows: ["parentId"], rules: [] });
+    expect(isItemField("newParent")).toBe(false);
+    expect(fieldMemoryOf("newParent", null)).toBeNull();
+    expect(fieldAgentOf("newParent", null)).toMatchObject({ field: "newParent", writes: "parentId", place: "newItem", memory: null });
+  });
+
+  it("has an agent for each place a field's button is: every field at the item, and the title, the description and the parent in the New item dialog (PLAN.md M35)", () => {
+    for (const field of FIELD_NAMES) expect([field, agentAt(field, "item")]).toEqual([field, field]);
+    expect(FIELD_NAMES.map((field) => agentAt(field, "newItem")).filter(Boolean)).toEqual(["newTitle", "newDescription", "newParent"]);
+    expect(agentAt("priority", "newItem")).toBeUndefined();
+    expect(placesOf("title")).toEqual(["item", "newItem"]);
+    expect(placesOf("parentId")).toEqual(["item", "newItem"]);
+    expect(placesOf("priority")).toEqual(["item"]);
+  });
+
+  it("has a press at a place use that place's own agent when it has a memory, on or off, and the item's when it has none", () => {
+    expect(agentServing("parentId", "newItem", () => false)).toBe("parentId");
+    expect(agentServing("parentId", "newItem", (name) => name === "newParent")).toBe("newParent");
+    expect(agentServing("title", "newItem", (name) => name === "newTitle")).toBe("newTitle");
+    // At the item it's the field's own, whatever the others have; a field the dialog doesn't show has only that one.
+    expect(agentServing("parentId", "item", () => true)).toBe("parentId");
+    expect(agentServing("priority", "newItem", () => true)).toBe("priority");
   });
 
   it("comes with a few rules for the four it comes with a memory for, and none for the others, each of which a memory takes", () => {

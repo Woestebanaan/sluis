@@ -5,15 +5,16 @@
  * choosing it myself does, and nothing is drafted before that click. For next time adds what I
  * type to what the field's agent keeps in mind, and the next press goes by it.
  *
- * With it: Add its agent and Remove on the Memories page, and "Model calls at a field" under AI's
- * Memories.
+ * With it: Add a field agent, Add its agent and Remove on the Memories page, and "Model calls at
+ * a field" under AI's Memories.
  *
  * The buttons in their other places: the title's in the details, whose title opens in the
  * title's field; the New item dialog's own two (newTitle and newDescription, apart from the
  * item's Title and Description), whose description agent writes a first description from the
  * title and my notes, with a way back to what I wrote; Parent's in the dialog, at an item that
- * isn't saved yet, where a question is answered under the field; and a draft item's fields in
- * its details.
+ * isn't saved yet, where a question is answered under the field, which goes by the item's Parent
+ * until I give the dialog's an agent of its own (newParent, PLAN.md M35); and a draft item's
+ * fields in its details.
  *
  * The e2e agent's model is scripted (apps/agent/test/fake-llm.ts, fieldPressReply): a list
  * takes its first value that isn't the one the field has, Points asks, the end date has
@@ -44,6 +45,13 @@ const memories = (page: Page) => page.getByRole("region", { name: "Memories", ex
 const pageMenu = (page: Page) => memories(page).getByRole("navigation", { name: "Memories", exact: true });
 const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", { name: label, exact: true });
 const side = (page: Page, name: string) => memories(page).getByRole("region", { name, exact: true });
+/** On a field's page, the section of a place its button is in. */
+const placeSide = (page: Page, field: string, place = "Details side panel") => side(page, field).getByRole("region", { name: place, exact: true });
+/** Add a field agent, in the menu: the fields that have none, found by their name. */
+const addFieldAgent = async (page: Page, label: string) => {
+  await pageMenu(page).getByRole("button", { name: "Add a field agent" }).click();
+  await page.getByRole("option", { name: new RegExp(`^${label}`) }).click();
+};
 const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
@@ -71,26 +79,24 @@ const openNewItem = async (page: Page) => {
 const stored = async (request: APIRequestContext) =>
   ((await (await request.get(`${API}/api/drafts`)).json()) as { drafts: { id: string; op: { kind: string; target?: { system: string; project: string; type: string }; fields: Record<string, unknown> } }[] }).drafts;
 
-test("Add its agent, at Priority under No agent yet, gives Priority its agent: its button suggests a value with a reason, and only Use drafts it", async ({ page, request }) => {
+test("Add its agent, at Priority found in Add a field agent, gives Priority its agent: its button suggests a value with a reason, and only Use drafts it", async ({ page, request }) => {
   await page.goto("/memories");
-  // Every field that has none is under No agent yet; the two that came with a memory aren't, nor are the New item dialog's own two (with sluis's rules counted).
-  const without = ["Type", "Status", "Assignee", "Priority", "Sprint", "Labels", "Points", "Parent", "Start date", "End date"];
+  // The menu has the two that came with a memory, with sluis's rules counted; Priority is found by its name.
   const asCame = [/^Title\s*2$/, /^Description\s*2$/];
-  const newItem = ["New item dialog", /^Title\s*1$/, /^Description\s*2$/];
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Details side panel", ...asCame, ...newItem, "No agent yet", ...without]);
-  await entry(page, "Priority").click();
-  const priority = side(page, "Field agent: Priority");
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Field agents", ...asCame, "Add a field agent"]);
+  await addFieldAgent(page, "Priority");
+  const priority = placeSide(page, "Priority");
   // Its task is the one proposed for it, to change before it's added.
   await expect(priority.getByRole("textbox", { name: "Its task, as proposed" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
-  await expect(priority).toContainText("Details side panel · None yet. Suggests one at its button, from the item and others like it.");
+  await expect(priority).toContainText("None yet. Suggests one at its button, from the item and others like it.");
   await priority.getByRole("button", { name: "Add its agent" }).click();
   // It's among the fields with an agent now, and stays picked.
   await expect(priority.getByRole("button", { name: "Add its agent" })).toHaveCount(0);
   await expect(priority.getByRole("textbox", { name: "Its task", exact: true })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
-  await expect(priority).toContainText("Details side panel · Suggests one at its button, from the item and others like it.");
+  await expect(priority).toContainText("Suggests one at its button, from the item and others like it.");
   await expect(priority.getByRole("textbox", { name: "Something for Priority's agent to keep in mind" })).toHaveAttribute("placeholder", "Such as: Security bugs are at least High.");
   await expect(entry(page, "Priority")).toHaveAttribute("aria-current", "true");
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Details side panel", ...asCame, "Priority", ...newItem, "No agent yet", ...without.filter((one) => one !== "Priority")]);
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText(["General knowledge", "Field agents", ...asCame, "Priority", "Add a field agent"]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent the item is, from what the description says is at stake.", on: true, entries: [] });
 
   // In an item's details Priority has its agent's button now, and Points, without a memory, hasn't.
@@ -146,7 +152,7 @@ test("For next time adds to what the field's agent keeps in mind at once, and th
 
   // On Memories it's in the field's memory, as mine.
   await page.goto("/memories?memory=priority");
-  await expect(side(page, "Field agent: Priority").getByRole("listitem")).toHaveText([/Always suggest Low\.\s*me, today/]);
+  await expect(placeSide(page, "Priority").getByRole("listitem")).toHaveText([/Always suggest Low\.\s*me, today/]);
 });
 
 test("a question, nothing to suggest, and a value the field has already are said under the field, with For next time", async ({ page, request }) => {
@@ -232,7 +238,7 @@ test("Remove, on a field's side of Memories, takes the field's memory and its ag
 
   await page.goto("/memories");
   await entry(page, "Priority").click();
-  const its = side(page, "Field agent: Priority");
+  const its = placeSide(page, "Priority");
   await its.getByRole("button", { name: "Remove", exact: true }).click();
   const sure = its.getByRole("group", { name: "Remove Priority's memory?" });
   await expect(sure).toContainText("Remove it, and its button?");
@@ -242,11 +248,13 @@ test("Remove, on a field's side of Memories, takes the field's memory and its ag
   expect(await memoryOf(request, "priority")).not.toBeNull();
   await its.getByRole("button", { name: "Remove", exact: true }).click();
   await sure.getByRole("button", { name: "Remove", exact: true }).click();
-  // Back under No agent yet, with the task proposed for it.
+  // Back to the task proposed for it; its page stays open, and leaves the menu when another is picked.
   await expect(its.getByRole("button", { name: "Add its agent" })).toBeVisible();
   await expect(its.getByRole("textbox", { name: "Its task, as proposed" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
   await expect(its.getByRole("switch", { name: "On" })).toHaveCount(0);
   expect(await memoryOf(request, "priority")).toBeNull();
+  await entry(page, "Title").click();
+  await expect(entry(page, "Priority")).toHaveCount(0);
 
   // The field has the + again, and no agent's button.
   await openItem(page, "jira:SHOP-14");
@@ -423,6 +431,49 @@ test("Parent's agent in the New item dialog suggests for an item that isn't save
   await dialog.getByRole("button", { name: "Save draft" }).click();
   await expect(dialog).toHaveCount(0);
   expect((await stored(request)).map((draft) => draft.op.fields)).toEqual([{ title: "Gift cards at checkout", description: "Customers can pay with a gift card.", parentId: "ado:140" }]);
+});
+
+test("the New item dialog's Parent has an agent of its own once I give it one on Memories: its switch is the dialog's, and For next time keeps there", async ({ page, request }) => {
+  await page.goto("/memories?memory=newParent");
+  await expect(entry(page, "Parent")).toHaveAttribute("aria-current", "true");
+  const dialogPlace = placeSide(page, "Parent", "New item dialog");
+  // While the Details side panel's has none, neither place has a button.
+  await expect(dialogPlace).toContainText("No agent of its own: its button here uses the Details side panel's, which has none yet, so there's no button here either.");
+  await give(request, "parentId", { task: "Find the epic it belongs under." });
+  await expect(dialogPlace).toContainText("No agent of its own: its button here uses the Details side panel's, with its task and what it keeps in mind.");
+  await expect(entry(page, "Parent")).toHaveAttribute("aria-current", "true");
+
+  await dialogPlace.getByRole("button", { name: "Give it its own agent" }).click();
+  // Its own now, from the Details side panel's task, and following that one's rules as sluis comes.
+  await expect(dialogPlace.getByRole("textbox", { name: "Its task", exact: true })).toHaveValue("Find the epic it belongs under.");
+  await expect(dialogPlace.getByRole("list", { name: "What New item parent's agent follows" }).getByRole("link")).toHaveText(["Parent"]);
+  expect(await memoryOf(request, "newParent")).toMatchObject({ task: "Find the epic it belongs under.", on: true, entries: [] });
+
+  // Off, the dialog's Parent has no button, and an item's details keep theirs.
+  await dialogPlace.getByRole("switch", { name: "On" }).click();
+  await expect.poll(async () => (await memoryOf(request, "newParent"))?.on).toBe(false);
+  await openItem(page, "jira:SHOP-14");
+  await details(page).getByRole("tab", { name: "Parent and children" }).click();
+  await field(page, "parentId").hover();
+  await expect(details(page).getByRole("button", { name: "Ask Parent's agent" })).toBeVisible();
+  let dialog = await openNewItem(page);
+  await expect(dialog.getByRole("combobox", { name: "Parent" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Ask Parent's agent" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // On again: what I keep for next time in the dialog is the dialog's agent's, not the details'.
+  await give(request, "newParent", { on: true });
+  await page.goto("/views/list");
+  dialog = await openNewItem(page);
+  await dialog.getByRole("textbox", { name: "Title" }).fill("Gift cards at checkout");
+  await dialog.getByRole("button", { name: "Ask Parent's agent" }).click();
+  const suggestion = dialog.locator('[data-field-suggestion="parentId"]');
+  await expect(suggestion).toContainText("#140 Checkout revamp");
+  await suggestion.getByRole("button", { name: "Not this" }).click();
+  await suggestion.getByRole("textbox", { name: "For next time" }).fill("A new story goes under a feature.");
+  await suggestion.getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(async () => (await memoryOf(request, "newParent"))?.entries).toMatchObject([{ text: "A new story goes under a feature.", by: "me" }]);
+  expect((await memoryOf(request, "parentId"))?.entries).toEqual([]);
 });
 
 test("a question from Parent's agent in the New item dialog is answered under the field, and it goes on from my answer", async ({ page, request }) => {

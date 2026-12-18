@@ -1009,7 +1009,7 @@ in `~/repos/sluis-tauri-try/app`, and `pnpm desktop:app` builds the app from it 
 | `src-tauri/tauri.conf.json` | `sluis`, `cloud.smeding.sluis` ("The identifier"), the version read from the repository's `package.json`, Node as `externalBin`, `apps/desktop/dist` as the resource `backend/` (no copy of it is kept) |
 | `src-tauri/*.entitlements`, `Entitlements.plist`, `sign.sh` | the two signatures of "What the try found": the store's and the cask's |
 | `page/index.html` | the shell's own page, for when the backend didn't start. It was `dist/`, which git ignores here |
-| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The mark in the web app (the browser's tab, the top bar there, the installed web app) is still the coral one; the title bar on Windows and Linux shows this icon too, from the copy `render-icons.mjs` makes of it (`apps/web/public/app-icon.svg`, since 2026-12-11, "The app's icon in the title bar" below). The try's icon was a blue square |
+| `src-tauri/icons/` | on Apple's grid (the tile at 824 of 1024, round corners, nothing around it), drawn by `apps/web/scripts/render-icons.mjs`. Until 2026-12-05 the mark; since then `icon.svg`, the drawing I gave for the app ("can you change the icon to this?"): a wave over a line, cream on red, a square filling its box, which the script makes smaller and cuts the corners of. The web's mark (the browser's tab, the top bar there) was still the coral one until 2026-12-18, when this icon became the one drawing everywhere ("use the desktop icon everywhere"); the title bar on Windows and Linux shows this icon too, from the copy `render-icons.mjs` makes of it (`apps/web/public/app-icon.svg`, since 2026-12-11, "The app's icon in the title bar" below). The try's icon was a blue square |
 | `build.mjs` | `pnpm desktop:app [store\|cask]`: the web build and the backend, Node, `cargo tauri build --bundles app`, `sign.sh` |
 
 Not in git: `src-tauri/target/` (Rust's output, 1.2 GB), `src-tauri/gen/`, and
@@ -1361,7 +1361,7 @@ the page the icon is `defaultWindowIcon()` in `@tauri-apps/api/app` (since 2.0.0
 painted on a canvas, from a small bitmap, with a new permission for the page. Not used.
 
 **The icon** is the desktop app's own (`src-tauri/icons/icon.svg`, the red stamp given
-2026-12-05), not the web's mark. The web may not import the desktop's files (dependency-cruiser's
+2026-12-05), which since 2026-12-18 is the web's mark too. The web may not import the desktop's files (dependency-cruiser's
 `desktop-is-a-leaf`), so `apps/web/scripts/render-icons.mjs`, which already reads that file for
 the Mac's `icon.png`, copies it as it is to `apps/web/public/app-icon.svg`, beside the favicon,
 with one comment line saying where it comes from. Run the script after changing `icon.svg`. The

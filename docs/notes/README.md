@@ -18,6 +18,7 @@ file. Add a row here when you add a note.
 | `who-am-i.md` | How the sync finds whose read token it is in each tool, for "This is me": Jira's current user, and a work item query with `@Me` in Azure DevOps, whose read token may call nothing that names its owner |
 | `tool-styles.md` | How each tool draws its own cards, which ours copy |
 | `query-language.md` | What the query line takes from JQL and WIQL, where it differs, and why it's neither (M22) |
+| `github-api.md` | GitHub as a third tool (M34): what an issue carries and offers, its own status, the calls for parents, links and comments, GraphQL's schema; a project's part is still to read |
 | **Scale** | |
 | `plan-scale.md` | The Planning view's queries and scrolling at a million items (M20) |
 | `graph-scale.md` | The graph's queries at a million items (milestone 9), and every view's with exceptions and conditions (M21, M22) |

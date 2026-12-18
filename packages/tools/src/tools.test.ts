@@ -624,7 +624,7 @@ describe("remember", () => {
         { number: 2, text: "No abbreviations." },
       ],
     });
-    expect(shown.fieldsWithoutAgent).toEqual(["type", "state", "assigneeId", "priority", "sprintId", "labels", "points", "parentId", "startDate", "endDate"]);
+    expect(shown.fieldsWithoutAgent).toEqual(["type", "state", "assigneeId", "priority", "sprintId", "labels", "points", "parentId", "startDate", "endDate", "newParent"]);
     expect(shown).not.toHaveProperty("note");
     expect(shown).not.toHaveProperty("waitingForThePerson");
   });

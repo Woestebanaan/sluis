@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { FIELD_NAMES } from "./drafts/field-edit";
 import { AGENT_NAMES, FIELD_AGENTS, FIELD_MEMORY_LIMITS, fieldMemoryOf, type AgentName, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
 import { KNOWLEDGE_LIMITS, type StoredKnowledge } from "./knowledge";
-import { fieldAgentIn, fieldAgentPressIn, fieldAgentsIn, knowledgeIn, NO_MEMORIES, sameMemory, withFieldMemory, withKnowledge, type StoredMemories } from "./memories";
+import { fieldAgentIn, fieldAgentPressAt, fieldAgentPressIn, fieldAgentsIn, knowledgeIn, NO_MEMORIES, sameMemory, withFieldMemory, withKnowledge, type StoredMemories } from "./memories";
 import {
   entryFileValue,
   fieldFileValue,
@@ -419,9 +419,9 @@ describe("a new file", () => {
     const said = comments.join("\n");
     expect(said).toContain("No token or key belongs in it: those are in Settings, under Secrets.");
     for (const name of FIELD_NAMES) expect([name, new RegExp(`[ ,]${name}[,.]`).test(said)]).toEqual([name, true]);
-    expect(said).toContain("the New item dialog's own two: newTitle and newDescription.");
+    expect(said).toContain("the New item dialog's own: newTitle, newDescription and newParent.");
     for (const key of ["task", "keepsInMind", "follows", "on", "mayAsk"]) expect([key, said.includes(`"${key}"`)]).toEqual([key, true]);
-    expect(said).toContain("newTitle follows title, newDescription description.");
+    expect(said).toContain("newTitle follows title, newDescription description\n  //                  and newParent parentId.");
     expect(said).toContain("At most 3,000 characters together, 300 a sentence.");
     expect(said).toContain("At most 1,000 characters together.");
     // No line runs off an editor's side.
@@ -553,6 +553,17 @@ describe("the memories as one value", () => {
     expect(fieldAgentIn(NO_MEMORIES, "title")).toMatchObject({ memory: { asCame: true, entries: FIELD_AGENTS.title.rules.map((text) => expect.objectContaining({ text, by: "sluis", at: null })) } });
     expect(knowledgeIn(memories)).toMatchObject({ entries: [{ text: TEAM, by: "me", at: null }] });
     expect(knowledgeIn(NO_MEMORIES)).toEqual({ entries: [] });
+  });
+
+  it("is read for a press at a place: the New item dialog's own Parent once it has a memory, the item's Parent before that (PLAN.md M35)", () => {
+    const parent = { field: "parentId" as const, task: "Find the epic it belongs under.", on: true, mayAsk: false, follows: null, entries: [{ text: "Bugs go under a feature.", by: "me" as const, at: null }] };
+    expect(fieldAgentPressAt(NO_MEMORIES, "parentId", "newItem", true)).toMatchObject({ field: "parentId", memory: null });
+    expect(fieldAgentPressAt({ knowledge: null, fields: { parentId: parent } }, "parentId", "newItem", true)).toMatchObject({ field: "parentId", memory: { task: "Find the epic it belongs under." } });
+    const own: StoredMemories = { knowledge: null, fields: { parentId: parent, newParent: { field: "newParent", task: "Find the feature it belongs under.", on: false, mayAsk: false, follows: null, entries: [] } } };
+    // Its own, off as it is: the dialog's button is then gone, not handed back to the item's.
+    expect(fieldAgentPressAt(own, "parentId", "newItem", true)).toMatchObject({ field: "newParent", memory: { task: "Find the feature it belongs under.", on: false }, followed: [{ field: "parentId" }] });
+    expect(fieldAgentPressAt(own, "parentId", "item", true)).toMatchObject({ field: "parentId" });
+    expect(fieldAgentPressAt(NO_MEMORIES, "title", "newItem", true)).toMatchObject({ field: "newTitle", memory: { asCame: true } });
   });
 
   it("is read for a press with the switch for all fields and the rules of the memories it follows", () => {

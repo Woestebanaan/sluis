@@ -27,7 +27,7 @@
  * WrittenQuestion is the same answering under a field for the two fields I write, in that
  * dialog, while their memory says their agent may ask first.
  */
-import { alreadyHas, FIELD_AGENTS, isSuggestedField, type MemoriesView, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
+import { alreadyHas, FIELD_AGENTS, isSuggestedField, type AgentPlace, type MemoriesView, type FieldAnswer, type FieldAsked, type FieldName, type FieldPressSubject, type SuggestedField } from "@planner/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -40,7 +40,7 @@ import { api } from "@/lib/api";
 import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { errorMessage } from "@/lib/format";
 import type { ItemDrafts } from "@/lib/item-drafts";
-import { queryKeys, useFieldAgent, useFieldAgentOn } from "@/lib/queries";
+import { queryKeys, useAgentServing, useFieldAgent, useFieldAgentOn } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 type Step =
@@ -96,12 +96,14 @@ export interface FieldPress {
 
 /**
  * A field's agent at one place: null for a field that isn't one I choose or set, while the field
- * has no agent that's on, and without a place. What it gave goes away with the item.
+ * has no agent that's on, and without a place. What it gave goes away with the item. `where` is
+ * the place the button is: the New item dialog's uses its own agent when it has one (PLAN.md M35).
  */
-export function useFieldPressAt(named: FieldName | undefined, place: PressPlace | undefined): FieldPress | null {
+export function useFieldPressAt(named: FieldName | undefined, place: PressPlace | undefined, where: AgentPlace = "item"): FieldPress | null {
   const field = named && isSuggestedField(named) ? named : undefined;
   // Asked for every field, so the hooks run the same each time; the title's stands in where there's none.
-  const on = useFieldAgentOn(field ?? "title");
+  const serving = useAgentServing(field ?? "title", where);
+  const on = useFieldAgentOn(serving);
   const client = useQueryClient();
   const [state, setState] = useState<Step>({ step: "idle" });
   const asking = useRef<AbortController | null>(null);
@@ -121,7 +123,7 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
   );
 
   // A question goes to the sidebar with the field's memory as it is, so the chat agent does the same task.
-  const memory = useFieldAgent(field ?? "title")?.memory;
+  const memory = useFieldAgent(serving)?.memory;
   const memoryNow = useRef(memory);
   memoryNow.current = memory;
   const { askFieldQuestion } = useAskAgent();
@@ -192,8 +194,8 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
       client
         .fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories, staleTime: 0 })
         .then((view) => {
-          const entries = view.fields.find((one) => one.field === field)?.memory?.entries ?? [];
-          return api.changeMemory({ field, change: { entries: [...entries.map(({ id, text: kept }) => ({ id, text: kept })), { text: wanted }] } });
+          const entries = view.fields.find((one) => one.field === serving)?.memory?.entries ?? [];
+          return api.changeMemory({ field: serving, change: { entries: [...entries.map(({ id, text: kept }) => ({ id, text: kept })), { text: wanted }] } });
         })
         .then((saved) => {
           client.setQueryData<MemoriesView>(queryKeys.memories, (view) => view && { ...view, fields: view.fields.map((one) => (one.field === saved.field ? saved : one)) });
@@ -201,7 +203,7 @@ export function useFieldPressAt(named: FieldName | undefined, place: PressPlace 
         })
         .catch((error: unknown) => setState({ step: "next", saving: false, problem: errorMessage(error, "Try again in a minute.") }));
     },
-    [client, field],
+    [client, field, serving],
   );
 
   const drop = useCallback(() => setState({ step: "next", saving: false }), []);

@@ -1,9 +1,12 @@
 /**
- * Writes the mark's files from one drawing: public/favicon.svg and docs/logo.svg. Run it after
- * changing the mark. It also writes the desktop app's icon (apps/desktop/shell/src-tauri/icons/icon.png;
- * milestone 25), which since 2026-12-05 isn't the mark but a drawing of its own beside it,
- * icon.svg: run it after changing that one too. It copies that same file to public/app-icon.svg,
- * the icon the title bar shows at its left end on Windows and Linux (components/window-buttons.tsx).
+ * Writes the app's icon files from one drawing, the desktop app's icon.svg
+ * (apps/desktop/shell/src-tauri/icons/icon.svg: a wave over a line, cream on red, a square that
+ * fills its 1024 box). It's the one drawing everywhere since 2026-12-18 ("use the desktop icon
+ * everywhere"); until then the web's mark was a drawing of its own, a navy wave on a coral sky.
+ * From it come the Mac's icon.png beside it (milestone 25), public/app-icon.svg (a copy as it is,
+ * which the top bar shows, components/logo.tsx, and the title bar on Windows and Linux,
+ * components/window-buttons.tsx), public/favicon.svg and docs/logo.svg (the drawing with its
+ * corners cut round). Run it after changing icon.svg:
  *
  *   pnpm --filter @planner/web exec node scripts/render-icons.mjs
  *
@@ -11,8 +14,7 @@
  * command line, in apps/desktop/shell/src-tauri: `cargo tauri icon icons/icon.png -o icons`,
  * keeping icon.icns, icon.ico, 32x32.png, 128x128.png and 128x128@2x.png.
  *
- * It draws with Playwright's Chromium, which the end-to-end tests already use. The drawing is
- * src/components/logo-drawing.json, which the top bar's src/components/logo.tsx draws too.
+ * It draws with Playwright's Chromium, which the end-to-end tests already use.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -20,20 +22,6 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-/** A wave in one stroke over a line: navy, fading to white where the crest curls in, on a coral sky. */
-const drawing = JSON.parse(readFileSync(resolve(web, "src/components/logo-drawing.json"), "utf8"));
-const BOX = drawing.box;
-
-const sky = `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${drawing.sky[0]}"/><stop offset="1" stop-color="${drawing.sky[1]}"/></linearGradient></defs>`;
-/** The stroke in its own colours, or all in `color`. The fade is the same stroke in short pieces, each a step lighter. */
-const stroke = (color) =>
-  `<g fill="none" stroke-width="${drawing.strokeWidth}"><path d="${drawing.line.d}" stroke="${color ?? drawing.line.color}" stroke-linecap="round" stroke-linejoin="round"/>` +
-  drawing.fade.map((piece) => `<path d="${piece.d}" stroke="${color ?? piece.color}"/>`).join("") +
-  `</g><circle cx="${drawing.tip.cx}" cy="${drawing.tip.cy}" r="${drawing.tip.r}" fill="${color ?? drawing.tip.color}"/>`;
-
-/** The mark in a box with rounded corners (`radius` as a part of the box's side; 0 for a square). */
-const tile = (radius, comment = "") =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BOX} ${BOX}">${comment}${sky}<rect width="${BOX}" height="${BOX}" rx="${radius * BOX}" fill="url(#sky)"/>${stroke()}</svg>\n`;
 
 /**
  * For the Mac's Dock: the desktop app's own drawing (icon.svg beside the icons: a square that
@@ -44,20 +32,26 @@ const tile = (radius, comment = "") =>
 const MAC = { box: 1024, tile: 824, corner: 0.225 };
 const macDrawing = readFileSync(resolve(web, "../desktop/shell/src-tauri/icons/icon.svg"), "utf8").trim();
 if (!/^<svg[^>]*viewBox="0 0 1024 1024"/.test(macDrawing)) throw new Error("The desktop app's icon.svg should be one <svg> with viewBox=\"0 0 1024 1024\": the icon is cut from that box.");
+/** The drawing in its whole box, with its corners cut round (`radius` as a part of the box's side), and a comment saying what it is. */
+const rounded = (radius, comment) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAC.box} ${MAC.box}">\n  <!-- ${comment} Written by apps/web/scripts/render-icons.mjs from apps/desktop/shell/src-tauri/icons/icon.svg. -->\n  ` +
+  `<defs><clipPath id="tile"><rect width="${MAC.box}" height="${MAC.box}" rx="${radius * MAC.box}"/></clipPath></defs>` +
+  `<g clip-path="url(#tile)">${macDrawing}</g></svg>\n`;
 const macEdge = (MAC.box - MAC.tile) / 2;
 const mac =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAC.box} ${MAC.box}">` +
   `<defs><clipPath id="tile"><rect x="${macEdge}" y="${macEdge}" width="${MAC.tile}" height="${MAC.tile}" rx="${MAC.corner * MAC.tile}"/></clipPath></defs>` +
   `<g clip-path="url(#tile)">${macDrawing.replace("<svg ", `<svg x="${macEdge}" y="${macEdge}" `).replace(/width="1024" height="1024"/, `width="${MAC.tile}" height="${MAC.tile}"`)}</g></svg>`;
 
-/** The desktop app's icon for the title bar on Windows and Linux (components/window-buttons.tsx,
- * TitleBarMark): icon.svg as it is, with a line that says where it comes from. The web may not
- * import the desktop's files (dependency-cruiser's desktop-is-a-leaf), so it gets a copy. */
-const appIcon = `${macDrawing.replace(/^<svg[^>]*>/, (open) => `${open}\n  <!-- The desktop app's icon, a copy of apps/desktop/shell/src-tauri/icons/icon.svg for the title bar on Windows and Linux. Written by scripts/render-icons.mjs. -->`)}\n`;
+/** The desktop app's icon for the top bar in a browser (components/logo.tsx) and the title bar on
+ * Windows and Linux (components/window-buttons.tsx, TitleBarMark): icon.svg as it is, with a line
+ * that says where it comes from. The web may not import the desktop's files (dependency-cruiser's
+ * desktop-is-a-leaf), so it gets a copy. */
+const appIcon = `${macDrawing.replace(/^<svg[^>]*>/, (open) => `${open}\n  <!-- The desktop app's icon, a copy of apps/desktop/shell/src-tauri/icons/icon.svg for the top bar and the title bar. Written by scripts/render-icons.mjs. -->`)}\n`;
 
-writeFileSync(resolve(web, "public/favicon.svg"), tile(1 / 4, "\n  <!-- The app's mark, as in src/components/logo.tsx. Written by scripts/render-icons.mjs. -->\n  "));
+writeFileSync(resolve(web, "public/favicon.svg"), rounded(1 / 4, "The app's icon in the browser's tab."));
 writeFileSync(resolve(web, "public/app-icon.svg"), appIcon);
-writeFileSync(resolve(web, "../../docs/logo.svg"), tile(15 / 64, "\n  <!-- sluis's mark: a wave in one stroke, navy fading to white, on a coral sky. Written by apps/web/scripts/render-icons.mjs. -->\n  "));
+writeFileSync(resolve(web, "../../docs/logo.svg"), rounded(15 / 64, "sluis's icon: a wave over a line, cream on red."));
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ deviceScaleFactor: 1 });

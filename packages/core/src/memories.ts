@@ -6,7 +6,8 @@
  *
  * Pure: types, and putting one memory into the whole.
  */
-import { fieldAgentOf, fieldAgentsOf, followedRules, type AgentName, type FieldAgent, type FieldAgentPress, type StoredFieldMemory } from "./field-agents";
+import { agentServing, fieldAgentOf, fieldAgentsOf, followedRules, type AgentName, type AgentPlace, type FieldAgent, type FieldAgentPress, type StoredFieldMemory } from "./field-agents";
+import type { FieldName } from "./drafts/field-edit";
 import { KNOWLEDGE, knowledgeOf, type Knowledge, type MemoryName, type StoredKnowledge } from "./knowledge";
 
 export interface StoredMemories {
@@ -61,6 +62,10 @@ export const fieldAgentIn = (memories: StoredMemories, field: AgentName): FieldA
 export function fieldAgentPressIn(memories: StoredMemories, field: AgentName, agentsOn: boolean): FieldAgentPress {
   const agent = fieldAgentIn(memories, field);
   return { ...agent, agentsOn, followed: followedRules(agent, fieldAgentsIn(memories)) };
+}
+/** The agent a press at a place reads: the place's own when it has a memory, else the item's (agentServing). */
+export function fieldAgentPressAt(memories: StoredMemories, field: FieldName, place: AgentPlace, agentsOn: boolean): FieldAgentPress {
+  return fieldAgentPressIn(memories, agentServing(field, place, (name) => fieldAgentIn(memories, name).memory !== null), agentsOn);
 }
 export const knowledgeIn = (memories: StoredMemories): Knowledge => knowledgeOf(memories.knowledge);
 
