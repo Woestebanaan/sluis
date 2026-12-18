@@ -133,7 +133,7 @@ on 8 threads.
 ## A model the server doesn't start for embeddings, 2026-12-11
 
 GitHub issue 9: the Duplicate search index job failed with "The embeddings model answered 501.
-Check that it's running at https://llama.smeding.cloud." The server was running. Found in its log
+Check that it's running at https://your-model-server." The server was running. Found in its log
 (the cluster's `llama-cpp` pod, read only) and in llama.cpp's source
 (<https://github.com/ggml-org/llama.cpp/tree/master/tools/server>, read 2026-12-11):
 
