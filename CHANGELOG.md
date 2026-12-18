@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+## 0.68.1 — 2026-12-18
+
+- **sluis's own MCP server is listed under Settings, AI, MCP servers,** first, built in: its address, and its
+  tools when you open it. Switch them off and on there, a group or one at a time; every tool is on until you
+  switch it off. A tool that's off is gone for another MCP client, such as Claude Code pointed at sluis, and for a
+  terminal's program: New terminal doesn't offer it. The agent in the sidebar keeps all of its own tools.
+
 ## 0.68.0 — 2026-12-18
 
 - **Skills for the agent.** Write down how a kind of task is done, once, and the agent reads it when a question
