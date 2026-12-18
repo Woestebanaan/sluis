@@ -6801,8 +6801,9 @@ cluster's own words about a terminal's pod (its events), which only the clusters
 
 Asked on 2026-12-18, of my own settings.jsonc: "this json doesn't follow the settings page UI.
 the mcp is not a part of the ai settings", and then "I want the page also to follow the
-settings.jsonc but I currently like the structure of the page better". Written here first for
-my yes.
+settings.jsonc but I currently like the structure of the page better", and "the commands in the
+commands bar should also follow the structure of the settings.jsonc and make it consistent".
+Written here first for my yes.
 
 **Today.** An id is `area.name` (M28), and the page's section is a field of its own beside it
 (`section` in core's list). The two drifted: 32 settings' ids don't say where the page shows
@@ -6824,6 +6825,15 @@ in the names.
   and `section` goes from the list: the page follows the file. A section's parts come from the
   ids in the list's order, each with its title. A test renders the page and holds every
   setting's row to the section and the part its id names, so they can't drift again.
+- The names of the sections and their parts are one list in core, each with its title ("AI",
+  "MCP servers"), which the page, the command bar, a new file's comments and the agent's reading
+  all take. Today the parts' titles are written in the page's components, and nothing else has
+  them.
+- The command bar follows it: a command for each section and for each of its parts, named as
+  the page names them ("Settings: AI", "Settings: AI › MCP servers"), which opens the page
+  there; today only the sections have one. A setting found by its words says where it is the
+  same way ("AI › MCP servers", where it says "AI" today) and is found by its id too, old or
+  new.
 - The file stays flat, one line a setting, as VS Code's is: no nesting. A new line goes under
   the last line of its part, else of its section, else at the end. My order is never sorted.
 - Every renamed setting keeps its old id in `was` (M28): a file with old names is read as it
@@ -6856,7 +6866,10 @@ in the names.
 
 - [ ] The ids as above, with `was`, the section and the part read from the id, and the test.
 - [ ] A new line under its part; Rename them on the page, with the copy beside the file.
-- [ ] Everything that names an id, the new file, the schema and the docs.
+- [ ] The sections' and parts' titles in core, and the command bar's commands for each part, with
+  a found setting's place said as section › part.
+- [ ] Everything that names an id, the new file (with a heading for each part), the schema and
+  the docs.
 - [ ] Tried on my own settings.jsonc.
 
 **For my answer:**
