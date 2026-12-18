@@ -1161,16 +1161,18 @@ changes flow and questions for the agent. The phone's routes under `/m` went in 
 notification clicks.
 
 There's no page per item, and no drafts page. The page's title is "sluis", and its icon is the
-top bar's mark: a wave in one stroke over a straight line, on a sky that goes from pale
-(`#FFC4B0`) to warm coral (`#FF6F61`). The stroke is navy (`#1B3B6F`) along the line and up the
-wave's back, and fades to white where the crest curls back in (`components/logo.tsx`). The
-drawing is mine, given as a file on 2026-11-25. Its colours are fixed, the same in the light and
-the dark theme. (Until v0.49.3 the mark was lucide's Blend, two circles, on a tile that followed
-the theme; v0.49.4 had the same wave in cream on a red stamp, for an hour; a great wave after
-Hokusai was drawn before that and never released.) The drawing is kept once, in
-`components/logo-drawing.json`. `docs/logo.svg` is the mark as a file;
-`apps/web/scripts/render-icons.mjs` writes it, the favicon and the desktop app's icon from
-that drawing. On every route the layout has:
+desktop app's icon, the one drawing everywhere since 2026-12-18 ("use the desktop icon
+everywhere"): a wave in one stroke over a straight line, cream (`#F7F1E3`) on red (`#B8352B`),
+the drawing I gave on 2026-12-05. The top bar in a browser shows it as its mark
+(`components/logo.tsx`). Its colours are fixed, the same in the light and the dark theme. (Until
+v0.49.3 the mark was lucide's Blend, two circles, on a tile that followed the theme; v0.49.4 had
+this drawing for an hour; from v0.49.5 to 2026-12-18 the web's mark was a navy wave fading to
+white on a coral sky, which this drawing replaced as the desktop app's icon on 2026-12-05 and
+everywhere else on 2026-12-18; a great wave after Hokusai was drawn before that and never released.) The drawing is
+kept once, in `apps/desktop/shell/src-tauri/icons/icon.svg`. `apps/web/scripts/render-icons.mjs`
+writes from it the Mac's `icon.png`, `public/app-icon.svg` (a copy, which the web may read where
+it may not import the desktop's files), the favicon and `docs/logo.svg`, the icon as a file. On
+every route the layout has:
 
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled

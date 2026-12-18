@@ -90,10 +90,11 @@ function TheThree() {
 /**
  * The app's icon at the title bar's left end, where Windows' own title bar has it (asked for
  * 2026-12-11), the same on Windows and Linux. It's the desktop app's own icon
- * (public/app-icon.svg, the copy scripts/render-icons.mjs makes of the shell's icon.svg), not the
- * web's mark. Nothing happens on a click: it's a plain picture, not a link, not a button and not
- * in the tab order, so the shell's drag script takes a press on it as one on the bar, and a drag
- * moves the window and a double click maximizes it, as anywhere else on the bar.
+ * (public/app-icon.svg, the copy scripts/render-icons.mjs makes of the shell's icon.svg), which
+ * the top bar shows as its mark in a browser too. Nothing happens on a click: it's a plain
+ * picture, not a link, not a button and not in the tab order, so the shell's drag script takes a
+ * press on it as one on the bar, and a drag moves the window and a double click maximizes it, as
+ * anywhere else on the bar.
  * `draggable={false}` keeps the browser from dragging the picture itself. Only in the app's
  * window on Windows and Linux.
  */

@@ -64,7 +64,7 @@ function SyncStatus() {
  * window's own buttons. Beside the search field, the two arrows back and
  * forward through the trail behind (nav-history.tsx), as VS Code's command center has them. The
  * views and the activity are also in the menu on the left (nav-menu.tsx), and the mark sits above
- * it. The mark is a wave in one stroke on a coral sky (logo.tsx): a sluis holds water back.
+ * it. The mark is the app's icon, a wave over a line in cream on red (logo.tsx): a sluis holds water back.
  *
  * In the desktop app's window the bar is the window's title bar (lib/title-bar.ts), and the
  * browser's mark link isn't there. On a Mac the window's three buttons sit where it was; on
