@@ -310,7 +310,7 @@ export function NewItemDialog({
       busy: false,
     };
   }, [open, target, parentField, parent]);
-  const parentPress = useFieldPressAt("parentId", parentPlace);
+  const parentPress = useFieldPressAt("parentId", parentPlace, "newItem");
 
   /** What it asked so far with my answer to the last of it: the last three, as the agent's port takes them. */
   const answered = (field: "title" | "description", answer: string): FieldAsked => (question?.field === field ? [...question.asked, { question: question.question.slice(0, 600), answer }].slice(-3) : []);

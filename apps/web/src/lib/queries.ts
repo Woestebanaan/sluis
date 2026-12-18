@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type FieldAgent, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -117,6 +117,16 @@ export function useFieldAgent(field: AgentName): FieldAgent | null {
   const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
   if (!ai || !view?.agentsOn) return null;
   return view.fields.find((one) => one.field === field) ?? null;
+}
+
+/**
+ * The agent a field's button at a place uses (PLAN.md M35): the place's own when it has a
+ * memory, else the item's, as the api picks it for a press there.
+ */
+export function useAgentServing(field: FieldName, place: AgentPlace): AgentName {
+  const own = agentAt(field, place);
+  const ownAgent = useFieldAgent(own ?? field);
+  return agentServing(field, place, (name) => name === own && !!ownAgent?.memory);
 }
 
 /** The tags in use (PLAN.md M17). Under the views' key, so every sync and every applied draft counts them again. */

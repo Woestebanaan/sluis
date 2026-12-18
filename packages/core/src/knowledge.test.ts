@@ -41,9 +41,9 @@ const change = (...args: Parameters<typeof changeKnowledge>): StoredKnowledge =>
 const sent = (stored: StoredKnowledge) => stored.entries.map(({ text }) => ({ id: memoryEntryId(text), text }));
 
 describe("the memories by name", () => {
-  it("are what the agent knows, then every field in its order, then the New item dialog's two", () => {
+  it("are what the agent knows, then every field in its order, then the New item dialog's own", () => {
     expect(KNOWLEDGE).toBe("knowledge");
-    expect(MEMORY_NAMES).toEqual(["knowledge", ...FIELD_NAMES, "newTitle", "newDescription"]);
+    expect(MEMORY_NAMES).toEqual(["knowledge", ...FIELD_NAMES, "newTitle", "newDescription", "newParent"]);
     expect(MEMORY_NAMES).toEqual(["knowledge", ...AGENT_NAMES]);
     // No field is called that, or it couldn't be told from one in a route or as remember's field.
     expect((AGENT_NAMES as readonly string[]).includes(KNOWLEDGE)).toBe(false);

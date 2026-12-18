@@ -1760,10 +1760,14 @@ settings are off limits for the agent, and a memory is what it may propose to im
 memory section in the settingspage to a dedicated memorypage and add a button below the terminal
 button in the main menu?"). Since that day it has a menu of its own on the left, as Settings
 has its sections, and the memory picked in it on the right (`?memory=title` in the address, so
-a link opens one): **General knowledge** first, then the fields that have an agent, each
-with how many sentences it holds, "off" for one that's switched off and a mark where the chat
-agent proposed something, and under **No agent yet** the fields without one. A field's side
-has what it keeps in mind, where a sentence is changed in place, removed or added, with who
+a link opens one): **General knowledge** first, then under **Field agents** each field that has
+an agent at any place, with how many sentences its Details side panel's agent holds, "off" for
+one that's switched off and a mark where the chat agent proposed something, and **Add a field
+agent**, which finds a field without one by its name (since 2026-12-18, M35; until then the
+menu grouped the agents by place, with the fields without one under No agent yet). A field's
+page has a section for each place its button is, the Details side panel and, for the title,
+the description and the parent, the New item dialog; `?memory=newTitle` opens Title's page at
+the dialog's section. A section has what its agent keeps in mind, where a sentence is changed in place, removed or added, with who
 wrote each and when, and beside that its task; in its heading the switch that takes the
 field's button away and keeps the memory, Talk about it, and Reset (the title's and the
 description's, back to how sluis came with them) or Remove; **May ask first** for the two
@@ -4820,12 +4824,14 @@ can copy the behaviour + follow the behaviour of other field agents to be consis
   memories.jsonc it's `"follows": ["title"]`, left out for what sluis comes with. Copying
   another's rules once, in place of following them, is a matter of typing them in: following
   keeps them the same, which a copy wouldn't.
-- **Where they show**: the Memories page calls every one of them a field agent and groups
-  them by where the button is ("I would call all field agents: "Field agent" and categorize
-  where they are located … This makes the memory page more understandable"): its menu has
-  **Details side panel** (the item's fields), **New item dialog** (these two) and **No agent
-  yet**, and a side is headed "Field agent: Title" with its place first in the line under it,
-  as the Follow… menu groups them too. `remember`
+- **Where they show**: the Memories page calls every one of them a field agent and shows
+  where the button is ("I would call all field agents: "Field agent" and categorize where they
+  are located … This makes the memory page more understandable"). Until 2026-12-18 its menu
+  grouped them under **Details side panel**, **New item dialog** and **No agent yet**; since
+  then (M35) a field has one entry and its page a section for each place, headed by the place,
+  and the Follow… menu still groups them by place. The dialog's Parent has an agent of its
+  own too since then, `newParent`, which has no memory as sluis comes: its button uses the
+  item's Parent until I give it one (M35, choice 6). `remember`
   takes their names (or "New item title"), and its show says what a memory follows;
   following is changed on the page and in the file only. The chat agent's rules for fields
   are the item's fields' only, each with what it follows. A press at an item's field, the
@@ -6978,11 +6984,14 @@ way, and a fourth tool's fields come with its catalog, not with code.
   to a fixed list, and to a place: where its button is, a part of the app's window. Today's
   places are the Details side panel (which a draft item's details and the chat's
   `run_field_agent` use too) and the New item dialog; a later one, such as the list, is a new
-  place and not a new kind of agent. An agent's name is the field's key, with `@<place>` for a
-  place other than the details: `title`, `title@newItem`, `jira:customfield_10001`.
-  `memories.jsonc`'s `newTitle` and `newDescription` read as `title@newItem` and
-  `description@newItem`. A place without an agent of its own uses the Details side panel's
-  (choice 6). Its kind follows from the entry's type: text and long text
+  place and not a new kind of agent. An agent says its field (`writes`) and its place. The
+  details' agent is named by the field's key (`title`, later `jira:customfield_10001`); the
+  New item dialog's keep the names they have in `memories.jsonc`, `newTitle` and
+  `newDescription`, with `newParent` beside them, so the file reads as before (decided while
+  building it, 2026-12-18: the page shows places, not names, and a rename to `title@newItem`
+  gained nothing). A tool's field that gets a place other than the details is named
+  `<key>@<place>` then. A place without an agent of its own uses the Details side panel's
+  (choice 6): `agentServing` in `packages/core/src/field-agents.ts` picks it at a press. Its kind follows from the entry's type: text and long text
   write; one of a list, a person, a work item and a sprint choose; several of a list, a number,
   a day and tags set. The task proposed for a tool's field is made from its name and type ("Say
   which Risk fits the item, from its options and the Risk of items like it."), and a press offers
@@ -7031,7 +7040,15 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
 7. **Follows stays as it is**, in a place's section: the New item dialog's Title still follows
    the Details side panel's Title as sluis comes, and any agent can follow another.
 
-- [ ] **My yes** to the design and the seven choices.
+- [ ] **My yes** to the design and the seven choices. The design of the Memories page and an
+  agent per place, with choices 6 and 7: "implement this" (2026-12-18), built in the box below.
+  Choices 1 to 5, about the catalog and the values, wait.
+- [x] **The agents per place and the Memories page, for sluis's own fields** (2026-12-18): the New
+  item dialog's Parent has its own agent, `newParent`, used once it has a memory and the item's
+  Parent's before that (`agentAt`, `placesOf`, `agentServing`, and the press route by the
+  subject's place); the Memories page has one entry per field, Add a field agent, and a field's
+  page with a section per place, with Give it its own agent. Core and api tests, and browser
+  tests in `memories.spec.ts` and `field-agents.spec.ts`.
 - [ ] **The catalog**: each reader lists each project's fields (Jira's fields with the create
   screens' options, each Azure DevOps type's fields with their allowed values; GitHub's in M34),
   the table `tool_fields` (migration, additive), and `discover()` says what it found. Which calls
@@ -7045,11 +7062,10 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   (is, empty, before and after) with an index. Measured at a million items, within the budgets.
 - [ ] **Changing**: a draft's `fields`, its checks, each writer's write by type, and a conflict as
   for any field; the agent's tools read them and draft them, with eval cases.
-- [ ] **The field agents**: `AgentName` from the dictionary, the kind from the type, the proposed
-  task, a press at a tool's field (its options, the check), `memories.jsonc` with the new keys,
-  an agent per place with `newTitle` and `newDescription` read as the New item dialog's,
-  Give it its own agent, and the Memories page with a section per place. Browser tests, and cases in
-  `field-memories.yaml`.
+- [ ] **The field agents at a tool's fields**: `AgentName` from the dictionary, the kind from the
+  type, the proposed task, a press at a tool's field (its options, the check), `memories.jsonc`
+  with the new keys, a tool's field in Add a field agent with its tool's dot and type, and its
+  page's line saying whose field it is. Browser tests, and cases in `field-memories.yaml`.
 - [ ] **The words**: this plan's sections 6, 7, 8, 14 and 15, the code map, the README and the
   changelog.
 

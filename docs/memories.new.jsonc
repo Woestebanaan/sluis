@@ -14,13 +14,14 @@
 
   // What you changed about a field's agent, by field: title, description, type, state, assigneeId, priority,
   // sprintId, labels, points, parentId, startDate, endDate,
-  // and the New item dialog's own two: newTitle and newDescription.
+  // and the New item dialog's own: newTitle, newDescription and newParent.
   //   "task"         what its button does. Left out for the ones sluis comes with: its task.
   //   "keepsInMind"  rules said after the task, every time. At most 1,000 characters together.
   //                  Left out: the rules sluis comes with, a few for title, description, newTitle and
   //                  newDescription and none for the others; [] keeps nothing in mind.
   //   "follows"      other fields' memories whose rules it keeps in mind too, such as ["title"].
-  //                  Left out: as sluis comes, where newTitle follows title, newDescription description.
+  //                  Left out: as sluis comes, where newTitle follows title, newDescription description
+  //                  and newParent parentId.
   //   "on"           false takes the field's button away and keeps its memory.
   //   "mayAsk"       the ones that write text only: true lets its agent ask one question first.
   // Such as: "title": { "keepsInMind": ["Titles are at most eight words."] }

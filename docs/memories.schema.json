@@ -131,7 +131,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -215,7 +216,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -302,7 +304,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -385,7 +388,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -468,7 +472,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -551,7 +556,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -634,7 +640,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -717,7 +724,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -800,7 +808,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -883,7 +892,8 @@
                   "startDate",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -966,7 +976,8 @@
                   "parentId",
                   "endDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -1049,7 +1060,8 @@
                   "parentId",
                   "startDate",
                   "newTitle",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: none, as sluis comes."
@@ -1129,7 +1141,8 @@
                   "parentId",
                   "startDate",
                   "endDate",
-                  "newDescription"
+                  "newDescription",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: [\"title\"], as sluis comes."
@@ -1213,7 +1226,8 @@
                   "parentId",
                   "startDate",
                   "endDate",
-                  "newTitle"
+                  "newTitle",
+                  "newParent"
                 ]
               },
               "description": "Other fields' memories whose rules it keeps in mind too. Left out: [\"description\"], as sluis comes."
@@ -1225,6 +1239,90 @@
             "mayAsk": {
               "type": "boolean",
               "description": "true lets its agent ask one question in place of writing, when it has too little to go on."
+            }
+          }
+        },
+        "newParent": {
+          "type": "object",
+          "description": "New item parent's agent.",
+          "additionalProperties": false,
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What its button does. The task proposed for it: Find the item the new one belongs under."
+            },
+            "keepsInMind": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "by": {
+                        "enum": [
+                          "me",
+                          "agent",
+                          "sluis"
+                        ],
+                        "description": "Who wrote it: you, the agent, or sluis for a rule it comes with. Left out: you."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When it was written."
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Rules said to the model after the task, every time. At most 1,000 characters together."
+            },
+            "follows": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "description",
+                  "type",
+                  "state",
+                  "assigneeId",
+                  "priority",
+                  "sprintId",
+                  "labels",
+                  "points",
+                  "parentId",
+                  "startDate",
+                  "endDate",
+                  "newTitle",
+                  "newDescription"
+                ]
+              },
+              "description": "Other fields' memories whose rules it keeps in mind too. Left out: [\"parentId\"], as sluis comes."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "false takes the field's button away and keeps its memory. Left out: on."
             }
           }
         }

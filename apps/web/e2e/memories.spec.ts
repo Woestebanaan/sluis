@@ -1,10 +1,12 @@
 /**
- * The Memories page (PLAN.md M30), from the menu on the left: a menu of the memories and the one
- * picked beside it. First the general knowledge, what the agent in the sidebar knows, then under
- * "Details side panel" every field that has an agent, under "New item dialog" that dialog's own
- * two (newTitle and newDescription), and under "No agent yet" the fields that haven't. A
- * memory's side has its sentences, each changed in place, the memories it follows with their
- * rules, and for a field its task, On, Reset or Remove. Off, a field loses its agent's button and
+ * The Memories page (PLAN.md M30, M35), from the menu on the left: a menu of the memories and the
+ * one picked beside it. First the general knowledge, what the agent in the sidebar knows, then
+ * under "Field agents" each field that has an agent, one entry for the field, and Add a field
+ * agent, which finds the others by their name. A field's page has a section for each place its
+ * button is: the Details side panel, and the New item dialog for the title, the description and
+ * the parent, each that place's own agent (newTitle, newDescription, newParent). A section has its
+ * sentences, each changed in place, the memories it follows with their rules, and its task, On,
+ * Reset or Remove. Off, a field loses its agent's button and
  * its memory waits. The four that sluis comes with start with sluis's rules in what they keep
  * in mind, said as sluis's: removed as mine are, and back with Reset. The general knowledge has no switch of its own: the settings under AI,
  * Memories, do that. "General knowledge" there has the agent read none of it, which its side
@@ -50,20 +52,24 @@ test.afterAll(async ({ request }) => {
 const memories = (page: Page) => page.getByRole("region", { name: "Memories", exact: true });
 /** The page's own menu: a button for each memory. Its name also says how many of the agent's changes wait there. */
 const pageMenu = (page: Page) => memories(page).getByRole("navigation", { name: "Memories", exact: true });
-const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", { name: new RegExp(`^${label}(: \\d+ from the agent)?$`) });
-/** The memory picked in the menu, beside it: the general knowledge, a field's agent, or a field that has none yet. */
+/** The field an agent writes, by the agent's label: New item title writes the Title. */
+const writes = (label: string) => label.replace(/^New item (\w)/, (_, first: string) => first.toUpperCase());
+/** A menu entry: the general knowledge, or a field, whichever of its places' agents is meant. */
+const entry = (page: Page, label: string) => pageMenu(page).getByRole("button", { name: new RegExp(`^${writes(label)}(: \\d+ from the agent)?$`) });
+/** The memory picked in the menu, beside it: the general knowledge, or a field's page. */
 const side = (page: Page, name: string) => memories(page).getByRole("region", { name, exact: true });
 const known = (page: Page) => side(page, KNOWN);
-/** A field's side, by the field it writes: "Field agent: Title" for the item's Title and for New item's, as one shows at a time. */
-const agentSide = (page: Page, field: string) => side(page, `Field agent: ${field}`);
+/** A field's page, and on it the section of the place its button is in: its agent there, or what it has in place of one. */
+const fieldPage = (page: Page, field: string) => side(page, field);
+const placeSide = (page: Page, field: string, place: "Details side panel" | "New item dialog") => fieldPage(page, field).getByRole("region", { name: place, exact: true });
+/** A field's agent by its label: "Title" is the Details side panel's, "New item title" the New item dialog's, both on Title's page. */
+const agentSide = (page: Page, label: string) => (label.startsWith("New item ") ? placeSide(page, writes(label), "New item dialog") : placeSide(page, label, "Details side panel"));
 const noAgent = agentSide;
-/** The field a menu entry's agent writes: New item title writes the Title. */
-const writes = (entryName: string) => entryName.replace(/^New item (\w)/, (_, first: string) => first.toUpperCase());
-/** Picks a field that has an agent, by its menu entry's name, and gives its side. */
-async function pick(page: Page, name: string) {
-  await entry(page, name).click();
-  await expect(entry(page, name)).toHaveAttribute("aria-current", "true");
-  return agentSide(page, writes(name));
+/** Picks a field in the menu, by an agent's label, and gives that agent's section on its page. */
+async function pick(page: Page, label: string) {
+  await entry(page, label).click();
+  await expect(entry(page, label)).toHaveAttribute("aria-current", "true");
+  return agentSide(page, label);
 }
 /** New item is in the command menu, from the search field in the top bar. */
 const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
@@ -128,7 +134,7 @@ async function openListening(page: Page, path: string) {
 // The page: its menu, and a field's memory
 // ---------------------------------------------------------------------------
 
-test("lists the general knowledge first, then the fields with an agent, then those that have none yet", async ({ page }) => {
+test("lists the general knowledge first, then the fields with an agent, and finds those that have none by their name", async ({ page }) => {
   await page.goto("/memories");
   // The general knowledge is picked to start with, and empty.
   await expect(entry(page, KNOWN)).toHaveAttribute("aria-current", "true");
@@ -141,28 +147,16 @@ test("lists the general knowledge first, then the fields with an agent, then tho
   // Nor has the page a button for the file: that's in Settings, and in the command menu.
   await expect(memories(page).getByRole("button", { name: "Open memories.jsonc" })).toHaveCount(0);
 
-  // The title and the description have their agent as sluis comes, under the place their buttons are, and so have the New item dialog's own two,
-  // each with sluis's rules to start from, counted at its end; the other ten have none.
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText([
-    KNOWN,
-    "Details side panel",
-    /^Title\s*2$/,
-    /^Description\s*2$/,
-    "New item dialog",
-    /^Title\s*1$/,
-    /^Description\s*2$/,
-    "No agent yet",
-    "Type",
-    "Status",
-    "Assignee",
-    "Priority",
-    "Sprint",
-    "Labels",
-    "Points",
-    "Parent",
-    "Start date",
-    "End date",
-  ]);
+  // The title and the description have their agents as sluis comes, one entry for each field, with what the Details side panel's keeps in mind
+  // counted at its end; the other ten have none, and are found by their name in Add a field agent.
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText([KNOWN, "Field agents", /^Title\s*2$/, /^Description\s*2$/, "Add a field agent"]);
+  await pageMenu(page).getByRole("button", { name: "Add a field agent" }).click();
+  const add = page.getByRole("dialog").filter({ has: page.getByPlaceholder("Find a field by its name") });
+  await expect(add.getByRole("option")).toHaveText([/^Type/, /^Status/, /^Assignee/, /^Priority/, /^Sprint/, /^Labels/, /^Points/, /^Parent/, /^Start date/, /^End date/]);
+  await add.getByPlaceholder("Find a field by its name").fill("prio");
+  await expect(add.getByRole("option")).toHaveText([/^Priority\s*chooses one$/]);
+  await page.keyboard.press("Escape");
+  await expect(add).toHaveCount(0);
 
   for (const [name, field, task, example] of [
     ["Title", "title", "You write titles for work items in Jira and Azure DevOps.", "Such as: Name the component first."],
@@ -172,16 +166,20 @@ test("lists the general knowledge first, then the fields with an agent, then tho
     await expect(keeps(its)).toHaveText(sluisRows(field));
     // The field that adds a rule has an example by the field the agent writes.
     await expect(its.getByRole("textbox", { name: `Something for ${name}'s agent to keep in mind` })).toHaveAttribute("placeholder", example);
-    await expect(its).toContainText("Details side panel · Writes the field's text at its button, for you to keep or drop.");
+    await expect(its).toContainText("Writes the field's text at its button, for you to keep or drop.");
     await expect(its.getByRole("textbox", { name: "Its task" })).toHaveValue(new RegExp(`^${task}`));
     await expect(its).toContainText("as sluis came with it");
     await expect(its.getByRole("switch", { name: "On" })).toBeChecked();
     await expect(its.getByRole("button", { name: "Reset" })).toBeDisabled();
   }
 
-  // A field without an agent shows the task proposed for it, to add.
-  await entry(page, "Priority").click();
-  await expect(noAgent(page, "Priority")).toContainText("Details side panel · None yet. Suggests one at its button, from the item and others like it. Once it has a task, Priority gets its button in an item's details.");
+  // A field without an agent shows the task proposed for it, to add, and stands in the menu while it's open.
+  await pageMenu(page).getByRole("button", { name: "Add a field agent" }).click();
+  await add.getByRole("option", { name: /^Priority/ }).click();
+  await expect(entry(page, "Priority")).toHaveAttribute("aria-current", "true");
+  await expect(fieldPage(page, "Priority")).toContainText("Its button is in the Details side panel.");
+  await expect(fieldPage(page, "Priority").getByRole("region")).toHaveCount(1);
+  await expect(noAgent(page, "Priority")).toContainText("None yet. Suggests one at its button, from the item and others like it. Once it has a task, Priority gets its button in an item's details.");
   await expect(noAgent(page, "Priority").getByRole("textbox", { name: "Its task, as proposed" })).toHaveValue("Say how urgent the item is, from what the description says is at stake.");
   await expect(noAgent(page, "Priority").getByRole("button", { name: "Add its agent" })).toBeEnabled();
 
@@ -193,17 +191,23 @@ test("lists the general knowledge first, then the fields with an agent, then tho
   await page.goto("/memories?memory=points");
   await expect(entry(page, "Points")).toHaveAttribute("aria-current", "true");
   await expect(noAgent(page, "Points")).toBeVisible();
+  await expect(pageMenu(page).getByRole("button", { name: /^Points/ })).toHaveCount(1);
   await page.goto("/memories?memory=knowledge");
   await expect(known(page)).toBeVisible();
+  await expect(pageMenu(page).getByRole("button", { name: /^Points/ })).toHaveCount(0);
 
-  // Under New item dialog they say Title and Description, and are named in full: each has a task and words of its own.
-  await expect(pageMenu(page).getByRole("button", { name: /^New item/ })).toHaveText([/^Title\s*1$/, /^Description\s*2$/]);
+  // The title's and the description's pages have a section for the New item dialog too, below the Details side panel's: each its own agent,
+  // with a task and words of its own. Their names in the address open their field's page.
   for (const [name, about, task, url, example] of [
-    ["New item title", "New item dialog · Writes the title from the description.", "You write titles for work items in Jira and Azure DevOps.", "newTitle", "Such as: Name the component first."],
-    ["New item description", "New item dialog · Writes a first description from the title and your notes.", "You write the description of a new work item in Jira and Azure DevOps.", "newDescription", "Such as: Name the screen it happens on."],
+    ["New item title", "Writes the title from the description.", "You write titles for work items in Jira and Azure DevOps.", "newTitle", "Such as: Name the component first."],
+    ["New item description", "Writes a first description from the title and your notes.", "You write the description of a new work item in Jira and Azure DevOps.", "newDescription", "Such as: Name the screen it happens on."],
   ] as const) {
-    const its = await pick(page, name);
-    await expect(page).toHaveURL(new RegExp(`/memories\\?memory=${url}$`));
+    await page.goto(`/memories?memory=${url}`);
+    await expect(entry(page, name)).toHaveAttribute("aria-current", "true");
+    await expect(fieldPage(page, writes(name)).getByRole("region")).toHaveText([/^Details side panel/, /^New item dialog/]);
+    await expect(fieldPage(page, writes(name))).toContainText("Its button is in the Details side panel and the New item dialog, each with an agent of its own.");
+    const its = agentSide(page, name);
+    await expect(its).toBeInViewport();
     await expect(its).toContainText(about);
     await expect(keeps(its)).toHaveText(sluisRows(url));
     await expect(its.getByRole("textbox", { name: `Something for ${name}'s agent to keep in mind` })).toHaveAttribute("placeholder", example);
@@ -366,8 +370,8 @@ test("switching New item's Description off takes the dialog's description button
   const on = (await pick(page, "New item description")).getByRole("switch", { name: "On" });
   await on.click();
   await expect(on).not.toBeChecked();
-  await expect(entry(page, "New item description")).toHaveText(/^Description\s*off$/);
-  // The item's Description stays as it is.
+  // The item's Description stays as it is, and the menu counts what that one keeps in mind.
+  await expect(agentSide(page, "Description").getByRole("switch", { name: "On" })).toBeChecked();
   await expect(entry(page, "Description")).toHaveText(/^Description\s*2$/);
   expect(await memoryOf(request, "newDescription")).toMatchObject({ on: false, asCame: false });
   expect(await memoryOf(request, "description")).toMatchObject({ on: true, asCame: true });
@@ -388,15 +392,15 @@ test("switching New item's Description off takes the dialog's description button
 
   // On again, the dialog has it again.
   await page.goto("/memories?memory=newDescription");
-  await agentSide(page, "Description").getByRole("switch", { name: "On" }).click();
-  await expect(agentSide(page, "Description").getByRole("switch", { name: "On" })).toBeChecked();
+  await agentSide(page, "New item description").getByRole("switch", { name: "On" }).click();
+  await expect(agentSide(page, "New item description").getByRole("switch", { name: "On" })).toBeChecked();
   await page.goto("/views/list");
   await expect((await openNewItem(page)).getByRole("button", { name: "Write the description with the agent" })).toBeVisible();
 });
 
 test("New item's Description follows the item's Description as sluis comes: its rules show there, Stop following and Follow… change that, and Reset puts it back", async ({ page, request }) => {
   await page.goto("/memories?memory=newDescription");
-  const its = agentSide(page, "Description");
+  const its = agentSide(page, "New item description");
   const follows = its.getByRole("list", { name: "What New item description's agent follows" });
   /** The rules of the memories it follows, listed under each. */
   const followed = follows.getByRole("list").getByRole("listitem");
@@ -1081,26 +1085,7 @@ test("what the page saves is in memories.jsonc, and what an editor writes there 
   await expect(entry(page, KNOWN)).toHaveText(/knowledge\s*2$/);
   await expect(entry(page, "Title")).toHaveText(/^Title\s*1$/);
   // Priority has an agent now: it stands among the fields that have one. The file says nothing of the others, which keep sluis's rules.
-  await expect(pageMenu(page).getByRole("listitem")).toHaveText([
-    /^General knowledge/,
-    "Details side panel",
-    /^Title\s*1$/,
-    /^Description\s*2$/,
-    "Priority",
-    "New item dialog",
-    /^Title\s*1$/,
-    /^Description\s*2$/,
-    "No agent yet",
-    "Type",
-    "Status",
-    "Assignee",
-    "Sprint",
-    "Labels",
-    "Points",
-    "Parent",
-    "Start date",
-    "End date",
-  ]);
+  await expect(pageMenu(page).getByRole("listitem")).toHaveText([/^General knowledge/, "Field agents", /^Title\s*1$/, /^Description\s*2$/, "Priority", "Add a field agent"]);
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent it is.", on: true });
   await expect((await pick(page, "Title")).getByRole("listitem")).toHaveText([/Titles are in Dutch\.\s*me$/]);
 
@@ -1176,7 +1161,7 @@ test("a memories.jsonc that still says \"on\" under knowledge is a mistake, said
 
 test("a memory in memories.jsonc that follows itself, or a name that has no memory, is a mistake said with its line, and what it followed stays", async ({ page, request }) => {
   await openListening(page, "/memories?memory=newDescription");
-  const follows = agentSide(page, "Description").getByRole("list", { name: "What New item description's agent follows" });
+  const follows = agentSide(page, "New item description").getByRole("list", { name: "What New item description's agent follows" });
   await expect(follows.getByRole("link")).toHaveText(["Description"]);
 
   await writeFile(request, `{\n  "fields": {\n    "newDescription": { "follows": ["newDescription"] }\n  }\n}\n`);

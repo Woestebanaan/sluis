@@ -9,8 +9,8 @@
  *     "fields": { "title": { "keepsInMind": ["Titles are at most eight words."] }, "newDescription": { "follows": [] } }
  *   }
  *
- * The New item dialog's two agents are fields there too, by their memories' names (`newTitle`,
- * `newDescription`), so `follows` names any memory the same way.
+ * The New item dialog's own agents are fields there too, by their memories' names (`newTitle`,
+ * `newDescription`, `newParent`), so `follows` names any memory the same way.
  *
  * This reads the file's value into the memories and says what's wrong in it, memory by memory:
  * one with a mistake isn't read (what was read before stays in use, packages/memories), and the
@@ -26,7 +26,8 @@ import type { StoredMemories } from "./memories";
 
 export const MEMORIES_FILE = "memories.jsonc";
 
-const NEW_ITEM_NAMES = AGENT_NAMES.filter((name) => FIELD_AGENTS[name].place === "newItem").join(" and ");
+const NEW_ITEM_LIST = AGENT_NAMES.filter((name) => FIELD_AGENTS[name].place === "newItem");
+const NEW_ITEM_NAMES = `${NEW_ITEM_LIST.slice(0, -1).join(", ")} and ${NEW_ITEM_LIST.at(-1)}`;
 export const MEMORIES_SCHEMA_FILE = "memories.schema.json";
 
 /** Where in the file's value something is: keys and positions from the top. */
@@ -209,13 +210,14 @@ export const NEW_MEMORIES_FILE = `// sluis's memories, as JSON with comments. sl
 
   // What you changed about a field's agent, by field: ${AGENT_NAMES.slice(0, 6).join(", ")},
   // ${AGENT_NAMES.slice(6, 12).join(", ")},
-  // and the New item dialog's own two: ${NEW_ITEM_NAMES}.
+  // and the New item dialog's own: ${NEW_ITEM_NAMES}.
   //   "task"         what its button does. Left out for the ones sluis comes with: its task.
   //   "keepsInMind"  rules said after the task, every time. At most ${count(FIELD_MEMORY_LIMITS.entries)} characters together.
   //                  Left out: the rules sluis comes with, a few for title, description, newTitle and
   //                  newDescription and none for the others; [] keeps nothing in mind.
   //   "follows"      other fields' memories whose rules it keeps in mind too, such as ["title"].
-  //                  Left out: as sluis comes, where newTitle follows title, newDescription description.
+  //                  Left out: as sluis comes, where newTitle follows title, newDescription description
+  //                  and newParent parentId.
   //   "on"           false takes the field's button away and keeps its memory.
   //   "mayAsk"       the ones that write text only: true lets its agent ask one question first.
   // Such as: "title": { "keepsInMind": ["Titles are at most eight words."] }

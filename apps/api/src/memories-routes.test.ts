@@ -80,8 +80,8 @@ describe("the fields' memories on the public port", () => {
     expect(knowledge).toEqual({ entries: [] });
     // Where they're kept, and that this api has nothing to open a file with.
     expect(file).toEqual({ path: memories.file, canOpen: false, problems: [] });
-    // The item's fields, then the New item dialog's own two, which sluis comes with a memory for too.
-    expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES, "newTitle", "newDescription"]);
+    // The item's fields, then the New item dialog's own: its title and description, which sluis comes with a memory for too, and its parent, which has none until I give it one.
+    expect(fields.map((one) => one.field)).toEqual([...FIELD_NAMES, "newTitle", "newDescription", "newParent"]);
     expect(fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
     expect(fields[0]).toMatchObject({ label: "Title", kind: "write", fromStart: true, memory: { task: FIELD_AGENTS.title.task, ownTask: false, on: true, entries: rulesOf("title"), asCame: true } });
     expect(fields.find((one) => one.field === "priority")).toMatchObject({ label: "Priority", kind: "choose", proposedTask: FIELD_AGENTS.priority.task, memory: null });
@@ -164,7 +164,7 @@ describe("the fields' memories on the public port", () => {
     await refused("newTitle", { follows: ["title", "title"] }, 409, "New item title's agent follows title twice. Once is enough.");
     await refused("newTitle", { follows: ["comment"] }, 400, /^That change to a memory isn't valid\. .*follows/);
     await refused("newTitle", { follows: "title" }, 400, /^That change to a memory isn't valid\. .*follows/);
-    await refused("newComment", { follows: [] }, 404, `There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription"].join(", ")}.`);
+    await refused("newComment", { follows: [] }, 404, `There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription", "newParent"].join(", ")}.`);
     expect((await agentOf(await send("GET", "/api/memories/newTitle"))).memory).toMatchObject({ follows: ["title"], asCame: true });
   });
 

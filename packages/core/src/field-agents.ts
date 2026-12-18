@@ -83,14 +83,20 @@ Keep:
 
 Don't make up facts, names, numbers, causes or requirements that the title and the notes don't give: leave out what you don't know. Don't repeat the title as a heading. Answer with the description only: no "Here is", no code fence around it, no notes.`;
 
-/** The agents at a field, by the name their memory has: the item's fields, and the New item dialog's two. */
-export const NEW_ITEM_AGENTS = ["newTitle", "newDescription"] as const;
+/**
+ * The agents at a field, by the name their memory has: the item's fields, and the New item
+ * dialog's own (PLAN.md M35: an agent for each place a field's button is). Its title and
+ * description have theirs from the start; its Parent gets one when I give it its own, and until
+ * then its button there uses the item's Parent's.
+ */
+export const NEW_ITEM_AGENTS = ["newTitle", "newDescription", "newParent"] as const;
 export const AGENT_NAMES = [...FIELD_NAMES, ...NEW_ITEM_AGENTS] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
 export const agentNameSchema = z.enum(AGENT_NAMES);
 
 /** Where its button is: at a work item's field (the details, a draft, the chat), or in the New item dialog. */
 const AGENT_PLACES = ["item", "newItem"] as const;
+export type AgentPlace = (typeof AGENT_PLACES)[number];
 
 /** What the Memories page calls each place, as headings of its field agents. */
 export const AGENT_PLACE_LABELS = { item: "Details side panel", newItem: "New item dialog" } as const satisfies Record<(typeof AGENT_PLACES)[number], string>;
@@ -143,10 +149,31 @@ export const FIELD_AGENTS: Record<AgentName, FieldAgentSpec> = {
     follows: ["description"],
     rules: ["Keep it under 200 words.", 'End with "## Open questions" for what the title and the notes leave open.'],
   },
+  // The New item dialog's Parent: none until I give it its own, and it keeps the item's Parent's rules as sluis comes.
+  newParent: { label: "New item parent", kind: "choose", task: "Find the item the new one belongs under.", fromStart: false, writes: "parentId", place: "newItem", follows: ["parentId"], rules: [] },
 };
 
 /** Whether a memory's name is a work item's field: the agents with a button at an item. */
 export const isItemField = (name: AgentName): name is FieldName => FIELD_AGENTS[name].place === "item";
+
+/** The agent a field has at a place: the field's own name at an item, the New item dialog's by its name there. None where the field has no button. */
+export function agentAt(field: FieldName, place: AgentPlace): AgentName | undefined {
+  if (place === "item") return field;
+  return NEW_ITEM_AGENTS.find((name) => FIELD_AGENTS[name].writes === field);
+}
+
+/** The places a field's button is, the item's first: a field's page on Memories has a section for each. */
+export const placesOf = (field: FieldName): AgentPlace[] => AGENT_PLACES.filter((place) => agentAt(field, place) !== undefined);
+
+/**
+ * The agent a press at a place uses: that place's own when it has a memory, else the item's
+ * (PLAN.md M35, choice 6). `hasMemory` says whether a memory is defined, on or off: an own one
+ * that's off takes the button away there rather than handing it to the item's.
+ */
+export function agentServing(field: FieldName, place: AgentPlace, hasMemory: (name: AgentName) => boolean): AgentName {
+  const own = agentAt(field, place);
+  return own !== undefined && hasMemory(own) ? own : field;
+}
 
 /**
  * How many times one press at a field I choose or set may call the model (the setting
