@@ -3,7 +3,7 @@
  * (packages/clusters/src/pretend.ts): terminals off to start with, kubectl's file as the
  * variable KUBECONFIG writes it, a context switched on only once its cluster was looked at and
  * its namespace is made ready, the kubectl to copy for one that isn't (the YAML inside it), a
- * context sluis can't use, the kinds of terminal with their secrets by name, and how long an
+ * context sluis can't use, the Mac's Local Network link under one that doesn't answer, the kinds of terminal with their secrets by name, and how long an
  * ended terminal stays. Each is a line of settings.jsonc, which the tests read as it is on disk.
  * No sign-in and no secret's value is anywhere on the page.
  */
@@ -131,6 +131,56 @@ test.describe("Settings, Terminals", () => {
     await expect(context(page, "sluis-pretend")).toBeVisible({ timeout: 8000 });
     await expect(context(page, "pretend")).toContainText("sluis-pretend is listed now: switch that one on.");
     await expect(contextSwitch(page, "sluis-pretend")).toBeEnabled();
+  });
+
+  test("links to the Mac's Local Network setting under a cluster on the local network that doesn't answer, in the Mac's app alone", async ({ page, request }) => {
+    const silent = { state: "silent", said: "The cluster didn't answer. Check that it runs and that this machine reaches it." };
+    let server = "https://192.168.64.2:8443";
+    await page.route("**/api/terminals/clusters/look", (route) => route.fulfill({ json: silent }));
+    await page.route("**/api/terminals/clusters", async (route) => {
+      const response = await route.fetch();
+      const view = (await response.json()) as { contexts: { name: string; server: string }[] };
+      await route.fulfill({ response, json: { ...view, contexts: view.contexts.map((one) => (one.name === "sluis-pretend" ? { ...one, server } : one)) } });
+    });
+    const hint = context(page, "sluis-pretend").getByText("macOS may keep sluis off the local network.");
+    const link = context(page, "sluis-pretend").getByRole("button", { name: "Open Local Network settings" });
+
+    // In a browser: no shell, so no link.
+    await open(page);
+    await switchOn(page);
+    await contextSwitch(page, "sluis-pretend").click();
+    await expect(context(page, "sluis-pretend")).toContainText("Doesn't answer");
+    await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
+    await expect(hint).toHaveCount(0);
+    expect(await fileLines(request)).not.toHaveProperty("terminals.contexts");
+
+    // In the Mac's app, as the shell marks its window (title-bar.spec.ts: the root may not be there yet), with a stand-in for its invoke.
+    await page.addInitScript(() => {
+      const calls: string[] = [];
+      Object.assign(window, { __calls: calls, __TAURI_INTERNALS__: { invoke: (command: string) => (calls.push(command), Promise.resolve(undefined)) } });
+      const mark = () => {
+        document.documentElement.dataset.titleBar = "mac";
+      };
+      if (document.documentElement) mark();
+      else
+        new MutationObserver((_, observer) => {
+          if (!document.documentElement) return;
+          observer.disconnect();
+          mark();
+        }).observe(document, { childList: true });
+    });
+    await page.reload();
+    await contextSwitch(page, "sluis-pretend").click();
+    await expect(context(page, "sluis-pretend")).toContainText("Doesn't answer");
+    await link.click();
+    expect(await page.evaluate(() => (window as unknown as { __calls: string[] }).__calls)).toContain("open_local_network_settings");
+
+    // Not for one on this machine, which macOS never keeps an app from.
+    server = "https://127.0.0.1:52345";
+    await page.reload();
+    await contextSwitch(page, "sluis-pretend").click();
+    await expect(context(page, "sluis-pretend")).toContainText("Doesn't answer");
+    await expect(hint).toHaveCount(0);
   });
 
   test("lists a context that signs in through a program, which can't be switched on", async ({ page }) => {

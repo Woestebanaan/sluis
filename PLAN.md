@@ -5600,8 +5600,12 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 - **Settings › Terminals** (the prototype's pictures, 2026-12-13): the switch for terminals as a
   whole; Clusters, which is kubectl's file by its path, or several as `KUBECONFIG` writes them,
   and then its contexts, each with a switch, its address and namespace, how it signs in, the day
-  its token runs out and whether it answers; one whose namespace isn't made ready says so in a
-  word and opens to the kubectl that does it, with that context's own names in them, in a Code
+  its token runs out and whether it answers; in the Mac's app, one at an address on the local
+  network that doesn't answer has a link to System Settings › Privacy & Security › Local Network,
+  since macOS keeps an app off the local network until it's switched on there, and the cluster
+  then just doesn't answer (the shell's `open_local_network_settings`, an address it holds and
+  the page doesn't send; 2026-12-18, "Can you add a link to enable this setting?"); one whose
+  namespace isn't made ready says so in a word and opens to the kubectl that does it, with that context's own names in them, in a Code
   Block with its copy button, and what it makes behind More ("provide kubectl example how to
   configure you k8s cluster", "try to keep the UI compact"). The first command carries the YAML
   inside it, a here-document, or PowerShell's here-string in Windows' window, since kubectl has

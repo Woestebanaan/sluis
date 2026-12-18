@@ -15,6 +15,7 @@ import {
   kubeconfigFilesSchema,
   kubeconfigText,
   makeReadyCommands,
+  mayBeOnLocalNetwork,
   isSluisServer,
   mcpInUse,
   mcpServersOn,
@@ -71,6 +72,15 @@ describe("a context I enabled", () => {
     expect(signInSentence(["token", "certificate"])).toBe("Signs in with a token and a client certificate.");
     expect(signInSentence(["program"])).toBe("Signs in with a program.");
     expect(signInSentence([])).toBe("Has no sign-in in kubectl's file.");
+  });
+
+  it("may be on the local network at a private address or a name, never on this machine or the internet", () => {
+    for (const server of ["https://192.168.64.2:8443", "https://10.0.0.5:6443", "https://172.20.1.1", "https://169.254.1.2:443", "https://[fe80::1]:6443", "https://[fd00::5]", "https://k8s.home.arpa:6443", "https://minikube.local:8443"]) {
+      expect(mayBeOnLocalNetwork(server), server).toBe(true);
+    }
+    for (const server of ["https://127.0.0.1:52345", "https://localhost:6443", "https://kubernetes.localhost", "https://[::1]:6443", "https://0.0.0.0:6443", "https://172.32.0.1", "https://203.0.113.7:6443", "https://[2001:db8::1]", "not an address"]) {
+      expect(mayBeOnLocalNetwork(server), server).toBe(false);
+    }
   });
 
   const yaml = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: sluis\n";

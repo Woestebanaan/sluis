@@ -24,7 +24,8 @@
 // The window has no title bar of its own: the page's top bar is it (TITLE_BAR). The page may ask
 // this app to move the window and to zoom it, for the four things of updates.rs, and for a
 // screenshot of what it shows, for a bug report (screenshot.rs; capabilities/default.json), and to
-// pick a folder for a terminal's copy in the system's dialog (folders.rs); on Windows and Linux also to minimize, maximize and close it,
+// pick a folder for a terminal's copy in the system's dialog (folders.rs), and on a Mac to open
+// System Settings at Local Network (system_settings.rs); on Windows and Linux also to minimize, maximize and close it,
 // since the window's buttons are the page's there (capabilities/window-buttons.json); and no
 // more, and only the page at the app's own address may.
 
@@ -37,6 +38,7 @@ mod downloads;
 mod folders;
 mod notifications;
 mod screenshot;
+mod system_settings;
 mod updates;
 
 #[cfg(any(target_os = "linux", test))]
@@ -393,7 +395,7 @@ fn main() {
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder
-        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart, screenshot::screenshot, folders::pick_folder])
+        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart, screenshot::screenshot, folders::pick_folder, system_settings::open_local_network_settings])
         .setup(move |app| {
             // Before any notification shows: one shown before the handler exists reports no click.
             notifications::on_click(app.handle());

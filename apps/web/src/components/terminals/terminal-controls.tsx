@@ -11,7 +11,8 @@
  * isn't switched on, and its line opens to the kubectl that makes it ready, to copy and run: the
  * namespace's YAML inside the first command, with that context's own names in them, written for
  * PowerShell on Windows. While it's open, kubectl's files are read again until they have the
- * context the second command adds, which is then listed to switch on.
+ * context the second command adds, which is then listed to switch on. In the Mac's app, one on
+ * the local network that doesn't answer links to System Settings' Local Network (2026-12-18).
  *
  * A kind's network is what New terminal starts with, and a start can choose another
  * (2026-12-18). A kind of terminal names a secret as it's saved under Secrets and as its program looks for
@@ -31,6 +32,7 @@ import {
   kubeconfigFiles,
   kubeconfigText,
   makeReadyCommands,
+  mayBeOnLocalNetwork,
   networkEntriesOf,
   NO_NETWORK_WARNING,
   sameValue,
@@ -60,6 +62,8 @@ import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
 import { useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
+import { shellInvoke } from "@/lib/shell";
+import { titleBar } from "@/lib/title-bar";
 
 const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
@@ -157,6 +161,23 @@ function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: strin
   );
 }
 
+/**
+ * In the Mac's app, under a cluster on the local network that doesn't answer: macOS keeps an app
+ * off the local network until it's switched on under Local Network, and then the cluster just
+ * doesn't answer. The link opens that setting (the shell's `open_local_network_settings`).
+ */
+function LocalNetworkHint({ server }: { server: string }) {
+  if (titleBar() !== "mac" || !mayBeOnLocalNetwork(server)) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      macOS may keep sluis off the local network.{" "}
+      <button type="button" className={linkClass} onClick={() => void shellInvoke(window)?.("open_local_network_settings")}>
+        Open Local Network settings
+      </button>
+    </p>
+  );
+}
+
 const STATE_BADGE: Record<NonNullable<ClusterRow["state"]>, { label: string; amber: boolean }> = {
   ready: { label: "Answers", amber: false },
   notReady: { label: "Not made ready", amber: true },
@@ -211,6 +232,7 @@ function Context({ row, several, namespace, yaml, off, busy, onSwitch }: { row: 
             {row.moved && " It was switched on at another address, so it isn't used until you switch it on again."}
           </p>
           {said && !notReady && <p className="text-xs text-destructive">{said}</p>}
+          {state === "silent" && <LocalNetworkHint server={row.server} />}
         </div>
         {notReady && (
           <Button type="button" size="xs" variant="ghost" className="mt-0.5 text-muted-foreground" aria-expanded={how} onClick={() => setHow(!how)}>

@@ -10,6 +10,10 @@ shown beside it.
 
 ## Unreleased
 
+- **A link to the Mac's Local Network setting.** When a cluster on your own network doesn't answer in
+  Settings › Terminals, macOS may be keeping sluis off it: **Open Local Network settings** under the cluster
+  takes you to the switch.
+
 ## 0.68.4 — 2026-12-18
 
 - **The Mac's update is back.** 0.68.1, 0.68.2 and 0.68.3 came out for Windows and Linux alone, so a Mac's

@@ -632,6 +632,25 @@ export function signInSentence(kinds: readonly SignInKind[]): string {
   return `Signs in with ${list}.`;
 }
 
+const LOCAL_IPV4 = [/^10\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^169\.254\./];
+const LOCAL_IPV6 = /^(fe[89ab]|f[cd])[0-9a-f]{0,2}:/i;
+
+/**
+ * Whether a cluster's address may be on the local network, where macOS lets an app go only once
+ * it's switched on under System Settings › Privacy & Security › Local Network; till then the
+ * cluster just doesn't answer it (Minikube's, 2026-12-18). This machine's own address never is,
+ * nor an address on the internet; a name may be either, so it may be.
+ */
+export function mayBeOnLocalNetwork(server: string): boolean {
+  const parts = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)/i.exec(server.trim());
+  if (!parts) return false;
+  const host = parts[1]!.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host) || host === "0.0.0.0") return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return LOCAL_IPV4.some((range) => range.test(host));
+  if (host.includes(":")) return LOCAL_IPV6.test(host);
+  return true;
+}
+
 /**
  * What an enabled cluster said when sluis asked: it answers and its namespace is made ready;
  * it answers and the namespace isn't; it refused the sign-in or the question; or nothing came.

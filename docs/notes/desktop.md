@@ -1185,6 +1185,34 @@ for the file, or a save dialog, with the sandbox's permission for files I pick.
 The stand-in left an empty container, `~/Library/Containers/dev.sluis.linktest` (28 KB): like
 the try's, the system doesn't let a program remove it, and Finder can.
 
+### The Local Network setting
+
+**What happened** (2026-12-18, 0.68.4, the cask's shape, reinstalled at 17:43): Settings ›
+Terminals said "Doesn't answer" for both of Minikube's contexts (`https://192.168.64.2:8443`, on
+vfkit's network), while kubectl reached it from Terminal, and the same look from
+`packages/clusters`, run from the shell with `apps/desktop`'s tsx, answered `ready`. The window's
+Node was kept off the local network: macOS's Local Network privacy lets an app reach addresses
+on the networks this Mac is on only once it's switched on under System Settings › Privacy &
+Security › Local Network. Switching sluis on there fixed it at once. The system log had no line
+about it this time ("Got local network blocked notification" was there on an earlier day), so
+the log doesn't settle it.
+
+**Where macOS keeps it**: `/Library/Preferences/com.apple.networkextension.plist`, readable
+without sudo, an `NSKeyedArchiver` file. A rule's `SigningIdentifier` is the app's
+(`cloud.smeding.sluis`; the try's and the earlier `dev.sluis.desktop` have their own), and
+`DenyMulticast: true` was the switch off. The rule matches the identifier with an empty
+designated requirement allowed, so a rebuild signed ad hoc keeps the choice.
+
+**The link** (`src/system_settings.rs`): `open_local_network_settings` opens
+`x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork` with
+`/usr/bin/open`, the address the shell's own, so `for_my_browser` still lets only web
+addresses out. The page offers it in the Mac's app alone (`titleBar() === "mac"`), under a
+cluster that doesn't answer at an address that may be on the local network
+(`mayBeOnLocalNetwork` in core: a private or link-local address, or a name; never this machine
+or the internet). *Checked*: `open` with that address from Terminal opened System Settings at
+Privacy & Security, on this Mac (macOS 27). *Not checked*: the click in the built app, and from
+inside the App Sandbox (the store's shape).
+
 ### The top bar in the title bar
 
 2026-12-04, asked for as "can you integrate the search/command bar and the sync button into the

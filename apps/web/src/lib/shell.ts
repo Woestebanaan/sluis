@@ -3,7 +3,8 @@
  * in its window (`__TAURI_INTERNALS__`, what @tauri-apps/api's `invoke` calls). Only the commands
  * the shell grants this page answer (capabilities/default.json, and windows.json on Windows): the
  * updates' four (lib/updates.ts), the bug report's screenshot (lib/screenshot.ts), the system's
- * dialog for a folder to copy into a terminal (`pick_folder`, in New terminal) and the window's
+ * dialog for a folder to copy into a terminal (`pick_folder`, in New terminal), System Settings at
+ * Local Network on a Mac (`open_local_network_settings`, in Settings › Terminals) and the window's
  * own (lib/title-bar.ts). A browser has no shell.
  */
 

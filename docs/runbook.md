@@ -241,6 +241,10 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 - **sluis restarted while terminals ran.** It looks at each terminal's cluster when it starts,
   and takes hold of the running ones again, to type in; what a screen showed before the restart
   isn't kept. One that ended meanwhile shows as ended, and one whose container went as gone.
+- **A cluster says "Doesn't answer" on a Mac, while kubectl reaches it.** macOS keeps sluis off
+  the local network (Minikube's address among it) until sluis is switched on under System
+  Settings › Privacy & Security › Local Network; the link under the cluster in Settings ›
+  Terminals opens it. Then switch the context on again. The system log doesn't always say so.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).
