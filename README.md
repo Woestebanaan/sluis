@@ -584,11 +584,9 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - **Have it learn from a conversation.** Type `/learn` in the message box when a conversation went the long
      way, or you corrected the agent: it reads what you said and what it did, and proposes at most three things
      to keep, a sentence it should know or a skill, each with **Save** and **Don't save**. "Nothing to keep" is a
-     fine answer. It never reads what a page or a work item said, only what you and the agent said.
-   - To have it look back by itself, switch on **Learn by itself** in **Settings**, **Skills**: ten minutes after
-     the last message of a conversation in which the agent did a fair amount or you corrected it, while
-     nothing else is waiting for the model. What it proposes waits at **Memories** and in **Settings**,
-     **Skills**, with the conversation it's from, unless you switched asking off; a skill stays off either way.
+     fine answer. It never reads what a page or a work item said, only what you and the agent said. What it
+     proposes also waits at **Memories** and in **Settings**, **Skills**, with the conversation it's from, unless
+     you switched asking off; a skill stays off either way. It only looks back when you type `/learn`.
 7. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
    Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
    **Memories**:

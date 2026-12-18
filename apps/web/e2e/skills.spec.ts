@@ -97,7 +97,9 @@ test("/name sends a skill along: offered while I type, and refused in words whil
 
   await box.pressSequentially("/");
   const offers = panel.getByRole("listbox", { name: "Start with" });
-  await expect(offers.getByRole("option")).toHaveText([/^\/clear/, /^\/bug-report/]);
+  // The app's own two first, then the skills that are on.
+  await expect(offers.getByRole("option")).toHaveText([/^\/clear/, /^\/learn/, /^\/bug-report/]);
+  await box.press("ArrowDown");
   await box.press("ArrowDown");
   await expect(offers.getByRole("option", { selected: true })).toContainText("How a report on bugs is made.");
   await box.press("Enter");

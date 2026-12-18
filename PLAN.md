@@ -406,7 +406,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
 | `skill_loads` | how often each skill was given to the agent, and when last (M29) | `name` pk, `loads`, `loaded_at` |
-| `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at`; `looked_to` (the last message a look back read, M29; migration 0037) and `looked_at` |
+| `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
 
 Full-text: a generated `tsvector` column on `work_items` over title and description with a GIN index.
@@ -627,9 +627,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
-| `GET /internal/look-backs` | The conversation a look back by itself is due for, while `skills.learnByItself` is on, and whether a duplicate scan runs, which it gives way to (`{ threadId, busy }`, M29) |
-| `GET /internal/look-backs/:threadId?chars=&all=` | A conversation as a look back reads it (`{ threadId, title, said, to, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered. Only what's new since the last look, or all of it with `all`; and what was proposed from it before (M29) |
-| `POST /internal/look-backs/:threadId` | It was read up to this message (`{ to }`). Changes nothing of the conversation (M29) |
+| `GET /internal/look-backs/:threadId?chars=` | A conversation as a look back reads it, for `/learn` (`{ threadId, title, said, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered, and of one that failed only which kind of failure it was. With it what was proposed before: in this conversation, what waits from anywhere, and the last ten I didn't save from anywhere (M29) |
 | `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
@@ -863,10 +861,7 @@ conversation. None of them drafts.
 - `POST /agent/learn` (`look-back.ts`, M29): `/learn` in the message box. A look back at a
   conversation that's saved (`{ threadId }`), on the turn's model, with its own prompt and three
   tools, answering `{ proposals: [{ kind, id }], stopped? }`. Stop stops it as it does a turn.
-  The same look back runs by itself in the agent's process while `skills.learnByItself` is on: it
-  asks the api about every minute which conversation is due, starts only while no question,
-  press or writing call of this process is at the model and no scan runs, and stops when one
-  starts (`model-use.ts`), to be made later.
+  Nothing starts one but this route: looking back by itself was taken out on 2026-12-18.
 - `POST /agent/field` (`field.ts`): a press at a field I choose or set, for an item by its id
   or one the New item dialog still holds. The agent asks the api what the press starts from
   (`POST /internal/field-agents/:field/press`), lets the model read with five of the chat's
@@ -1127,6 +1122,9 @@ see what a skill adds (M29).
 `pnpm eval:learning` (`evals/agent/learning.ts` and `learning.yaml`, M29) looks back at whole
 conversations, written short, through the agent's own look back with the api played in the
 process, and says of each run whether it kept what's worth keeping, or nothing where nothing is.
+With `--then after.yaml` it writes the question a case asks afterwards (`then`) as cases of
+`pnpm eval:agent`, once without what the look back kept and once for each run with it: whether
+what was kept helps the next conversation is the difference between the two.
 
 The fields' agents have two evals of their own (M30; `docs/notes/memories.md` has what was
 measured). `pnpm eval:memories` writes titles and descriptions with and without what a memory
@@ -2124,9 +2122,10 @@ Still open:
       fixed folder the agent reads, and writes through the api; then a look back at a
       conversation, which proposes a memory or a skill to keep. What the agent writes waits for my
       click, unless I switched asking off, and a skill is switched on in the settings, which the
-      agent can't reach (2026-12-12). **Skills and learning are built** (2026-12-17). Still to
-      measure: whether the model uses a skill and does better with it, and whether a look back
-      keeps the right things (2026-12-18).
+      agent can't reach (2026-12-12). **Skills and learning are built** (2026-12-17); the look
+      back is at `/learn` alone, since looking back by itself was taken out again on 2026-12-18.
+      Still to measure: whether the model uses a skill and does better with it, whether a look
+      back keeps the right things, and whether what it keeps helps the next conversation.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -4034,8 +4033,10 @@ conversation, which kept nothing ("Im trying to 'teach' sluis something. But it 
 work."), and "I do wonder how Hermes agent claims to be self improving": "There is still an open
 skill milestone can you update it?" The same day: "Add an option to auto save memory and skills.
 Scrap step 3. Add skills first then add learning." Step 3 was the working folder and the
-explorer of 2026-12-11. What was read, tried and measured is in `docs/notes/skills.md`, and what
-Hermes Agent does in `docs/notes/memories.md`.
+explorer of 2026-12-11. On 2026-12-18, after a review of what was built ("What do you think about
+the self improvement / learning? Would it work?"): "Yes simplify it", and of what that could
+mean, looking back by itself dropped and `/learn` kept. What was read, tried and measured is in
+`docs/notes/skills.md`, and what Hermes Agent does in `docs/notes/memories.md`.
 
 What it's for, in two steps, the first of use without the second:
 
@@ -4043,8 +4044,8 @@ What it's for, in two steps, the first of use without the second:
    name and a description the model always sees, and a body it reads when a task fits). They're
    in one folder of sluis's own, which the agent reads and writes through the api, so it can use
    a skill's other files and write or improve a skill when I say "from now on, do it like this".
-2. **Learning from a conversation.** The agent rereads a conversation that's over and proposes
-   what to keep: a sentence it should know, a new skill, or a change to one.
+2. **Learning from a conversation.** At my `/learn`, the agent rereads the conversation that's
+   open and proposes what to keep: a sentence it should know, a new skill, or a change to one.
 
 What's kept waits for my click on Save, or is saved at once where I switched asking off: one
 switch for memories (`ai.memories.askBeforeSaving`, since M30) and one for skills.
@@ -4111,8 +4112,8 @@ over three runs, while one task's run can fall from 80% to 0%, so some of the st
 noise. And what it shows is a stronger model improving a harness against a score, checked on tasks
 never tuned on. It doesn't show an agent improving itself: a look back in sluis has the same local
 model, no score and no held-out tasks, and I'm the only check. So `/learn` is a note-taker that
-proposes, not learning, and **Learn by itself stays off until `pnpm eval:learning` shows it
-rarely proposes what isn't worth keeping.**
+proposes, not learning. Looking back by itself was built that day behind a switch that was off,
+and taken out on 2026-12-18 ("When", below).
 
 **To take further, once measured** (from the article, 2026-12-17; not M29's boxes, and not built):
 
@@ -4141,20 +4142,35 @@ in that checks that a skill helps. What sluis takes from it, and what it doesn't
 - **What it learns from is what I said and what the agent did**: my messages, its answers, and
   its calls with what was sent and whether each worked. What a work item, a page or a server
   answered isn't given to it, only how long it was: that text is other people's, and could ask to
-  be kept. It's also most of a conversation's length. The agent's own answers can still repeat
-  some of it, which is one more reason to look at what it keeps.
+  be kept. It's also most of a conversation's length. Of a call that failed it's told which kind
+  of failure it was, one of a few that code picks by the shape of sluis's own answer and never
+  the answer's words (2026-12-18): what was sent didn't fit the tool, the server answered that it
+  went wrong, the server gave no answer, or the tool isn't switched on. Without that it couldn't
+  tell a call the agent wrote wrong from a server that was off. The agent's own answers can still
+  repeat some of what a tool said, which is one more reason to look at what it keeps.
+- **What I didn't save isn't proposed again.** A look back is told what was proposed before:
+  in its conversation, what waits from anywhere, and the last ten of memories and of skills that
+  I chose not to save, from any conversation (2026-12-18; before, only its own conversation's).
 - **What's worth keeping**: how I corrected the agent, how I want something done, an approach
   that worked after others didn't, and a skill it used that was wrong or missed a step, which it
   changes rather than adding another beside it. **What isn't**: one question's facts, a work
   item's state, what I could fix (a program that isn't there, a key that ran out), an approach
   that never worked, and "this tool doesn't work": kept, that turns into a refusal long after it
   does (Hermes' own instructions warn of it). "Nothing to keep" is the usual answer.
-- **When.** At `/learn` in the message box, for the conversation that's open. And by itself,
-  behind a switch that's off until it's measured: once for a conversation nobody wrote in for ten
-  minutes, in which the agent called a tool at least five times or I corrected it, and only for
-  what's new since the last look.
-- **It never keeps me waiting.** The model has one slot. A look back by itself starts only while
-  no question, press or scan of sluis runs, and stops when one starts, to be made later.
+- **When: at `/learn` in the message box, for the conversation that's open, and only then.**
+  All of it each time; what was proposed from it before is named, so it isn't proposed twice.
+- **Not by itself** (taken out 2026-12-18, a day after it was built). It looked back ten minutes
+  after a conversation in which the agent called a tool five times or I corrected it, behind a
+  switch (`skills.learnByItself`) that was off, and gave way to anything else at the model. What
+  a review found against it: five calls is nearly every conversation, since a question takes
+  three to eight, so it meant a pass of the model after almost each one; `pnpm eval:learning`
+  has four conversations with nothing to keep, and twelve runs of those without a wrong proposal
+  still leave room for one in five, far too many for something nobody asked for; nothing says
+  that what it keeps helps; and it was most of what step 2 was made of. With it went the switch,
+  the timer and the giving way in the agent's process, the api's answer to which conversation is
+  due, and two columns on `chat_threads` (migration 0037, never released: a folder that ran this
+  branch keeps them, unused). `/learn` is typed when I know there's something to keep, so a
+  proposal that's wrong costs a click.
 - **Its tools**: its prompt names what the agent knows and the skills that are on; its tools read
   one skill's text and propose a memory's sentence or a skill (`remember`, `load_skill`,
   `propose_skill`, said for a look back: `packages/tools/src/look-back-tools.ts`). None that reads a
@@ -4173,7 +4189,6 @@ the list is where I'd look for the switch.
 | Use skills | `skills.enabled`, a switch, on | 1 |
 | The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, what it takes of every question, how often it was loaded and when last, a switch, and Read, Open and Remove (which switches it off first). One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
 | Ask before saving a skill | `skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
-| Learn by itself | `skills.learnByItself`, a switch, off until it's measured. `/learn` works either way | 2 |
 
 Skills carries a mark in the page's menu, and Settings in the app's, for what wants looking at: a
 proposal that waits, and what was saved without asking since I looked. What the agent proposed and
@@ -4235,7 +4250,9 @@ four where it does, on at most half the context.
 - [x] **A loaded skill stays** (2026-12-17). Compaction clears the oldest results of any tool
   (`clearOldestResults` in `apps/agent/src/compaction.ts`), and a skill comes in as one: cleared,
   the agent goes on without its instructions. It leaves them, and counts them as what every call
-  takes.
+  takes. Its instructions only (2026-12-18): another file of a skill is something looked up,
+  cleared like any result and given again when it's asked for. Kept too, each up to a tenth of
+  the context, a few of them would have filled a small one for the rest of the conversation.
 - [x] **A skill I name myself** (2026-12-17): `/name` in the message box hands the agent that skill without
   a model call spent on loading it, the way the note on what's on screen travels. `/clear` and
   `/learn` are sluis's own, so a skill can't have those names.
@@ -4253,6 +4270,15 @@ four where it does, on at most half the context.
   it that reads like a token (core's `readsLikeToken`), the table it waits in, and the panel's card
   with what changes. Saved, it's written whole or not at all. The prompt's part on memories says
   which of the two a thing is.
+- [x] **From a review of the step** (2026-12-18). A file or folder of a skill whose name starts
+  with a dot is neither listed nor read: a skill that came by `git clone` has a `.git/config`,
+  which can hold the token it was cloned with (rule 7). And `find` without `replace` is asked for
+  again by the api, where the tool used to fill in an empty one and so took the passage out.
+- [ ] **A skill that's off** (from the same review, open): the agent can propose a change to
+  one, all of its instructions too, and can't read it, since `load_skill` gives only skills
+  that are on; and two of its prompts tell it to load a skill before changing it. Either a
+  change to a skill that's off is refused in words, or a skill that's off can be read for a
+  change without standing in the catalog. Mine to choose.
 
 **Step 2: learning from a conversation**
 
@@ -4264,18 +4290,24 @@ four where it does, on at most half the context.
   wanted: the right thing in most of the first kind, and almost never anything in the second,
   since proposals nobody wants teach me to click them away. The cases are written (2026-12-17:
   `pnpm eval:learning`, `learning.yaml`, eight conversations: four with something to keep, four
-  without), and the runner tried on the scripted model; not run on a real one.
+  without), and the runner tried on the scripted model; not run on a real one. In all four with
+  something to keep I say the rule outright ("next time", "always"), which the chat's own prompt
+  already tells the agent to propose at that moment: they measure a second net under the chat.
+  None has the agent find a better way without a word from me.
+- [ ] **Does what it keeps help?** (2026-12-18.) A pass above says a proposal names the right
+  word, not that the next conversation goes better. Two cases have a question to ask afterwards
+  (`then`: the bugs that are mine after "bugs are SHOP's", the bug report after the step it
+  missed). `pnpm eval:learning -- --then after.yaml` writes each as cases of `pnpm eval:agent`,
+  once without what the look back kept and once for each run with it; a lesson helps where the
+  ones with it pass and the one without doesn't. Written, with its tests; not run on a real
+  model.
 - [x] **`/learn`** (2026-12-17): the look back at the conversation that's open, at my word. The
   conversation as the api gives it (core's `conversationSaid`, `packages/db/src/look-backs.ts`), the
   three tools and at most three proposals (`look-back-tools.ts`), at most four model calls
   (`apps/agent/src/look-back.ts`), the proposals as cards in the panel, kept in the conversation,
   and "nothing to keep" as an answer that's fine. A proposal elsewhere opens its conversation.
-- [x] **By itself** (2026-12-17): the switch (`skills.learnByItself`, off), when it runs and when it
-  gives way (`learnByItself` and `model-use.ts` in the agent; `scanRunning` and `lookBackDue` in
-  the api), what was looked at already (`chat_threads.looked_to`), and the marks at Memories and
-  Skills, which count what it proposed as they count the chat's. No notification. One that failed
-  is tried again after half an hour, and a conversation that failed twice is let be. Whether it's
-  on as sluis comes is mine to decide once it's measured.
+- **By itself: built 2026-12-17, taken out 2026-12-18** ("When", above). The marks at Memories
+  and Skills stay: they count what `/learn` proposed as they count the chat's.
 
 **With each step**
 
@@ -4288,6 +4320,9 @@ four where it does, on at most half the context.
 
 **Not in M29:**
 
+- **Looking back by itself** (taken out 2026-12-18, above). To come back it would first run dry
+  over my own saved conversations, proposing into a file I read, and the question asked
+  afterwards (`--then`) would have to show that what's kept helps.
 - **The agent in files of mine** (step 3 until 2026-12-17: a working folder, with an explorer to
   give access per file and folder). An MCP server for files, with a folder in its arguments and only
   its reading tools switched on, can give it a folder (M32; not tried).

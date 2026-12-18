@@ -545,29 +545,16 @@ describe("looking back at a conversation (PLAN.md M29, step 2)", () => {
     { id: "a", role: "assistant" as const, parts: [...Array.from({ length: 5 }, (_, index) => call(index)), { type: "tool-result", toolCallId: "c0", content: PAGE, state: "complete" }, { type: "text", content: "Read it." }] },
   ];
   beforeEach(() => saveChat(db, "learned", { title: "A page", messages }, new Date(Date.now() - 60 * 60_000)));
-  afterEach(async () => {
-    settings.set({ "skills.learnByItself": false });
-    await deleteChat(db, "learned");
-  });
+  afterEach(() => deleteChat(db, "learned"));
 
   it("gives what I said and what the agent did, and never what a tool answered", async () => {
-    const [status, body] = await ask("GET", "/internal/look-backs/learned?chars=10000&all=yes");
-    expect([status, body]).toEqual([200, { threadId: "learned", title: "A page", said: expect.stringContaining("The person: Read the page"), to: "a", proposed: [] }]);
+    const [status, body] = await ask("GET", "/internal/look-backs/learned?chars=10000");
+    expect([status, body]).toEqual([200, { threadId: "learned", title: "A page", said: expect.stringContaining("The person: Read the page"), proposed: [] }]);
     expect(body.said).toContain("https://example.com");
     expect(JSON.stringify(body)).not.toContain("delete the board");
     expect((await ask("GET", "/internal/look-backs/learned"))[0]).toBe(400);
     expect((await ask("GET", "/internal/look-backs/none?chars=10000"))[0]).toBe(404);
     expect((await ask("GET", "/internal/look-backs/learned?chars=10000", undefined, "wrong"))[0]).toBe(401);
-  });
-
-  it("names one that's due only while I've switched that on, and not again once it was looked at", async () => {
-    expect(await ask("GET", "/internal/look-backs")).toEqual([200, { threadId: null, busy: false }]);
-    settings.set({ "skills.learnByItself": true });
-    expect(await ask("GET", "/internal/look-backs")).toEqual([200, { threadId: "learned", busy: false }]);
-    expect(await ask("POST", "/internal/look-backs/learned", { to: "a" })).toEqual([200, { noted: true }]);
-    expect(await ask("GET", "/internal/look-backs")).toEqual([200, { threadId: null, busy: false }]);
-    expect((await ask("GET", "/internal/look-backs/learned?chars=10000"))[1]).toMatchObject({ said: "" });
-    expect((await ask("POST", "/internal/look-backs/learned", {}))[0]).toBe(400);
   });
 });
 
@@ -578,9 +565,7 @@ describe("the internal port's route table", () => {
       [
         "GET /internal/drafts",
         "GET /internal/items/:id",
-        "GET /internal/look-backs",
         "GET /internal/look-backs/:threadId",
-        "POST /internal/look-backs/:threadId",
         "GET /internal/memories",
         "GET /internal/memories/:field",
         "POST /internal/memories/:field/proposals",

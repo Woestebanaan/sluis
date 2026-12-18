@@ -221,20 +221,17 @@ the Action Center only opens sluis, not the item: what Tauri's plugin can do on 
 - **The last ones are left out.** The skills that are on may take a thirty-second of the model's context
   together; the page says when they take more. Switch some off, or shorten their descriptions.
 
-## A look back proposes nothing, or never runs
+## A look back proposes nothing
 
-`/learn`, and **Learn by itself** in **Settings**, **Skills** (PLAN.md M29).
+`/learn` in the message box (PLAN.md M29). Nothing looks back by itself: that was taken out on 2026-12-18.
 
 - **"Nothing to keep" every time.** It's the usual answer, and it's given what you said and what the agent did,
   never what a page or a work item answered. Say the lesson in a message of yours ("next time, open it
   with ?format=3"), and `/learn` again.
 - **"There's nothing to look back at yet."** The conversation has no message of yours.
-- **By itself, it never runs.** It waits ten minutes after the last message, for a conversation in which the
-  agent called a tool five times or you corrected it, from the last seven days. It gives way to every question,
-  field's agent and duplicate scan, so it waits while those run. One that failed is tried again after half an
-  hour; the agent's log says why (`A look back … failed`).
-- **It proposes the same again.** It's told what it proposed from that conversation before; one you dropped
-  may come back after new messages. Say in the conversation that it isn't wanted.
+- **It proposes the same again.** It's told what it proposed from that conversation before, what still waits,
+  and the last ten you didn't save from any conversation; an older one you dropped may come back. Say in the
+  conversation that it isn't wanted.
 
 ## Terminals
 

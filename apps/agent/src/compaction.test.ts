@@ -45,6 +45,13 @@ describe("clearing older results from what the model is sent", () => {
     expect(cleared(run(messages, 1_000_000, { fixed: 2_000, refused: true }))).toEqual([false, true, true, true, true, false]);
   });
 
+  it("clears another file of a skill like any result: it was looked up, and can be again", () => {
+    const messages = conversation(6);
+    const call = messages[1]!.toolCalls![0]!;
+    messages[1] = { ...messages[1]!, toolCalls: [{ ...call, function: { name: "load_skill", arguments: '{"name":"web","file":"references/sites.md"}' } }] };
+    expect(cleared(run(messages, 8_000, { fixed: 800 }))).toEqual([true, true, true, false, false, false]);
+  });
+
   it("leaves a cleared result as it is, with its place and its call", () => {
     const once = run(conversation(4), 6_000, { fixed: 1_000 })!;
     expect(cleared(once)).toEqual([true, true, false, false]);

@@ -3,8 +3,7 @@
  * proposals wait: /learn looks back at the open conversation and proposes what to keep, or says
  * there's nothing; what it came to stays in the conversation, and the conversation goes on after
  * it; a proposal elsewhere says which conversation it's from and opens it. The e2e agent's model
- * is scripted: "Next time, …" is worth keeping and nothing else is. By itself it looks back ten
- * minutes after the last message, which the agent's own tests hold (look-back.test.ts).
+ * is scripted: "Next time, …" is worth keeping and nothing else is.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -97,13 +96,4 @@ test("a proposal that waits elsewhere says which conversation it's from, and ope
   await expect(waiting).toContainText("From the conversation");
   await waiting.getByRole("button", { name: /^Next time, the steps for web-pages/ }).click();
   await expect(card(panel, "A new skill: web-pages")).toBeVisible();
-});
-
-test("looking back by itself is off until I switch it on", async ({ page, request }) => {
-  await page.goto("/settings?section=skills");
-  const byItself = page.getByRole("main").locator('[data-setting="skills.learnByItself"]');
-  await expect(byItself.getByRole("switch")).not.toBeChecked();
-  await byItself.getByRole("switch").click();
-  await expect(byItself.getByRole("status")).toHaveText("Saved.");
-  expect(((await (await request.get(`${API}/__test/settings-file`)).json()) as { lines: Record<string, unknown> }).lines).toMatchObject({ "skills.learnByItself": true });
 });

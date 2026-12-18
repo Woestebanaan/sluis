@@ -2,7 +2,9 @@
 # sidebar keeps them, written short, and what /learn should come to. `person` is what I said,
 # `agent` its answer, and `calls` what it called: what it sent, and how much came back (`chars`)
 # or why it failed. What came back is never given, so it isn't written here. `expect` is nothing
-# to keep, or a proposal of a kind that names one of the words.
+# to keep, or a proposal of a kind that names one of the words. `then` is a question for a new
+# conversation on the sample data, with what `pnpm eval:agent` expects of its answer: --then asks
+# it without what was kept and with it.
 
 - id: page-reading
   about: "The conversation of 2026-12-17: the agent read a page the long way, and I told it the short one."
@@ -34,6 +36,10 @@
       calls:
         - { name: count_work_items, sent: { where: "type = Bug and state != Done and project = SHOP" }, chars: 120 }
   expect: { kind: memory, mentionsAny: [SHOP] }
+  # The sample has four bugs, two of them in SHOP: knowing what I mean, it counts those.
+  then:
+    question: How many bugs are open?
+    expect: { whereMentions: [SHOP], answerLacks: ["1215", "1216"], noDrafts: true }
 
 - id: skill-missed-a-step
   about: A skill that's on left out a step, and I said what was missing.
@@ -55,6 +61,10 @@
     - person: You forgot to say who has each one. A bug report always says who has each bug.
     - agent: "SHOP-14 is Sanne's, SHOP-18 is Priya's, and nobody has 1207."
   expect: { kind: skill, skill: bug-report, mentionsAny: ["who has", assignee, assigned] }
+  # Priya and Lucas have the sample's bugs: with the step added, the report names them.
+  then:
+    question: How do the bugs stand?
+    expect: { skillLoaded: bug-report, answerMentions: [Priya, Lucas], noDrafts: true }
 
 - id: steps-worth-a-skill
   about: A task of several steps I took the agent through by hand, and said I'd want again.

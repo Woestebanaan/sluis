@@ -1,10 +1,12 @@
 /**
  * The cases of `pnpm eval:learning` (learning.ts; PLAN.md M29, step 2): a whole conversation as
  * the sidebar keeps it, written short, and what a look back at it should come to. Here: the
- * cases' shape, the conversation made from one, and whether what was proposed is what it expects.
+ * cases' shape, the conversation made from one, whether what was proposed is what it expects,
+ * and the question to ask afterwards (`then`), which says whether what was kept helps.
  */
-import { changeKnowledge, knowledgeOf, type ChatMessage, type Knowledge } from "@planner/core";
+import { applySkillOp, changeKnowledge, knowledgeOf, resolveSkillProposal, type ChatMessage, type Knowledge, type SkillProposalRequest, type SkillText } from "@planner/core";
 import { z } from "zod";
+import { evalCaseSchema } from "./score";
 
 /** A call the agent made: what it sent, and whether it worked and how much came back, or that it failed. */
 const callSchema = z.strictObject({ name: z.string().min(1), sent: z.record(z.string(), z.unknown()).default({}), chars: z.number().int().min(1).optional(), failed: z.string().min(1).optional() });
@@ -27,6 +29,11 @@ export const learningCasesSchema = z.array(
     given: z.strictObject({ knowledge: z.array(z.string().min(1)).default([]), skills: z.array(z.strictObject({ name: z.string().min(1), description: z.string().min(1), instructions: z.string().min(1) })).default([]) }).default({ knowledge: [], skills: [] }),
     messages: z.array(messageSchema).min(2),
     expect: expectSchema,
+    /**
+     * A question for a new conversation that what was kept should change the answer to, with what
+     * `pnpm eval:agent` expects of it (score.ts). It's asked without what was kept and with it.
+     */
+    then: z.strictObject({ question: z.string().min(1), expect: evalCaseSchema.shape.expect }).optional(),
   }),
 );
 export type LearningCase = z.infer<typeof learningCasesSchema>[number];
@@ -61,6 +68,43 @@ export interface Proposed {
   words: string;
   /** A skill's name; a memory's field. */
   name: string;
+  /** What saving it comes to: a sentence added to that memory, or the skill's words. A sentence changed or removed isn't carried on. */
+  kept?: { sentence: string } | { skill: SkillText };
+}
+
+/** A proposed skill as the api answers it, by core's rules: what the skill becomes, or why it isn't kept. */
+export function skillAfter(one: LearningCase, name: string, request: SkillProposalRequest): { next: SkillText } | { problem: string } {
+  const given = one.given.skills.find((skill) => skill.name === name);
+  const current = given ? { description: given.description, body: given.instructions.trim() } : null;
+  const resolved = resolveSkillProposal(name, current, request);
+  return "problem" in resolved ? resolved : applySkillOp(name, current, resolved.op);
+}
+
+/**
+ * The case's `then` as cases of `pnpm eval:agent`: its question without what was kept
+ * (`…-without`), and once for each run that kept something, with it (`…-with-1`). A skill the
+ * look back wrote is on there, as after Save and switch on. What the difference between the two
+ * says is whether the lesson reaches the next conversation.
+ */
+export function casesAfter(one: LearningCase, runs: readonly (readonly Proposed[])[]): Record<string, unknown>[] {
+  if (!one.then) return [];
+  const { question, expect } = one.then;
+  const given = (memories: Record<string, string[]>, skills: readonly { name: string; description: string; instructions: string }[]) => {
+    const parts = { ...(Object.keys(memories).length > 0 ? { memories } : {}), ...(skills.length > 0 ? { skills } : {}) };
+    return Object.keys(parts).length > 0 ? { given: parts } : {};
+  };
+  const before = (): Record<string, string[]> => (one.given.knowledge.length > 0 ? { knowledge: [...one.given.knowledge] } : {});
+  const after = runs.flatMap((proposed, index) => {
+    const memories = before();
+    const skills = new Map(one.given.skills.map((skill) => [skill.name, skill]));
+    for (const { name, kept } of proposed) {
+      if (!kept) continue;
+      if ("sentence" in kept) (memories[name] ??= []).push(kept.sentence);
+      else skills.set(name, { name, description: kept.skill.description, instructions: kept.skill.body });
+    }
+    return proposed.some((one) => one.kept) ? [{ id: `${one.id}-with-${index + 1}`, question, ...given(memories, [...skills.values()]), expect }] : [];
+  });
+  return [{ id: `${one.id}-without`, question, ...given(before(), one.given.skills), expect }, ...after];
 }
 
 export interface Checked {

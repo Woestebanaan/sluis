@@ -29,10 +29,8 @@ import {
   type FieldText,
   memoryProposalResponseSchema,
   skillProposalResponseSchema,
-  lookBackDueSchema,
   lookBackSchema,
   type LookBack,
-  type LookBackDue,
   skillReadSchema,
   tagsInUseSchema,
   terminalKindsSchema,
@@ -127,12 +125,8 @@ export interface InternalApi {
   skill(name: string, options?: { file?: string; continued?: boolean }): Promise<SkillRead | ApiProblem>;
   /** Proposes a new skill or a change to one. It waits for the person's click in the app, unless they switched asking off: the answer says which. */
   proposeSkillChange(name: string, request: SkillProposalRequest): Promise<SkillProposalResponse | ApiProblem>;
-  /** The conversation that wants a look back by itself, if any, and whether a scan is at the model now (PLAN.md M29). None, and busy, when the api can't say. Not a tool, nor are the next two. */
-  lookBackDue(): Promise<LookBackDue>;
-  /** A conversation as a look back reads it: what the person said and what the agent did, never what a tool answered. `all`: also what was looked at before. */
-  lookBack(threadId: string, options: { maxChars: number; all: boolean }): Promise<{ value: LookBack } | ApiRefusal>;
-  /** A look back read the conversation up to this message. */
-  lookedBack(threadId: string, to: string): Promise<void>;
+  /** A conversation as a look back reads it, at most `maxChars` of it (PLAN.md M29): what the person said and what the agent did, never what a tool answered. Not a tool. */
+  lookBack(threadId: string, maxChars: number): Promise<{ value: LookBack } | ApiRefusal>;
   /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
   terminalKinds(): Promise<TerminalKinds["kinds"]>;
   /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */
@@ -254,14 +248,7 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       return call("GET", `/internal/skills/${encodeURIComponent(name)}${query ? `?${query}` : ""}`, skillReadSchema);
     },
     proposeSkillChange: (name, request) => call("POST", `/internal/skills/${encodeURIComponent(name)}/proposals`, skillProposalResponseSchema, request),
-    async lookBackDue() {
-      const result = await call("GET", "/internal/look-backs", lookBackDueSchema);
-      return "error" in result ? { threadId: null, busy: true } : result;
-    },
-    lookBack: (threadId, { maxChars, all }) => ask("GET", `/internal/look-backs/${encodeURIComponent(threadId)}?chars=${maxChars}${all ? "&all=yes" : ""}`, lookBackSchema),
-    async lookedBack(threadId, to) {
-      await ask("POST", `/internal/look-backs/${encodeURIComponent(threadId)}`, z.unknown(), { to });
-    },
+    lookBack: (threadId, maxChars) => ask("GET", `/internal/look-backs/${encodeURIComponent(threadId)}?chars=${maxChars}`, lookBackSchema),
     async terminalKinds() {
       const result = await call("GET", "/internal/terminal-kinds", terminalKindsSchema);
       return "error" in result ? null : result.kinds;

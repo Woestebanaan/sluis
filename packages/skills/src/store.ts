@@ -7,6 +7,9 @@
  *   lead out of the folder: a name is letters, digits and hyphens, and a path is checked after
  *   its links are followed, so a link to anything outside `skills/` is refused, a skill's own
  *   folder too (CLAUDE.md, hard rule 8: the rest of the data folder holds the keys).
+ * - What's hidden isn't a skill's: a file or folder whose name starts with a dot is neither
+ *   listed nor read. A skill that came by `git clone` has a `.git/config`, which can hold the
+ *   token it was cloned with (hard rule 7).
  * - It writes a skill's SKILL.md and nothing else, one change at a time, through a file beside
  *   it and a rename, so it's never half written. It writes over none it can't read.
  * - The folder is made when the first skill is written, or when I open it.
@@ -140,9 +143,10 @@ export function openSkillsStore(folder: string): SkillsStore {
       if (!skill) return { problem: `There's no skill ${name}.` };
       if ("problem" in skill) return { problem: `The skill ${name} can't be used. ${skill.problem}` };
       if (file === undefined || file === SKILL_FILE) return { text: skill.body };
-      // Its own files alone: not another skill's, whatever the path says.
+      // Its own files alone: not another skill's, whatever the path says. And none that's hidden, by the path asked for or by where a link leads.
       const [own, real] = await Promise.all([inside(name), inside(name, file)]);
-      if (!own || !real || !real.startsWith(`${own}${path.sep}`) || !(await stat(real)).isFile()) return { problem: `The skill ${name} has no file ${file}.` };
+      const hidden = (within: string) => within.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
+      if (!own || !real || !real.startsWith(`${own}${path.sep}`) || hidden(file) || hidden(path.relative(own, real)) || !(await stat(real)).isFile()) return { problem: `The skill ${name} has no file ${file}.` };
       const read = await textOf(real);
       return "problem" in read ? { problem: `${file} of the skill ${name} can't be read: ${read.problem}.` } : read;
     },

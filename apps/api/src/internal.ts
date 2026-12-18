@@ -88,8 +88,6 @@ import {
   type SkillProposalResponse,
   type SkillRead,
   type SkillsAccess,
-  lookedBackSchema,
-  type LookBackDue,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -120,10 +118,7 @@ import {
   proposeTerminal,
   countSkillLoad,
   proposeSkillChange,
-  lookBackDue,
-  noteLookedBack,
   readLookBack,
-  scanRunning,
 } from "@planner/db";
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -436,24 +431,13 @@ export function createInternalApp(deps: InternalDeps): Hono {
     return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["skills.on"].includes(name) } satisfies SkillProposalResponse);
   });
 
-  // Looking back at a conversation (PLAN.md M29, step 2): which one wants it by itself, while I've switched that on, and whether a scan is at the model now.
-  app.get("/internal/look-backs", async (c) => {
-    const [busy, due] = await Promise.all([scanRunning(db), values()["skills.learnByItself"] ? lookBackDue(db, clock.now()) : null]);
-    return c.json({ threadId: due, busy } satisfies LookBackDue);
-  });
-  // One conversation as a look back reads it: what I said and what the agent did. What a tool answered stays here, only its length goes (core's look-back.ts).
+  // A conversation as a look back reads it, for /learn (PLAN.md M29, step 2): what I said and what the agent did.
+  // What a tool answered stays here, only its length goes, or which kind of failure it was (core's look-back.ts).
   app.get("/internal/look-backs/:threadId", async (c) => {
     const chars = z.coerce.number().int().min(1).max(1_000_000).safeParse(c.req.query("chars"));
     if (!chars.success) return c.json({ error: "Say how much of the conversation fits, as ?chars=." }, 400);
-    const found = await readLookBack(db, c.req.param("threadId"), { maxChars: chars.data, all: c.req.query("all") !== undefined });
+    const found = await readLookBack(db, c.req.param("threadId"), chars.data);
     return found ? c.json(found) : c.json({ error: "There's no such conversation. It isn't saved yet, or it was deleted." }, 404);
-  });
-  // It was read up to this message. Changes nothing of the conversation itself.
-  app.post("/internal/look-backs/:threadId", async (c) => {
-    const body = await jsonBody(c, lookedBackSchema, "message");
-    if ("response" in body) return body.response;
-    await noteLookedBack(db, c.req.param("threadId"), body.value.to, clock.now());
-    return c.json({ noted: true });
   });
 
   /**

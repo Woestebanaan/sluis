@@ -2,7 +2,7 @@
 import type { SkillProposalRequest, SkillRead } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
-import { loadSkillDef, loadSkillTool, skillsGiven, proposeSkillDef, proposeSkillTool } from "./skill-tools";
+import { asksInstructions, loadSkillDef, loadSkillTool, skillsGiven, proposeSkillDef, proposeSkillTool } from "./skill-tools";
 
 type Run = { execute?: (input: unknown) => Promise<unknown> };
 
@@ -48,19 +48,28 @@ describe("load_skill", () => {
     expect(await load(api, { name: "web", from: 10 })).toEqual({ error: "There's nothing more: it's 10 characters." });
   });
 
-  it("gives the same words once in a conversation: in this turn, an earlier one, or with a question that named it", async () => {
+  it("gives the same instructions once in a conversation: in this turn, an earlier one, or with a question that named it", async () => {
     const { api } = skillApi({ "SKILL.md": "Do it.", "a.md": "A" });
     const again = { skill: "web", text: "", note: expect.stringContaining("You have this already") };
     const turn = new Map<string, string>();
     const first = await load(api, { name: "web" }, turn);
     expect(await load(api, { name: "web" }, turn)).toEqual(again);
+    // Another file of it is given each time it's asked for: it may have been cleared since.
+    const file = await load(api, { name: "web", file: "a.md" }, turn);
+    expect(file).toMatchObject({ text: "A" });
     expect(await load(api, { name: "web", file: "a.md" }, turn)).toMatchObject({ text: "A" });
+    expect(await load(api, { name: "web", file: "a.md" }, skillsGiven([{ role: "tool", content: JSON.stringify(file) }]))).toMatchObject({ text: "A" });
 
     const messages = [{ role: "tool", content: JSON.stringify(first) }, { role: "tool", content: '{"skill":' }, { role: "user", content: "x" }];
     expect(await load(api, { name: "web" }, skillsGiven(messages))).toEqual(again);
     expect(await load(api, { name: "web" }, skillsGiven([], [{ name: "web", text: "Do it." }]))).toEqual(again);
     expect(await load(api, { name: "web" }, skillsGiven([], [{ name: "web", text: "Do it as before." }]))).toMatchObject({ text: "Do it." });
   });
+});
+
+it("tells a call for a skill's instructions from one for another file of it", () => {
+  expect(['{"name":"web"}', '{"name":"web","file":""}', '{"name":"web","file":"SKILL.md"}', '{"name":"web","from":4000}'].map(asksInstructions)).toEqual([true, true, true, true]);
+  expect(['{"name":"web","file":"references/sites.md"}', '{"name":'].map(asksInstructions)).toEqual([false, false]);
 });
 
 describe("propose_skill", () => {
@@ -75,7 +84,8 @@ describe("propose_skill", () => {
     const { api, proposed } = skillApi({}, { waits: false, on: true });
     expect(await write(api, { action: "change", name: "web", find: "2. Wait.\n", replace: "", instructions: "2. Wait.\n" })).toMatchObject({ note: expect.stringMatching(/^Saved: .*counts from the next question/) });
     expect(proposed[0]?.request).toEqual({ action: "change", find: "2. Wait.\n", replace: "", threadId: "chat_7" });
+    // Left out, it isn't made up: the api says to give it, and nothing is taken out.
     await write(api, { action: "change", name: "web", find: "2. Wait." });
-    expect(proposed[1]?.request).toMatchObject({ find: "2. Wait.", replace: "" });
+    expect(proposed[1]?.request).toEqual({ action: "change", find: "2. Wait.", threadId: "chat_7" });
   });
 });

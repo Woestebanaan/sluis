@@ -1,12 +1,11 @@
-/** Looking back at a conversation, in the database (look-backs.ts; PLAN.md M29): which one is due, what one is given of it, and how far it was read. */
-import { JOB_QUEUES, LOOK_BACK_AFTER_MS, NO_MEMORIES, type ChatMessage, type MemoriesAccess, type StoredMemories } from "@planner/core";
+/** Looking back at a conversation, in the database (look-backs.ts; PLAN.md M29): what one is given of it. */
+import { NO_MEMORIES, type ChatMessage, type MemoriesAccess, type StoredMemories } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readChat, saveChat } from "./chats";
+import { saveChat } from "./chats";
 import type { Db } from "./client";
-import { finishJobRun, startJobRun } from "./jobs";
-import { lookBackDue, noteLookedBack, readLookBack, scanRunning } from "./look-backs";
+import { readLookBack } from "./look-backs";
 import { dropMemoryChange, proposeMemoryChange } from "./memory-changes";
-import { proposeSkillChange } from "./skills";
+import { dropSkillChange, proposeSkillChange } from "./skills";
 import { createTestDb } from "./test-support";
 
 const NOW = new Date("2026-12-17T09:00:00.000Z");
@@ -26,78 +25,44 @@ const agent = (id: string, content: string, calls = 0): ChatMessage => ({
 const save = (id: string, messages: ChatMessage[], at = NOW) => saveChat(db, id, { title: `About ${id}`, messages }, at);
 const BUSY = [me("1", "How do the bugs stand?"), agent("2", "Three are open.", 5)];
 const memories: MemoriesAccess = { read: () => Promise.resolve(NO_MEMORIES), update: async (work) => (await work(NO_MEMORIES as StoredMemories)).done() };
+const skills = { list: () => Promise.resolve([]), read: () => Promise.resolve({ problem: "" }), change: async (_name: string, work: (now: null) => Promise<{ done: () => unknown }>) => (await work(null)).done() } as unknown as Parameters<typeof proposeSkillChange>[1];
 
-describe("the conversation that wants a look back by itself", () => {
-  it("is one nobody wrote in for ten minutes, worth one, and not a week old; the longest waiting first", async () => {
-    await save("busy", BUSY);
-    await save("busier", BUSY, later(1));
-    await save("short", [me("1", "How many bugs?"), agent("2", "Three.", 1)], later(-5));
-    await save("old", BUSY, later(-8 * 24 * 60));
-    expect(await lookBackDue(db, new Date(NOW.getTime() + LOOK_BACK_AFTER_MS - 1))).toBeNull();
-    expect(await lookBackDue(db, later(20))).toBe("busy");
-    await noteLookedBack(db, "busy", "2", later(20));
-    expect(await lookBackDue(db, later(20))).toBe("busier");
-    await noteLookedBack(db, "busier", "2", later(20));
-    expect(await lookBackDue(db, later(20))).toBeNull();
-  });
-
-  it("wants one again once enough is added, and not for a thank you", async () => {
-    await save("a", BUSY);
-    await noteLookedBack(db, "a", "2", later(20));
-    await save("a", [...BUSY, me("3", "Thanks"), agent("4", "Sure.")], later(30));
-    expect(await lookBackDue(db, later(60))).toBeNull();
-    // What wasn't worth one counts along with what's added after it.
-    await save("a", [...BUSY, me("3", "Thanks"), agent("4", "Sure."), me("5", "No, per project.")], later(61));
-    expect(await lookBackDue(db, later(90))).toBe("a");
-    expect(await readLookBack(db, "a", { maxChars: 10_000, all: false })).toMatchObject({ to: "5", said: expect.stringMatching(/The agent: Three are open\.\nThe person: Thanks\nThe agent: Sure\.\nThe person: No, per project\.$/) });
-  });
-
-  it("goes on wanting one when something was added while it was looked at", async () => {
-    await save("a", BUSY);
-    await save("a", [...BUSY, me("3", "That's not what I asked"), agent("4", "Per project, then.")], later(5));
-    await noteLookedBack(db, "a", "2", later(6));
-    expect(await lookBackDue(db, later(30))).toBe("a");
-    expect(await readChat(db, "a")).toMatchObject({ updatedAt: later(5).toISOString() });
-  });
-
-  it("is none while no more proposals can wait", async () => {
-    await save("busy", BUSY);
-    for (let index = 0; index < 20; index += 1) await proposeMemoryChange(db, memories, "knowledge", { action: "add", text: `Fact ${index}.` }, true, NOW);
-    expect(await lookBackDue(db, later(20))).toBeNull();
-  });
-});
+/** A sentence proposed in a conversation, and then not saved. */
+async function refused(text: string, threadId: string, at: Date): Promise<void> {
+  const proposed = await proposeMemoryChange(db, memories, "knowledge", { action: "add", text, threadId }, true, at);
+  if ("problem" in proposed) throw new Error(proposed.problem);
+  await dropMemoryChange(db, proposed.change.id, at);
+}
 
 describe("what a look back is given", () => {
   it("is the conversation without what the tools answered, and what was proposed before", async () => {
     await save("a", BUSY);
-    const kassa = await proposeMemoryChange(db, memories, "knowledge", { action: "add", text: "The checkout team is called Kassa.", threadId: "a" }, true, NOW);
-    if ("problem" in kassa) throw new Error(kassa.problem);
-    await dropMemoryChange(db, kassa.change.id, NOW);
-    const skills = { list: () => Promise.resolve([]), read: () => Promise.resolve({ problem: "" }), change: async (_name: string, work: (now: null) => Promise<{ done: () => unknown }>) => (await work(null)).done() } as unknown as Parameters<typeof proposeSkillChange>[1];
+    await refused("The checkout team is called Kassa.", "a", NOW);
     await proposeSkillChange(db, skills, "bug-report", { action: "new", description: "How bugs are reported.", instructions: "Count them." }, { ask: true, on: [], now: NOW });
 
-    const given = await readLookBack(db, "a", { maxChars: 10_000, all: true });
-    expect(given).toMatchObject({ threadId: "a", title: "About a", to: "2" });
+    const given = await readLookBack(db, "a", 10_000);
+    expect(given).toMatchObject({ threadId: "a", title: "About a" });
+    expect(given!.said).toContain("The person: How do the bugs stand?");
     expect(given!.said).toContain("The agent called get_work_item with {}: it worked,");
     expect(given!.said).not.toContain("Other people's words");
     expect(given!.proposed).toEqual([expect.stringMatching(/Kassa.*\(the person didn't save it\)$/), expect.stringMatching(/bug-report: How bugs are reported\. \(waits for the person\)$/)]);
-    expect(await readLookBack(db, "gone", { maxChars: 10_000, all: true })).toBeNull();
+    expect(await readLookBack(db, "gone", 10_000)).toBeNull();
   });
 
-  it("is all of it when I ask, whatever was looked at before", async () => {
+  it("names what I didn't save in another conversation too, the last ten, and not what I saved there", async () => {
     await save("a", BUSY);
-    await noteLookedBack(db, "a", "2", NOW);
-    expect((await readLookBack(db, "a", { maxChars: 10_000, all: false }))!.said).toBe("");
-    expect((await readLookBack(db, "a", { maxChars: 10_000, all: true }))!.said).toContain("How do the bugs stand?");
-  });
-});
+    await save("b", BUSY);
+    for (let index = 1; index <= 12; index += 1) await refused(`Refused ${index}.`, "b", later(index));
+    await proposeMemoryChange(db, memories, "knowledge", { action: "add", text: "Saved elsewhere.", threadId: "b" }, false, NOW);
+    const sprint = await proposeSkillChange(db, skills, "sprint-clean-up", { action: "new", description: "How a sprint is cleaned up.", instructions: "Carry over." }, { ask: true, on: [], now: NOW });
+    if ("problem" in sprint) throw new Error(sprint.problem);
+    await dropSkillChange(db, sprint.change.id, later(1));
 
-it("knows when a scan is at the model", async () => {
-  expect(await scanRunning(db)).toBe(false);
-  await startJobRun(db, JOB_QUEUES.poll, NOW);
-  expect(await scanRunning(db)).toBe(false);
-  const scan = await startJobRun(db, JOB_QUEUES.scanItem, NOW);
-  expect(await scanRunning(db)).toBe(true);
-  await finishJobRun(db, scan, { outcome: "succeeded", now: later(1) });
-  expect(await scanRunning(db)).toBe(false);
+    const { proposed } = (await readLookBack(db, "a", 10_000))!;
+    expect(proposed.filter((one) => one.includes("Refused"))).toHaveLength(10);
+    expect(proposed.join("\n")).not.toMatch(/Refused [12]\./);
+    expect(proposed.join("\n")).toContain("Refused 12.");
+    expect(proposed.join("\n")).not.toContain("Saved elsewhere.");
+    expect(proposed.at(-1)).toMatch(/sprint-clean-up: How a sprint is cleaned up\. \(the person didn't save it\)$/);
+  });
 });

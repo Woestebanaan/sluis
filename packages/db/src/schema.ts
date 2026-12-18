@@ -521,10 +521,6 @@ export const chatThreads = pgTable(
     messages: jsonb("messages").$type<ChatMessage[]>().notNull(),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
-    /** The last message a look back read (PLAN.md M29; look-backs.ts), so the next one starts after it. */
-    lookedTo: text("looked_to"),
-    /** When one was made, or it was seen that the conversation isn't worth one as it is. Before `updated_at`, there's something new in it. */
-    lookedAt: timestamptz("looked_at"),
   },
   (t) => [index("chat_threads_updated_at_idx").on(t.updatedAt)],
 );
