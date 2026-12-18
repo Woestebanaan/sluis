@@ -7071,7 +7071,9 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   screens' options, each Azure DevOps type's fields with their allowed values; GitHub's in M34),
   the table `tool_fields` (migration, additive), and `discover()` says what it found. Which calls
   give the options, and at what cost, is read first and written in `docs/notes/tool-fields.md`
-  (verify). Recorded fixtures for each tool.
+  (read from the references 2026-12-18: Jira's `GET /field` with the per-project createmeta,
+  Azure DevOps' fields list with each type's fields and `allowedValues`; a real site still to
+  confirm it). Recorded fixtures for each tool.
 - [ ] **The values**: each `map.ts` fills `fields` from what it reads already, checked by type;
   `work_items.fields` (migration, additive) is filled at the next full sync; a version carries
   it, so the activity shows a change in one.

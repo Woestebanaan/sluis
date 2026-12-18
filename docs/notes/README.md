@@ -17,6 +17,7 @@ file. Add a row here when you add a note.
 | `dates.md` | How both tools keep planning dates, the time zone trap in Azure DevOps, and which dates the production project uses |
 | `who-am-i.md` | How the sync finds whose read token it is in each tool, for "This is me": Jira's current user, and a work item query with `@Me` in Azure DevOps, whose read token may call nothing that names its owner |
 | `tool-styles.md` | How each tool draws its own cards, which ours copy |
+| `tool-fields.md` | A tool's own fields for M35's catalog: which calls list a project's fields with their types and options, what they need and cost, and what a real site still has to confirm |
 | `query-language.md` | What the query line takes from JQL and WIQL, where it differs, and why it's neither (M22) |
 | `github-api.md` | GitHub as a third tool (M34): what an issue carries and offers, its own status, the calls for parents, links and comments, GraphQL's schema; a project's part is still to read |
 | **Scale** | |
