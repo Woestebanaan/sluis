@@ -1,8 +1,9 @@
 /**
- * The database's side of Reset on the settings page (PLAN.md milestone 26, "Reset"; the parts
- * are core's reset.ts). Each part's tables are emptied whole, and no row is ever changed: the
- * synced tables are written only by the sync and the read after an apply, and emptied only
- * here (CLAUDE.md, hard rule 4).
+ * The database's side of Reset on the settings page (PLAN.md milestone 26, "Reset", and M35; the
+ * parts are core's reset.ts). Each part's tables are emptied whole, and no row is ever changed:
+ * the synced tables are written only by the sync and the read after an apply, and emptied only
+ * here (CLAUDE.md, hard rule 4). The secrets and what's kept for settings.jsonc are emptied by key
+ * (settings.ts).
  *
  * It's meant to run with nothing else using the database: the desktop app runs it as it starts
  * again, after the jobs of the run before have stopped and before any job or route of the new one
@@ -69,18 +70,15 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
 };
 
 /**
- * Empties what the parts hold, in one transaction. New keys are the data folder's to make: here
- * they only take the secrets along (core's reset.ts). `secrets` names the secrets the settings
- * that are reset use (core's secretsResetBy): the settings' own lines are in settings.jsonc,
- * which whoever calls this takes them out of (apps/desktop/src/desktop.ts), and when the jobs
- * run is among those lines. `settings` names those settings (core's settingsResetBy): my yes
- * to a restricted one goes with it.
+ * Empties what the parts hold, in one transaction. The new keys that go with the secrets are the
+ * data folder's to make, and settings.jsonc, memories.jsonc and the skills folder are files:
+ * whoever calls this does those once it's done (apps/desktop/src/desktop.ts).
  */
-export async function resetData(db: Db, parts: readonly ResetPart[], now: Date, secrets: readonly string[] = [], settings: readonly string[] = []): Promise<void> {
+export async function resetData(db: Db, parts: readonly ResetPart[], now: Date): Promise<void> {
   const tables = [...new Set(parts.flatMap((part) => RESET_TABLES[part] ?? []))];
   await db.transaction(async (tx) => {
     // TRUNCATE, not DELETE: the work items' tree and card triggers run per row, and there's nothing left to keep right.
     if (tables.length > 0) await tx.execute(sql`TRUNCATE ${sql.join(tables, sql`, `)}`);
-    await forgetSettings(tx, { connections: parts.includes("connections"), ai: parts.includes("ai"), secrets, settings }, now);
+    await forgetSettings(tx, { secrets: parts.includes("secrets"), settings: parts.includes("settings") }, now);
   });
 }

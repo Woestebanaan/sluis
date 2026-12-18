@@ -25,6 +25,9 @@
  *   `rename`, on my click in the app's own window, gives every such line its id of today in
  *   place (M34), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
  *   yes to under an earlier id is that setting's yes.
+ * - Settings' Reset of settings.jsonc puts the file aside, before the store opens
+ *   (`putSettingsFileAside`, PLAN.md M35): it's kept as `RESET_SETTINGS_COPY_FILE`, and every
+ *   setting is at its default until one is set.
  * - A file it makes, when there's none yet or none any more after a reset, is filled in: every
  *   setting is in it as a comment with its default and what it does (core's
  *   settings-new-file.ts). Setting one takes the "//" off its line and a reset puts it back
@@ -37,6 +40,7 @@ import {
   changedSettings,
   EARLIER_SETTING_IDS,
   RENAMED_COPY_FILE,
+  RESET_SETTINGS_COPY_FILE,
   checkSetting,
   effectsOf,
   FILLED_IN_MARK,
@@ -68,6 +72,23 @@ export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
  * anywhere in it; the store keeps every one where it is when it changes a line.
  */
 export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { place: settingPlaceWords, schemaFile: SETTINGS_SCHEMA_FILE });
+/**
+ * Settings' Reset of settings.jsonc (PLAN.md M35): the file goes aside, kept as
+ * `RESET_SETTINGS_COPY_FILE` (one copy, of the last time), and every setting is at its default
+ * until one is set, in the window or in a file sluis makes new. Call it while no store has the
+ * folder. A file that's a link is put aside as the link, and what it points at isn't touched.
+ * False when there was no file.
+ */
+export async function putSettingsFileAside(folder: string): Promise<boolean> {
+  try {
+    await rename(path.join(folder, SETTINGS_FILE), path.join(folder, RESET_SETTINGS_COPY_FILE));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /** Such a file, for the one that changes its lines: its mark, and a setting's line while it waits, which taking the line out puts back. */
 const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS, id) };
 

@@ -38,11 +38,11 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
 import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
 import { openMemoriesStore } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
-import { openSettingsStore } from "@planner/settings";
+import { openSettingsStore, putSettingsFileAside } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { fromPglite, PgBoss } from "pg-boss";
@@ -252,28 +252,24 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const warn = (message: string): void => log.warn(message);
     if (start.reset?.kind === "parts") {
       const { parts } = start.reset;
-      // The settings as they are, read once: which secrets the lines that go name.
-      const before = await openSettingsStore({ folder: options.folder, watch: false, confirmed, warn });
-      const secrets = secretsResetBy(parts, before.state().values);
-      before.close();
-      // With the lines goes my yes to them: should the file not take the change below, they wait to be asked about.
-      await resetData(db, parts, new Date(), secrets, settingsResetBy(parts));
+      // The database's parts, every secret with Secrets, and with settings.jsonc my yes to its lines:
+      // should the file not go aside below, its restricted lines wait to be asked about.
+      await resetData(db, parts, new Date());
+      // Once the secrets they sealed are gone: folderKeys, below, makes new ones.
+      if (parts.includes("secrets")) forgetKeys(options.folder);
+      // I asked for this in the app's own window: the file goes aside, and every setting is at its default.
+      if (parts.includes("settings")) {
+        await putSettingsFileAside(options.folder).catch((error: unknown) => {
+          log.warn(
+            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
+          );
+        });
+      }
+      log.info(`Reset: ${parts.join(", ")}.`);
     }
     // settings.jsonc, followed from here on.
     const store = await openSettingsStore({ folder: options.folder, confirmed, warn });
     opened.push(() => store.close());
-    if (start.reset?.kind === "parts") {
-      const { parts } = start.reset;
-      // I asked for this in the app's own window: the parts' lines go out of the file, back to their defaults.
-      await store.change({ reset: settingsResetBy(parts) }).catch((error: unknown) => {
-        log.warn(
-          `The reset couldn't take its settings out of settings.jsonc, so those lines stay in the file. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)}`,
-        );
-      });
-      // Once the secrets they sealed are gone: the new keys couldn't open them.
-      if (parts.includes("keys")) forgetKeys(options.folder);
-      log.info(`Reset: ${parts.join(", ")}.`);
-    }
     // memories.jsonc, followed from here on: what the agent knows and the fields' memories (M30).
     const memories = await openMemoriesStore({ folder: options.folder, warn });
     opened.push(() => memories.close());

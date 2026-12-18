@@ -6,8 +6,7 @@
  * setting's id is spelled where it's declared, here and on the page.
  *
  * It also holds what goes the other way round: what sluis found in the tools as the layer under
- * the file (foundSettings), which lines a reset takes out, and what the api tells the page
- * (settingsViewSchema).
+ * the file (foundSettings), and what the api tells the page (settingsViewSchema).
  *
  * Pure like the rest of core: whoever calls hands in the values, the secrets' days, the time.
  */
@@ -15,12 +14,11 @@ import { z } from "zod";
 import type { JobSchedules } from "./jobs";
 import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from "./mapping";
 import type { NotificationSettings, TokenExpiry } from "./notifications";
-import type { ResetPart } from "./reset";
 import type { Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
 import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
 import { resolveSettings } from "./settings-layers";
-import { settingPart, SETTINGS, settingSection, type Setting, type SettingId, type SettingSection, type SettingsValues } from "./settings-list";
+import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import { earliestDate } from "./sync";
 
 /**
@@ -36,7 +34,6 @@ export interface SettingsReader {
 /** Every setting as it is when nothing sets it: a new installation, and a test that needs no more. */
 export const DEFAULT_SETTINGS: SettingsValues = resolveSettings(SETTINGS, {}).values;
 
-const settingIds = Object.keys(SETTINGS) as SettingId[];
 export const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
 
 // ---------------------------------------------------------------------------
@@ -233,49 +230,6 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
     kinds: { assigned: values["notifications.assigned"], comment: values["notifications.comment"], agent: values["notifications.agent"], sync: values["notifications.sync"], terminal: values["notifications.terminal"] },
     commentPreview: values["notifications.commentPreview"],
   };
-}
-
-// ---------------------------------------------------------------------------
-// A change, and a reset
-// ---------------------------------------------------------------------------
-
-/** The part of Reset that puts a section of the page back as it was on the first start. Planning and Notifications have none. */
-const RESET_OF_SECTION: Partial<Record<SettingSection, ResetPart>> = {
-  connections: "connections",
-  mapping: "connections",
-  ai: "ai",
-  terminals: "terminals",
-  jobs: "jobs",
-};
-
-/**
- * The part of Reset that takes a setting's line, if one does: its section's, but for two parts
- * of AI, which a reset of AI leaves (reset.ts). The skills' settings go with Skills, a part of
- * Reset by itself that takes the skills folder too, and no part takes the MCP servers: both as
- * before they came under AI (2026-12-18). By the section and the part their ids name.
- */
-function resetPartOf(id: SettingId): ResetPart | undefined {
-  const [section, part] = [settingSection(id), settingPart(id)];
-  if (section === "ai" && part === "skills") return "skills";
-  if (section === "ai" && part === "mcp") return undefined;
-  return RESET_OF_SECTION[section];
-}
-
-/** The lines a reset takes out of settings.jsonc (reset.ts): each chosen part's settings, back to their defaults. */
-export function settingsResetBy(parts: readonly ResetPart[]): SettingId[] {
-  return settingIds.filter((id) => {
-    const part = resetPartOf(id);
-    return part !== undefined && parts.includes(part);
-  });
-}
-
-/** The secrets a reset takes along: the tokens the connections name, and the keys the models name. */
-export function secretsResetBy(parts: readonly ResetPart[], values: SettingsValues): string[] {
-  const named = [
-    ...(parts.includes("connections") ? (["jira", "azure-devops"] as const).flatMap((tool) => (["read", "write"] as const).map((token) => tokenSecretOf(values, tool, token))) : []),
-    ...(parts.includes("ai") ? [modelKeySecretOf(values, "chat"), modelKeySecretOf(values, "embeddings")] : []),
-  ];
-  return [...new Set(named.flatMap((secret) => secret?.name ?? []))];
 }
 
 // ---------------------------------------------------------------------------

@@ -1,34 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { KEYS_TAKE_TOKENS, resetPartTakenBy, resetRequestSchema, withResetPart } from "./reset";
+import { RESET_PART_WORDS, RESET_PARTS, resetRequestSchema, UNKNOWN_RESET_PART } from "./reset";
 
-describe("withResetPart", () => {
-  it("adds and removes a part, in the page's order", () => {
-    expect(withResetPart(["chats"], "items", true)).toEqual(["items", "chats"]);
-    expect(withResetPart(["items", "chats"], "items", false)).toEqual(["chats"]);
+describe("resetRequestSchema", () => {
+  it("takes a factory reset, or chosen parts, each once and in the page's order", () => {
+    expect(resetRequestSchema.parse({ kind: "factory" })).toEqual({ kind: "factory" });
+    expect(resetRequestSchema.parse({ kind: "parts", parts: ["chats"] })).toEqual({ kind: "parts", parts: ["chats"] });
+    expect(resetRequestSchema.parse({ kind: "parts", parts: ["settings", "chats", "settings"] })).toEqual({ kind: "parts", parts: ["chats", "settings"] });
   });
 
-  it("brings the connections and AI along with new keys, which couldn't open their tokens", () => {
-    expect(withResetPart([], "keys", true)).toEqual(["connections", "ai", "keys"]);
-    expect(resetPartTakenBy(["connections", "ai", "keys"], "ai")).toBe("keys");
-    expect(resetPartTakenBy(["connections", "ai"], "ai")).toBeUndefined();
-  });
-
-  it("drops new keys when what they take along is turned off", () => {
-    expect(withResetPart(["connections", "ai", "keys"], "ai", false)).toEqual(["connections"]);
-    expect(withResetPart(["connections", "ai", "keys"], "keys", false)).toEqual(["connections", "ai"]);
+  it("refuses nothing chosen, and a part it doesn't know", () => {
+    expect(resetRequestSchema.safeParse({ kind: "parts", parts: [] }).error?.issues[0]?.message).toBe("Pick at least one thing to reset.");
+    expect(resetRequestSchema.safeParse({ kind: "parts", parts: ["everything"] }).success).toBe(false);
+    // The parts of before M35, which took settings' lines along: their lines are settings.jsonc's now.
+    for (const before of ["connections", "ai", "keys"]) expect(resetRequestSchema.safeParse({ kind: "parts", parts: [before] }).error?.issues[0]?.message).toBe(UNKNOWN_RESET_PART);
   });
 });
 
-describe("resetRequestSchema", () => {
-  it("takes a factory reset, or chosen parts", () => {
-    expect(resetRequestSchema.parse({ kind: "factory" })).toEqual({ kind: "factory" });
-    expect(resetRequestSchema.parse({ kind: "parts", parts: ["chats"] })).toEqual({ kind: "parts", parts: ["chats"] });
-  });
-
-  it("refuses nothing chosen, a part it doesn't know, and new keys without what they take along", () => {
-    expect(resetRequestSchema.safeParse({ kind: "parts", parts: [] }).error?.issues[0]?.message).toBe("Pick at least one thing to reset.");
-    expect(resetRequestSchema.safeParse({ kind: "parts", parts: ["everything"] }).success).toBe(false);
-    expect(resetRequestSchema.safeParse({ kind: "parts", parts: ["keys", "connections"] }).error?.issues[0]?.message).toBe(KEYS_TAKE_TOKENS);
-    expect(resetRequestSchema.safeParse({ kind: "parts", parts: ["keys", "connections", "ai"] }).success).toBe(true);
+describe("the parts", () => {
+  it("lists the database's first, then the files in the data folder", () => {
+    const places = RESET_PARTS.map((part) => RESET_PART_WORDS[part].place);
+    expect(places).toEqual([...places].sort((a, b) => (a === b ? 0 : a === "database" ? -1 : 1)));
+    expect(RESET_PARTS.filter((part) => RESET_PART_WORDS[part].place === "files")).toEqual(["settings", "memories", "skills"]);
   });
 });

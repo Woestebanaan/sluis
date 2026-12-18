@@ -65,8 +65,8 @@ items, drafts and the history of applied changes aren't touched.
 1. If you still have the old file, stop sluis, put it back, and start sluis again: everything works
    again.
 2. If not, either stop sluis and remove the file, and sluis makes a new one at its next start; or
-   use **Settings**, **Reset**, **New keys**, which takes Connections and AI along, since new keys
-   can't open what the old ones sealed.
+   use **Settings**, **Reset**, **Secrets**, which removes every saved secret and makes new keys,
+   since new keys can't open what the old ones sealed.
 3. Open **Settings** and save each read token, write token and model key again.
 
 A copy of the data folder holds the keys with the tokens they sealed, so keep it as safe as the
@@ -131,18 +131,27 @@ exist only here and aren't touched by it.
 and sluis starts again without them. Nothing in Jira or Azure DevOps changes. Each reset asks
 first, with the word typed, since nothing of it comes back.
 
+In the database:
+
 | Part | What goes |
 |---|---|
-| Connections | Jira and Azure DevOps, the tokens their settings name, who you are in each, and the mapping: their lines go out of `settings.jsonc` |
-| AI | The chat and embeddings models with the keys their settings name, and whether field agents and duplicate detection run: their lines go out of `settings.jsonc`. With the chat model gone, AI is off |
 | Work items | Everything read from your tools; read again when sluis starts, while a tool is connected |
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
-| Chats | Your conversations with the agent |
-| Memories | `memories.jsonc` in the data folder: the general knowledge, and what each field's agent does and keeps in mind. Also the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
-| Skills | `skills/` in the data folder with every skill in it, which were on, how often each was used, and what the agent proposed |
-| Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
-| New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
+| Chats | Your conversations with the agent, the settings it proposed in them, and its calls to MCP servers |
+| Terminals | The list of terminals, and what was tested of their clusters. A terminal still on a cluster is removed first if you say so |
+| Job history | How each background job's runs went |
+| Secrets | Every token and key you saved, with new `settings.key` and `write.key` to seal the next ones, and the copy kept before the last update, which holds them. The Secrets section in Settings stays as it is: save them again there |
+
+Files in the data folder:
+
+| Part | What goes |
+|---|---|
+| settings.jsonc | The file, kept beside it as `settings-before-reset.jsonc`: every setting is back to its default. With it go what sluis found in the tools, and your yes to its restricted lines. To reset part of the settings, edit the file, or use **Reset setting** on a row |
+| memories.jsonc | The general knowledge, and what each field's agent does and keeps in mind, with the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
+| Skills | `skills/` with every skill in it, how often each was used, and what the agent proposed. Which skills are on is a line of `settings.jsonc`, and stays |
+
+And **This window's choices**: the last view, panel widths, the chat panel and the like.
 
 All of it is the folder as on the first start, without the copy beside it. With sluis stopped, removing the data folder does
 the same.
@@ -166,8 +175,8 @@ gone.
 A new version of sluis that changes the database (a migration, which has no way back) copies the
 data folder first, beside it, with the database closed: `data-before-0.57.0` for 0.57.0. The log
 says so ("Keeping a copy of the folder first", then where it is and how long it took). Only the
-last copy is kept, and it holds the keys with the tokens, so a factory reset and **New keys**
-remove it too. A version that changes nothing in the database copies nothing.
+last copy is kept, and it holds the keys with the tokens, so a factory reset and a reset of
+**Secrets** remove it too. A version that changes nothing in the database copies nothing.
 
 **Go back to the version before.** An older sluis won't open a database a newer one changed: it
 stops at once and says "was last opened by sluis 0.57.0, which changed its database in a way this

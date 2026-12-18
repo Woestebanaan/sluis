@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
-import { RESET_PARTS } from "./reset";
 import { aiOn, aiSettingsSchema, NO_AI } from "./settings";
 import { resolveSettings } from "./settings-layers";
-import { SETTINGS, settingSection, type Setting, type SettingId, type SettingsValues } from "./settings-list";
+import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import {
   aiSettingsOf,
   connectedTools,
@@ -16,10 +15,8 @@ import {
   modelKeySecretOf,
   myIdsOf,
   notificationSettingsOf,
-  secretsResetBy,
   settingsChangeSchema,
   settingsConfirmSchema,
-  settingsResetBy,
   settingsViewSchema,
   tokenDatesOf,
   tokenExpiryOf,
@@ -365,62 +362,6 @@ describe("the notifications that show", () => {
       kinds: { assigned: true, comment: false, agent: true, sync: false, terminal: true },
       commentPreview: true,
     });
-  });
-});
-
-describe("what a reset takes out", () => {
-  const sectionOf = (id: SettingId) => settingSection(id);
-
-  it("takes the connections with the mapping, AI with its models and the duplicates, and the jobs' clocks", () => {
-    expect(new Set(settingsResetBy(["connections"]).map(sectionOf))).toEqual(new Set(["connections", "mapping"]));
-    expect(settingsResetBy(["connections"])).toEqual(expect.arrayContaining(["connections.jira.address", "connections.jira.me", "connections.azureDevOps.writeToken", "mapping.jira.boards", "mapping.azureDevOps.timeZone"]));
-    expect(settingsResetBy(["ai"])).toEqual([
-      "ai.chat.address",
-      "ai.chat.key",
-      "ai.chat.model",
-      "ai.chat.effort",
-      "ai.chat.compaction",
-      "ai.memories.knowledge",
-      "ai.memories.enabled",
-      "ai.memories.askBeforeSaving",
-      "ai.memories.fieldAgentCalls",
-      "ai.duplicates.enabled",
-      "ai.duplicates.embeddingsAddress",
-      "ai.duplicates.embeddingsKey",
-      "ai.duplicates.embeddingsModel",
-      "ai.duplicates.judgeEffort",
-    ]);
-    expect(settingsResetBy(["jobs"])).toEqual(["jobs.syncChanges.enabled", "jobs.syncChanges.everyMinutes", "jobs.fullSync.enabled", "jobs.fullSync.at", "jobs.dailyCheck.enabled", "jobs.dailyCheck.at"]);
-  });
-
-  it("leaves the skills and the MCP servers at a reset of AI, though they're in AI's section: Skills takes the skills', and no part the servers", () => {
-    const inAi = (Object.keys(SETTINGS) as SettingId[]).filter((id) => sectionOf(id) === "ai");
-    expect(inAi).toEqual(expect.arrayContaining(["ai.skills.enabled", "ai.skills.on", "ai.skills.askBeforeSaving", "ai.mcp.servers", "ai.mcp.tools"]));
-    expect(settingsResetBy(["ai"]).filter((id) => id.startsWith("ai.skills.") || id.startsWith("ai.mcp."))).toEqual([]);
-    expect(settingsResetBy(["skills"])).toEqual(["ai.skills.enabled", "ai.skills.on", "ai.skills.askBeforeSaving"]);
-    expect(settingsResetBy(RESET_PARTS).filter((id) => id.startsWith("ai.mcp."))).toEqual([]);
-  });
-
-  it("keeps the list's order whatever order the parts come in, each setting once", () => {
-    const both = settingsResetBy(["jobs", "ai", "connections", "ai"]);
-    const own = (id: SettingId) => id.startsWith("ai.skills.") || id.startsWith("ai.mcp.");
-    expect(both).toEqual((Object.keys(SETTINGS) as SettingId[]).filter((id) => ["connections", "mapping", "ai", "jobs"].includes(sectionOf(id)) && !own(id)));
-  });
-
-  it("leaves the file alone for the parts that are data and not settings, and never touches what no part names", () => {
-    expect(settingsResetBy(["items", "drafts", "duplicates", "chats", "keys"])).toEqual([]);
-    expect(settingsResetBy([])).toEqual([]);
-    const everything = settingsResetBy(RESET_PARTS);
-    expect(everything.filter((id) => ["planning", "notifications"].includes(sectionOf(id)))).toEqual([]);
-  });
-
-  it("takes along the secrets the connections and the models name, also those of my own naming", () => {
-    expect(secretsResetBy(["connections"], DEFAULT_SETTINGS)).toEqual(["jira.read", "jira.write", "azure-devops.read", "azure-devops.write"]);
-    expect(secretsResetBy(["ai"], DEFAULT_SETTINGS)).toEqual(["chat.key", "embeddings.key"]);
-    expect(secretsResetBy(["items", "jobs", "keys"], DEFAULT_SETTINGS)).toEqual([]);
-
-    const mine = valuesOf({ "connections.jira.readToken": "${secret:shared}", "connections.azureDevOps.readToken": "${secret:shared}", "ai.duplicates.embeddingsKey": "${secret:chat.key}" });
-    expect(secretsResetBy(["connections", "ai"], mine)).toEqual(["shared", "jira.write", "azure-devops.write", "chat.key"]);
   });
 });
 

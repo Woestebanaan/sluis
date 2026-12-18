@@ -456,25 +456,17 @@ export async function forgetModelEfforts(db: Db, now: Date): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * Reset's part of what the database keeps for the settings (reset.ts, PLAN.md milestone 26):
- * with the connections, what was found in the tools and whose the read tokens are; with AI, the
- * effort levels servers named; and the secrets the settings that are reset name (`secrets`:
- * core's secretsResetBy). Both together leave no secret behind, which new keys need. The lines
- * of settings.jsonc are the store's to take out (apps/desktop/src/desktop.ts); my yes to them
- * (`settings`: core's settingsResetBy) goes here, so a line that can't be taken out of the file
- * just now waits to be asked about, and isn't used. The revision counts on, never back, so
- * whatever was built from the settings is built again.
+ * Reset's part of what the database keeps for the settings (core's reset.ts, PLAN.md M26 and
+ * M35). With the secrets, every secret, so new keys can be made: none is left that the old ones
+ * sealed. With settings.jsonc, the layer under it and what goes with its lines: what was found in
+ * the tools and whose the read tokens are, the effort levels servers named, and my yes to its
+ * restricted lines, so a line the file still holds waits to be asked about, and isn't used. The
+ * file itself is the desktop app's to put aside (apps/desktop/src/desktop.ts). The revision
+ * counts on, never back, so whatever was built from the settings is built again.
  */
-export async function forgetSettings(tx: Db, what: { connections: boolean; ai: boolean; secrets?: readonly string[]; settings?: readonly string[] }, now: Date): Promise<void> {
-  const gone = new Set(what.settings ?? []);
-  const yes = gone.size > 0 ? z.record(z.string(), z.unknown()).safeParse((await stored(tx, [CONFIRMED])).get(CONFIRMED)) : undefined;
-  if (yes?.success && Object.keys(yes.data).some((id) => gone.has(id))) {
-    await put(tx, CONFIRMED, Object.fromEntries(Object.entries(yes.data).filter(([id]) => !gone.has(id))), now);
-  }
-  if (!what.connections && !what.ai) return;
-  const keys = [...(what.connections ? [MAPPING_FOUND, ME_FOUND] : []), ...(what.ai ? [MODEL_EFFORTS] : [])];
-  await tx.delete(appSettings).where(inArray(appSettings.key, keys));
-  if (what.connections && what.ai) await tx.delete(appSecrets);
-  else if (what.secrets && what.secrets.length > 0) await tx.delete(appSecrets).where(inArray(appSecrets.name, [...what.secrets]));
+export async function forgetSettings(tx: Db, what: { secrets: boolean; settings: boolean }, now: Date): Promise<void> {
+  if (!what.secrets && !what.settings) return;
+  if (what.settings) await tx.delete(appSettings).where(inArray(appSettings.key, [MAPPING_FOUND, ME_FOUND, MODEL_EFFORTS, CONFIRMED]));
+  if (what.secrets) await tx.delete(appSecrets);
   await changed(tx, now);
 }

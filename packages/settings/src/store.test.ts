@@ -1,10 +1,10 @@
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { RENAMED_COPY_FILE, SETTINGS, settingsJsonSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSettingsText } from "./file";
-import { EARLIER_SETTINGS_FILE, NEW_SETTINGS_FILE, openSettingsStore, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
+import { EARLIER_SETTINGS_FILE, NEW_SETTINGS_FILE, openSettingsStore, putSettingsFileAside, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
 
 let folder: string;
 const stores: SettingsStore[] = [];
@@ -781,6 +781,27 @@ describe("lines under an id their setting had before (M34)", () => {
     const store = await open();
     expect(await refusal(store.rename())).toMatch(/nothing was renamed/);
     expect(await readdir(folder)).not.toContain(RENAMED_COPY_FILE);
+  });
+});
+
+describe("settings.jsonc put aside by Settings' Reset (M35)", () => {
+  it("keeps the file as it was beside it, and every setting is at its default after", async () => {
+    await save('{\n  // mine\n  "planning.days": "working"\n}\n');
+    expect(await putSettingsFileAside(folder)).toBe(true);
+    expect(await readFile(path.join(folder, RESET_SETTINGS_COPY_FILE), "utf8")).toContain('"planning.days": "working"');
+    const store = await open();
+    expect(store.state().values["planning.days"]).toBe(DEFAULT_SETTINGS["planning.days"]);
+    expect(store.state().problems).toEqual([]);
+  });
+
+  it("keeps one copy, of the last time, and does nothing without a file", async () => {
+    await writeFile(path.join(folder, RESET_SETTINGS_COPY_FILE), "an older copy");
+    expect(await putSettingsFileAside(folder)).toBe(false);
+    expect(await readFile(path.join(folder, RESET_SETTINGS_COPY_FILE), "utf8")).toBe("an older copy");
+    await save('{ "planning.days": "working" }\n');
+    await putSettingsFileAside(folder);
+    expect(await readFile(path.join(folder, RESET_SETTINGS_COPY_FILE), "utf8")).toBe('{ "planning.days": "working" }\n');
+    expect((await readdir(folder)).filter((name) => name.endsWith(".jsonc"))).toEqual([RESET_SETTINGS_COPY_FILE]);
   });
 });
 

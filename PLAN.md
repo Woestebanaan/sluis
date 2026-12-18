@@ -3115,7 +3115,8 @@ process with the internal token and nothing else, and the internal port has no a
   Decided with me that day: rule 4 is reworded so a reset I start from Settings in the app's
   window may empty the synced tables, whole and never a row at a time; it's the desktop app's
   alone, and the cluster's api has no reset route, so its page lists no Reset; what to reset is
-  picked on the page, with a factory reset for all of it. **The parts** (core's `reset.ts`):
+  picked on the page, with a factory reset for all of it. **The parts** (core's `reset.ts`; since
+  M35 one for each kind of data and each file, none taking another along: see there):
   Connections (with their tokens, who I am and the mapping), AI (off again, with the models and their keys), Work
   items (every synced table and the sync's state, so a tool still connected is read in full
   again), Drafts and changes (the drafts, their files, the applied changes and the links kept
@@ -3876,7 +3877,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   Settings. The secrets stay under the names the settings name to start with, so a token saved
   before still opens once its connection is set again; its day isn't kept (it was the
   connection's). Planning's count of days starts at its default (it was the window's). A
-  `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset**: the
+  `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset** (until
+  M35, which puts the whole file aside with a part of its own): the
   parts take their settings' lines out of the file (`settingsResetBy`: Connections with the
   mapping, AI, Background jobs) and the secrets those lines name out of the database
   (`secretsResetBy`); a factory reset takes `settings.jsonc` and its schema with the rest.
@@ -4236,7 +4238,7 @@ for a few hours only the page had moved):
 - **The command menu** has a command for each section, and none for what's under one:
   "Settings: Skills" and "Settings: MCP servers" are gone. Typing "skills" or "mcp" finds
   their settings, which open AI at that row.
-- **Reset still tells them apart**, by the start of a setting's id (`resetPartOf` in core's
+- **Reset still tells them apart** (until M35, where settings.jsonc is one part of Reset), by the start of a setting's id (`resetPartOf` in core's
   `settings-values.ts`): resetting AI takes the models and leaves the skills and the MCP
   servers, as before, and its line says so. Skills is a part of Reset by itself, with the
   skills folder, and no part takes the servers. Going by AI's section alone, a reset of AI
@@ -4267,8 +4269,8 @@ how often a skill was loaded are two tables: an additive migration.
 - `/agent/mcp` doesn't offer the skills to other clients, and a terminal's program doesn't get
   them through sluis's own server either.
 - Text files only, as UTF-8.
-- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `ai.skills.*`, what
-  the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
+- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `ai.skills.*`
+  (until M35: they're settings.jsonc's part since), what the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
   the rest (by name, in `emptyFolder`).
 - **A skill without its folder stays in `ai.skills.on`** and the page says so; the agent can't write a new
   one with that name, since it would be on before I read it. And the api removes none that's on:
@@ -6902,6 +6904,49 @@ on Secrets, as on Connections. Where it went further than written above:
    file without a click).
 3. Flat, as VS Code's, not nested.
 
+### M35. Reset, simpler: a switch for each kind of data, and one for each file
+
+Asked on 2026-12-18: "can you take a good look at the reset section? I think it can be
+simplified. It should give toggles for different topics that are stored in the database and one
+toggle to reset the settings.jsonc". A prototype was shown beside the section as it was, and I
+answered: "Everything that's defined under the settings.jsonc should be one switch. Same is true
+for memories"; "in the reset section I expect just one switch to reset all secrets. Leave the
+secrets section as is"; and, of resetting one section's settings alone, "You can just edit the
+json if you want that."
+
+**Before** (M26): eleven switches and this window's choices. Connections, AI, Terminals,
+Background jobs and Skills each took their own lines out of settings.jsonc, with the secrets
+those lines named and what sluis had found for them, beside parts that were data alone; New keys
+took Connections and AI along, and their switches were held on with it.
+
+**Now** (core's `reset.ts`), none taking another along:
+
+| Group | Part | What goes |
+|---|---|---|
+| In the database | Work items | Everything read from the tools, and the sync's state; read again while a tool is connected |
+| | Drafts and changes | Drafts, their files, applied changes, links kept only in sluis |
+| | Duplicates | Pairs, verdicts, my decisions, when each item was scanned |
+| | Chats | The conversations, the settings the agent proposed in them, its calls to MCP servers |
+| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks and the kinds' tests. A terminal still on a cluster is removed first when I say so (M31, as before) |
+| | Job history | How each job's runs went |
+| | Secrets | Every secret, whatever names it, and new keys (`settings.key`, `write.key`); the copy of the folder kept before the last update goes too, since it holds them with the old keys, and the dialog says so |
+| Files in the data folder | settings.jsonc | The file goes aside as `settings-before-reset.jsonc` (one copy, of the last time), so every setting is at its default; with it, what's kept under it in the database: what was found in the tools and who I am in each, the effort levels models named, and my yes to its restricted lines |
+| | memories.jsonc | As before: the file, and the changes to memories the agent proposed |
+| | Skills | The folder with every skill, what the agent proposed, how often each was used. Which are on is a line of settings.jsonc and stays |
+| This window | This window's choices | As before |
+
+A factory reset is as before, and also takes the copies settings.jsonc's Rename them (M34) and
+its reset keep beside it. The Secrets section of Settings is unchanged. A request with a part
+from before (`connections`, `ai`, `keys`) is refused, saying the part isn't known; parts come in
+the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KEYS_TAKE_TOKENS`,
+`settingsResetBy` and `secretsResetBy`.
+
+- [x] The parts in core, the database's side (`resetData`, `forgetSettings` by secrets and
+  settings), the desktop app's restart (`putSettingsFileAside` in `packages/settings`), the
+  page in three groups, and the tests: core, db, settings, api, desktop (each part on a real
+  restart), and a browser test with the reset route stood in for.
+- [ ] Tried in the Mac app.
+
 ## 20. Questions to ask me along the way
 
 Answered so far: the inputs of section 5, the cluster's CNI (k3s with flannel, so no rules by
@@ -7005,7 +7050,8 @@ my saying, and mine to change: every reset starts sluis again inside its process
 that wouldn't need it, so no job is ever halfway through while data goes; a reset is confirmed by
 typing "reset"; the devices that get notifications go only with a factory reset, since the
 desktop app sends none; the keys stay when only Connections or AI are reset, since nothing
-is left that they sealed; and the section is last in the list.
+is left that they sealed (since M35 new keys come with the Secrets part); and the section is last
+in the list.
 
 The app's identifier is `cloud.smeding.sluis`, settled by me on 2026-12-04: my own domain is
 what it's written from, and an identifier is such a domain written backwards with the app's name

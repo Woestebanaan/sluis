@@ -545,33 +545,35 @@ describe("what a reset forgets of the settings", () => {
   };
   const names = async () => (await listSecrets(db())).map((one) => one.name);
 
-  it("is nothing when neither the connections nor AI are reset", async () => {
+  it("is nothing when neither the secrets nor settings.jsonc are reset", async () => {
     await fill();
     const before = await readSettingsRevision(db());
-    await forgetSettings(db(), { connections: false, ai: false, secrets: ["jira.read", "chat.key", "spare"] }, NOW);
+    await forgetSettings(db(), { secrets: false, settings: false }, NOW);
     expect(await names()).toEqual(["chat.key", "jira.read", "spare"]);
     expect(await readSettingsRevision(db())).toBe(before);
   });
 
-  it("is what was found with the connections, the models' levels with AI, and each time the secrets it's told of", async () => {
+  it("is every secret with the secrets, and what's kept under settings.jsonc with it, each without the other", async () => {
     await fill();
     const before = await readSettingsRevision(db());
-    await forgetSettings(db(), { connections: true, ai: false, secrets: ["jira.read", "jira.write"] }, NOW);
-    expect(await readFound(db())).toEqual({ mapping: {}, me: {} });
-    expect(await names()).toEqual(["chat.key", "spare"]);
+    await forgetSettings(db(), { secrets: true, settings: false }, NOW);
+    expect(await names()).toEqual([]);
     expect(await readModelEfforts(db(), "http://localhost:8080/v1", "qwen4")).toEqual(["low"]);
     expect(await readSettingsRevision(db())).toBe(before + 1);
 
-    await forgetSettings(db(), { connections: false, ai: true, secrets: ["chat.key"] }, NOW);
-    expect(await names()).toEqual(["spare"]);
+    await fill();
+    await confirmedSettings(db(), () => NOW).write({ "ai.chat.address": "http://localhost:9931/v1" });
+    await forgetSettings(db(), { secrets: false, settings: true }, NOW);
+    expect(await names()).toEqual(["chat.key", "jira.read", "spare"]);
+    expect(await readFound(db())).toEqual({ mapping: {}, me: {} });
     expect(await readModelEfforts(db(), "http://localhost:8080/v1", "qwen4")).toBeUndefined();
-    expect(await readSettingsRevision(db())).toBe(before + 2);
+    expect(await confirmedSettings(db()).read()).toEqual({});
   });
 
-  it("is every secret with both, told of or not, and never the count of changes", async () => {
+  it("is everything but the count of changes with both", async () => {
     await fill();
     const before = await readSettingsRevision(db());
-    await forgetSettings(db(), { connections: true, ai: true }, NOW);
+    await forgetSettings(db(), { secrets: true, settings: true }, NOW);
     expect(await names()).toEqual([]);
     expect(await settingKeys()).toEqual(["settings-revision"]);
     expect(await readSettingsRevision(db())).toBe(before + 1);

@@ -211,7 +211,7 @@ describe("a change the agent proposes to a field's memory", () => {
 
   it("goes with Reset's Memories, and stays through its other parts", async () => {
     await proposed("title", { action: "add", text: DUTCH }, true, NOW);
-    await resetData(db, ["chats", "ai"], LATER);
+    await resetData(db, ["chats", "settings"], LATER);
     expect(await listMemoryChangesToSee(db)).toHaveLength(1);
     await resetData(db, ["memories"], LATER);
     expect(await listMemoryChangesToSee(db)).toEqual([]);

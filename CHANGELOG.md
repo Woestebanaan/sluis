@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+- **Reset is simpler.** Settings › Reset has a switch for each kind of data sluis keeps in its database (work items,
+  drafts and changes, duplicates, chats, terminals, job history and secrets) and one for each file in its data folder
+  (settings.jsonc, memories.jsonc and the skills). None turns another on. **Secrets** removes every saved token and key
+  and makes new keys; **settings.jsonc** puts every setting back to its default and keeps the file as it was beside it,
+  as `settings-before-reset.jsonc`. The switches for Connections, AI, Background jobs and New keys are gone: to reset part
+  of your settings, edit settings.jsonc or use **Reset setting** on a row.
+
 - **settings.jsonc follows the Settings page.** Each setting's name now says where Settings shows it: its section,
   then its part, as in `ai.mcp.servers` (MCP servers, under AI) or `connections.jira.address`. A new file has a
   heading for each part, and a new line goes beside the others of its part. The command bar has a command for each
