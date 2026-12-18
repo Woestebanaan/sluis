@@ -57,6 +57,7 @@ import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
 import { followSettings } from "../../api/src/settings-follow";
 import { createTerminals } from "../../api/src/terminals/life";
+import { createTerminalReads } from "../../api/src/terminals/reads";
 import { createMcpServers, mcpServersFolderOf } from "../../api/src/mcp-servers/servers";
 import { agentMcp } from "../../api/src/terminals/mcp";
 import { clustersFor } from "../../api/src/terminals/routes";
@@ -388,6 +389,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
+    // A screen the agent asks to read waits for my Allow this once in this window (PLAN.md M33; CLAUDE.md, rules 7 and 8):
+    // the agent's port gets the asking and the waiting as functions, the public port the answering.
+    const terminalReads = createTerminalReads({ life: terminals, values, changed: () => events.publish({ type: "terminals.changed" }) });
+    opened.push(() => terminalReads.close());
     const app = new Hono();
     app.use("*", requireOwnHost(() => port, options.hosts));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
@@ -420,7 +425,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         memories: { memories, open: openInSystem },
         skills: { skills, open: openInSystem },
         reset: { run: runId, request: start.onReset },
-        terminals: { clusters, life: terminals },
+        terminals: { clusters, life: terminals, reads: terminalReads },
         mcpServers,
         tracer,
         meter,
@@ -438,7 +443,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, settingsState: () => settingsStateForAgent(store.state()), sampleData, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, settingsState: () => settingsStateForAgent(store.state()), sampleData, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, terminalReads, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

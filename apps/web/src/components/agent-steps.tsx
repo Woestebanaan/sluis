@@ -7,7 +7,9 @@
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
  * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
  * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31), and a
- * change to the settings with Apply and Don't apply (settingsProposalIdsOf; M33). A
+ * change to the settings with Apply and Don't apply (settingsProposalIdsOf; M33). A read of a
+ * terminal's screen it asked for says how it went, and its card under the answer has my Allow
+ * this once (read_terminal; M33). A
  * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
  * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
  * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
@@ -157,6 +159,16 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };
       const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
       return { icon: <SquareTerminal />, text: `Proposed a ${kind} terminal${typeof output.item === "string" ? ` for ${shortId(output.item)}` : ""}: it waits for your Start` };
+    }
+    case "read_terminal": {
+      // The card under the answer has my Allow this once; the step says how it went (PLAN.md M33).
+      if (running) return { icon: <SquareTerminal />, text: "Asking to read a terminal's screen: it waits for your answer below" };
+      const name = typeof output.terminal === "string" ? output.terminal : "a terminal";
+      const lines = typeof output.lines === "number" ? output.lines : 0;
+      if (output.status === "allowed") return { icon: <SquareTerminal />, text: typeof output.screen === "string" ? `Read the screen of ${name}: ${plural(lines, "line")}` : `Allowed to read the screen of ${name}, but nothing was read` };
+      if (output.status === "declined") return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: not allowed` };
+      if (output.status === "unanswered") return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: not answered` };
+      return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: stopped` };
     }
     case "read_settings": {
       // The settings this app has, read as the settings page shows them (PLAN.md M33).

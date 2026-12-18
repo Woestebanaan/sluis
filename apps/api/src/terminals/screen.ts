@@ -7,7 +7,9 @@
  * (where the cursor is, what it can do), which session.ts sends while no window is in front.
  *
  * In memory only, and at most the screen with the lines that scrolled off it: nothing a
- * terminal shows goes to the database, the log or the telemetry.
+ * terminal shows goes to the database, the log or the telemetry. Its lines as plain text
+ * (`lines`) go to the chat agent only for a read I allowed, with the secrets blanked out first
+ * (life.ts, reads.ts; PLAN.md M33).
  */
 import headless from "@xterm/headless";
 import { ScreenWriter } from "./screen-writer.js";
@@ -25,6 +27,8 @@ export interface Screen {
   write(data: Uint8Array | string, taken?: () => void): void;
   /** The screen now, as text that draws it: colours, the cursor's place and the lines above. Only what was taken in. */
   drawn(): string;
+  /** Its lines as plain text, the lines above first, a line that wrapped joined again (PLAN.md M33: what the agent reads, once I allow it). */
+  lines(): string[];
   size(): ScreenSize;
   resize(size: ScreenSize): void;
   onBell(listener: () => void): void;
@@ -44,6 +48,19 @@ export function createScreen(size: ScreenSize = DEFAULT_SIZE): Screen {
   return {
     write: (data, taken) => terminal.write(data, taken),
     drawn: () => writer.serialize(),
+    lines: () => {
+      const buffer = terminal.buffer.active;
+      const lines: string[] = [];
+      for (let index = 0; index < buffer.length; index += 1) {
+        const line = buffer.getLine(index);
+        if (!line) continue;
+        // A row the next one continues keeps its spaces at the end: they're part of the line.
+        const text = line.translateToString(!buffer.getLine(index + 1)?.isWrapped);
+        if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+        else lines.push(text);
+      }
+      return lines;
+    },
     size: () => ({ columns: terminal.cols, rows: terminal.rows }),
     resize: (next) => {
       const { columns, rows } = sizeWithin(next);

@@ -28,6 +28,11 @@
  * start. My Start opens New terminal, and its start carries the proposal's id: the text that
  * goes in is read from where it's kept.
  *
+ * A screen the agent asked to read (reads.ts; PLAN.md M33): GET /api/terminals/reads lists the
+ * reads waiting and those answered lately, for their cards in the chat panel; POST
+ * /api/terminals/reads/:id/allow is my Allow this once, which reads that screen with the
+ * secrets' values blanked out and hands it to the waiting call; POST …/decline my Don't allow.
+ *
  * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
  * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
  * bytes; GET /api/terminals/:id/files/archive?which=changed|ticked|all is a .tar sluis wrote of
@@ -49,7 +54,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { enabledContextSchema, homeLookRequestSchema, kindTestRequestSchema, type KindTest, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, kindTestRequestSchema, type KindTest, type TerminalRead, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -59,6 +64,7 @@ import { z } from "zod";
 import { jsonBody } from "../input";
 import { clustersView, lookAt } from "./clusters-view";
 import { TerminalRefusal, TERMINALS_OFF, type Terminals } from "./life";
+import type { ReadRefused, TerminalReads } from "./reads";
 
 export interface TerminalRouteDeps {
   /** The settings in use. */
@@ -69,6 +75,8 @@ export interface TerminalRouteDeps {
   clusters?: Clusters;
   /** The terminals themselves. Without it there are only the settings page's routes. */
   life?: Terminals;
+  /** The reads of a screen the agent asked for (reads.ts). Without it, none is listed or answered. */
+  reads?: TerminalReads;
   /** How often an idle stream sends a comment, so a stream that's gone is noticed. */
   heartbeatMs?: number;
 }
@@ -157,6 +165,22 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   });
 
   app.get("/api/terminals/kinds/tests", async (c) => c.json({ tests: await life.kindTests() }));
+
+  // A screen the agent asked to read: my Allow this once, or my Don't allow (PLAN.md M33). Each read asks again.
+  const { reads } = deps;
+  if (reads) {
+    const readId = (c: Context) => z.string().min(1).max(60).safeParse(c.req.param("id")).data;
+    const answered = (c: Context, result: TerminalRead | ReadRefused) => ("error" in result ? c.json({ error: result.error }, result.status) : c.json(result));
+    app.get("/api/terminals/reads", (c) => c.json({ reads: reads.list() }));
+    app.post("/api/terminals/reads/:id/allow", async (c) => {
+      const id = readId(c);
+      return id ? answered(c, await reads.allow(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
+    });
+    app.post("/api/terminals/reads/:id/decline", (c) => {
+      const id = readId(c);
+      return id ? answered(c, reads.decline(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
+    });
+  }
 
   /**
    * A download, streamed as `produce` writes it, a piece taken before the next is asked for. A

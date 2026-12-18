@@ -27,8 +27,11 @@
  * skill" off. Where the folder is isn't said, and no route switches a skill on or takes one away.
  *
  * While terminals are switched on, the agent may propose one (M31): the proposal is kept, and
- * waits for my Start on the public port. Nothing here starts, stops or reads a terminal, or
- * imports the code that reaches a cluster (CLAUDE.md, hard rule 9; dependency-cruiser holds it).
+ * waits for my Start on the public port. It may ask to read one's screen (M33): the read waits
+ * for my Allow this once on the public port, through the functions the api hands this port, and
+ * the screen comes back with its secrets blanked out. Nothing here starts, stops, types in or
+ * reads a terminal, or imports the code that reaches a cluster (CLAUDE.md, hard rules 8 and 9;
+ * dependency-cruiser holds it).
  *
  * The MCP servers I added (M32): the agent gets the tools I switched on, each as I saw it, and
  * asks for a call of one, which the api checks at each call against the settings in use. It's
@@ -54,6 +57,10 @@ import {
   proposalLineWords,
   readSettingsInputSchema,
   settingsProposalRequestSchema,
+  TERMINAL_READ_POLL_MS,
+  terminalReadRequestSchema,
+  type TerminalReadAnswer,
+  type TerminalReadRequest,
   myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
@@ -199,6 +206,19 @@ export interface InternalDeps {
     agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
     release(holder: string): void;
   };
+  /**
+   * A terminal's screen, read once for each yes (PLAN.md M33): a read that waits for my click in
+   * the app's own window, and the wait for it. apps/api/src/terminals' own, handed in as
+   * functions, since this port may not reach that part (hard rules 8 and 9). Without it, a read
+   * is refused.
+   */
+  terminalReads?: {
+    ask(request: TerminalReadRequest): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
+    wait(id: string, ms: number, signal?: AbortSignal): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
+    cancel(id: string): void;
+  };
+  /** How long one wait for a read's answer holds, before it says it's still waiting. */
+  terminalReadWaitMs?: number;
 }
 
 function requireAgentToken(expected: string): MiddlewareHandler {
@@ -271,6 +291,25 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);
     return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
+  });
+
+  // A terminal's screen, read once for each yes (PLAN.md M33). The read waits for my Allow this once
+  // on the public port; the agent asks how it stands a minute at a time, and cancels it when its conversation was stopped.
+  app.post("/internal/terminal-reads", async (c) => {
+    const body = await jsonBody(c, terminalReadRequestSchema, "read of a terminal");
+    if ("response" in body) return body.response;
+    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
+    const asked = await deps.terminalReads.ask(body.value);
+    return "error" in asked ? c.json({ error: asked.error }, asked.status) : c.json(asked);
+  });
+  app.post("/internal/terminal-reads/:id/wait", async (c) => {
+    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
+    const answer = await deps.terminalReads.wait(c.req.param("id"), deps.terminalReadWaitMs ?? TERMINAL_READ_POLL_MS, c.req.raw.signal);
+    return "error" in answer ? c.json({ error: answer.error }, answer.status) : c.json(answer);
+  });
+  app.post("/internal/terminal-reads/:id/cancel", (c) => {
+    deps.terminalReads?.cancel(c.req.param("id"));
+    return c.json({ cancelled: true });
   });
 
   // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.

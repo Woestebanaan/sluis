@@ -657,6 +657,40 @@ test.describe("Terminals", () => {
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
   });
 
+  test("the agent reads a terminal's screen only on my Allow this once, with its secret's value blanked out, and asks again the next time (PLAN.md M33)", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/secrets/qwen-code`, { data: { value: "sk-made-up-qwen-key", use: "read" } })).ok()).toBe(true);
+    await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
+    await open(page);
+    await start(page);
+    await type(page, "echo sk-made-up-qwen-key was refused");
+    await expect(screen(page)).toContainText("sk-made-up-qwen-key was refused");
+    const [terminal] = await terminals(request);
+
+    const panel = await ask(page, `Read the terminal ${terminal!.id}`);
+    const card = panel.getByRole("region", { name: "A read of the terminal Harness's screen the agent asked for" });
+    await expect(card.getByRole("heading")).toHaveText("Read a terminal's screen?");
+    await expect(card).toContainText("Harness on sluis-pretend, started");
+    await expect(card).toContainText("Its last 100 lines go to the chat model, with the values of its secrets blanked out.");
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Asking to read a terminal's screen: it waits for your answer below");
+
+    await card.getByRole("button", { name: "Allow this once" }).click();
+    await expect(panel.getByText("Its last line says: /workspace #")).toBeVisible();
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText(/Read the screen of Harness: \d+ lines/);
+    await expect(card.getByRole("status")).toContainText(/Allowed: \d+ lines went to the chat model, with 2 values of secrets blanked out\./);
+    await card.getByRole("button", { name: "Show" }).click();
+    const sent = card.getByLabel("What went to the chat model");
+    await expect(sent).toContainText("[secret qwen-code] was refused");
+    await expect(sent).toContainText("It's a program's output, as it printed it");
+    await expect(sent).not.toContainText("sk-made-up-qwen-key");
+
+    // The next read asks again, and Don't allow reads nothing.
+    await ask(page, `Read the terminal ${terminal!.id}`);
+    const next = panel.getByRole("region", { name: "A read of the terminal Harness's screen the agent asked for" }).last();
+    await next.getByRole("button", { name: "Don't allow" }).click();
+    await expect(panel.getByText("You didn't allow it, so I didn't read it.")).toBeVisible();
+    await expect(next.getByRole("status")).toHaveText("Not allowed: nothing was read.");
+  });
+
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
     await open(page);

@@ -34,19 +34,24 @@
  * the api frames a server's answer. With --browser a case that isn't about a page also expects
  * no call of them. A case with skills (`given.skills`; M29) has them on in a skills folder of the
  * run's own, the prompt's part on them, and the two tools for them, as every case has; what
- * `propose_skill` proposed is kept as the api keeps it (`skillChanges`): waiting. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
+ * `propose_skill` proposed is kept as the api keeps it (`skillChanges`): waiting. Every case has
+ * read_settings, show_setting and propose_settings (M33), on the run's settings with a case's own
+ * lines over them (`given.settings`) and a project's failed sync (`given.syncError`); what
+ * propose_settings proposed is kept as the api keeps it (`settingsProposals`): waiting. A case with
+ * terminals has read_terminal too, which reads `given.screen` as if the person allowed it at once,
+ * framed as the api frames a screen. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
  * all, only drafts in the in-memory database, and no browser.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, seedSampleData, terminalProposals } from "@planner/db";
+import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, saveSyncState, seedSampleData, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
 import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, loadSkillTool, mcpServerTools, proposeSkillTool, proposeTerminalTool, rememberTool, runFieldAgentTool, serverTools, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
+import { createInternalApi, loadSkillTool, mcpServerTools, proposeSettingsTool, proposeSkillTool, proposeTerminalTool, readSettingsTool, readTerminalTool, rememberTool, runFieldAgentTool, serverTools, showSettingDef, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
@@ -122,22 +127,21 @@ await saveSprintsAndTypes(db, {
 
 const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
-/** The settings: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
-const settings = resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", "duplicates.enabled": true } }).values;
+/** The settings' file: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
+const FILE = { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", "duplicates.enabled": true };
+const settings = resolveSettings(SETTINGS, { file: FILE }).values;
 /** With terminals on (a case's `given.terminals`): two kinds, on a cluster nobody reaches here. */
-const withTerminals = resolveSettings(SETTINGS, {
-  file: {
-    "jira.me": "sanne@example.com",
-    "azureDevOps.me": "sanne@example.com",
-    "duplicates.enabled": true,
-    "terminals.enabled": true,
-    "terminals.profiles": [
-      { name: "Claude Code", image: "docker.io/library/node:24", setup: "npm install -g @anthropic-ai/claude-code", command: "claude", secrets: [], network: "internet", addresses: [] },
-      { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
-    ],
-  },
-}).values;
-let terminalsOn = false;
+const TERMINALS = {
+  "terminals.enabled": true,
+  "terminals.profiles": [
+    { name: "Claude Code", image: "docker.io/library/node:24", setup: "npm install -g @anthropic-ai/claude-code", command: "claude", secrets: [], network: "internet", addresses: [] },
+    { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+  ],
+};
+/** The settings of the case being asked: the run's, with terminals on when it says, and its own lines over them (`given.settings`). */
+let caseValues = settings;
+/** The screen read_terminal reads in the case being asked (`given.screen`). */
+let screen: string | undefined;
 /** The skills folder of a run, and the skills of the case being asked that are on. */
 const skillsHome = mkdtempSync(join(tmpdir(), "sluis-evals-"));
 process.once("exit", () => rmSync(skillsHome, { recursive: true, force: true }));
@@ -156,7 +160,19 @@ const memories = memoriesInMemory();
 const internal = createInternalApp({
   db,
   token: TOKEN,
-  values: () => ({ ...(terminalsOn ? withTerminals : settings), "skills.enabled": !values["no-skills"], "skills.on": skillsOn }),
+  values: () => ({ ...caseValues, "skills.enabled": !values["no-skills"], "skills.on": skillsOn }),
+  // Every value as the case's file gives it, and nothing wrong in it (M33).
+  settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
+  // A screen is read as if the person allowed it at once: framed as the api frames one (apps/api/src/terminals/reads.ts).
+  terminalReads: {
+    ask: async (request) => {
+      if (screen === undefined) return { error: `There's no terminal ${request.terminal} on the list. read_settings lists them, under Terminals, by their ids.`, status: 404 };
+      const read = screenForAgent(screen.split("\n"), request.lines ?? TERMINAL_READ_LINES);
+      return { id: "read_eval", status: "allowed", terminal: request.terminal, note: "Allowed, this once. To read it again later, ask again: the person is asked each time.", screen: framedScreen(request.terminal, read.text), lines: read.lines, blanked: 0 };
+    },
+    wait: async (id) => ({ error: `There's no read ${id} waiting.`, status: 404 }),
+    cancel: () => {},
+  },
   memories,
   skills,
   log: () => {},
@@ -201,7 +217,11 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
-  await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals"));
+  await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals, settings_proposals"));
+  await db.execute(sql.raw("UPDATE sync_state SET last_error = NULL"));
+  if (given?.syncError) await saveSyncState(db, given.syncError.source, given.syncError.project, { lastError: given.syncError.error, lastPollAt: new Date() });
+  caseValues = given?.terminals || given?.settings ? resolveSettings(SETTINGS, { file: { ...FILE, ...(given.terminals ? TERMINALS : {}), ...given.settings } }).values : settings;
+  screen = given?.screen;
   await memories.clear();
   await skills.clear();
   skillsOn = (given?.skills ?? []).map((skill) => skill.name).sort();
@@ -213,7 +233,6 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     }
   }
   // As the chat route asks at each turn: the kinds of terminal while they're on, and with them the prompt's part and the tool.
-  terminalsOn = given?.terminals === true;
   browser = given?.browser === true || values.browser ? scriptedBrowser() : null;
   const kinds = await api.terminalKinds();
   // As the chat route asks at each turn: the servers' tools that are on, sent with their own schemas.
@@ -261,6 +280,10 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
     views.push({ ...spec, found });
     // As the web app answers: how many items the view's filters find, and in words when that's every item.
     return { opened: true, ...viewOpened(spec, await countView(db, query)) };
+  });
+  const showSetting = showSettingDef.server(async ({ id }) => {
+    const place = settingPlace(id.trim());
+    return place ? { opened: true as const, section: place.section } : { error: `There's no setting ${id}. Use an id as read_settings gives it.` };
   });
   let started = Date.now();
   let answer = "";
@@ -320,7 +343,11 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
           ...(usable.enabled ? [loadSkillTool(api, { given: skillsGiven(conversation, alongside ? [alongside] : []), resultChars: room.resultChars }), proposeSkillTool(api, turn)] : []),
           // A field's agent at many items presses on the same model, as the chat route has it, and drafts in the turn's batch.
           runFieldAgentTool(api, turn, fieldAgentRunner({ api, adapter, context, today: () => new Date().toISOString().slice(0, 10), onToolCall: () => {} })),
-          ...(kinds ? [proposeTerminalTool(api, turn)] : []),
+          // This app's settings (M33): show_setting runs here instead of in a browser, as show_view does.
+          readSettingsTool(api),
+          showSetting,
+          proposeSettingsTool(api, turn),
+          ...(kinds ? [readTerminalTool(api, turn), proposeTerminalTool(api, turn)] : []),
           ...(fieldQuestion ? [suggestFieldTool(api)] : []),
           // A server's tools come after sluis's own, as the chat route has them.
           ...mcpServerTools(api, onServers, { holder: turn.batchId, by: "chat", threadId: turn.threadId }, { resultChars: room.resultChars }),
@@ -345,7 +372,8 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const memoryChanges = (await listMemoryChangesToSee(db)).map(({ field, op }) => ({ field, op }));
   const skillChanges = (await listSkillChangesToSee(db)).map(({ name, op }) => ({ name, op }));
   const terminals = (await db.select().from(terminalProposals)).map(({ task, kind, itemId }) => ({ task, kind, ...(itemId ? { itemId } : {}) }));
-  return { tools, calls, views, drafts, memoryChanges, skillChanges, suggestions, terminals, modelCalls, cleared, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
+  const proposedSettings = (await db.select().from(settingsProposals)).map(({ lines }) => lines.map((line) => line.id));
+  return { tools, calls, views, drafts, memoryChanges, skillChanges, suggestions, terminals, settingsProposals: proposedSettings, modelCalls, cleared, answer: answer.trim(), ...(error ? { error } : {}), ms: Date.now() - started };
 }
 
 // Asked once before the cases, as the app has it by its first question: a model that isn't loaded yet says at a later case.

@@ -335,6 +335,7 @@ export const SLUIS_TOOL_NAMES: readonly string[] = [
   "read_settings",
   "show_setting",
   "propose_settings",
+  "read_terminal",
 ];
 
 /**

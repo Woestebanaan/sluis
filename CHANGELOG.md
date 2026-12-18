@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **The agent can read a terminal's screen, when you allow it.** Ask why a terminal failed, and the agent can ask to
+  read its last lines. A card under its answer says which terminal and how many lines, with **Allow this once** and
+  **Don't allow**; it waits five minutes at the most. Allowed, the values of your saved secrets are blanked out
+  before anything goes to the chat model, and **Show** on the card has exactly what went. The next read asks again.
+
 - **Test a kind of terminal.** Under each kind in Settings › Terminals, sluis says which addresses its config files
   and network list name that its network won't let through: a server on your own network with the internet, or
   localhost, which in a container is the container itself. New terminal says it too for the network you choose.

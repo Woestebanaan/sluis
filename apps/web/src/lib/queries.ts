@@ -35,6 +35,7 @@ export const queryKeys = {
   // Under "settings": a kind's last tests show under the kind.
   kindTests: ["settings", "kind-tests"] as const,
   terminals: ["terminals"] as const,
+  terminalReads: ["terminals", "reads"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -74,6 +75,15 @@ export function useTerminalProposal(id: string | undefined) {
 }
 
 /** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
+/**
+ * The reads of a terminal's screen the agent asked for (PLAN.md M33), for their cards: read again
+ * when the terminals change, which a read that starts waiting says, and every two seconds while a
+ * card's call waits, in case that word didn't come.
+ */
+export function useTerminalReads(waiting: boolean) {
+  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false });
+}
+
 export function useSettingsProposal(id: string) {
   return useQuery({ queryKey: queryKeys.settingsProposal(id), queryFn: () => api.settingsProposal(id), retry: false });
 }

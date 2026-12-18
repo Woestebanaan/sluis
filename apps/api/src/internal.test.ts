@@ -706,12 +706,16 @@ describe("the internal port's route table", () => {
         "PATCH /internal/drafts/:id",
         "POST /internal/query",
         "POST /internal/terminal-proposals",
+        "POST /internal/terminal-reads",
+        "POST /internal/terminal-reads/:id/wait",
+        "POST /internal/terminal-reads/:id/cancel",
         "POST /internal/traverse",
         "POST /internal/turns/unseen",
       ].sort(),
     );
-    // A terminal is proposed, and that's all: starting, typing, reading or removing one is mine, on the public port (M31).
-    expect(routes.filter((route) => route.includes("terminal"))).toEqual(["GET /internal/terminal-kinds", "POST /internal/terminal-proposals"]);
+    // A terminal is proposed, and its screen asked for and waited for, and that's all: starting, typing, removing one and allowing a read is mine, on the public port (M31, M33).
+    expect(routes.filter((route) => route.includes("terminal")).sort()).toEqual(["GET /internal/terminal-kinds", "POST /internal/terminal-proposals", "POST /internal/terminal-reads", "POST /internal/terminal-reads/:id/wait", "POST /internal/terminal-reads/:id/cancel"].sort());
+    for (const route of routes) expect(route).not.toMatch(/allow/);
     for (const route of routes) expect(route).not.toMatch(/start|stop|remove|stream|input|files|cluster/);
     for (const route of routes) expect(route).not.toMatch(/apply|edit|decision|sync|revert|discard|changes|redo/);
     // A memory is read and a change to one proposed; saving it is my click on the public port (M30).
@@ -1153,6 +1157,40 @@ describe("the agent changing a draft that waits", () => {
     expect((await call("PATCH", `/internal/drafts/${created!.id}`, {})).status).toBe(400);
     // Without the agent's token, nothing.
     expect((await call("PATCH", `/internal/drafts/${created!.id}`, { reason: "x" }, null)).status).toBe(401);
+  });
+});
+
+describe("a terminal's screen, read once for each yes (PLAN.md M33)", () => {
+  const post = (app: ReturnType<typeof internal>, path: string, body?: unknown, token: string | null = TOKEN) =>
+    app.request(path, { method: "POST", headers: { ...(token ? { [AGENT_TOKEN_HEADER]: token } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+  it("asks through the function the api handed it, waits a while at a time, and cancels a read its conversation stopped", async () => {
+    const asked: unknown[] = [];
+    const stopped: string[] = [];
+    let waitedMs = 0;
+    const reading = internal({
+      terminalReads: {
+        ask: async (request) => (asked.push(request), { id: "read_1", status: "waiting", terminal: "Qwen Code", note: "Waiting." }),
+        wait: async (id, ms) => ((waitedMs = ms), { id, status: "declined", terminal: "Qwen Code", note: "The person didn't allow it." }),
+        cancel: (id) => void stopped.push(id),
+      },
+      terminalReadWaitMs: 1234,
+    });
+    expect((await post(reading, "/internal/terminal-reads", { terminal: "ab12" }, null)).status).toBe(401);
+    const ask = await post(reading, "/internal/terminal-reads", { terminal: "ab12", lines: 30, threadId: "thr_1", call: "call_1" });
+    expect([ask.status, await ask.json()]).toEqual([200, { id: "read_1", status: "waiting", terminal: "Qwen Code", note: "Waiting." }]);
+    expect(asked).toEqual([{ terminal: "ab12", lines: 30, threadId: "thr_1", call: "call_1" }]);
+    expect((await post(reading, "/internal/terminal-reads", { terminal: "ab12", lines: 500 })).status).toBe(400);
+    const wait = await post(reading, "/internal/terminal-reads/read_1/wait");
+    expect(await wait.json()).toMatchObject({ status: "declined" });
+    expect(waitedMs).toBe(1234);
+    await post(reading, "/internal/terminal-reads/read_1/cancel");
+    expect(stopped).toEqual(["read_1"]);
+  });
+
+  it("refuses a read where the api handed it no way to one", async () => {
+    const response = await post(internal(), "/internal/terminal-reads", { terminal: "ab12" });
+    expect([response.status, await response.json()]).toEqual([409, { error: "sluis reads no terminal's screen here." }]);
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * One message in the agent's conversation: its answer with the steps it took, each change it
  * proposed to a field's memory with Save and Don't save (M30), each skill it wrote the same way
- * (M29), each change to the settings with Apply and Don't apply (M33), each terminal it proposed with
+ * (M29), each change to the settings with Apply and Don't apply (M33), each read of a terminal's
+ * screen it asked for with Allow this once and Don't allow (M33), each terminal it proposed with
  * Start… and Don't start (M31), and "Thinking…"
  * while it reasons, my question with what it was told was on screen and the pencil that opens
  * it to change (MessageEditor, which a queued message uses too), and the round eye that
@@ -16,6 +17,7 @@ import { SettingsProposalCard } from "@/components/settings-proposal";
 import { MemoryChangeCard } from "@/components/memory-change";
 import { SkillChangeCard } from "@/components/skills/skill-change";
 import { TerminalProposalCard } from "@/components/terminals/terminal-proposal";
+import { TerminalReadCard } from "@/components/terminals/terminal-read";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -67,6 +69,12 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
       {settingsProposalIdsOf(steps).map((id) => (
         <SettingsProposalCard key={id} id={id} />
       ))}
+      {/* And a terminal's screen it asked to read, with my Allow this once: it waits for that click (M33). */}
+      {steps
+        .filter((call) => call.name === "read_terminal")
+        .map((call) => (
+          <TerminalReadCard key={call.id} call={call} />
+        ))}
       {/* And a terminal it proposed, whole, with the way to start it: New terminal, where my Start is. */}
       {terminalProposalIdsOf(steps).map((id) => (
         <TerminalProposalCard key={id} id={id} />

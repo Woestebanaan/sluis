@@ -13,7 +13,9 @@
  * and each terminal found is kept for the cluster: a start with a network of None or a list is
  * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A kind is
  * tested on my click too (`testKind`; PLAN.md M33): a test container with its network tries each
- * address it needs, and what it found is kept for the kind and the cluster. It asks no cluster anything
+ * address it needs, and what it found is kept for the kind and the cluster. A screen I allowed the
+ * agent to read is the lines of the screen held here, with the value of every saved secret blanked
+ * out (`readScreen`, for reads.ts; PLAN.md M33). It asks no cluster anything
  * while terminals are switched off but to remove one on my click, and none whose context isn't
  * switched on at the address a terminal was started on.
  *
@@ -37,12 +39,13 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { type ClusterNetwork, type EnabledContext, fillSecrets, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
   decideTerminalProposal,
   insertTerminal,
+  listSecrets,
   listTerminals,
   readClusterNetworks,
   readKindTests,
@@ -169,6 +172,13 @@ export interface Terminals {
   testKind(kind: string, context: EnabledContext): Promise<KindTest>;
   /** Every kind's last test on each cluster. */
   kindTests(): Promise<KindTest[]>;
+  /**
+   * The last lines of a terminal's screen as sluis keeps it, for a read I allowed the agent on my
+   * click (PLAN.md M33; reads.ts): with the value of every secret saved under Secrets, and the MCP
+   * servers' token, blanked out first. More than the terminal's own secrets, so one an MCP
+   * server's command took in is blanked too. None is kept. `cant` when sluis holds no screen of it.
+   */
+  readScreen(id: string, lines: number): Promise<{ text: string; lines: number; blanked: number } | { cant: string }>;
   /** Looks at the cluster for every terminal that may still be there, and takes hold of the ones that are: when sluis starts, and when the settings change. */
   resume(): Promise<void>;
   /** Lets go of every stream. Stops no terminal. */
@@ -712,6 +722,17 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     },
 
     kindTests: () => readKindTests(db),
+
+    readScreen: async (id, wanted) => {
+      const session = sessions.get(id);
+      if (!session) return { cant: "sluis keeps no screen of it now: it doesn't hold the terminal, because it was removed or its cluster doesn't answer. The person can open it on the Terminals page." };
+      const opened = await readTerminalSecrets(db, deps.keys, (await listSecrets(db)).map((secret) => secret.name));
+      const secrets = [...opened.values].map(([name, value]) => ({ name, value }));
+      if (mcpToken) secrets.push({ name: MCP_TOKEN_NAME, value: mcpToken });
+      const blanked = blankSecrets(session.lines().join("\n"), secrets);
+      const read = screenForAgent(blanked.text.split("\n"), wanted);
+      return { text: read.text, lines: read.lines, blanked: blanked.blanked };
+    },
 
     start: async (request) => {
       const values = deps.values();

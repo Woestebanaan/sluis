@@ -48,6 +48,9 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     terminalKinds: async () => null,
     readSettings: async (section) => ({ error: `No settings in this test${section ? ` (${section})` : ""}.` }),
     proposeSettings: async () => ({ error: "No settings to propose in this test." }),
+    askTerminalRead: async () => ({ error: "No terminals in this test." }),
+    waitTerminalRead: async () => ({ error: "No terminals in this test." }),
+    cancelTerminalRead: async () => undefined,
     skills: async () => ({ enabled: true, asks: true, skills: [] }),
     skill: async () => ({ error: "No skill in this test." }),
     proposeSkillChange: async () => ({ error: "No skill in this test." }),
@@ -159,12 +162,56 @@ describe("the tool list", () => {
     expect([...new Set(names)].sort()).toEqual([...SLUIS_TOOL_NAMES].sort());
   });
 
-  it("has propose_terminal only while terminals are on and a skill's two only while skills are, and the MCP endpoint's none of them", () => {
+  it("has read_terminal and propose_terminal only while terminals are on and a skill's two only while skills are, and the MCP endpoint's none of them", () => {
     const names = (options: Parameters<typeof agentTools>[3]) => agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, options).map((tool) => tool.name);
-    expect(names({ skills: SKILLS })).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal"));
-    expect(names({})).toEqual(TOOL_NAMES.filter((name) => name !== "propose_terminal" && !name.endsWith("_skill")));
+    const terminal = (name: string) => name.endsWith("_terminal");
+    expect(names({ skills: SKILLS, terminals: true })).toEqual([...TOOL_NAMES]);
+    expect(names({ skills: SKILLS })).toEqual(TOOL_NAMES.filter((name) => !terminal(name)));
+    expect(names({})).toEqual(TOOL_NAMES.filter((name) => !terminal(name) && !name.endsWith("_skill")));
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name).join()).not.toContain("skill");
-    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("propose_terminal");
+    expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name).join()).not.toContain("terminal");
+    expect(fieldAgentTools(fakeApi()).map((tool) => tool.name).join()).not.toContain("terminal");
+  });
+
+  describe("read_terminal (PLAN.md M33)", () => {
+    const readTool = (api: InternalApi) => agentTools(api, { batchId: "bat_1", threadId: "thr_1" }, noRunner, { terminals: true }).find((tool) => tool.name === "read_terminal") as unknown as {
+      execute: (input: unknown, context?: { toolCallId?: string; abortSignal?: AbortSignal; emitCustomEvent?: (name: string, value: unknown) => void }) => Promise<unknown>;
+    };
+    const waiting = { id: "read_1", status: "waiting" as const, terminal: "Qwen Code", note: "Waiting." };
+
+    it("asks with its conversation and call, and waits until the person answered", async () => {
+      const asked: unknown[] = [];
+      let waits = 0;
+      const api = fakeApi({
+        askTerminalRead: async (request) => (asked.push(request), waiting),
+        waitTerminalRead: async () => (++waits < 3 ? waiting : { ...waiting, status: "allowed", note: "Allowed, this once.", screen: "<<<\nok\n>>>", lines: 1 }),
+      });
+      const sent: [string, unknown][] = [];
+      expect(await readTool(api).execute({ terminal: "ab12", lines: 20 }, { toolCallId: "call_7", emitCustomEvent: (name, value) => void sent.push([name, value]) })).toMatchObject({ status: "allowed", screen: "<<<\nok\n>>>" });
+      expect(asked).toEqual([{ terminal: "ab12", lines: 20, threadId: "thr_1", call: "call_7" }]);
+      expect(waits).toBe(3);
+      // One event down the chat's stream before each wait, so a silent stream isn't given up on.
+      expect(sent).toEqual(Array.from({ length: 3 }, () => ["sluis.terminal-read-waiting", { id: "read_1" }]));
+    });
+
+    it("tells the api when the conversation is stopped while it waits, and reads nothing", async () => {
+      const stop = new AbortController();
+      const stopped: string[] = [];
+      const api = fakeApi({
+        askTerminalRead: async () => waiting,
+        waitTerminalRead: async (_id, signal) => {
+          stop.abort();
+          return signal?.aborted ? { error: "The request was stopped." } : waiting;
+        },
+        cancelTerminalRead: async (id) => void stopped.push(id),
+      });
+      expect(await readTool(api).execute({ terminal: "ab12" }, { abortSignal: stop.signal, emitCustomEvent: () => undefined })).toMatchObject({ status: "stopped", note: "The conversation was stopped while it waited, so nothing was read." });
+      expect(stopped).toEqual(["read_1"]);
+    });
+
+    it("gives the api's refusal back as it is", async () => {
+      expect(await readTool(fakeApi({ askTerminalRead: async () => ({ error: "There's no terminal zz on the list." }) })).execute({ terminal: "zz" })).toEqual({ error: "There's no terminal zz on the list." });
+    });
   });
 
   it("leaves show_view to the client", () => {
@@ -259,7 +306,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting", "propose_settings"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting", "propose_settings", "read_terminal"]);
   });
 
   it("require only what a call can't do without", () => {

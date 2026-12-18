@@ -194,7 +194,8 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
  * that item while it has propose_terminal (and says terminals are off otherwise), "Check the
  * settings" (or "… for terminals") reads them, "Show the setting <id>" opens one's row, "Propose
  * the setting <id>: <value>" (the value as JSON, or as text) and "Propose a reset of <id>"
- * propose a change for my Apply, anything else
+ * propose a change for my Apply, "Read the terminal <id>" asks to read its screen and then says
+ * its last line, anything else
  * answers in words. After a tool result, it says what happened in one sentence.
  *
  * In a conversation about a memory (the question has the app's [About …] note) it goes by the
@@ -303,6 +304,13 @@ export const defaultScript: FakeScript = (messages, request) => {
       return { text: `I proposed ${lines.map((line) => `${line.title}: ${line.before} → ${line.after}`).join("; ")}. It waits for your Apply.` };
     }
     if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
+    if (last.name === "read_terminal") {
+      if (result.error) return { text: `That didn't work: ${result.error}` };
+      const read = result as { status?: string; screen?: string };
+      if (read.status !== "allowed" || read.screen === undefined) return { text: read.status === "declined" ? "You didn't allow it, so I didn't read it." : "Nothing was read." };
+      const lines = read.screen.slice(read.screen.indexOf("<<<\n") + 4, read.screen.lastIndexOf("\n>>>")).split("\n");
+      return { text: `Its last line says: ${lines.at(-1) ?? ""}` };
+    }
     // A tool of an MCP server (PLAN.md M32): what it said, as the api framed it.
     const server = typeof last.result === "string" ? readMcpAnswer(last.result) : undefined;
     if (server) return { text: server.failed ? `That didn't work: ${server.said}` : `The server said: ${server.said}` };
@@ -414,6 +422,8 @@ export const defaultScript: FakeScript = (messages, request) => {
   }
   const proposeReset = /^propose a reset of (\S+?)\.?$/i.exec(question);
   if (proposeReset) return { reasoning: "The person applies it.", toolCalls: [{ name: "propose_settings", arguments: { changes: [{ id: proposeReset[1], reset: true }], reason: `You asked for ${proposeReset[1]} to go back to its default.` } }] };
+  const readTerminal = /^read the terminal (\S+?)\.?$/i.exec(question);
+  if (readTerminal) return { reasoning: "Its screen says why.", toolCalls: [{ name: "read_terminal", arguments: { terminal: readTerminal[1] } }] };
   if (/^think\b/i.test(question)) return { delayMs: 1_500, reasoning: "Let me think about this for a while.", text: "Done thinking." };
   const view = /\b(graph|board|list)\b/i.exec(question)?.[1]?.toLowerCase();
   if (/^(open|show)\b/i.test(question) && view) {
