@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.69.0 — 2026-12-19
+
 - **Reset is simpler.** Settings › Reset has a switch for each kind of data sluis keeps in its database (work items,
   drafts and changes, duplicates, chats, terminals, job history and secrets) and one for each file in its data folder
   (settings.jsonc, memories.jsonc and the skills). None turns another on. **Secrets** removes every saved token and key
