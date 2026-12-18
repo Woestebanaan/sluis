@@ -663,6 +663,26 @@ export const terminalProposals = pgTable(
   (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
 );
 
+/**
+ * Whether a cluster holds a terminal to its network (PLAN.md M31, "Does the cluster hold the
+ * network?"), by its context's name and the address it had: as the test container sluis starts on
+ * my click in Settings found it, or a terminal once it was up, whichever was last. `held` is null
+ * when the last test couldn't tell, and `said` then says why. Only packages/db/src/cluster-networks.ts
+ * reads or writes it.
+ */
+export const clusterNetworks = pgTable(
+  "cluster_networks",
+  {
+    context: text("context").notNull(),
+    server: text("server").notNull(),
+    held: boolean("held"),
+    said: text("said"),
+    by: text("by").$type<"test" | "terminal">().notNull(),
+    at: timestamptz("at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.context, t.server] })],
+);
+
 // ---------------------------------------------------------------------------
 // MCP servers
 // ---------------------------------------------------------------------------

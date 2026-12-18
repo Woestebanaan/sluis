@@ -8,7 +8,9 @@
  * and asks the enabled ones whether they answer; POST /api/terminals/clusters/look asks one I'm
  * about to enable, on my click on its switch. The list carries the YAML that makes a namespace
  * ready, which the page writes into the kubectl to copy. Neither changes a setting or a cluster,
- * and no answer holds a sign-in. While terminals are switched off, no cluster is asked anything but to remove
+ * and no answer holds a sign-in. POST /api/terminals/clusters/network tests whether an enabled
+ * one holds a terminal to its network, on my click: a small container there, removed again,
+ * and what it found is kept for the list to carry. While terminals are switched off, no cluster is asked anything but to remove
  * a terminal, on my click in Settings, where the section offers it for those still there.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
@@ -44,7 +46,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { enabledContextSchema, homeLookRequestSchema, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -102,7 +104,8 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
 
   app.get("/api/terminals/clusters", async (c) => {
     const values = deps.values();
-    return c.json((await clustersView(clusters, { files: values["terminals.kubeconfig"], enabled: values["terminals.contexts"], separator, on: values["terminals.enabled"] })) satisfies ClustersView);
+    const networks = await deps.life?.clusterNetworks();
+    return c.json((await clustersView(clusters, { files: values["terminals.kubeconfig"], enabled: values["terminals.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
   });
 
   // My click on a context's switch: is its cluster there, and was its namespace made ready? The page enables it only then.
@@ -127,6 +130,17 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     if (error instanceof TerminalRefusal) return c.json({ error: error.message }, error.status);
     throw error;
   };
+
+  // My click: switching a context on, or Test again. The test container runs on that cluster, then goes.
+  app.post("/api/terminals/clusters/network", async (c) => {
+    const context = await jsonBody(c, enabledContextSchema, "context");
+    if ("response" in context) return context.response;
+    try {
+      return c.json((await life.testNetwork(context.value)) satisfies ClusterNetwork);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
 
   /**
    * A download, streamed as `produce` writes it, a piece taken before the next is asked for. A

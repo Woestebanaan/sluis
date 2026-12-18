@@ -13,6 +13,9 @@
  * PowerShell on Windows. While it's open, kubectl's files are read again until they have the
  * context the second command adds, which is then listed to switch on. In the Mac's app, one on
  * the local network that doesn't answer links to System Settings' Local Network (2026-12-18).
+ * Once one is switched on, a test container there says whether it holds a terminal to its
+ * network, and its line says what it found, with Test again. Where none I switched on does,
+ * a kind can't choose None or a list (2026-12-18).
  *
  * A kind's network is what New terminal starts with, and a start can choose another
  * (2026-12-18). A kind of terminal names a secret as it's saved under Secrets and as its program looks for
@@ -33,6 +36,8 @@ import {
   kubeconfigText,
   makeReadyCommands,
   mayBeOnLocalNetwork,
+  networkChoosable,
+  networkNotHeldWords,
   networkEntriesOf,
   NO_NETWORK_WARNING,
   sameValue,
@@ -45,7 +50,7 @@ import {
   type TerminalProfile,
   withContext,
 } from "@planner/core";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -61,7 +66,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
-import { useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
+import { queryKeys, useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
 
@@ -178,6 +183,34 @@ function LocalNetworkHint({ server }: { server: string }) {
   );
 }
 
+/** Whether an enabled cluster holds a terminal to its network, as its last test or terminal found, with Test again. */
+function NetworkLine({ row, testing, error, onTest }: { row: ClusterRow; testing: boolean; error?: string; onTest: () => void }) {
+  if (testing) {
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+        <Loader2 aria-hidden className="size-3 animate-spin" />
+        Testing whether it holds a terminal to its network…
+      </p>
+    );
+  }
+  const network = row.network;
+  const said = error ?? network?.said;
+  const again = (
+    <button type="button" className={linkClass} aria-label={`Test the network of ${row.name}${network ? " again" : ""}`} onClick={onTest}>
+      {network ? "Test again" : "Test it"}
+    </button>
+  );
+  const amber = "text-xs text-amber-700 dark:text-amber-400";
+  return (
+    <>
+      {network?.held === false && <p className={amber}>{networkNotHeldWords(row.name)}{said ? null : <> {again}</>}</p>}
+      {network?.held === true && <p className="text-xs text-muted-foreground">It holds a terminal to its network.{said ? null : <> {again}</>}</p>}
+      {network?.held === undefined && !said && <p className="text-xs text-muted-foreground">Whether it holds a terminal to its network isn&apos;t tested yet. {again}</p>}
+      {said && <p className={amber}>Couldn&apos;t test its network: {said} {again}</p>}
+    </>
+  );
+}
+
 const STATE_BADGE: Record<NonNullable<ClusterRow["state"]>, { label: string; amber: boolean }> = {
   ready: { label: "Answers", amber: false },
   notReady: { label: "Not made ready", amber: true },
@@ -186,7 +219,29 @@ const STATE_BADGE: Record<NonNullable<ClusterRow["state"]>, { label: string; amb
 };
 
 /** A context of kubectl's files: switched on, terminals may run there. One whose namespace isn't ready opens to how it's made so. */
-function Context({ row, several, namespace, yaml, off, busy, onSwitch }: { row: ClusterRow; several: boolean; namespace: string; yaml: string; off: boolean; busy: boolean; onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void }) {
+function Context({
+  row,
+  several,
+  namespace,
+  yaml,
+  off,
+  busy,
+  onSwitch,
+  testing,
+  testError,
+  onTest,
+}: {
+  row: ClusterRow;
+  several: boolean;
+  namespace: string;
+  yaml: string;
+  off: boolean;
+  busy: boolean;
+  onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void;
+  testing: boolean;
+  testError?: string;
+  onTest: () => void;
+}) {
   // What my last click on its switch found, when that kept it off.
   const [looked, setLooked] = useState<ClusterLook | Error>();
   const [looking, setLooking] = useState(false);
@@ -233,6 +288,7 @@ function Context({ row, several, namespace, yaml, off, busy, onSwitch }: { row: 
           </p>
           {said && !notReady && <p className="text-xs text-destructive">{said}</p>}
           {state === "silent" && <LocalNetworkHint server={row.server} />}
+          {used && state === "ready" && <NetworkLine row={row} testing={testing} {...(testError ? { error: testError } : {})} onTest={onTest} />}
         </div>
         {notReady && (
           <Button type="button" size="xs" variant="ghost" className="mt-0.5 text-muted-foreground" aria-expanded={how} onClick={() => setHow(!how)}>
@@ -271,6 +327,9 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
   const clusters = useTerminalClusters();
   const on = useSetting("terminals.enabled").value;
   const look = useMutation({ mutationFn: api.lookAtCluster });
+  const queryClient = useQueryClient();
+  // On my click alone: right after a switch-on, and on Test again. It can take a minute, for its image.
+  const test = useMutation({ mutationFn: api.testClusterNetwork, onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.terminalClusters }) });
   const enabled = value as EnabledContext[];
   const view = clusters.data;
 
@@ -285,7 +344,7 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
     }
     look.mutate(context, {
       onSuccess: (found) => {
-        if (found.state === "ready") save(withContext(enabled, context, true), { onSuccess: () => done(undefined), onError: () => done(undefined) });
+        if (found.state === "ready") save(withContext(enabled, context, true), { onSuccess: () => (done(undefined), test.mutate(context)), onError: () => done(undefined) });
         else done(found);
       },
       onError: (error) => done(new Error(errorMessage(error))),
@@ -299,7 +358,19 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
       ) : (
         <ul aria-label="Clusters" className="flex flex-col gap-2">
           {view.contexts.map((row) => (
-            <Context key={row.name} row={row} several={view.files.length > 1} namespace={view.namespace} yaml={view.namespaceYaml} off={!on} busy={pending !== undefined} onSwitch={(to, done) => flip(row, to, done)} />
+            <Context
+              key={row.name}
+              row={row}
+              several={view.files.length > 1}
+              namespace={view.namespace}
+              yaml={view.namespaceYaml}
+              off={!on}
+              busy={pending !== undefined}
+              onSwitch={(to, done) => flip(row, to, done)}
+              testing={test.isPending && test.variables.name === row.name}
+              {...(test.isError && test.variables.name === row.name ? { testError: errorMessage(test.error) } : {})}
+              onTest={() => test.mutate({ name: row.name, server: row.server })}
+            />
           ))}
         </ul>
       )}
@@ -495,12 +566,19 @@ function KindFiles({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (
 /** A kind's change, made to the kind as it's last been saved or is being saved. */
 type KindChange = (latest: TerminalProfile) => TerminalProfile;
 
+/** Whether no cluster I switched on holds a terminal to its network: then None and a list hold nowhere. */
+function useNoneHoldsNetwork(): boolean {
+  const used = (useTerminalClusters().data?.contexts ?? []).filter((row) => row.enabled && !row.moved);
+  return used.length > 0 && used.every((row) => row.network?.held === false);
+}
+
 function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
   // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
   const [listing, setListing] = useState(false);
   const network = listing ? "addresses" : kind.network;
+  const unheld = useNoneHoldsNetwork();
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all once the last is taken out, as a kind that never had one. */
@@ -573,12 +651,13 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
               </SelectTrigger>
               <SelectContent>
                 {TERMINAL_NETWORKS.map((one) => (
-                  <SelectItem key={one} value={one}>
+                  <SelectItem key={one} value={one} disabled={unheld && !networkChoosable(one, { held: false })}>
                     {TERMINAL_NETWORK_WORDS[one].label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {unheld && !networkChoosable(network, { held: false }) && <p className="text-xs text-amber-700 dark:text-amber-400">No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.</p>}
             {network === "addresses" && (
               <KindText
                 label={`${kind.name}: addresses`}

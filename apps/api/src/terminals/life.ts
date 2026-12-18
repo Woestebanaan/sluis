@@ -8,7 +8,10 @@
  *
  * What starts, stops or removes one is a route on the public port, on my click (routes.ts). By
  * itself this only watches the terminals I started: it holds their streams, where a bell and an
- * end are seen, and looks at their clusters when sluis starts. It asks no cluster anything
+ * end are seen, and looks at their clusters when sluis starts. The test of whether a cluster
+ * holds a terminal to its network runs on my click in Settings too (`testNetwork`), and what it
+ * and each terminal found is kept for the cluster: a start with a network of None or a list is
+ * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). It asks no cluster anything
  * while terminals are switched off but to remove one on my click, and none whose context isn't
  * switched on at the address a terminal was started on.
  *
@@ -32,13 +35,14 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkNames, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
+import { type ClusterNetwork, type EnabledContext, fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
   decideTerminalProposal,
   insertTerminal,
   listTerminals,
+  readClusterNetworks,
   readTaskSource,
   readTerminalProposal,
   readTerminal,
@@ -49,8 +53,10 @@ import {
   safeErrorText,
   terminalsIn,
   terminalView,
+  writeClusterNetwork,
   type Db,
   type SettingsKeys,
+  type StoredClusterNetwork,
   type StoredTerminal,
   type TerminalChange,
 } from "@planner/db";
@@ -142,6 +148,14 @@ export interface Terminals {
   home(id: string, paths: readonly string[], overwrite: readonly string[]): Promise<HomeResult>;
   /** The hold on its stream, while there is one. */
   session(id: string): Session | undefined;
+  /**
+   * Whether a context's cluster holds a terminal to its network: a small test container there, on
+   * my click in Settings, while the context is switched on at that address. What it found is kept
+   * for the cluster; when it couldn't tell, why, beside what was known before.
+   */
+  testNetwork(context: EnabledContext): Promise<ClusterNetwork>;
+  /** What was found last of each cluster's network, by a test or a terminal. */
+  clusterNetworks(): Promise<StoredClusterNetwork[]>;
   /** Looks at the cluster for every terminal that may still be there, and takes hold of the ones that are: when sluis starts, and when the settings change. */
   resume(): Promise<void>;
   /** Lets go of every stream. Stops no terminal. */
@@ -380,7 +394,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const tryNetwork = async (id: string, cluster: TerminalCluster, pod: string) => {
     try {
       const held = await cluster.holdsNetwork(pod);
-      if (held !== undefined) await change(id, { networkHeld: held });
+      if (held === undefined) return;
+      const row = await change(id, { networkHeld: held });
+      // What it found goes for its cluster too: New terminal and Settings go by it from now on.
+      if (row) await writeClusterNetwork(db, { context: row.context, server: row.server, held, at: now().toISOString(), by: "terminal" });
     } catch {
       // Not known, then: the page says nothing about it.
     }
@@ -636,6 +653,28 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const terminals: Terminals = {
     list: async () => (await listTerminals(db)).map(terminalView),
 
+    testNetwork: async (context) => {
+      const values = deps.values();
+      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      const enabled = values["terminals.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
+      if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
+      let found: ClusterNetwork;
+      try {
+        found = { held: await deps.clusters.on(values["terminals.kubeconfig"], enabled).testNetwork(), at: now().toISOString(), by: "test" };
+      } catch (error) {
+        if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
+        found = { said: error.message, at: now().toISOString(), by: "test" };
+      }
+      await writeClusterNetwork(db, { context: enabled.name, server: enabled.server, ...found });
+      // As kept: a test that couldn't tell leaves what was known before.
+      const kept = (await readClusterNetworks(db)).find((one) => one.context === enabled.name && sameAddress(one.server, enabled.server));
+      if (!kept) return found;
+      const { context: _context, server: _server, ...network } = kept;
+      return network;
+    },
+
+    clusterNetworks: () => readClusterNetworks(db),
+
     start: async (request) => {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
@@ -651,6 +690,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
       // The network: the one chosen for this start, or the kind's (2026-12-18). A name in its list is looked up in the container, once it's up (bringUp).
       const network = request.network ? { network: request.network, addresses: request.network === "addresses" ? (request.addresses ?? []) : [] } : { network: profile.network, addresses: profile.addresses };
+      // A cluster that doesn't hold a terminal to its network: None and a list would promise what it doesn't keep.
+      const found = (await readClusterNetworks(db)).find((one) => one.context === context.name && sameAddress(one.server, context.server));
+      if (!networkChoosable(network.network, found)) throw new TerminalRefusal(409, `${networkNotHeldWords(context.name)} Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.`);
 
       // The MCP servers sluis passes through, each with its tools that are on: what I ticked for this start, and none unless I did.
       const mcp = mcpInUse(request.mcp ?? {});

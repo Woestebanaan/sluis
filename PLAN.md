@@ -5543,6 +5543,24 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   network lets it reach, tried with whichever of bash, `nc`, `curl` and `wget` the image has.
   The page says so. My Minikube, started without Calico, doesn't enforce one (seen 2026-12-13,
   with `nc` in one image and bash in another).
+- **Does the cluster hold the network?** (2026-12-18: "I expect this error to pop up when I try
+  to choose network none and preventing me to select it. Both in the settingspage as in the new
+  terminal dialog", and "Test container" for how it's known.) No kubectl command tells: the API
+  takes a NetworkPolicy whether or not anything enforces it, and which network plugin runs is in
+  `kube-system`, which sluis's account may not read. So a test container tells. Right after I
+  switch a cluster on, and on Test again on its line, sluis starts a Job in its namespace from
+  `busybox`'s image: no terminal's label, so only the namespace's own policy, which lets nothing
+  out, applies to it; no token, no host's users, 10 millicores and 32 MB, and gone within two
+  minutes. It tries the cluster's API as a start's own check does: what it reaches says the
+  cluster doesn't hold it. Each terminal's start tells it again, and the last word of either is
+  kept per context and address (`cluster_networks`, migration 0037, emptied with the terminals'
+  part at a reset). A test that couldn't tell (no image, no room, too slow) keeps what was known
+  before and says why. Where a cluster is known not to hold it: its line in Settings says so; New
+  terminal, on that cluster, can't choose None or a list, says why, and its Start waits; the
+  backend refuses such a start with 409; and a kind in Settings can't choose them where no
+  cluster I switched on holds it. The internet is always to be chosen: it's the one a cluster
+  without a plugin gives anyway. busybox is an image the cluster runs, as a kind's are, not a
+  part of sluis: its license (GPL-2.0) is the image's, and nothing of it ships with the app.
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. As built (2026-12-18: "Can you also add support for FQDN's
   in the listed address?", and "the network settings should be from the perspective of the
@@ -5604,7 +5622,8 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   network that doesn't answer has a link to System Settings › Privacy & Security › Local Network,
   since macOS keeps an app off the local network until it's switched on there, and the cluster
   then just doesn't answer (the shell's `open_local_network_settings`, an address it holds and
-  the page doesn't send; 2026-12-18, "Can you add a link to enable this setting?"); one whose
+  the page doesn't send; 2026-12-18, "Can you add a link to enable this setting?"); one switched
+  on says whether it holds a terminal to its network, with Test again (under The network); one whose
   namespace isn't made ready says so in a word and opens to the kubectl that does it, with that context's own names in them, in a Code
   Block with its copy button, and what it makes behind More ("provide kubectl example how to
   configure you k8s cluster", "try to keep the UI compact"). The first command carries the YAML
@@ -5870,6 +5889,10 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   beside Setup now shows only when a setup or command writes over a config file. What was read in
   Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
   model's server: the internet, or that server's addresses.
+- [x] **Whether a cluster holds the network** (2026-12-18): the test container after a switch-on
+  and on Test again, what a start finds kept as well, and None and a list blocked on a cluster
+  known not to hold it, in Settings, New terminal and the backend (above, under The network).
+  Left to try: the test on my k3s cluster, which should hold it.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 

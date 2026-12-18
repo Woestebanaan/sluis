@@ -26,6 +26,7 @@ describe("migrations on an empty database", () => {
       "attachment_files",
       "boards",
       "chat_threads",
+      "cluster_networks",
       "draft_batches",
       "drafts",
       "duplicate_candidates",

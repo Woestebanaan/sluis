@@ -9,7 +9,7 @@ import path_ from "node:path";
 import { describe, expect, it } from "vitest";
 import { ClusterError } from "./client";
 import { replay, type ScriptedStream } from "./replay";
-import { jobOf, LINES, networkPolicyOf, secretOf, startAllowance, terminalsOn, type TerminalSpec } from "./terminal";
+import { jobOf, LINES, NETWORK_TEST_IMAGE, networkPolicyOf, networkTestJobOf, secretOf, startAllowance, terminalsOn, type TerminalSpec } from "./terminal";
 
 const SPEC: TerminalSpec = {
   name: "sluis-fixture",
@@ -425,5 +425,49 @@ describe("in a terminal's container", () => {
     expect(there.calls).toEqual([{ method: "DELETE", path: `${JOBS}/sluis-fixture?propagationPolicy=Background` }]);
     await terminalsOn(replay([[/^DELETE /, "removeMissing"]]).cluster).remove("sluis-never-was");
     await expect(terminalsOn(replay([[/^DELETE /, "accountMayNot"]]).cluster).remove("x")).rejects.toThrow(ClusterError);
+  });
+});
+
+describe("the test of whether a cluster holds a terminal to its network", () => {
+  const ended = { status: 200, body: { items: [{ metadata: { name: "sluis-network-test-x-abcde" }, status: { phase: "Succeeded", containerStatuses: [{ name: "network-test", state: { terminated: { exitCode: 0 } } }] } }] } };
+  const tested = (said: string, pods: Parameters<typeof replay>[0][number][1] = ended, more: Parameters<typeof replay>[0] = []) => {
+    const { cluster, calls } = replay([[/^POST .*\/jobs$/, "jobMade"], [/^GET .*\/pods\?/, pods], [/^GET .*\/log\?/, { status: 200, body: said }], [/^DELETE .*\/jobs\//, "jobRemoved"], ...more]);
+    return { result: terminalsOn(cluster).testNetwork({ everyMs: 1, withinMs: 50 }), calls };
+  };
+
+  it("is a small container with nothing of a terminal's: no policy of its own, no token, no secret, a user namespace of its own", () => {
+    const job = networkTestJobOf("sluis-network-test-x") as Json;
+    const pod = job.spec.template.spec as Json;
+    expect(pod).toMatchObject({ automountServiceAccountToken: false, hostUsers: false, enableServiceLinks: false, restartPolicy: "Never" });
+    expect(pod.containers).toHaveLength(1);
+    expect(pod.containers[0]).toMatchObject({ image: NETWORK_TEST_IMAGE, command: ["sh", "-c", expect.stringContaining("KUBERNETES_SERVICE_HOST")] });
+    expect(job.spec).toMatchObject({ backoffLimit: 0, activeDeadlineSeconds: 120 });
+    // No terminal's label, so no terminal's NetworkPolicy takes it: the namespace's own, which lets nothing through, is all it has.
+    expect(JSON.stringify(job)).not.toContain("sluis/terminal");
+    for (const word of ["envFrom", "volumes", "hostNetwork", "serviceAccountName"]) expect(JSON.stringify(job)).not.toContain(word);
+  });
+
+  it("says the network is held when the API couldn't be reached, and not when it could; its Job is removed after", async () => {
+    const closed = tested("closed\n");
+    expect(await closed.result).toBe(true);
+    expect(closed.calls.filter((call) => call.method === "POST").map((call) => call.path)).toEqual(["/apis/batch/v1/namespaces/sluis/jobs"]);
+    expect(closed.calls.at(-1)).toMatchObject({ method: "DELETE", path: expect.stringMatching(/\/jobs\/sluis-network-test-[a-z0-9]{6}\?propagationPolicy=Background$/) });
+    expect(await tested("open\n").result).toBe(false);
+  });
+
+  it("can't tell when the image had nothing to try with, and says so", async () => {
+    await expect(tested("unknown\n").result).rejects.toThrow("The test container couldn't tell");
+  });
+
+  it("says why its container didn't run: an image that doesn't come, or a quota, in the cluster's words; its Job is removed all the same", async () => {
+    const noImage = { status: 200, body: { items: [{ metadata: { name: "sluis-network-test-x-abcde" }, status: { phase: "Pending", containerStatuses: [{ name: "network-test", state: { waiting: { reason: "ErrImagePull", message: "pull access denied" } } }] } }] } };
+    const stuck = tested("", noImage);
+    await expect(stuck.result).rejects.toThrow("The test container didn't run: pull access denied");
+    expect(stuck.calls.at(-1)?.method).toBe("DELETE");
+    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "eventsQuota"]]).result).rejects.toThrow(/didn't run: Error creating: pods .* exceeded quota/);
+  });
+
+  it("gives up when its container doesn't finish in time", async () => {
+    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "accountMayNot"]]).result).rejects.toMatchObject({ problem: "silent", message: expect.stringContaining("didn't finish within") });
   });
 });

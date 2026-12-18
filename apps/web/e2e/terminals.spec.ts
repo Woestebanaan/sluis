@@ -218,6 +218,30 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("Ask them in the terminal what to do.");
   });
 
+  test("can't choose None or a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
+    await switchOn(request);
+    // What a test container found there: the pretend cluster itself holds its terminals to their network.
+    await page.route("**/api/terminals/clusters", async (route) => {
+      const response = await route.fetch();
+      const view = (await response.json()) as { contexts: { name: string }[] };
+      await route.fulfill({ response, json: { ...view, contexts: view.contexts.map((one) => (one.name === "sluis-pretend" ? { ...one, network: { held: false, at: "2026-12-18T12:00:00.000Z", by: "test" } } : one)) } });
+    });
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    const network = dialog(page).getByRole("combobox", { name: "Network" });
+    await expect(network).toHaveText("None");
+    await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
+    await network.click();
+    await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
+    await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
+    await page.getByRole("option", { name: "The internet" }).click();
+    await expect(dialog(page)).not.toContainText("doesn't hold a terminal to its network");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Network  the internet");
+  });
+
   test("chooses a network for one start, with names it looks up in its container, and starts the next from the kind's again", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, name: "Harness", network: "internet" }]);
     await open(page);

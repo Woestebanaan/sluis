@@ -1034,7 +1034,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    addresses on port 443.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
-   the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone. A name
+   the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a
+   cluster that doesn't hold a terminal to its network, only the internet can be chosen. A name
    in its list is looked up inside the container once it's up, as its programs would, and its first lines say
    which addresses that found. **Task** searches for a work item, whose text with what's around it goes in as
    `/sluis/task.md`; **Context** is your own words, at the top of that file, or the task alone without an item.
@@ -1155,7 +1156,8 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
 | Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
 | Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
-| A terminal says its cluster "doesn't hold it to its network" | The cluster accepts a NetworkPolicy and does nothing with it: the container reached the cluster's own API, which no kind's network allows, the internet included. On Minikube, make it again with `--cni=calico` (that removes what's on it) |
+| A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no kind's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
+| Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 

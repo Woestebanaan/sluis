@@ -13,6 +13,11 @@ shown beside it.
 - **A link to the Mac's Local Network setting.** When a cluster on your own network doesn't answer in
   Settings › Terminals, macOS may be keeping sluis off it: **Open Local Network settings** under the cluster
   takes you to the switch.
+- **None and a list only where they hold.** When you switch a cluster on, sluis starts a small test container
+  there to see whether the cluster keeps a terminal to its network. If it doesn't, its line in Settings ›
+  Terminals says so, and New terminal can't choose **None** or **The addresses listed** on it, since they
+  would let a terminal reach anything: only the internet. **Test again** under the cluster, once it has a
+  network plugin that holds them.
 
 ## 0.68.4 — 2026-12-18
 

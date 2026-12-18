@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
 import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
@@ -428,6 +428,68 @@ describe("a start", () => {
     const terminals = await list();
     expect(terminals).toHaveLength(1);
     expect(await readTerminalProposal(db, id)).toMatchObject({ status: "started", terminalId: terminals[0]?.id });
+  });
+});
+
+describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () => {
+  /** The pretend clusters, with what the test container and a terminal find there. */
+  const finding = (test: () => Promise<boolean>, terminal: boolean | undefined = true): Clusters => {
+    const pretend = pretendClusters();
+    return { read: pretend.read, on: (files, context) => ({ ...pretend.on(files, context), testNetwork: test, holdsNetwork: async () => terminal }) };
+  };
+  const tested = async (json: ReturnType<typeof world>["json"]) => json("POST", "/api/terminals/clusters/network", { name: "sluis-pretend", server: ADDRESS });
+  const rowOf = async (app: ReturnType<typeof world>["json"]) => clustersViewSchema.parse(await (await app("GET", "/api/terminals/clusters")).json()).contexts.find((row) => row.name === "sluis-pretend");
+
+  it("is tested on my click, kept for the cluster, and carried on its row in Settings", async () => {
+    const { json } = world();
+    const response = await tested(json);
+    expect(response.status).toBe(200);
+    expect(clusterNetworkSchema.parse(await response.json())).toMatchObject({ held: true, by: "test" });
+    expect((await rowOf(json))?.network).toMatchObject({ held: true, by: "test" });
+  });
+
+  it("refuses a start with None or a list on a cluster that doesn't hold it, and takes the internet there", async () => {
+    const { json, start, started } = world(finding(async () => false));
+    expect(((await (await tested(json)).json()) as { held: boolean }).held).toBe(false);
+    const none = await start();
+    expect(none.status).toBe(409);
+    expect(((await none.json()) as { error: string }).error).toBe(
+      "sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.",
+    );
+    expect((await start({ network: "addresses", addresses: ["192.0.2.10"] })).status).toBe(409);
+    expect((await started({ network: "internet" })).network).toBe("internet");
+  });
+
+  it("says why when the test couldn't tell, beside what was known before", async () => {
+    let held = false;
+    let fails = false;
+    const { json } = world(finding(async () => {
+      if (fails) throw new ClusterError("failed", "The test container didn't run: pull access denied");
+      return held;
+    }));
+    await tested(json);
+    fails = true;
+    held = true;
+    const response = await tested(json);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ held: false, said: "The test container didn't run: pull access denied" });
+  });
+
+  it("is learned from a terminal too, once it's up", async () => {
+    const { json, started, until } = world(finding(async () => true, false));
+    const terminal = await started({ network: "internet" });
+    await until(terminal.id, (now) => now.networkHeld === false);
+    expect((await rowOf(json))?.network).toMatchObject({ held: false, by: "terminal" });
+  });
+
+  it("asks no cluster while terminals are off, nor one I didn't switch on at that address", async () => {
+    const { clusters, asked } = keeping();
+    const { json } = world(clusters);
+    expect((await json("POST", "/api/terminals/clusters/network", { name: "sluis-pretend", server: "https://elsewhere.example.com" })).status).toBe(409);
+    settings = { ...ON, "terminals.enabled": false };
+    const off = await tested(json);
+    expect([off.status, await off.json()]).toEqual([409, { error: TERMINALS_OFF }]);
+    expect(asked).toEqual([]);
   });
 });
 

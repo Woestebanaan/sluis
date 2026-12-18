@@ -245,6 +245,13 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   the local network (Minikube's address among it) until sluis is switched on under System
   Settings › Privacy & Security › Local Network; the link under the cluster in Settings ›
   Terminals opens it. Then switch the context on again. The system log doesn't always say so.
+- **A cluster "doesn't hold a terminal to its network".** A test container that sluis starts
+  when the cluster is switched on, or a terminal's own check, reached the cluster's API, so the
+  cluster takes NetworkPolicies and enforces none: None and a list can't be chosen there. Give it
+  a network plugin that does (Minikube: `--cni=calico`, which makes it again), then **Test
+  again** under it in Settings › Terminals. "Couldn't test its network" is the test container
+  not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
+  events); what was known before stays.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).

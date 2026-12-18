@@ -4,9 +4,11 @@
  * Only an enabled context's cluster is asked whether it answers and whether its namespace was
  * made ready, and only at the address it was enabled with. Nothing here is a sign-in: the rows
  * are what `packages/clusters` describes, which holds none (CLAUDE.md, hard rules 7 and 9). The
- * namespace's YAML goes with them, for the kubectl that makes a cluster ready.
+ * namespace's YAML goes with them, for the kubectl that makes a cluster ready. An enabled one
+ * also carries what its last test or terminal found of its network, at the address it was
+ * enabled with (PLAN.md M31, "Does the cluster hold the network?").
  */
-import { TERMINALS_NAMESPACE, type ClusterLook, type ClusterRow, type ClustersView, type EnabledContext, type KubeconfigSeparator } from "@planner/core";
+import { TERMINALS_NAMESPACE, type ClusterLook, type ClusterNetwork, type ClusterRow, type ClustersView, type EnabledContext, type KubeconfigSeparator } from "@planner/core";
 import { ClusterError, KubeconfigError, namespaceYaml, sameAddress, type Clusters } from "@planner/clusters";
 
 const UNEXPECTED = "sluis couldn't look at this cluster. Try again, and look at this app's log if it stays this way.";
@@ -27,6 +29,8 @@ export interface ClustersViewOptions {
   separator: KubeconfigSeparator;
   /** Terminals are switched on: only then is a cluster asked anything. */
   on: boolean;
+  /** What was found last of each cluster's network, by its context's name and address. */
+  networks?: readonly (ClusterNetwork & { context: string; server: string })[];
 }
 
 export async function clustersView(clusters: Clusters, options: ClustersViewOptions): Promise<ClustersView> {
@@ -38,12 +42,15 @@ export async function clustersView(clusters: Clusters, options: ClustersViewOpti
       const moved = mine !== undefined && !sameAddress(mine.server, context.server);
       const { program, ...row } = context;
       const looked = options.on && mine && !moved && !context.cant ? await lookAt(clusters, files, mine) : undefined;
+      const found = mine && !moved ? options.networks?.find((one) => one.context === mine.name && sameAddress(one.server, mine.server)) : undefined;
+      const network = found ? (({ context: _context, server: _server, ...rest }) => rest)(found) : undefined;
       return {
         ...row,
         ...(program && context.cant ? { cant: `It signs in through a program, ${program}, which sluis doesn't run yet.` } : {}),
         enabled: mine !== undefined,
         moved,
         ...(looked ? { state: looked.state, ...(looked.said ? { said: looked.said } : {}) } : {}),
+        ...(network ? { network } : {}),
       };
     }),
   );

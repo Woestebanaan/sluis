@@ -77,6 +77,42 @@ test.describe("Settings, Terminals", () => {
     await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.contexts");
   });
 
+  test("tests a cluster's network once it's switched on, and takes None and a list from a kind where no cluster I switched on holds it", async ({ page, request }) => {
+    // The pretend cluster holds its terminals to their network; here a test found it doesn't, from the second look on.
+    let held = true;
+    await page.route("**/api/terminals/clusters", async (route) => {
+      const response = await route.fetch();
+      const view = (await response.json()) as { contexts: { network?: object }[] };
+      await route.fulfill({ response, json: held ? view : { ...view, contexts: view.contexts.map((one) => (one.network ? { ...one, network: { ...one.network, held: false } } : one)) } });
+    });
+    await open(page);
+    await switchOn(page);
+    await contextSwitch(page, "sluis-pretend").click();
+    await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
+    await expect(context(page, "sluis-pretend")).toContainText("It holds a terminal to its network. Test again");
+
+    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
+    const shell = kind(page, "Shell");
+    await expect(shell.getByLabel("Shell: network")).toHaveText("None");
+    await expect(shell).not.toContainText("No cluster you switched on holds a terminal to its network");
+
+    held = false;
+    await context(page, "sluis-pretend").getByRole("button", { name: "Test the network of sluis-pretend again" }).click();
+    await expect(context(page, "sluis-pretend")).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.");
+    await expect(shell).toContainText("No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.");
+    await shell.getByLabel("Shell: network").click();
+    await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
+    await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
+    await page.getByRole("option", { name: "The internet" }).click();
+    await expect(shell.getByLabel("Shell: network")).toHaveText("The internet");
+    await expect(shell).not.toContainText("No cluster you switched on holds a terminal to its network");
+
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    // As I'd say it in the app: the reset's file is written outside it, and a cluster or a kind taken out there waits for a yes.
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.contexts": [], "terminals.profiles": [] } } })).ok()).toBe(true);
+  });
+
   test("doesn't switch on a context whose namespace isn't made ready, and says how it's made so", async ({ page, request }) => {
     await open(page);
     await switchOn(page);

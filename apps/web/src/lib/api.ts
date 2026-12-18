@@ -94,6 +94,7 @@ import {
   type JobsOverview,
   type RunnableJob,
   clusterLookSchema,
+  clusterNetworkSchema,
   clustersViewSchema,
   folderLookSchema,
   type FolderLook,
@@ -139,6 +140,7 @@ import {
   type ModelListInput,
   type SecretsView,
   type ClusterLook,
+  type ClusterNetwork,
   type ClustersView,
   type EnabledContext,
   type SecretDayInput,
@@ -282,6 +284,8 @@ export const api = {
   // Settings › Terminals: the contexts of kubectl's files, and a look at one I'm about to switch on. Never a sign-in.
   terminalClusters: (): Promise<ClustersView> => request("/api/terminals/clusters", clustersViewSchema),
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
+  /** On my click: a test container on the cluster says whether it holds a terminal to its network. It can take a minute, for its image. */
+  testClusterNetwork: (context: EnabledContext): Promise<ClusterNetwork> => request("/api/terminals/clusters/network", clusterNetworkSchema, postJson(context)),
   // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
   terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
   startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),

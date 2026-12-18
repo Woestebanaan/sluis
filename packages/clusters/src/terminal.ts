@@ -15,10 +15,16 @@
  * the cluster, a user namespace of its own, no volume, and nothing of this machine mounted. Its
  * secrets are a Secret that belongs to the Job, and its network a NetworkPolicy that does.
  *
+ * Whether the cluster holds a terminal to that network is tried twice over: by a small test
+ * container on my click in Settings (`testNetwork`), before any terminal ran there, and from
+ * each terminal once it's up (`holdsNetwork`). Both try the cluster's own API, which no network
+ * of a kind allows (PLAN.md M31, "Does the cluster hold the network?").
+ *
  * `terminalsOn` is all of it for one cluster, as the api's terminals part uses it. The pretend
  * cluster (pretend.ts) is the same thing without a cluster.
  */
 import { MCP_CONFIG_PATH, NOTHING_BY_ITSELF, networkAddressOf, privateRanges, TASK_FILE_PATH, type ClusterState, type NetworkAddress, type TerminalNetwork } from "@planner/core";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
 import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, type McpOpening } from "./mcp";
@@ -150,6 +156,54 @@ export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, un
   };
 }
 
+/**
+ * The test's image: small, with a shell and `nc` to try the network with. Like a kind's image it
+ * runs on the cluster and isn't part of sluis (CLAUDE.md, rule 5, is about what sluis ships).
+ */
+export const NETWORK_TEST_IMAGE = "docker.io/library/busybox:1.37.0";
+const NETWORK_TEST = "network-test";
+const NETWORK_TEST_LABEL = "sluis/network-test";
+/** How long the test may take, its image's download included. */
+const NETWORK_TEST_SECONDS = 120;
+
+/**
+ * The test's Job: one container that tries the cluster's API and says whether it got through. It
+ * has no NetworkPolicy of its own and no terminal's label, so the namespace's own, which lets
+ * nothing through by itself, is all that holds it: the network of None. No token, no secret, no
+ * file of mine, and a user namespace of its own, as every pod there.
+ */
+export function networkTestJobOf(name: string): Record<string, unknown> {
+  const labels = { ...MANAGED, [NETWORK_TEST_LABEL]: name };
+  return {
+    apiVersion: "batch/v1",
+    kind: "Job",
+    metadata: { name, labels },
+    spec: {
+      backoffLimit: 0,
+      ttlSecondsAfterFinished: 60,
+      activeDeadlineSeconds: NETWORK_TEST_SECONDS,
+      template: {
+        metadata: { labels },
+        spec: {
+          restartPolicy: "Never",
+          hostUsers: false,
+          automountServiceAccountToken: false,
+          enableServiceLinks: false,
+          terminationGracePeriodSeconds: 1,
+          containers: [
+            {
+              name: NETWORK_TEST,
+              image: NETWORK_TEST_IMAGE,
+              command: ["sh", "-c", TRY_NETWORK],
+              resources: { requests: { cpu: "10m", memory: "16Mi" }, limits: { memory: "32Mi" } },
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
 /** What makes the cluster take a thing along when it takes the Job. */
 const ownedBy = (name: string, uid: string) => [{ apiVersion: "batch/v1", kind: "Job", name, uid, controller: false, blockOwnerDeletion: false }];
 
@@ -221,6 +275,7 @@ elif command -v nslookup >/dev/null 2>&1; then
 else echo no-lookup; fi`;
 
 const q = encodeURIComponent;
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const jobs = (namespace: string) => `/apis/batch/v1/namespaces/${q(namespace)}/jobs`;
 const pods = (namespace: string) => `/api/v1/namespaces/${q(namespace)}/pods`;
 const policies = (namespace: string) => `/apis/networking.k8s.io/v1/namespaces/${q(namespace)}/networkpolicies`;
@@ -401,6 +456,13 @@ export interface TerminalCluster {
    * opened; nothing when the image has no program to try with.
    */
   holdsNetwork(pod: string): Promise<boolean | undefined>;
+  /**
+   * Whether the cluster holds a terminal to its network, before any terminal ran there (PLAN.md
+   * M31, "Does the cluster hold the network?"): a small container under the namespace's own
+   * network, which lets nothing through, tries the cluster's API and ends, and its Job is
+   * removed. True when it couldn't reach it. Throws a ClusterError when it couldn't tell.
+   */
+  testNetwork(options?: { everyMs?: number; withinMs?: number }): Promise<boolean>;
   /**
    * Looks names up inside the container, by its own resolver and so the cluster's name server
    * (2026-12-18: "the network settings should be from the perspective of the terminal"): each
@@ -757,6 +819,35 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     holdsNetwork: async (pod) => {
       const word = (await run(pod, ["sh", "-c", TRY_NETWORK], { maxOutput: 4096 })).out.toString("utf8").trim();
       return word === "open" ? false : word === "closed" ? true : undefined;
+    },
+
+    testNetwork: async ({ everyMs = 1000, withinMs = NETWORK_TEST_SECONDS * 1000 } = {}) => {
+      const namespace = await cluster.namespace();
+      const name = `sluis-network-test-${[...randomBytes(6)].map((byte) => ALPHABET[byte % ALPHABET.length]).join("")}`;
+      const didnt = (why: string) => new ClusterError("failed", `The test container didn't run: ${why}`);
+      await cluster.call("POST", jobs(namespace), made, { body: networkTestJobOf(name) });
+      try {
+        const until = Date.now() + withinMs;
+        for (;;) {
+          const pod = (await cluster.call("GET", `${pods(namespace)}?labelSelector=${q(`job-name=${name}`)}`, podList)).items[0];
+          const state = pod?.status?.containerStatuses?.find((container) => container.name === NETWORK_TEST)?.state;
+          if (pod && (state?.terminated || pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed")) {
+            const word = (await cluster.text(`${pods(namespace)}/${q(pod.metadata.name)}/log?container=${NETWORK_TEST}`, { maxBytes: 4096 })).trim().split("\n").at(-1);
+            if (word === "open") return false;
+            if (word === "closed") return true;
+            throw new ClusterError("failed", "The test container couldn't tell: it found nothing to try the network with.");
+          }
+          if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) throw didnt(cut(state.waiting.message) ?? state.waiting.reason);
+          if (!pod) {
+            const said = await whyNoPod(namespace, name);
+            if (said) throw didnt(said);
+          }
+          if (Date.now() >= until) throw new ClusterError("silent", `The test container didn't finish within ${Math.round(withinMs / 1000)} seconds. Try again once the cluster has fetched ${NETWORK_TEST_IMAGE}.`);
+          await new Promise((resolve) => setTimeout(resolve, everyMs));
+        }
+      } finally {
+        await remove(name).catch(() => undefined);
+      }
     },
 
     lookUp: async (pod, names) => {

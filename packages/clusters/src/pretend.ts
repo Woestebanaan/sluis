@@ -478,6 +478,8 @@ export function pretendClusters(): Clusters {
       for (const close of [...(terminal?.closers ?? [])]) close();
     },
     holdsNetwork: async () => true,
+    // A pretend cluster holds its terminals to their network, as one with a network plugin does.
+    testNetwork: async () => true,
     lookUp: async (_pod, names) => new Map(names.map((name) => [name, name === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : []])),
     allow: async (name, to) => {
       const terminal = terminals.get(name);

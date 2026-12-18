@@ -664,6 +664,22 @@ export type ClusterLook = z.infer<typeof clusterLookSchema>;
 
 const day = z.iso.datetime({ offset: true });
 
+/**
+ * Whether a cluster holds a terminal to its network (2026-12-18): a container under a network of
+ * None tried the cluster's own API, which no network of a kind allows. Found by the test sluis
+ * starts on my click in Settings, and again by each terminal once it's up. `held` is missing when
+ * the test couldn't tell, and `said` then says why. A cluster that accepts NetworkPolicies and
+ * enforces none, such as Minikube without a network plugin, lets a terminal reach anything.
+ */
+export const clusterNetworkSchema = z.object({
+  held: z.boolean().optional(),
+  said: z.string().optional(),
+  /** When, and by what: the test container or a terminal. */
+  at: day,
+  by: z.enum(["test", "terminal"]),
+});
+export type ClusterNetwork = z.infer<typeof clusterNetworkSchema>;
+
 /** A context of kubectl's file, as its row on the settings page shows it. */
 const clusterRowSchema = z.object({
   name: z.string(),
@@ -687,8 +703,17 @@ const clusterRowSchema = z.object({
   state: z.enum(CLUSTER_STATES).optional(),
   /** What went wrong and what to do, when it isn't ready. */
   said: z.string().optional(),
+  /** Whether it holds a terminal to its network, as its last test or terminal found: of an enabled one only. */
+  network: clusterNetworkSchema.optional(),
 });
 export type ClusterRow = z.infer<typeof clusterRowSchema>;
+
+/** Why a network of None or a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
+export const networkNotHeldWords = (context: string): string =>
+  `${context} doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
+
+/** Whether a network can be chosen on a cluster: None and a list only where it's held, or not known not to be. The internet always. */
+export const networkChoosable = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined): boolean => kind === "internet" || network?.held !== false;
 
 /** Settings › Terminals' clusters: kubectl's files with what's wrong with one, and their contexts. */
 export const clustersViewSchema = z.object({

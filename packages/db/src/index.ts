@@ -17,6 +17,7 @@ export * from "./apply-reads";
 export * from "./meta";
 export * from "./chats";
 export * from "./terminals";
+export * from "./cluster-networks";
 export * from "./terminal-proposals";
 export * from "./mcp-calls";
 export * from "./memory-changes";

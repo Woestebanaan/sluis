@@ -564,6 +564,39 @@ knowledge: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 and 100.64.
 
 Source: <https://kubernetes.io/docs/concepts/services-networking/network-policies/>.
 
+## Whether a cluster holds the network, by a test container (2026-12-18)
+
+Asked: could a kubectl command tell whether a cluster enforces NetworkPolicies? No. The API
+server takes a NetworkPolicy whatever runs: enforcing them is the network plugin's, and nothing
+in the policy's status says whether one did. Which plugin runs is seen in `kube-system`
+(Calico's or Cilium's pods, their CRDs), which the account the namespace's file makes can't
+list, and a plugin can be there without enforcing (Flannel alone). The only answer is to try a
+connection a policy should refuse.
+
+So `testNetwork` in `packages/clusters/src/terminal.ts`: a Job of one busybox container
+(`docker.io/library/busybox:1.37.0`), without a terminal's label, so only the namespace's
+`sluis-nothing-by-itself` applies, which allows nothing out; it runs the same `TRY_NETWORK`
+script as a start's own check, which tries `$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT`
+with whatever the image has (busybox has `nc`), and prints `open` or `closed`. The Job is
+removed when its log is read, or after two minutes at the most.
+
+Tried by hand on my Minikube (vfkit, its bridge plugin, no Calico): the same Job printed `open`
+for 10.96.0.1:443 within a few seconds of its image being there. On my k3s cluster, read-only
+(2026-12-18): k3s v1.35, no Calico's or Cilium's CRDs, so k3s's own network policy controller,
+which is on unless k3s was started with `--disable-network-policy`; `sluis-nothing-by-itself`
+is there. It should print `closed`: not tried yet.
+
+busybox is GPL-2.0. It's an image the cluster fetches and runs, as a kind's are: nothing of it
+is in sluis's packages or its bundle, so rule 5, which is about sluis's dependencies, doesn't
+take it in. It's there for its size (about 2 MB) and its `nc`.
+
+Sources: <https://kubernetes.io/docs/concepts/services-networking/network-policies/>
+("Network policies are implemented by the network plugin … Creating a NetworkPolicy resource
+without a controller that implements it will have no effect"),
+<https://docs.k3s.io/networking/networking-services> ("K3s includes an embedded network policy
+controller", and "To disable it, start each server with the `--disable-network-policy` flag": so
+it's on unless that flag was given, which the page implies rather than says).
+
 ## Names in a terminal's network, looked up in its container (2026-12-18)
 
 A NetworkPolicy still can't name a host, so a name in the list is looked up and its addresses

@@ -16,6 +16,7 @@ import {
   kubeconfigText,
   makeReadyCommands,
   mayBeOnLocalNetwork,
+  networkChoosable,
   isSluisServer,
   mcpInUse,
   mcpServersOn,
@@ -329,5 +330,21 @@ describe("a kind of terminal", () => {
       { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Both" },
       { name: "jira.read", id: "terminals.profiles", title: "Terminal: Both" },
     ]);
+  });
+});
+
+describe("which network a start may choose on a cluster (PLAN.md M31, Does the cluster hold the network?)", () => {
+  it("takes any where the cluster holds it or isn't known not to", () => {
+    for (const kind of ["none", "addresses", "internet"] as const) {
+      expect(networkChoosable(kind, { held: true }), kind).toBe(true);
+      expect(networkChoosable(kind, {}), kind).toBe(true);
+      expect(networkChoosable(kind, undefined), kind).toBe(true);
+    }
+  });
+
+  it("takes only the internet where the cluster is known not to hold it", () => {
+    expect(networkChoosable("internet", { held: false })).toBe(true);
+    expect(networkChoosable("none", { held: false })).toBe(false);
+    expect(networkChoosable("addresses", { held: false })).toBe(false);
   });
 });
