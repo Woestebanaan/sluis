@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.68.0 — 2026-12-18
+
 - **Skills for the agent.** Write down how a kind of task is done, once, and the agent reads it when a question
   fits: how a bug report is made, how to read a web page. A skill is a folder with a `SKILL.md`, the format other
   agents use too, in `skills` in sluis's data folder. **Settings**, **AI**, **Skills** lists them, each with a switch: a new one is off

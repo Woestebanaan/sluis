@@ -2129,8 +2129,8 @@ Still open:
       **Measured on the real model 2026-12-18** (`docs/notes/agent-evals.md`): it loads the
       skill that fits and does better with it, a look back keeps the right things and nothing
       where there's nothing, and a sentence it kept changes the next answer. A skill that's
-      off isn't the agent's to change (2026-12-18). Still open: whether a step a look back
-      added to a skill shows in the next conversation.
+      off isn't the agent's to change (2026-12-18). In 0.68.0. Still open: whether a step a
+      look back added to a skill shows in the next conversation.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
