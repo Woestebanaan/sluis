@@ -6873,7 +6873,11 @@ in the names.
   a found setting's place said as section › part.
 - [x] Everything that names an id, the new file (with a heading for each part), the schema and
   the docs.
-- [ ] Tried on my own settings.jsonc.
+- [x] Taken without a try in the app (2026-12-19, my word: "I can't try but I'm willing to take a
+  leap of faith"). What stood in for it: the store's `rename` on a copy of my own settings.jsonc,
+  with my yeses as the database holds them, under the ids of before. Its 11 lines under earlier
+  ids got their ids of today, nothing else changed (16 settings, 98 lines, the same values),
+  nothing was held after, and the copy beside it was the file as it was.
 
 **Built** (2026-12-18). Core's list has `SETTING_SECTIONS` and `SETTING_PARTS` (each part's
 title), `settingSection`, `settingPart` and `settingPlaceWords` read from an id, and
@@ -6945,7 +6949,8 @@ the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KE
   settings), the desktop app's restart (`putSettingsFileAside` in `packages/settings`), the
   page in three groups, and the tests: core, db, settings, api, desktop (each part on a real
   restart), and a browser test with the reset route stood in for.
-- [ ] Tried in the Mac app.
+- [x] Taken without a try in the Mac app (2026-12-19, my word: "I can't try but I'm willing to
+  take a leap of faith"). The desktop app's tests do each part on a real restart.
 
 ## 20. Questions to ask me along the way
 
