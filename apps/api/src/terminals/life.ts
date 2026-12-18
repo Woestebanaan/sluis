@@ -630,7 +630,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         const line = await deps.servers.terminalLine(server);
         if ("problem" in line) throw new TerminalRefusal(409, `${line.problem} Nothing was started.`);
         const unseen = (mcp[server] ?? []).filter((tool) => !line.tools.includes(tool));
-        if (unseen.length > 0) throw new TerminalRefusal(409, `sluis's last look at ${server} didn't see ${unseen.join(", ")}. Look at it again under Settings, under MCP servers, then tick its tools again. Nothing was started.`);
+        if (unseen.length > 0) throw new TerminalRefusal(409, `sluis's last look at ${server} didn't see ${unseen.join(", ")}. Look at it again in Settings, under AI, MCP servers, then tick its tools again. Nothing was started.`);
         const named = await readTerminalSecrets(db, deps.keys, line.secrets);
         if (named.problems.length > 0) throw new TerminalRefusal(409, `${server}: ${named.problems.join(" ")} Nothing was started.`);
       }

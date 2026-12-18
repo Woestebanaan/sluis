@@ -57,7 +57,7 @@ export async function proposeSkillChange(
       return { done: () => ({ problem: `A change to ${name} waits for the person's click on Save already. Say that it waits; don't propose another.` }) };
     }
     if (ask && waiting.length >= SKILL_CHANGES_WAITING_MAX) {
-      return { done: () => ({ problem: `${SKILL_CHANGES_WAITING_MAX} changes to skills wait for the person's click already, which is as many as can. Ask them to save or drop those first, in Settings under Skills.` }) };
+      return { done: () => ({ problem: `${SKILL_CHANGES_WAITING_MAX} changes to skills wait for the person's click already, which is as many as can. Ask them to save or drop those first, in Settings, under AI, Skills.` }) };
     }
     const applied = applySkillOp(name, current, resolved.op);
     if ("problem" in applied) return { done: () => applied };

@@ -1,5 +1,6 @@
 /**
- * Settings › MCP servers (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
+ * MCP servers, a part of AI on the Settings page since 2026-12-18 and a section of its own before
+ * (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
  * showed it: a server a row, with how it is now and how many of its tools are on for the agents,
  * and its tools under it, a tick on each, in columns every row shares. Under them, what the
  * tools that are on take of each question, and the calls the agents made, and mine with Try it
@@ -450,8 +451,9 @@ export function McpCalls() {
   if (!calls) return null;
   return (
     <section aria-label="The calls the agents made" className="flex flex-col gap-2">
-      <header className="flex flex-col gap-0.5 border-b pb-2">
-        <h3 className="text-sm font-semibold">The calls the agents made</h3>
+      {/* A heading under the part's own (ai-settings.tsx), as the embeddings model's is under Duplicate detection. */}
+      <header className="flex flex-col gap-1">
+        <h4 className="text-sm font-medium">The calls the agents made</h4>
         <p className="text-sm text-muted-foreground">Each call of a server&apos;s tool, and yours with Try it, with what was sent, kept 30 days. Never what came back.</p>
       </header>
       {calls.length === 0 ? (

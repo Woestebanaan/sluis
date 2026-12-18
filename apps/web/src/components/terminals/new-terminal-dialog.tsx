@@ -12,7 +12,7 @@
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
  * passes through are chosen here alone, a kind has none (2026-12-14): sluis's own and each one I
- * added under Settings › MCP servers (M32), each with its tree of tools, off at every start until
+ * added under Settings › AI › MCP servers (M32), each with its tree of tools, off at every start until
  * I tick it, and kept when I choose another kind. A server I added that's ticked says how it
  * reaches the program: started in the container by sluis, or reached by sluis at its address.
  *
@@ -448,7 +448,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
                   <McpTree key={server.name} server={addedTree(server)} tools={chosen[server.name] ?? []} onChange={(next) => setMcp(withMcpTools(chosen, server.name, next))} />
                 ) : (
                   <p key={server.name} className="py-1 pl-6 text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">{server.name}</span>: sluis hasn&apos;t looked at it yet, so it doesn&apos;t know its tools. Look at it in Settings, under MCP servers.
+                    <span className="font-medium text-foreground">{server.name}</span>: sluis hasn&apos;t looked at it yet, so it doesn&apos;t know its tools. Look at it in Settings, under AI, MCP servers.
                   </p>
                 ),
               )}

@@ -26,7 +26,7 @@ describe("what the last call is told when the context is full", () => {
     const note = outOfRoomNote(28_412, 32_768, { count: 25, tokens: 5_650 });
     expect(note).toContain("the model's context is full, so tools are off now. This question fills about 28,412 of its 32,768 tokens.");
     expect(note).toContain("The 25 tools of MCP servers that are on take about 5,650 of those with every question.");
-    expect(note).toContain("what makes room is switching off the tools they don't need under Settings, MCP servers, a new conversation, or a model with a larger context.");
+    expect(note).toContain("what makes room is switching off the tools they don't need in Settings, under AI, MCP servers, a new conversation, or a model with a larger context.");
     expect(note).toContain("Don't give another reason");
   });
 

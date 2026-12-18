@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
 import { useAiOn, useDrafts, useMemories, useSetting, useSkills, useTerminals } from "@/lib/queries";
-import { settingsSearch } from "@/lib/settings-sections";
+import { partSearch } from "@/lib/settings-sections";
 import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
@@ -99,7 +99,7 @@ export function NavMenu() {
 
 /**
  * Settings, with how many of the chat agent's skills want looking at (PLAN.md M29): the ones that
- * wait for my click, and the ones saved while asking was off. With one it opens under Skills.
+ * wait for my click, and the ones saved while asking was off. With one it opens at Skills, under AI.
  * Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
  */
 function SettingsItem({ current }: { current: boolean }) {
@@ -110,7 +110,7 @@ function SettingsItem({ current }: { current: boolean }) {
       label={label}
       current={current}
       link={
-        <Link to="/settings" search={waiting ? settingsSearch("skills") : {}} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+        <Link to="/settings" search={waiting ? partSearch("ai", "skills") : {}} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
           <Settings />
           <MenuCount count={waiting} testId="settings-count" />
         </Link>

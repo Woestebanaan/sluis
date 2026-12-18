@@ -7,7 +7,7 @@
  * skill is on, with the way to switch it on: a skill is never on by itself, whoever wrote it.
  *
  * It shows in the conversation the agent wrote it in (SkillChangeCard, by the id the tool
- * answered with) and in Settings under Skills while it wants looking at (SkillChangeView). A
+ * answered with) and in Settings, under AI, Skills while it wants looking at (SkillChangeView). A
  * skill changes nothing in Jira or Azure DevOps.
  */
 import { skillOpTitle, type SkillChange, type SkillsView } from "@planner/core";

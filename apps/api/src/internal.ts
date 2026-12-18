@@ -375,7 +375,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.get("/internal/skills", async (c) => {
     const enabled = values()["skills.enabled"];
     const on = enabled ? await skillsOn().catch((error: unknown) => {
-      // A folder that can't be read leaves the agent without skills, not without an answer. Settings › Skills says why.
+      // A folder that can't be read leaves the agent without skills, not without an answer. Settings › AI › Skills says why.
       log(`The skills couldn't be read: ${safeErrorText(error)}`);
       return [];
     }) : [];
@@ -389,7 +389,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const there = values()["skills.enabled"] ? await skillsOn() : [];
     const skill = there.find((one) => one.name === name);
     if (!skill) {
-      return c.json({ error: `No skill ${name} is on.${there.length > 0 ? ` The skills that are on: ${there.map((one) => one.name).join(", ")}.` : " None is."} Only the person switches one on, in Settings under Skills.` }, 404);
+      return c.json({ error: `No skill ${name} is on.${there.length > 0 ? ` The skills that are on: ${there.map((one) => one.name).join(", ")}.` : " None is."} Only the person switches one on, in Settings, under AI, Skills.` }, 404);
     }
     const file = c.req.query("file");
     const read = await skills.read(name, file);
@@ -416,7 +416,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const body = await jsonBody(c, skillProposalRequestSchema, "skill");
     if ("response" in body) return body.response;
     const settings = values();
-    if (!settings["skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under Skills." }, 409);
+    if (!settings["skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under AI, Skills." }, 409);
     const name = c.req.param("name");
     let proposed: Awaited<ReturnType<typeof proposeSkillChange>>;
     try {

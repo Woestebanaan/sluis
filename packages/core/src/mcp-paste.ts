@@ -1,5 +1,5 @@
 /**
- * Add on Settings › MCP servers (PLAN.md M32, "On the Settings page"): a config pasted as other
+ * Add on Settings › AI › MCP servers (PLAN.md M32, "On the Settings page"): a config pasted as other
  * programs keep it, read before anything is saved. It takes `{ "mcpServers": … }` as Claude
  * Desktop, Claude Code and Cursor write it, `{ "servers": … }` as VS Code does, and the servers
  * by name alone; comments and a comma left at the end are passed over, as an editor writes them.

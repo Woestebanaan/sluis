@@ -129,7 +129,7 @@ export const proposeSkillDef = toolDefinition({
   outputSchema: z.union([z.object({ id: z.string(), skill: z.string(), op: z.enum(["new", "change"]), waits: z.boolean(), note: z.string() }), problemSchema]),
 });
 
-const OFF = "It's off until the person switches it on, in Settings under Skills.";
+const OFF = "It's off until the person switches it on, in Settings, under AI, Skills.";
 
 /** `threadId`: this turn's conversation. */
 export function proposeSkillTool(api: InternalApi, turn: { threadId?: string | undefined }) {
@@ -149,7 +149,7 @@ export function proposeSkillTool(api: InternalApi, turn: { threadId?: string | u
     const proposed = await api.proposeSkillChange(name.trim(), request);
     if ("error" in proposed) return proposed;
     const note = proposed.waits
-      ? `Proposed, not saved: it waits for the person's click on Save, here in the conversation or in Settings under Skills. ${proposed.on ? "" : `${OFF} `}Say in a sentence what you proposed and that it waits for them.`
+      ? `Proposed, not saved: it waits for the person's click on Save, here in the conversation or in Settings, under AI, Skills. ${proposed.on ? "" : `${OFF} `}Say in a sentence what you proposed and that it waits for them.`
       : `Saved: the person switched asking off. ${proposed.on ? "It counts from the next question." : OFF} Say in a sentence what you wrote.`;
     return { id: proposed.id, skill: proposed.name, op: proposed.op, waits: proposed.waits, note };
   });

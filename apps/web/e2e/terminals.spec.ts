@@ -413,7 +413,7 @@ test.describe("Terminals", () => {
 
   test("a server I added: ticked for one start with a tool left out, started in the container by sluis with its secret in its own environment, and reached with those tools alone", async ({ page, request }) => {
     await switchOn(request);
-    // packages/mcp-servers' scripted server, added and looked at as Settings › MCP servers does: never a real one.
+    // packages/mcp-servers' scripted server, added and looked at as Settings › AI › MCP servers does: never a real one.
     const added = await request.post(`${API}/api/mcp-servers`, { data: { servers: { scripted: { command: process.execPath, args: [SCRIPTED], env: { SCRIPT_KEY: "${secret:scripted}" } } }, secrets: [{ name: "scripted", value: SCRIPTED_KEY }] } });
     expect(added.ok(), await added.text()).toBe(true);
     expect((await request.post(`${API}/api/mcp-servers/scripted/look`)).ok()).toBe(true);

@@ -1,5 +1,5 @@
 /**
- * Settings › MCP servers (PLAN.md M32): Add from a pasted config, with every value of its env kept
+ * MCP servers, under AI on the Settings page (PLAN.md M32): Add from a pasted config, with every value of its env kept
  * as a secret, a look that starts the server and lists its tools, switching tools on for the
  * agents with what they take of each question, Try it, a start that failed and why, changing a
  * server's line and removing it. The e2e api starts the servers for real (apps/api/src/e2e-server.ts), and
@@ -32,14 +32,14 @@ const dialog = (page: Page) => page.getByRole("dialog");
 const fileText = async (page: Page) => ((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text;
 
 async function addScripted(page: Page, config = CONFIG) {
-  await page.goto("/settings?section=mcp");
+  await page.goto("/settings?section=ai&part=mcp");
   await section(page).getByRole("button", { name: "Add servers" }).first().click();
   await dialog(page).getByRole("textbox", { name: "The config" }).fill(config);
 }
 
 test.describe("Settings, MCP servers", () => {
   test("adds a server from a pasted config, keeping its key as a secret, and never shows the key", async ({ page }) => {
-    await page.goto("/settings?section=mcp");
+    await page.goto("/settings?section=ai&part=mcp");
     await expect(page.getByRole("complementary", { name: "A tool that's on is the agents' to use" })).toBeVisible();
     await expect(section(page).getByText("No MCP servers yet")).toBeVisible();
     await addScripted(page);

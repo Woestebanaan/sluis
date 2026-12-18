@@ -86,7 +86,7 @@ test("while it looks back a message waits its turn, and Stop stops it", async ({
 });
 
 test("a proposal that waits elsewhere says which conversation it's from, and opens it", async ({ page }) => {
-  await page.goto("/settings?section=skills");
+  await page.goto("/settings?section=ai&part=skills");
   await say(page, "Next time, the steps for web-pages: open it, then search it.", 1);
   const panel = await say(page, "/learn");
   await expect(card(panel, "A new skill: web-pages")).toBeVisible();

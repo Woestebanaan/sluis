@@ -1,5 +1,6 @@
 /**
- * Settings › Skills (PLAN.md M29): what the chat agent wrote that wants looking at, on top; the
+ * Skills, a part of AI on the Settings page since 2026-12-18 and a section of its own before
+ * (PLAN.md M29): what the chat agent wrote that wants looking at, on top; the
  * switch for skills as a whole; every folder of the skills folder a row, with a tick that
  * switches it on, what it's for, what it takes of every question and how often it was used; and
  * whether the agent asks before it saves one. One that can't be used says why.
@@ -25,7 +26,7 @@ import { api } from "@/lib/api";
 import { errorMessage, timeAgo } from "@/lib/format";
 import { useChatContext } from "@/lib/model-server";
 import { queryKeys, useSkills } from "@/lib/queries";
-import { settingsSearch } from "@/lib/settings-sections";
+import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 import { cn } from "@/lib/utils";
 
 const number = (value: number) => value.toLocaleString("en-US");
@@ -53,7 +54,7 @@ export function SkillsFromAgent() {
           <Button type="button" size="sm" variant="outline" disabled={seen.isPending} onClick={() => seen.mutate()}>
             Seen
           </Button>
-          <Link to="/settings" search={settingsSearch("skills", "skills.askBeforeSaving")} className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/settings" search={settingsSearch(sectionOf("skills.askBeforeSaving"), "skills.askBeforeSaving")} className="underline underline-offset-2 hover:text-foreground">
             Have the agent ask first
           </Link>
         </p>

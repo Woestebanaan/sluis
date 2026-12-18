@@ -3,7 +3,7 @@
  * agent and the duplicate judge ask, the memories' settings (PLAN.md M30): whether the agent
  * reads the general knowledge, whether the fields of a work item have their agents, and
  * memories.jsonc, which a button opens in this computer's editor (what each memory says is on
- * the Memories page), the embeddings model duplicate detection
+ * the Memories page), the skills and the MCP servers (below), the embeddings model duplicate detection
  * compares meanings with, and whether duplicate detection runs. Each is a setting, a row that
  * saves by itself (setting-row.tsx); a model's name and the efforts have controls of their own
  * (ai-controls.tsx). Both models are servers that speak OpenAI's API, any of them; the page
@@ -23,6 +23,12 @@
  * embeddings with failed unseen until 2026-12-12; the job runs when the model changes, so this
  * says so within seconds.
  *
+ * Skills and MCP servers are two parts here, after Memories (2026-12-18, at my request: "Move
+ * skills and mcp under AI in the settings page"; each was a section of its own before): what
+ * the agent knows, how it does a kind of task, and which servers' tools it has, together. What
+ * each shows is its own file's (skills/skill-settings.tsx, mcp-servers/mcp-settings.tsx). MCP
+ * servers stays of use without a chat model: New terminal gives a terminal its servers.
+ *
  * No key is here: a model's key is a secret, saved under Secrets, and its row names which.
  */
 import type { SettingsValues } from "@planner/core";
@@ -30,8 +36,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ChevronRight, FileJson, RotateCw } from "lucide-react";
 import { Problem } from "@/components/item-actions";
+import { McpCalls, McpWarning } from "@/components/mcp-servers/mcp-settings";
 import { Setting } from "@/components/setting";
 import { SettingsPart } from "@/components/settings-part";
+import { SkillsFromAgent } from "@/components/skills/skill-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -201,6 +209,25 @@ export function AiSettings() {
         <Setting id="ai.memories.askBeforeSaving" />
         <Setting id="ai.fieldAgents.calls" />
         <MemoriesFile />
+      </SettingsPart>
+
+      <SettingsPart section="ai" part="skills" title="Skills" detail="A skill tells the agent in the sidebar how a kind of task is done. The agent does as a skill says, so read one before you switch it on.">
+        <SkillsFromAgent />
+        <Setting id="skills.enabled" />
+        <Setting id="skills.on" />
+        <Setting id="skills.askBeforeSaving" />
+      </SettingsPart>
+
+      <SettingsPart
+        section="ai"
+        part="mcp"
+        title="MCP servers"
+        detail="Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it."
+      >
+        <McpWarning />
+        <Setting id="mcp.servers" />
+        <Setting id="mcp.tools" />
+        <McpCalls />
       </SettingsPart>
 
       <SettingsPart section="ai" part="duplicates" title="Duplicate detection">

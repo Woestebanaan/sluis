@@ -1465,6 +1465,9 @@ test.describe("the command menu", () => {
       ["what's", /^What's new$/],
       ["secrets", /^Settings: Secrets$/],
       ["settings jobs", /^Settings: Background jobs$/],
+      // Two parts of AI have a command of their own.
+      ["settings skills", /^Settings: Skills$/],
+      ["settings mcp", /^Settings: MCP servers$/],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
       await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();

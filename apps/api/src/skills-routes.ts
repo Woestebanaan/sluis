@@ -1,5 +1,5 @@
 /**
- * The skills on the public port (PLAN.md M29; core's skills.ts): what Settings › Skills shows and
+ * The skills on the public port (PLAN.md M29; core's skills.ts): what Settings › AI › Skills shows and
  * does. GET /api/skills is every folder of the skills folder, with what's wrong in one that can't
  * be used, how often each was given to the agent, and what the agent wrote that wants looking at.
  * GET /api/skills/:name is what one says, to read before it's switched on. Which are on is a
@@ -131,7 +131,7 @@ export function registerSkillRoutes(app: Hono, deps: SkillRouteDeps): void {
   app.post("/api/skills/:name/use", (c) =>
     told(c, async () => {
       const name = c.req.param("name");
-      if (!values()["skills.enabled"] || !values()["skills.on"].includes(name)) return c.json({ error: `The skill ${name} isn't switched on. Switch it on in Settings, under Skills.` }, 409);
+      if (!values()["skills.enabled"] || !values()["skills.on"].includes(name)) return c.json({ error: `The skill ${name} isn't switched on. Switch it on in Settings, under AI, Skills.` }, 409);
       const read = await skills.read(name);
       if ("problem" in read) return c.json({ error: read.problem }, 404);
       await countSkillLoad(db, name, now());

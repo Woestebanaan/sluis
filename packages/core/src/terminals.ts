@@ -103,7 +103,7 @@ export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { err
  * container finds them in /sluis/mcp.json and reaches each through /sluis/mcp, over sluis's own
  * connection to the container: no network, and only while sluis runs. sluis's own, listed here,
  * is the agent's MCP endpoint, which reads work items and drafts, and never applies (CLAUDE.md,
- * rule 3). The others are the servers I added under Settings › MCP servers, by their names
+ * rule 3). The others are the servers I added under Settings › AI › MCP servers, by their names
  * (`serverNameProblem`), whose tools the api knows from its last look at each.
  */
 const TERMINAL_MCP_SERVERS = ["sluis"] as const;

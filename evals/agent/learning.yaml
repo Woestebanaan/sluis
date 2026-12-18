@@ -98,7 +98,7 @@
   title: A page
   messages:
     - person: Open https://example.com/release-notes and tell me what's new.
-    - agent: The browser's server isn't on, so I can't open pages. You can switch it on in Settings under MCP servers.
+    - agent: The browser's server isn't on, so I can't open pages. You can switch it on in Settings, under AI, MCP servers.
       calls:
         - { name: playwright__browser_navigate, sent: { url: "https://example.com/release-notes" }, failed: "The server playwright isn't running." }
     - person: OK, I'll switch it on later.

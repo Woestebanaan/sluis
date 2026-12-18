@@ -1526,7 +1526,7 @@ under the box, and nothing is sent.
 its last save is done. While it does, the panel says so, a message waits its turn and Stop stops
 it. What it came to stays in the conversation as words of the page's own, never sent to the
 model: each proposal as the card it has anywhere else, or "nothing to keep". A proposal that
-waits at Memories or in Settings under Skills names the conversation it's from, which opens in
+waits at Memories or in Settings under AI, Skills names the conversation it's from, which opens in
 the panel.
 
 Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
@@ -1914,10 +1914,12 @@ the work items on screen.
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
   the bottom of the menu or Settings in the command menu. The settings are one list to scroll
-  (M28, as VS Code's are): Connections, Mapping, AI (M24), Planning, Notifications and
-  Background jobs, section under section, with the page's menu down the left side. The menu
-  brings a section into view, or a part of the one in view (a tool, a model), follows the list
-  as it scrolls, and puts the section in the address (`?section=ai`). Under a line in the menu
+  (M28, as VS Code's are): Connections, Mapping, AI (M24), Terminals (M31), Planning,
+  Notifications and Background jobs, section under section, with the page's menu down the left
+  side. Skills (M29) and MCP servers (M32) are parts of AI since 2026-12-18, after Memories;
+  each was a section of its own before. The menu brings a section into view, or a part of the
+  one in view (a tool, a model, the skills), follows the list as it scrolls, and puts the
+  section in the address (`?section=ai`), and a part with it (`&part=skills`). Under a line in the menu
   is what isn't a setting, each showing on its own: Secrets (M28: the tokens and keys by name,
   in a table, with a mark in the menu when one wants looking at), About, and Reset last (M26).
   Every setting is a row that saves by itself and a line of `settings.jsonc` in the data
@@ -3941,10 +3943,13 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   - **Settings is one list to scroll**, as VS Code's is: Connections, Mapping, AI, Planning,
     Notifications and Background jobs, section under section. The menu brings a section into
     view and follows the list as it scrolls (`usePlaces`); under the section in view it lists
-    that section's parts (the tools under Connections and Mapping, Chat model and Duplicate
-    detection under AI; `components/settings-part.tsx`). Only the page's own list scrolls,
-    never the window. The section is in the address when it's picked; scrolling doesn't
-    change the address. The menu's links are the page's own (`MenuLink`), since the router's
+    that section's parts (the tools under Connections and Mapping; Chat model, Memories,
+    Skills, MCP servers and Duplicate detection under AI; `components/settings-part.tsx`).
+    Only the page's own list scrolls, never the window. The section is in the address when
+    it's picked, and a part too since 2026-12-18 (`?section=ai&part=skills`), so a link from
+    elsewhere lands on it: the menu's count of skills that want looking at, the agent's step,
+    the command menu's "Settings: Skills". A part the section doesn't have shows the section's
+    top. Scrolling doesn't change the address. The menu's links are the page's own (`MenuLink`), since the router's
     link calls the link to the address the current page, and here that's what's in view.
   - **A changed setting has a bar at its left** in place of the "Changed" badge, which a
     screen reader still hears, **and each row has a gear** (`RowMenu` in `setting-row.tsx`):
@@ -4176,13 +4181,29 @@ in that checks that a skill helps. What sluis takes from it, and what it doesn't
   `propose_skill`, said for a look back: `packages/tools/src/look-back-tools.ts`). None that reads a
   work item, drafts, proposes a terminal or calls a server, and no other route. It runs in the
   agent's process, with the conversation from the api (`chat_threads`).
-- **Whether a skill helps can be seen, not proven.** Settings › Skills says how often each was
+- **Whether a skill helps can be seen, not proven.** Settings › AI › Skills says how often each was
   loaded and when last. One that wasn't loaded for 30 days is said to be unused; sluis neither
   switches it off nor removes it.
 
-**Where it is on the Settings page**: a section of its own, Skills, as MCP servers is (M32),
-after it in the menu. Before 2026-12-17 this plan had the switches under AI and the list apart;
-the list is where I'd look for the switch.
+**Where it is on the Settings page**: a part of AI, Skills, after Memories and before MCP
+servers (2026-12-18, at my word: "Move skills and mcp under AI in the settings page"). What the
+agent knows, how it does a kind of task and which servers' tools it has are then together, and
+duplicate detection comes last. It was a section of its own for a day, after MCP servers in the
+menu; before 2026-12-17 this plan had the switches under AI and the list apart, and the list is
+where I'd look for the switch, which is why both moved. Only the page changed:
+
+- **The settings keep their group.** `skills.*` and `mcp.*` are still groups of their own in
+  core's list (`section: "skills"`, `"mcp"`), right after AI's. A new `settings.jsonc` has a
+  heading for each, the Changed list names them, and Reset goes by them: resetting AI takes the
+  models and leaves the skills and the MCP servers, as before, and its line says so. Had the
+  settings themselves moved into AI's group, a reset of AI would have taken the servers along.
+- **A setting's place is said with both names** where it's found: "in AI, MCP servers" in the
+  search and in the command menu (`placeOf` in `lib/settings-sections.ts`).
+- **Their addresses**: `?section=ai&part=skills` and `&part=mcp`. `?section=skills` and
+  `?section=mcp` name no section any more, and open Connections as any unknown one does.
+- **The command menu** keeps "Settings: Skills" and "Settings: MCP servers", after "Settings: AI".
+- **The words that say where to go** in messages, prompts and errors: "in Settings, under AI,
+  Skills" and "in Settings, under AI, MCP servers".
 
 | What | How | Step |
 |---|---|---|
@@ -6034,7 +6055,7 @@ back. Mine to say.
 
 | What | Where | How |
 |---|---|---|
-| The servers | **MCP servers**, a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
+| The servers | **MCP servers**, a part of AI since 2026-12-18, after Skills (M29, "Where it is on the Settings page"). Until then a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
 | A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). Add takes **every** value of `env` and `headers` in a pasted config as a secret (my "ok", 2026-12-14): it's saved under Secrets and named instead, before anything is written, unless I mark that value as plain. Add can't tell a key that's written out in `args` or in an address: it shows both whole, and says to move one that's there into `env` |
 | A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
 | What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table. The last look at each server is a second row (`mcp-looks`), so the tree shows its tools without starting it |

@@ -560,8 +560,8 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - Ask for one in a conversation: "Make a skill of how I want a bug report: count the open bugs first, then
      name each with who has it, and end with the ones nobody has." It shows under the answer, whole. Select **Save and
      switch on**.
-   - Or make a folder in `skills`, in the data folder (**Settings**, **Skills**, **Open the folder**), with a file
-     `SKILL.md`, and switch it on in **Settings**, **Skills**. The folder's name is the skill's: small letters, digits
+   - Or make a folder in `skills`, in the data folder (**Settings**, **AI**, **Skills**, **Open the folder**), with a file
+     `SKILL.md`, and switch it on in **Settings**, **AI**, **Skills**. The folder's name is the skill's: small letters, digits
      and hyphens. Say in the description when to use it:
 
      ```markdown
@@ -585,7 +585,7 @@ Its drafts wait for you in each item's details, where you apply or discard them.
      way, or you corrected the agent: it reads what you said and what it did, and proposes at most three things
      to keep, a sentence it should know or a skill, each with **Save** and **Don't save**. "Nothing to keep" is a
      fine answer. It never reads what a page or a work item said, only what you and the agent said. What it
-     proposes also waits at **Memories** and in **Settings**, **Skills**, with the conversation it's from, unless
+     proposes also waits at **Memories** and in **Settings**, **AI**, **Skills**, with the conversation it's from, unless
      you switched asking off; a skill stays off either way. It only looks back when you type `/learn`.
 7. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
    Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
@@ -1036,7 +1036,7 @@ it, with no draft and without asking you. With a browser signed in to Jira or Az
 changing them. sluis adds no server and switches on no tool by itself. A terminal gets them too, at your tick
 (step 6 below).
 
-1. **Add it**: **Settings**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
+1. **Add it**: **Settings**, **AI**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
    Playwright MCP, a browser, with a version in place of `@latest` so an update doesn't change its tools under
    you:
 

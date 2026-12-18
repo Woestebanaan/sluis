@@ -98,7 +98,7 @@ export interface AppDeps {
   skills?: Pick<SkillRouteDeps, "skills" | "open">;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
   terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
-  /** Settings › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
+  /** Settings › AI › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
   mcpServers?: McpServers;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;

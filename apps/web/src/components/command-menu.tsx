@@ -33,7 +33,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
 import { NewItemDialog } from "@/components/new-item-dialog";
-import { sectionLabel, SETTINGS_SECTION_LIST } from "@/components/settings-page";
+import { SETTINGS_SECTION_LIST } from "@/components/settings-page";
 import { toast } from "@/components/ui/toast";
 import { startBugReport } from "@/components/bug-report";
 import { showWhatsNew } from "@/components/whats-new";
@@ -52,7 +52,7 @@ import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
-import { sectionOf, settingsSearch } from "@/lib/settings-sections";
+import { placeOf, sectionOf, settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
@@ -176,15 +176,15 @@ export function CommandMenu() {
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
-    // Each of Settings' sections, by its name. Reset is only in the app's own window, as in the list beside the page.
+    // Each of Settings' sections, by its name, and Skills and MCP servers, which are parts of AI. Reset is only in the app's own window, as in the list beside the page.
     ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).map(
-      ({ key, label, icon }): MenuCommand => ({
-        id: `settings-${key}`,
+      ({ id, label, icon, search }): MenuCommand => ({
+        id: `settings-${id}`,
         label: `Settings: ${label}`,
         group: "Settings",
         icon,
         keywords: ["preferences"],
-        run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
+        run: () => void navigate({ to: "/settings", search }),
       }),
     ),
     // The file itself, in this computer's editor. Only where sluis can open one; the page says where the file is elsewhere.
@@ -347,7 +347,7 @@ export function CommandMenu() {
                       <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section, id) }))}>
                         <SlidersHorizontal />
                         <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
-                        <CommandShortcut className="tracking-normal">{sectionLabel(section)}</CommandShortcut>
+                        <CommandShortcut className="tracking-normal">{placeOf(id)}</CommandShortcut>
                       </CommandItem>
                     );
                   })}

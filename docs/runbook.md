@@ -209,7 +209,7 @@ the Action Center only opens sluis, not the item: what Tauri's plugin can do on 
 
 ## A skill isn't used
 
-**Settings**, **Skills** lists every folder in `skills/`, in the data folder.
+**Settings**, **AI**, **Skills** lists every folder in `skills/`, in the data folder.
 
 - **It says what's wrong and has no switch.** Its `SKILL.md` can't be read: there's none, its first lines aren't
   the description between two lines of `---`, or the folder's name isn't small letters, digits and

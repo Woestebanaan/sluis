@@ -354,7 +354,7 @@ export const defaultScript: FakeScript = (messages, request) => {
   const echo = /^echo (.+) with (\S+?)\.?$/i.exec(question);
   if (echo) {
     const tool = `${echo[2]!}_echo`;
-    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under MCP servers.` };
+    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under AI, MCP servers.` };
     return { reasoning: "The person wants it said back by that server.", toolCalls: [{ name: tool, arguments: { text: echo[1] } }] };
   }
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.

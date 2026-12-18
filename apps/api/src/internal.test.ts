@@ -490,7 +490,7 @@ describe("the skills (PLAN.md M29)", () => {
       expect(JSON.stringify(body)).not.toContain("Not for the agent");
       expect(JSON.stringify(body)).not.toContain(data);
     }
-    expect((await ask("GET", "/internal/skills/quiet"))[1].error).toBe("No skill quiet is on. The skills that are on: web. Only the person switches one on, in Settings under Skills.");
+    expect((await ask("GET", "/internal/skills/quiet"))[1].error).toBe("No skill quiet is on. The skills that are on: web. Only the person switches one on, in Settings, under AI, Skills.");
     // Counted as used once: reading on doesn't count, nor does one that isn't given.
     await ask("GET", "/internal/skills/web?continued=yes");
     expect(await readSkillLoads(db)).toEqual(new Map([["web", { loads: 1, loadedAt: expect.any(String) }]]));

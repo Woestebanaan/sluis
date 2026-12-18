@@ -4,7 +4,7 @@
  * Save and Don't save (memory-change.tsx, skills/skill-change.tsx), or that there's nothing to
  * keep, which is an answer that's fine.
  *
- * And ChangeFrom, on the Memories page and in Settings under Skills: which conversation a
+ * And ChangeFrom, on the Memories page and in Settings, under AI, Skills: which conversation a
  * proposal is from, and the way to it. The agent may have made it by itself, long after.
  */
 import type { UIMessage } from "@tanstack/ai-react";

@@ -922,7 +922,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     expect(await refusal({ scripted: ["echo"] })).toMatch(/^scripted: .*scripted-key.* Nothing was started\.$/);
     // Any secret I saved: one for changing too, as a terminal's own may be.
     await saveNamedSecret(db, keys, { name: "scripted-key", use: "write", value: "made-up-scripted-value" }, new Date());
-    expect(await refusal({ scripted: ["echo", "browser_navigate"] })).toBe("sluis's last look at scripted didn't see browser_navigate. Look at it again under Settings, under MCP servers, then tick its tools again. Nothing was started.");
+    expect(await refusal({ scripted: ["echo", "browser_navigate"] })).toBe("sluis's last look at scripted didn't see browser_navigate. Look at it again in Settings, under AI, MCP servers, then tick its tools again. Nothing was started.");
     expect(await refusal({ gone: ["echo"] })).toBe("gone isn't among your MCP servers any more. Nothing was started.");
     expect(await refusal({ sluis: ["list_tags"], scripted: ["echo"] })).toMatch(/sluis's MCP server isn't running here/);
     expect(kept.specs).toEqual([]);

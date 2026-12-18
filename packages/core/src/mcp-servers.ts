@@ -413,7 +413,7 @@ const mcpCallViewSchema = z.object({
 });
 export type McpCallView = z.infer<typeof mcpCallViewSchema>;
 
-/** Settings › MCP servers. */
+/** Settings › AI › MCP servers. */
 export const mcpServersViewSchema = z.object({
   servers: z.array(mcpServerViewSchema),
   /** The last calls, newest first. */
@@ -662,7 +662,7 @@ export function mcpEnvironmentHint(said: string, line: McpServer, environment: R
 export const mcpCallProblemText = (server: string, tool: string, problem: string) => `The call of ${server}'s ${tool} failed. ${problem}`;
 
 /** What the model is told of a call of a tool that isn't on, or no longer. */
-export const mcpNotOnText = (server: string, tool: string) => `${server}'s ${tool} isn't on. Only the tools switched on in Settings, under MCP servers, can be called.`;
+export const mcpNotOnText = (server: string, tool: string) => `${server}'s ${tool} isn't on. Only the tools switched on in Settings, under AI, MCP servers, can be called.`;
 
 /** A call's answer as the model read it, read back for the chat's panel: whose it was, whether it failed, and what it said. */
 export interface McpAnswerRead {

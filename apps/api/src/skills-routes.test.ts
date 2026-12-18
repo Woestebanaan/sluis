@@ -92,7 +92,7 @@ describe("the skills folder on the page", () => {
 
   it("names one only while it's on, and while skills are used at all", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
-    expect(await answer(await send("POST", "/api/skills/web/use"))).toEqual([409, "The skill web isn't switched on. Switch it on in Settings, under Skills."]);
+    expect(await answer(await send("POST", "/api/skills/web/use"))).toEqual([409, "The skill web isn't switched on. Switch it on in Settings, under AI, Skills."]);
     values["skills.on"] = ["web"];
     values["skills.enabled"] = false;
     expect((await send("POST", "/api/skills/web/use")).status).toBe(409);
