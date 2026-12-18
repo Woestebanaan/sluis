@@ -4156,7 +4156,8 @@ in that checks that a skill helps. What sluis takes from it, and what it doesn't
   the answer's words (2026-12-18): what was sent didn't fit the tool, the server answered that it
   went wrong, the server gave no answer, or the tool isn't switched on. Without that it couldn't
   tell a call the agent wrote wrong from a server that was off. The agent's own answers can still
-  repeat some of what a tool said, which is one more reason to look at what it keeps.
+  repeat some of what a tool said, and so can what it sent in a call, which is one more reason
+  to look at what it keeps.
 - **What I didn't save isn't proposed again.** A look back is told what was proposed before:
   in its conversation, what waits from anywhere, and the last ten of memories and of skills that
   I chose not to save, from any conversation (2026-12-18; before, only its own conversation's).

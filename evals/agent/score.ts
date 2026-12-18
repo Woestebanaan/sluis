@@ -83,7 +83,7 @@ export const evalCaseSchema = z.strictObject({
     answerMentionsAny: z.array(z.string()).optional(),
     answerLacks: z.array(z.string()).optional(),
     whereMentions: z.array(z.string()).optional(),
-    /** Some query of the turn names every one of these, however it's written: in its `where`, or in a filter such as `projects`. */
+    /** Some query of the turn names every one of these, however it's written: in its `where`, or as a filter's value such as `projects`. Not in `text`, a search of titles. */
     queryMentions: z.array(z.string()).optional(),
     memory: anyRecord.optional(),
     memoryAnyOf: z.array(anyRecord).optional(),
@@ -242,12 +242,24 @@ function wheresOf(calls: readonly ToolCallMade[]): string[] {
 /** The tools that take a query. */
 const QUERY_TOOLS = ["search_work_items", "count_work_items", "show_view"];
 
-/** A turn's queries as text, each whole: a search's and a count's own input, a view's query. */
+/** What of a query doesn't narrow it to what it names: a word looked for in titles, and the items shown whatever the filters say. */
+const NOT_A_FILTER = ["text", "also"];
+
+/** Every text in a value, however deep. A filter's own name isn't one: `kinds` doesn't name "kind". */
+const textsIn = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(textsIn) : typeof value === "object" && value !== null ? Object.values(value).flatMap(textsIn) : [];
+
+/**
+ * A turn's queries, each as what narrows it: its `where` and its filters' values, a line each.
+ * A search's and a count's own input, a view's query. Whether a `where` says "is" or "is not"
+ * isn't told apart here, as in `whereMentions`: a case's checks on the answer carry that.
+ */
 function queriesOf(calls: readonly ToolCallMade[]): string[] {
   return calls.flatMap((call) => {
     if (!QUERY_TOOLS.includes(call.tool)) return [];
     const query = (call.input as { query?: unknown } | null)?.query ?? call.input;
-    return typeof query === "object" && query !== null ? [JSON.stringify(query)] : [];
+    if (typeof query !== "object" || query === null) return [];
+    return [Object.entries(query).flatMap(([name, value]) => (NOT_A_FILTER.includes(name) ? [] : textsIn(value))).join("\n")];
   });
 }
 
