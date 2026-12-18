@@ -136,17 +136,10 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
 ## Commands
 
 ```bash
-pnpm install
 pnpm dev                 # the desktop app's backend under watch on .sluis-dev, with Vite in front (PLAN.md, "Local development")
 pnpm desktop             # the desktop app's backend: one process on a database in a folder, no Postgres (README step 14)
 pnpm desktop:app         # the desktop app, built and signed on a Mac: the backend and Node inside a Tauri shell; `windows` and `linux`: Windows' installer and Linux's packages, on Linux (README step 15)
 pnpm release             # a version's release, from the Mac: `mac vX.Y.Z` adds the Mac's update and writes latest.json into the draft the tag made (README step 18)
-pnpm typecheck           # tsc --noEmit in every package
-pnpm lint                # eslint + dependency-cruiser + knip (unused files, exports and dependencies)
-pnpm test                # vitest in every package
-pnpm test:e2e            # Playwright against the web app with fixture data
-pnpm license:check       # fails on any dependency outside the allowed licenses, npm's and the shell's Rust packages
-pnpm license:rust        # lists the shell's Rust packages with their licenses, after Cargo.lock changed (needs cargo)
 pnpm eval:agent          # runs evals/agent against LLM_BASE_URL and prints the pass rate
 pnpm db:generate         # drizzle-kit: create a migration from schema changes; sluis applies it when it starts
 pnpm sync:check          # try every read against the real tools, and print the mapping's values (pnpm dev's folder; stop it first)
@@ -158,33 +151,13 @@ Before you say a task is done, run `pnpm typecheck && pnpm lint && pnpm test`.
 
 ## Layout
 
-```
-packages/core        domain model, query format, view specs, drafts logic, duplicate matching. Pure TypeScript: no I/O, no clock, no env.
-packages/db          Drizzle schema, migrations, typed queries (on PGlite: the app's folder, and in memory for the tests)
-packages/connectors  Jira and Azure DevOps: readers (sync) and writers (apply), field mapping
-packages/tools       agent tool definitions (TanStack AI toolDefinition + zod). Read and propose only.
-packages/settings    settings.jsonc in the data folder (PLAN.md M28): the store that reads, watches and writes it. No secret is in that file. Never imported by the agent, the worker's jobs or the agent's port: only the app's own window changes a setting.
-packages/memories    memories.jsonc in the data folder (PLAN.md M30): the store that reads, watches and writes it: what the agent knows and the fields' memories. No token is in that file. Never imported by the agent, its tools, the worker's jobs or the agent's port: they read memories through the api.
-packages/skills      the skills folder, skills/ in the data folder (PLAN.md M29): the store that reads and writes a skill's SKILL.md. Never imported by the agent, its tools, the worker's jobs or the agent's port: they ask the api for a skill by its name.
-packages/clusters    Kubernetes clusters for terminals (PLAN.md M31): kubectl's files read by hand, the client, a terminal as a Job, the namespace's file, and a pretend cluster for sample data. Imported only by apps/api/src/terminals (hard rule 9).
-packages/mcp-servers the MCP servers I added (PLAN.md M32): starts one by its command or reaches one at its address, lists its tools, calls one. Imported only by apps/api/src/mcp-servers.
-packages/telemetry   OpenTelemetry setup shared by the api, the agent and the worker
-apps/web             Vite + React + TanStack Router/Query/Table/Form/Virtual + TanStack AI React + shadcn/ui
-apps/api             Hono. Public port: queries, drafts, apply. Internal port: read and propose for the agent. Run by apps/desktop.
-apps/agent           Hono + TanStack AI. Chat endpoint and MCP endpoint. A process of its own, which apps/desktop starts.
-apps/worker          pg-boss jobs: sync, placements, embeddings, duplicate scans, draft reconcile, notifications. Run by apps/desktop.
-apps/desktop         the desktop app (PLAN.md M25, M26): the api, the jobs and the web build in one process on PGlite, and the command-line tools on its data folder. Applies through the api's apply path; no agent code.
-apps/desktop/shell   the app around it: a Tauri shell in Rust that starts the bundled Node on that backend and opens one window. Holds no token, calls no tool.
-evals/agent          agent evaluation questions and expected outcomes, and the duplicate scan's eval
-reference/           the earlier prototype (unified-board). Port from it; don't import it.
-docs/notes           findings about external APIs and measurements, recorded as you verify them
-docs/code-map.md     where each feature lives; keep it current when files move
-docs/progress-log.md what changed, by date
-```
+`docs/code-map.md` says which package and file holds what, and `.dependency-cruiser.cjs` who may
+import whom. Not said there: `packages/core` is pure TypeScript, with no I/O, no clock and no
+env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no tool; and
+`reference/` is the earlier prototype (unified-board), to port from and never import.
 
 ## Conventions
 
-- TypeScript strict mode, ES modules, Node 22.
 - Validate with zod at every boundary: HTTP input, connector responses, LLM output, env vars.
 - `packages/core` takes everything as arguments (including the current time) so it stays testable.
 - Name things the way the interface talks to me: "draft", "apply", "work item", not internal jargon.
