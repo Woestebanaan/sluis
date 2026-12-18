@@ -1,6 +1,6 @@
 # GitHub's API, for GitHub Projects as a third tool
 
-The spike of PLAN.md M32 (issue #7). **Half done**: what an issue is and offers was read on
+The spike of PLAN.md M34 (issue #7). **Half done**: what an issue is and offers was read on
 2026-12-13; everything about a project waits for a login that may read projects. Nothing here
 was written to GitHub, and no mutation was called.
 

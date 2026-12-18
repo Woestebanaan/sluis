@@ -2185,7 +2185,7 @@ Still open:
       tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
       `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
       but the rules', the first being whether the model uses a browser well.
-- [ ] M32: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
+- [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
       built. The issues of a GitHub Project are read beside Jira's and Azure DevOps's, shown
       in every view, matched for duplicates across the three, and changed through the same
       apply path. A spike first, reading only; then room for a third tool with no change in
@@ -6734,7 +6734,7 @@ go.
 asked); a proposal of a kind of terminal or an MCP server, which are restricted; and the
 cluster's own words about a terminal's pod (its events), which only the clusters' package reads.
 
-### M32. GitHub Projects as a third tool
+### M34. GitHub Projects as a third tool
 Asked on 2026-12-13: "can you make a plan to implement:
 https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
 Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
@@ -6907,7 +6907,7 @@ GraphQL answer of 200 with `errors`, which becomes an error in words.
   and this plan's sections 1, 3, 5, 8 (a part "GitHub" beside Jira's and Azure DevOps's), 13
   and 15.
 
-**Not in M32:**
+**Not in M34:**
 
 - **Pull requests and draft issues** (choice 2), and **a project's own views** (its filters
   and layouts).
