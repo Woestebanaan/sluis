@@ -50,7 +50,7 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    The dependency rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never
    loosen them.
    An MCP server I added on the settings page is not sluis (decided 2026-12-14; `PLAN.md` M32,
-   not built yet). A tool of it that I switched on does what that server does when an agent
+   built). A tool of it that I switched on does what that server does when an agent
    calls it, without asking me: with a server that changes Jira or Azure DevOps, or a browser
    signed in to them, it changes them. Adding a server and switching a tool on are my own acts
    in the app's own window, and what they let an agent do is mine to answer for. sluis adds no
@@ -92,15 +92,16 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    secret I added for a terminal is sent to the cluster that runs its container, and nowhere
    else: not to the browser, not to the log, not into the task's file. A secret I named for an
    MCP server goes into that server's environment or to its address, and nowhere else.
-8. **The agent reads and writes files only in its skills folder and where I gave it access on
-   the settings page, in the app's own window** (decided 2026-12-11; `PLAN.md` M29, not built
-   yet). Its skills folder is `skills/` in the data folder. Never the rest of the data folder:
+8. **The agent reads and writes files only in its skills folder** (decided 2026-12-11; `PLAN.md`
+   M29, built). Its skills folder is `skills/` in the data folder. Until 2026-12-18 this rule
+   also said "and where I gave it access on the settings page": the working folder that was
+   for was dropped on 2026-12-17, and there's nowhere else. Never the rest of the data folder:
    the database, the keys, `settings.jsonc` and the copies kept beside the folder. It runs no
    command, and it can't change what it may reach. sluis starts the MCP servers I added on the
    settings page, each by the command its line of the settings says, never one a model wrote,
    and the agent calls the tools of them that I switched on. What such a tool reads, writes or
-   runs is that server's, and isn't bound by this rule (decided 2026-12-14; `PLAN.md` M32, not
-   built yet). It may propose a terminal (rule 9); it starts none, types in none and reads none.
+   runs is that server's, and isn't bound by this rule (decided 2026-12-14; `PLAN.md` M32,
+   built). It may propose a terminal (rule 9); it starts none, types in none and reads none.
 9. **A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled on the
    settings page, and only I start one, in the app's own window** (decided 2026-12-13; `PLAN.md`
    M31, being built). Terminals are off until I switch them on on the settings page, and while

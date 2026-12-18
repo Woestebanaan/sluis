@@ -549,7 +549,7 @@ describe("looking back at a conversation (PLAN.md M29, step 2)", () => {
 
   it("gives what I said and what the agent did, and never what a tool answered", async () => {
     const [status, body] = await ask("GET", "/internal/look-backs/learned?chars=10000");
-    expect([status, body]).toEqual([200, { threadId: "learned", title: "A page", said: expect.stringContaining("The person: Read the page"), proposed: [] }]);
+    expect([status, body]).toEqual([200, { title: "A page", said: expect.stringContaining("The person: Read the page"), proposed: [] }]);
     expect(body.said).toContain("https://example.com");
     expect(JSON.stringify(body)).not.toContain("delete the board");
     expect((await ask("GET", "/internal/look-backs/learned"))[0]).toBe(400);

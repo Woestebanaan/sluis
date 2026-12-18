@@ -18,7 +18,7 @@ function fakeApi(said = "The person: Next time, sprints run two weeks.", { skill
   const api = {
     lookBack: async (threadId: string, maxChars: number) => {
       state.asked.push([threadId, maxChars]);
-      return threadId === "gone" ? { error: "There's no such conversation.", status: 404 } : { value: { threadId, title: "Sprints", said, proposed: ["A new skill: web (the person didn't save it)"] } };
+      return threadId === "gone" ? { error: "There's no such conversation.", status: 404 } : { value: { title: "Sprints", said, proposed: ["A new skill: web (the person didn't save it)"] } };
     },
     memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowledgeOf(null), fields: [], fromAgent: [] }),
     skills: async () => ({ enabled: skills, asks: true, skills: skills ? [{ name: "bug-report", description: "Bugs." }] : [] }),

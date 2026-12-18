@@ -18,6 +18,8 @@
 #   answerMentionsAny:  the answer has at least one of these
 #   answerLacks:        the answer has none of these
 #   whereMentions:      some call's `where` (a search's, a count's, or a view's query) has every one of these
+#   queryMentions:      some query (a search's, a count's, or a view's) has every one of these, in its
+#                       `where` or in a filter such as `projects`
 #   memory:             a change to a memory proposed in the turn matches these fields (`field`, `op`);
 #                       `field: knowledge` is what the agent knows itself
 #   memoryAnyOf:        a proposed change matches one of these

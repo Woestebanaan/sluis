@@ -51,9 +51,9 @@ Jira Server/Data Center, writing anything without a human click.
 4. The setup enforces this: the agent has no tokens and no network route to anything that writes to them.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
-6. The agent reads and writes files only in its skills folder and where I gave it access in the
-   app's own window, and runs no command (decided 2026-12-11; M29, its skills folder built, and
-   since 2026-12-17 nowhere else is planned). It may
+6. The agent reads and writes files only in its skills folder, and runs no command (decided
+   2026-12-11; M29, built). Until 2026-12-18 this also said "and where I gave it access in the
+   app's own window": the working folder that was for was dropped on 2026-12-17. It may
    propose a terminal, and starts none.
 7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
    I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
@@ -61,8 +61,8 @@ Jira Server/Data Center, writing anything without a human click.
 8. An MCP server I added isn't sluis either. sluis starts it by the command I gave or calls it
    at its address, and an agent calls the tools of it that I switched on, without asking me.
    What those tools do is the server's, and mine to answer for: it's the one place where an
-   agent can do more than draft (principles 3 and 4) and more than read where I gave it
-   access (principle 6). sluis adds no server and switches on no tool by itself. In a
+   agent can do more than draft (principles 3 and 4) and reach more than its skills
+   folder (principle 6). sluis adds no server and switches on no tool by itself. In a
    terminal, each passes through sluis with only the tools I ticked: one that has a command
    is started in the container by sluis, one at an address is reached by sluis (decided
    2026-12-14; M32, built for the chat, the fields' agents and a terminal; not yet tried
@@ -627,7 +627,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
-| `GET /internal/look-backs/:threadId?chars=` | A conversation as a look back reads it, for `/learn` (`{ threadId, title, said, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered, and of one that failed only which kind of failure it was. With it what was proposed before: in this conversation, what waits from anywhere, and the last ten I didn't save from anywhere (M29) |
+| `GET /internal/look-backs/:threadId?chars=` | A conversation as a look back reads it, for `/learn` (`{ title, said, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered, and of one that failed only which kind of failure it was. With it what was proposed before: in this conversation, what waits from anywhere, and the last ten I didn't save from anywhere (M29) |
 | `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
@@ -2126,8 +2126,11 @@ Still open:
       click, unless I switched asking off, and a skill is switched on in the settings, which the
       agent can't reach (2026-12-12). **Skills and learning are built** (2026-12-17); the look
       back is at `/learn` alone, since looking back by itself was taken out again on 2026-12-18.
-      Still to measure: whether the model uses a skill and does better with it, whether a look
-      back keeps the right things, and whether what it keeps helps the next conversation.
+      **Measured on the real model 2026-12-18** (`docs/notes/agent-evals.md`): it loads the
+      skill that fits and does better with it, a look back keeps the right things and nothing
+      where there's nothing, and a sentence it kept changes the next answer. Still open: a
+      skill that's off, whether a step a look back added to a skill shows in the next
+      conversation, and my own look at the page.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -4065,11 +4068,12 @@ asks for another:
 
 - Hard rule 3 is about work items: agents draft and never change one (its wording since
   2026-12-12). A file or a skill is neither, and no rule in `.dependency-cruiser.cjs` is loosened.
-- Hard rule 8: the agent reads and writes files only in its skills folder and where I gave it
-  access on the settings page; never the rest of the data folder; it runs no command; and it
-  can't change what it may reach. With step 3 gone there's nowhere else I can give it access to, so
-  its skills folder is all it has. What an MCP server's tool I switched on reads or writes is
-  that server's (M32).
+- Hard rule 8: the agent reads and writes files only in its skills folder; never the rest of
+  the data folder; it runs no command; and it can't change what it may reach. Until 2026-12-18
+  it also said "and where I gave it access on the settings page", which was step 3's working
+  folder: with that gone there's nowhere else, and the rule says so now (reworded at my word:
+  "Update hard rule"). What an MCP server's tool I switched on reads or writes is that
+  server's (M32).
 - **What the agent writes waits for my click**, unless I switched that off: it proposes a skill's
   new text, the panel shows it, and it's written when I say so.
 
@@ -4264,7 +4268,7 @@ four where it does, on at most half the context.
 
 **Step 1: skills**
 
-- [ ] **Does the model use a skill, and does it help?** Eval cases in `evals/agent` with made-up
+- [x] **Does the model use a skill, and does it help?** Eval cases in `evals/agent` with made-up
   skills. Run with `pnpm eval:agent` against the real model, at 131,072 and at 32,768, three
   times, with skills and without: it loads
   the skill that fits, loads none for a question that needs none, does better with it than
@@ -4273,7 +4277,15 @@ four where it does, on at most half the context.
   cases. This was to come before the rest; the model was off on 2026-12-17, so the cases are
   written first and run when it's back. If the model doesn't use them, this box says what was
   seen, and `skills.enabled` starts off. Written 2026-12-17: eleven cases (`skill-…` in
-  `cases.yaml`), `--no-skills`, and the runner tried on the scripted model; not run on a real one.
+  `cases.yaml`), `--no-skills`, and the runner tried on the scripted model.
+  **Run 2026-12-18** on `qwen4-35b-a3b` at `low`, three times each: with skills 32 of 33 at
+  131,072 and 32 of 33 at 32,768; without them 15 of 27 and 16 of 27. It loaded the skill that
+  fits in every run of the six cases that need one, and none in the other five. Where a skill
+  says what the model wouldn't do by itself (the bug report, the new bug, a file of the
+  skill) it's 18 of 18 with and 0 of 18 without. The skill for reading a web page adds
+  nothing that shows: its two cases pass 11 of 12 with it and without it, since the prompt's
+  part on a browser already does that (M32). The whole suite passed 125 of 128, none of the
+  three a skill's. So `skills.enabled` stays on.
 - [x] **The skills folder, and the agent reading it** (2026-12-17): `skills/` in the data folder
   (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an update.
   The api reads it and checks each skill; the internal port gives the list and one skill's text, of
@@ -4315,7 +4327,7 @@ four where it does, on at most half the context.
 
 **Step 2: learning from a conversation**
 
-- [ ] **Does it find what's worth keeping?** Before anything is shown: eval cases of whole
+- [x] **Does it find what's worth keeping?** Before anything is shown: eval cases of whole
   conversations in `evals/agent`, each with what should come out. Such as the one of
   2026-12-17, where the agent opened a page and read it only when told it could; a correction of
   mine; a skill that missed a step; and, with nothing to keep, an ordinary question, a server
@@ -4323,17 +4335,26 @@ four where it does, on at most half the context.
   wanted: the right thing in most of the first kind, and almost never anything in the second,
   since proposals nobody wants teach me to click them away. The cases are written (2026-12-17:
   `pnpm eval:learning`, `learning.yaml`, eight conversations: four with something to keep, four
-  without), and the runner tried on the scripted model; not run on a real one. In all four with
+  without), and the runner tried on the scripted model. **Run 2026-12-18** on `qwen4-35b-a3b`,
+  each conversation six times: the right thing in 23 of 24 runs of the four with something to
+  keep (once a sentence where a skill was wanted), and nothing in all 24 of the four without. In all four with
   something to keep I say the rule outright ("next time", "always"), which the chat's own prompt
   already tells the agent to propose at that moment: they measure a second net under the chat.
   None has the agent find a better way without a word from me.
-- [ ] **Does what it keeps help?** (2026-12-18.) A pass above says a proposal names the right
+- [x] **Does what it keeps help?** (2026-12-18.) A pass above says a proposal names the right
   word, not that the next conversation goes better. Two cases have a question to ask afterwards
   (`then`: the bugs that are mine after "bugs are SHOP's", the bug report after the step it
   missed). `pnpm eval:learning -- --then after.yaml` writes each as cases of `pnpm eval:agent`,
   once without what the look back kept and once for each run with it; a lesson helps where the
-  ones with it pass and the one without doesn't. Written, with its tests; not run on a real
-  model.
+  ones with it pass and the one without doesn't. **Run 2026-12-18**, three times: after "bugs
+  are SHOP's" the question fails 3 of 3 without the sentence (it counts all four bugs) and
+  passes 9 of 9 with it (it counts SHOP's two). Its check looked for SHOP in a call's `where`
+  and the model filtered by `projects`, so the first run failed every answer that was right;
+  `queryMentions` looks at a query however it's written.
+- [ ] **A question that tells for a skill.** The second question afterwards passes with the
+  step a look back added to the skill and without it, 9 of 9 and 3 of 3: the model says who
+  has each bug by itself. Whether a step added to a skill shows in the next conversation needs
+  a case whose missed step the model doesn't take unasked.
 - [x] **`/learn`** (2026-12-17): the look back at the conversation that's open, at my word. The
   conversation as the api gives it (core's `conversationSaid`, `packages/db/src/look-backs.ts`), the
   three tools and at most three proposals (`look-back-tools.ts`), at most four model calls

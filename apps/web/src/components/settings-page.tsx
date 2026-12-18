@@ -44,9 +44,8 @@
  *   servers were sections of their own until 2026-12-18 ("Move skills and mcp under AI in the
  *   settings page") and are under AI everywhere since: here, in a new settings.jsonc and in
  *   the command menu, which has a command for a section and none for a part of one.
- * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
- *   terminals as a whole, the clusters and the kinds of terminal
- *   (terminals/terminal-settings.tsx).
+ * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
+ *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).

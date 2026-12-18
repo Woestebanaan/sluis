@@ -8,7 +8,7 @@
  * there's nothing to keep, at most four where there is. One that's stopped keeps what it
  * proposed so far, which is named to the next so it isn't made twice.
  */
-import { CONTEXT_WHEN_UNSAID, LOOK_BACK_CALLS, lookBackChars, lookBackMessage, lookBackPrompt, type LookBackResult } from "@planner/core";
+import { LOOK_BACK_CALLS, lookBackChars, lookBackMessage, lookBackPrompt, type LookBackResult } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import { lookBackTools, type InternalApi } from "@planner/tools";
 import { chat, maxIterations, RUN_CANCEL_REASON } from "@tanstack/ai";
@@ -43,8 +43,8 @@ export interface LookBackOptions {
 /** One look back: what it proposed, and whether it was stopped before its end. */
 export async function lookBack(api: InternalApi, model: ChatModelInUse, options: LookBackOptions): Promise<LookBackResult> {
   const { threadId } = options;
-  const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
-  const [read, memories, skills] = await Promise.all([api.lookBack(threadId, lookBackChars(contextTokens)), api.memories(), api.skills()]);
+  const room = roomOf(model.context);
+  const [read, memories, skills] = await Promise.all([api.lookBack(threadId, lookBackChars(await room.context())), api.memories(), api.skills()]);
   if (!("value" in read)) throw new LookBackError(read.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : read.error, read.status === 404 ? 404 : 503);
   const conversation = read.value;
   if (conversation.said === "") return { proposals: [] };
@@ -59,7 +59,6 @@ export async function lookBack(api: InternalApi, model: ChatModelInUse, options:
   if (options.signal?.aborted) stop();
   options.signal?.addEventListener("abort", stop, { once: true });
 
-  const room = roomOf(model.context);
   const { tools, proposals } = lookBackTools(api, { threadId, skills: skills.enabled, resultChars: room.resultChars });
   let failure: string | undefined;
   try {

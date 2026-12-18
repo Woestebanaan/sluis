@@ -73,7 +73,7 @@ function apiFor(one: LearningCase, proposed: Proposed[]): InternalApi {
   const notUsed = () => Promise.reject(new Error("A look back doesn't call this."));
   return new Proxy(
     {
-      lookBack: async (threadId: string, maxChars: number) => ({ value: { threadId, title: one.title, said: conversationSaid(messages, maxChars), proposed: [] } }),
+      lookBack: async (_threadId: string, maxChars: number) => ({ value: { title: one.title, said: conversationSaid(messages, maxChars), proposed: [] } }),
       memories: async () => ({ agentsOn: true, knowledgeOn: true, knowledge: knowledgeOfCase(one), fields: fieldAgentsOf([]), fromAgent: [] }),
       skills: async () => ({ enabled: true, asks: true, skills: [...skills.values()].map(({ name, description }) => ({ name, description })) }),
       skill: async (name: string) => {

@@ -83,6 +83,8 @@ export const evalCaseSchema = z.strictObject({
     answerMentionsAny: z.array(z.string()).optional(),
     answerLacks: z.array(z.string()).optional(),
     whereMentions: z.array(z.string()).optional(),
+    /** Some query of the turn names every one of these, however it's written: in its `where`, or in a filter such as `projects`. */
+    queryMentions: z.array(z.string()).optional(),
     memory: anyRecord.optional(),
     memoryAnyOf: z.array(anyRecord).optional(),
     memoryMentionsAny: z.array(z.string()).optional(),
@@ -237,6 +239,18 @@ function wheresOf(calls: readonly ToolCallMade[]): string[] {
   });
 }
 
+/** The tools that take a query. */
+const QUERY_TOOLS = ["search_work_items", "count_work_items", "show_view"];
+
+/** A turn's queries as text, each whole: a search's and a count's own input, a view's query. */
+function queriesOf(calls: readonly ToolCallMade[]): string[] {
+  return calls.flatMap((call) => {
+    if (!QUERY_TOOLS.includes(call.tool)) return [];
+    const query = (call.input as { query?: unknown } | null)?.query ?? call.input;
+    return typeof query === "object" && query !== null ? [JSON.stringify(query)] : [];
+  });
+}
+
 export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
   const { expect } = evalCase;
   const failures: string[] = [];
@@ -267,6 +281,13 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
     const wanted = expect.whereMentions.map((word) => word.toLowerCase());
     if (!wheres.some((text) => wanted.every((word) => text.toLowerCase().includes(word)))) {
       failures.push(`no call's where mentions ${expect.whereMentions.map((w) => `"${w}"`).join(" and ")}; got ${JSON.stringify(wheres)}`);
+    }
+  }
+  if (expect.queryMentions) {
+    const queries = queriesOf(outcome.calls ?? []);
+    const wanted = expect.queryMentions.map((word) => word.toLowerCase());
+    if (!queries.some((text) => wanted.every((word) => text.toLowerCase().includes(word)))) {
+      failures.push(`no query names ${expect.queryMentions.map((w) => `"${w}"`).join(" and ")}; got ${JSON.stringify(queries)}`);
     }
   }
   const proposed = outcome.memoryChanges ?? [];

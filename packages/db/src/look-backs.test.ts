@@ -41,7 +41,7 @@ describe("what a look back is given", () => {
     await proposeSkillChange(db, skills, "bug-report", { action: "new", description: "How bugs are reported.", instructions: "Count them." }, { ask: true, on: [], now: NOW });
 
     const given = await readLookBack(db, "a", 10_000);
-    expect(given).toMatchObject({ threadId: "a", title: "About a" });
+    expect(given).toMatchObject({ title: "About a" });
     expect(given!.said).toContain("The person: How do the bugs stand?");
     expect(given!.said).toContain("The agent called get_work_item with {}: it worked,");
     expect(given!.said).not.toContain("Other people's words");

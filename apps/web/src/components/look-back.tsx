@@ -5,7 +5,7 @@
  * keep, which is an answer that's fine.
  *
  * And ChangeFrom, on the Memories page and in Settings, under AI, Skills: which conversation a
- * proposal is from, and the way to it. The agent may have made it by itself, long after.
+ * proposal is from, and the way to it, for one that still waits after I left that conversation.
  */
 import type { UIMessage } from "@tanstack/ai-react";
 import { useQuery } from "@tanstack/react-query";

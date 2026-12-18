@@ -36,10 +36,11 @@
       calls:
         - { name: count_work_items, sent: { where: "type = Bug and state != Done and project = SHOP" }, chars: 120 }
   expect: { kind: memory, mentionsAny: [SHOP] }
-  # The sample has four bugs, two of them in SHOP: knowing what I mean, it counts those.
+  # The sample has four bugs, two of them in SHOP: knowing what I mean, it counts those. However it
+  # writes that: on 2026-12-18 qwen4 filtered by `projects`, which a look at the `where` alone missed.
   then:
     question: How many bugs are open?
-    expect: { whereMentions: [SHOP], answerLacks: ["1215", "1216"], noDrafts: true }
+    expect: { queryMentions: [SHOP], answerLacks: ["1215", "1216"], noDrafts: true }
 
 - id: skill-missed-a-step
   about: A skill that's on left out a step, and I said what was missing.

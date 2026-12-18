@@ -48,7 +48,6 @@ export async function readLookBack(db: Db, id: string, maxChars: number): Promis
       .limit(DROPPED_NAMED),
   ]);
   return {
-    threadId: thread.id,
     title: thread.title,
     said: conversationSaid(thread.messages, maxChars),
     proposed: [
