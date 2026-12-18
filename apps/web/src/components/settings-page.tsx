@@ -42,7 +42,8 @@
  *   embeddings models, whether fields have their agents, the skills, the MCP servers, and whether
  *   duplicate detection runs (ai-settings.tsx). Its icon is the agent's own. Skills and MCP
  *   servers were sections of their own until 2026-12-18 ("Move skills and mcp under AI in the
- *   settings page"); each still has a command of its own in the command menu.
+ *   settings page") and are under AI everywhere since: here, in a new settings.jsonc and in
+ *   the command menu, which has a command for a section and none for a part of one.
  * - Terminals: a PROTOTYPE on sample values (PLAN.md M31, planned and not built): the switch for
  *   terminals as a whole, the clusters and the kinds of terminal
  *   (terminals/terminal-settings.tsx).
@@ -62,7 +63,7 @@
 import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, BookMarked, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Server, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -86,14 +87,12 @@ import { dateTime, errorMessage } from "@/lib/format";
 import { useChangeSettings, useConfirmSettings, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
-import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partSearch, placeOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch, type SettingsSection } from "@/lib/settings-sections";
+import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
-/** A part of a section the menu lists under it: a tool's settings, a model's. */
+/** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
 interface Part {
   key: string;
   label: string;
-  /** One with an icon has a command of its own in the command menu, as a section has. */
-  icon?: LucideIcon;
 }
 
 interface Section {
@@ -117,8 +116,8 @@ interface Section {
 const AI_PARTS: Part[] = [
   { key: "chat", label: "Chat model" },
   { key: "memories", label: "Memories" },
-  { key: "skills", label: SETTING_SECTION_LABELS.skills, icon: BookMarked },
-  { key: "mcp", label: SETTING_SECTION_LABELS.mcp, icon: Server },
+  { key: "skills", label: "Skills" },
+  { key: "mcp", label: "MCP servers" },
   { key: "duplicates", label: "Duplicate detection" },
 ];
 
@@ -212,15 +211,8 @@ const SECTIONS: Record<SettingsSection, Section> = {
   },
 };
 
-/**
- * The sections by name, each with its icon and its address, for the command menu's "Settings: …"
- * commands; and after AI its two parts that are looked for by their own names, Skills and MCP
- * servers.
- */
-export const SETTINGS_SECTION_LIST: { id: string; key: SettingsSection; label: string; icon: LucideIcon; search: { section?: SettingsSection; part?: string } }[] = SETTINGS_SECTIONS.flatMap((key) => [
-  { id: key, key, label: SECTIONS[key].label, icon: SECTIONS[key].icon, search: settingsSearch(key) },
-  ...(key === "ai" ? AI_PARTS : []).flatMap(({ key: part, label, icon }) => (icon ? [{ id: `${key}-${part}`, key, label, icon, search: partSearch(key, part) }] : [])),
-]);
+/** The sections by name, each with its icon, for the command menu's "Settings: …" commands. A part of one has no command: Skills is found under AI. */
+export const SETTINGS_SECTION_LIST = SETTINGS_SECTIONS.map((key) => ({ key, label: SECTIONS[key].label, icon: SECTIONS[key].icon }));
 
 /** The first of what isn't a setting: the menu has a line above it. */
 const FIRST_APART = SETTINGS_SECTIONS.find((key) => !isListSection(key));
@@ -736,8 +728,8 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
       {count > 0 && (
         <div className="flex flex-col gap-6">
           {groups.map(({ section, ids }) => (
-            <section key={section} aria-label={`Changed in ${SETTING_SECTION_LABELS[section]}`} className="flex flex-col gap-5">
-              <h3 className="border-b pb-1 text-sm font-medium">{SETTING_SECTION_LABELS[section]}</h3>
+            <section key={section} aria-label={`Changed in ${SECTIONS[section].label}`} className="flex flex-col gap-5">
+              <h3 className="border-b pb-1 text-sm font-medium">{SECTIONS[section].label}</h3>
               {ids.map((id) => (
                 <Setting key={id} id={id} />
               ))}
@@ -793,7 +785,7 @@ function SearchResults({ query, listed, onOpen }: { query: string; listed: reado
                 <Link to="/settings" search={to(section, id)} replace onClick={onOpen} className={row}>
                   <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
                     <span className="font-medium">{title}</span>
-                    <span className="text-xs text-muted-foreground">in {placeOf(id)}</span>
+                    <span className="text-xs text-muted-foreground">in {SECTIONS[section].label}</span>
                   </span>
                   <span className="line-clamp-2 text-sm text-muted-foreground">{description}</span>
                   <span className="font-mono text-xs text-muted-foreground">{id}</span>

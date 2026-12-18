@@ -30,8 +30,14 @@ describe("a new settings.jsonc", () => {
     const ids = lines.flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
     expect(ids).toEqual(Object.keys(SETTINGS));
     const sections = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
-    // Skills and MCP servers right after AI, whose parts they are on the page.
-    expect(sections).toEqual(["Connections", "Mapping", "AI", "Skills", "MCP servers", "Terminals", "Planning", "Notifications", "Background jobs"]);
+    // The page's sections. Skills and MCP servers are under AI, as on the page.
+    expect(sections).toEqual(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs"]);
+    const under = (heading: string) => {
+      const from = lines.findIndex((line) => line.startsWith(`  // ── ${heading} `));
+      const to = lines.findIndex((line, index) => index > from && line.startsWith("  // ── "));
+      return lines.slice(from, to).flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
+    };
+    expect(under("AI")).toEqual(expect.arrayContaining(["ai.chat.address", "skills.on", "mcp.servers", "duplicates.enabled"]));
     for (const [id, setting] of Object.entries<Setting>(SETTINGS)) {
       const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
       const section = lines.slice(0, at).findLast((line) => line.startsWith("  // ── "));

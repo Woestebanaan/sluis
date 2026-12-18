@@ -1465,14 +1465,28 @@ test.describe("the command menu", () => {
       ["what's", /^What's new$/],
       ["secrets", /^Settings: Secrets$/],
       ["settings jobs", /^Settings: Background jobs$/],
-      // Two parts of AI have a command of their own.
-      ["settings skills", /^Settings: Skills$/],
-      ["settings mcp", /^Settings: MCP servers$/],
+      ["settings ai", /^Settings: AI$/],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
       await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();
     }
     await expect(menu).not.toContainText("Type for every other command");
+
+    // A section has a command, and what's under one has none: Skills and MCP servers are under AI,
+    // where their settings are found by their words.
+    for (const [typed, title] of [
+      ["skills", "Use skills"],
+      ["mcp", "MCP servers"],
+    ] as const) {
+      await menu.getByRole("combobox").fill(typed);
+      const found = menu.getByRole("option").filter({ has: page.getByText(title, { exact: true }) });
+      await expect(found, typed).toContainText("AI");
+      await expect(menu.getByRole("option", { name: /^Settings: / }), typed).toHaveCount(0);
+    }
+    await menu.getByRole("option").filter({ has: page.getByText("MCP servers", { exact: true }) }).click();
+    await expect(page).toHaveURL(/\/settings\?section=ai&setting=mcp\.servers$/);
+    await expect(page.locator('[data-setting="mcp.servers"]')).toBeInViewport();
+    await openCommandMenu(page);
 
     // Emptied again, it's the short list again.
     await menu.getByRole("combobox").fill("");

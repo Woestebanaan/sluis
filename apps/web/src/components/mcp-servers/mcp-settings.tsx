@@ -438,7 +438,7 @@ export function McpToolsControl({ controlId }: SettingControlProps) {
         <div className={cn("h-full rounded-full", over ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, (total / budget) * 100)}%` }} />
       </div>
       {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {number(budget)} proposed: every question carries them, and leaves less room for the conversation and what the tools find.</p>}
-      <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under Servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
+      <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under MCP servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
     </div>
   );
 }

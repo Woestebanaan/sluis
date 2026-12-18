@@ -26,7 +26,7 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -52,7 +52,7 @@ import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
-import { placeOf, sectionOf, settingsSearch } from "@/lib/settings-sections";
+import { settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
@@ -176,15 +176,17 @@ export function CommandMenu() {
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
-    // Each of Settings' sections, by its name, and Skills and MCP servers, which are parts of AI. Reset is only in the app's own window, as in the list beside the page.
+    // Each of Settings' sections, by its name, as the page's own menu lists them: what's under one, such as Skills and MCP
+    // servers under AI, has no command, and its settings are found by their words (In Settings, below).
+    // Reset is only in the app's own window, as in the list beside the page.
     ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).map(
-      ({ id, label, icon, search }): MenuCommand => ({
-        id: `settings-${id}`,
+      ({ key, label, icon }): MenuCommand => ({
+        id: `settings-${key}`,
         label: `Settings: ${label}`,
         group: "Settings",
         icon,
         keywords: ["preferences"],
-        run: () => void navigate({ to: "/settings", search }),
+        run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       }),
     ),
     // The file itself, in this computer's editor. Only where sluis can open one; the page says where the file is elsewhere.
@@ -342,12 +344,12 @@ export function CommandMenu() {
               {settings.length > 0 && (
                 <CommandGroup heading="In Settings">
                   {settings.map((id) => {
-                    const section = sectionOf(id);
+                    const section = SETTINGS[id].section;
                     return (
                       <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section, id) }))}>
                         <SlidersHorizontal />
                         <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
-                        <CommandShortcut className="tracking-normal">{placeOf(id)}</CommandShortcut>
+                        <CommandShortcut className="tracking-normal">{SETTING_SECTION_LABELS[section]}</CommandShortcut>
                       </CommandItem>
                     );
                   })}

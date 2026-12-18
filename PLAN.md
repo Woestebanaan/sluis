@@ -3947,9 +3947,9 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     Skills, MCP servers and Duplicate detection under AI; `components/settings-part.tsx`).
     Only the page's own list scrolls, never the window. The section is in the address when
     it's picked, and a part too since 2026-12-18 (`?section=ai&part=skills`), so a link from
-    elsewhere lands on it: the menu's count of skills that want looking at, the agent's step,
-    the command menu's "Settings: Skills". A part the section doesn't have shows the section's
-    top. Scrolling doesn't change the address. The menu's links are the page's own (`MenuLink`), since the router's
+    elsewhere lands on it: the menu's count of skills that want looking at, and the agent's
+    step. A part is a heading inside a section. A part the section doesn't have shows the
+    section's top. Scrolling doesn't change the address. The menu's links are the page's own (`MenuLink`), since the router's
     link calls the link to the address the current page, and here that's what's in view.
   - **A changed setting has a bar at its left** in place of the "Changed" badge, which a
     screen reader still hears, **and each row has a gear** (`RowMenu` in `setting-row.tsx`):
@@ -4190,18 +4190,30 @@ servers (2026-12-18, at my word: "Move skills and mcp under AI in the settings p
 agent knows, how it does a kind of task and which servers' tools it has are then together, and
 duplicate detection comes last. It was a section of its own for a day, after MCP servers in the
 menu; before 2026-12-17 this plan had the switches under AI and the list apart, and the list is
-where I'd look for the switch, which is why both moved. Only the page changed:
+where I'd look for the switch, which is why both moved. It's the same wherever the sections
+show (2026-12-18, at my word: "Keep it consistent. Update settings.jsonc and the command bar";
+for a few hours only the page had moved):
 
-- **The settings keep their group.** `skills.*` and `mcp.*` are still groups of their own in
-  core's list (`section: "skills"`, `"mcp"`), right after AI's. A new `settings.jsonc` has a
-  heading for each, the Changed list names them, and Reset goes by them: resetting AI takes the
-  models and leaves the skills and the MCP servers, as before, and its line says so. Had the
-  settings themselves moved into AI's group, a reset of AI would have taken the servers along.
-- **A setting's place is said with both names** where it's found: "in AI, MCP servers" in the
-  search and in the command menu (`placeOf` in `lib/settings-sections.ts`).
+- **In the list of settings** `skills.*` and `mcp.*` are in AI's section (`section: "ai"` in
+  core's `settings-list.ts`), after the memories' and before duplicate detection's, as on the
+  page. Their ids stay as they were, so a file that names them still reads. `mcp.servers` is
+  titled "MCP servers" and `mcp.tools` "MCP servers: tools that are on", since "Servers" says
+  too little under a heading that says AI.
+- **A new `settings.jsonc`** has them under its AI heading, and has no heading for Skills or
+  for MCP servers. A file that's there already keeps its lines and its comments where they
+  are: sluis never fills one in afterwards (M28).
+- **The Changed list and a found setting** say AI, in the page's search and in the command
+  menu.
+- **The command menu** has a command for each section, and none for what's under one:
+  "Settings: Skills" and "Settings: MCP servers" are gone. Typing "skills" or "mcp" finds
+  their settings, which open AI at that row.
+- **Reset still tells them apart**, by the start of a setting's id (`resetPartOf` in core's
+  `settings-values.ts`): resetting AI takes the models and leaves the skills and the MCP
+  servers, as before, and its line says so. Skills is a part of Reset by itself, with the
+  skills folder, and no part takes the servers. Going by AI's section alone, a reset of AI
+  would have taken the servers along.
 - **Their addresses**: `?section=ai&part=skills` and `&part=mcp`. `?section=skills` and
   `?section=mcp` name no section any more, and open Connections as any unknown one does.
-- **The command menu** keeps "Settings: Skills" and "Settings: MCP servers", after "Settings: AI".
 - **The words that say where to go** in messages, prompts and errors: "in Settings, under AI,
   Skills" and "in Settings, under AI, MCP servers".
 

@@ -31,21 +31,17 @@ import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /**
- * The groups the settings come in, in the Settings page's order. Each is a section of the page,
- * but for Skills and MCP servers, which are parts of AI there (since 2026-12-18; the web's
- * lib/settings-sections.ts). They stay groups of their own here: a new settings.jsonc has a
- * heading for each, and Reset takes Skills' lines without AI's (settings-values.ts). About and
- * Reset hold no setting.
+ * The sections of the Settings page that hold settings, in the page's order. About and Reset
+ * hold none. Skills and MCP servers were sections until 2026-12-18 and are in AI since, here as
+ * on the page, so a new settings.jsonc has them under AI too.
  */
-type SettingSection = "connections" | "mapping" | "ai" | "skills" | "mcp" | "terminals" | "planning" | "notifications" | "jobs";
+type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "planning" | "notifications" | "jobs";
 
-/** What each of those groups is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
+/** What each section is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
 export const SETTING_SECTION_LABELS = {
   connections: "Connections",
   mapping: "Mapping",
   ai: "AI",
-  skills: "Skills",
-  mcp: "MCP servers",
   terminals: "Terminals",
   planning: "Planning",
   notifications: "Notifications",
@@ -428,6 +424,59 @@ export const SETTINGS = {
       "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server is on, since a web page takes one call to open and another to read.",
     schema: z.literal(FIELD_AGENT_CALLS).default(DEFAULT_FIELD_AGENT_CALLS),
   }),
+
+  // Skills (PLAN.md M29): how a kind of task is done, written down in skills/ in the data folder.
+  // The agent reads the ones that are on and may write one; only I switch one on. In AI since
+  // 2026-12-18, on the page and in the file; their ids stay as they were.
+  "skills.enabled": setting({
+    section: "ai",
+    title: "Use skills",
+    description: "Whether the agent in the sidebar is told of the skills that are on, and can write one. Off, they stay where they are and it knows of none.",
+    schema: z.boolean().default(true),
+  }),
+  "skills.on": setting({
+    section: "ai",
+    title: "Skills",
+    description:
+      "The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with a SKILL.md. The agent sees the name and the description of each one that's on with every question, and reads the rest when a question fits. A skill that isn't here is off.",
+    schema: skillsOnSchema.default([]),
+    restricted: true,
+    examples: [["read-web-pages"]],
+  }),
+  "skills.askBeforeSaving": setting({
+    section: "ai",
+    title: "Ask before saving a skill",
+    description:
+      "Whether a skill the agent writes, or a change it makes to one, waits for your click on Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is off until you switch it on either way.",
+    schema: z.boolean().default(true),
+    restricted: true,
+  }),
+
+  // MCP servers (PLAN.md M32): servers whose tools the chat's and the fields' agents may use, and
+  // that New terminal can give a terminal. sluis adds none and switches on no tool by itself.
+  // In AI since 2026-12-18, as the skills are.
+  "mcp.servers": setting({
+    section: "ai",
+    title: "MCP servers",
+    description:
+      "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
+    schema: mcpServersSchema.default({}),
+    follows: "mcp",
+    restricted: true,
+    secretsIn: secretsOfMcpServers,
+    examples: [{ playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } }],
+  }),
+  "mcp.tools": setting({
+    section: "ai",
+    title: "MCP servers: tools that are on",
+    description:
+      "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
+    schema: mcpToolsSchema.default({}),
+    restricted: true,
+    examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
+  }),
+
+  // Duplicate detection, which is last in AI on the page.
   "duplicates.enabled": setting({
     section: "ai",
     title: "Duplicate detection",
@@ -442,61 +491,6 @@ export const SETTINGS = {
     schema: chatModel.judgeEffort,
     follows: "ai",
     examples: ["off", "low"],
-  }),
-
-  // -------------------------------------------------------------------------
-  // Skills (PLAN.md M29): how a kind of task is done, written down in skills/ in the data folder.
-  // The agent reads the ones that are on and may write one; only I switch one on. A part of AI
-  // on the page (2026-12-18), and a group of its own here.
-  // -------------------------------------------------------------------------
-  "skills.enabled": setting({
-    section: "skills",
-    title: "Use skills",
-    description: "Whether the agent in the sidebar is told of the skills that are on, and can write one. Off, they stay where they are and it knows of none.",
-    schema: z.boolean().default(true),
-  }),
-  "skills.on": setting({
-    section: "skills",
-    title: "Skills",
-    description:
-      "The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with a SKILL.md. The agent sees the name and the description of each one that's on with every question, and reads the rest when a question fits. A skill that isn't here is off.",
-    schema: skillsOnSchema.default([]),
-    restricted: true,
-    examples: [["read-web-pages"]],
-  }),
-  "skills.askBeforeSaving": setting({
-    section: "skills",
-    title: "Ask before saving a skill",
-    description:
-      "Whether a skill the agent writes, or a change it makes to one, waits for your click on Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is off until you switch it on either way.",
-    schema: z.boolean().default(true),
-    restricted: true,
-  }),
-
-  // -------------------------------------------------------------------------
-  // MCP servers (PLAN.md M32): servers whose tools the chat's and the fields' agents may use, and
-  // that New terminal can give a terminal. sluis adds none and switches on no tool by itself.
-  // A part of AI on the page (2026-12-18), and a group of its own here.
-  // -------------------------------------------------------------------------
-  "mcp.servers": setting({
-    section: "mcp",
-    title: "Servers",
-    description:
-      "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
-    schema: mcpServersSchema.default({}),
-    follows: "mcp",
-    restricted: true,
-    secretsIn: secretsOfMcpServers,
-    examples: [{ playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } }],
-  }),
-  "mcp.tools": setting({
-    section: "mcp",
-    title: "Tools that are on",
-    description:
-      "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
-    schema: mcpToolsSchema.default({}),
-    restricted: true,
-    examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
   }),
 
   // -------------------------------------------------------------------------

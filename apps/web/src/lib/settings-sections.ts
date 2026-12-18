@@ -4,11 +4,10 @@
  * and the places in the page the menu brings into view and follows while it scrolls. Here,
  * apart from the page, so a section's own file can use them without importing the page.
  *
- * Skills and MCP servers are parts of AI (since 2026-12-18; they were sections of their own).
- * Core's list still keeps their settings as groups of their own, which a new settings.jsonc and
- * Reset go by, so here a setting of either is in AI, and its place is said with both names.
+ * Skills and MCP servers are under AI (since 2026-12-18; they were sections of their own): a
+ * heading each in AI's list, as Memories is. Core's list has their settings in AI too.
  */
-import { SETTING_SECTION_LABELS, SETTINGS, type SettingId } from "@planner/core";
+import { SETTINGS, type SettingId } from "@planner/core";
 
 /**
  * The sections, in the menu's order: first the ones that hold settings, which are lines of
@@ -28,23 +27,11 @@ export const settingsSearch = (key: SettingsSection, setting?: SettingId): { sec
   ...(setting ? { setting } : {}),
 });
 
-/** The address of a part of a section: Skills under AI. A part that isn't there shows its section's top. */
+/** The address of a part of a section, which is a heading in it: Skills under AI. A part that isn't there shows its section's top. */
 export const partSearch = (key: SettingsSection, part: string): { section?: SettingsSection; part: string } => ({ ...settingsSearch(key), part });
 
-/** Whether a group of settings is a part of AI on the page. */
-const inAi = (group: string): group is "skills" | "mcp" => group === "skills" || group === "mcp";
-
 /** The section a setting's row is in. */
-export const sectionOf = (id: SettingId): SettingsSection => {
-  const group = SETTINGS[id].section;
-  return inAi(group) ? "ai" : group;
-};
-
-/** Where a setting is, in words: its section, and with it the part of AI it's in. "AI, MCP servers". */
-export const placeOf = (id: SettingId): string => {
-  const group = SETTINGS[id].section;
-  return inAi(group) ? `${SETTING_SECTION_LABELS.ai}, ${SETTING_SECTION_LABELS[group]}` : SETTING_SECTION_LABELS[group];
-};
+export const sectionOf = (id: SettingId): SettingsSection => SETTINGS[id].section;
 
 /** Where a section is in the page, and a part of one (a tool's settings, a model's). */
 export const sectionAnchor = (section: string): string => `settings-${section}`;

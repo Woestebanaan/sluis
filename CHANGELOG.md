@@ -22,8 +22,10 @@ shown beside it.
   answer. It reads what you said and what it did, never what a page or a work item said. A skill it writes
   stays off until you switch it on.
 - **MCP servers are under AI in Settings now,** after Skills: what the agent knows, how it does a kind of task
-  and which servers' tools it has are in one place. The command menu still has **Settings: MCP servers** and
-  **Settings: Skills**. Resetting AI leaves both as they are.
+  and which servers' tools it has are in one place. A new `settings.jsonc` lists them under AI too; a file you
+  have already stays as it is. The command menu's **Settings: MCP servers** is gone with the section: type
+  "mcp" there to find its settings, or pick **Settings: AI**. Resetting AI leaves the servers and the skills
+  as they are.
 - **`/` in the message box** lists the skills that are on. `/bug-report` and your question uses that one.
 - **The agent reads the page it opened, also on a model with a small context.** With all of a browser's
   tools on, a question could run out of room after opening a page and answer that it couldn't read it. Now what

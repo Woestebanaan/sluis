@@ -1,6 +1,6 @@
 import { SETTINGS } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { isListSection, LIST_SECTIONS, partAnchor, partSearch, placeOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
+import { isListSection, LIST_SECTIONS, partAnchor, partSearch, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
 import { SETTING_IDS } from "./setting-rows";
 
 describe("the Settings page's sections", () => {
@@ -16,18 +16,9 @@ describe("the Settings page's sections", () => {
     expect(LIST_SECTIONS.filter((key) => !used.has(key))).toEqual([]);
   });
 
-  it("has the skills' and the MCP servers' settings in AI, whose parts they are, and says of each where it is", () => {
-    // Core keeps them as groups of their own, for a new settings.jsonc and for Reset.
-    expect(SETTINGS["skills.on"].section).toBe("skills");
-    expect(SETTINGS["mcp.servers"].section).toBe("mcp");
+  it("has the skills' and the MCP servers' settings in AI, which they're under on the page", () => {
     for (const id of SETTING_IDS.filter((one) => one.startsWith("skills.") || one.startsWith("mcp."))) expect(sectionOf(id), id).toBe("ai");
     expect(settingsSearch(sectionOf("skills.askBeforeSaving"), "skills.askBeforeSaving")).toEqual({ section: "ai", setting: "skills.askBeforeSaving" });
-    expect(placeOf("skills.on")).toBe("AI, Skills");
-    expect(placeOf("mcp.servers")).toBe("AI, MCP servers");
-    expect(placeOf("ai.chat.model")).toBe("AI");
-    expect(placeOf("jira.projects")).toBe("Connections");
-    // Every setting's place is its section's name, or starts with it.
-    for (const id of SETTING_IDS) expect(placeOf(id), id).toMatch(/^[A-Z]/);
   });
 
   it("names a part of a section in the address, after its section", () => {
