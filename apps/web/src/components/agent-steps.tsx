@@ -5,16 +5,33 @@
  * (memoryChangeIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
  * agent started with a question is one as well, with the way to the item (suggest_field). A run
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
- * with the way to the drafts (run_field_agent).
+ * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
+ * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31). A
+ * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
+ * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
+ * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
  */
-import { FIELD_AGENTS, fieldNameSchema, fieldRunSchema, fieldSuggestionSchema, isTempId, newItemId, showViewInputSchema, viewSpecFromInput, type FieldRunProgress, type QueryNames } from "@planner/core";
+import {
+  FIELD_AGENTS,
+  fieldNameSchema,
+  fieldRunSchema,
+  fieldSuggestionSchema,
+  isTempId,
+  newItemId,
+  readMcpAnswer,
+  showViewInputSchema,
+  SLUIS_TOOL_NAMES,
+  viewSpecFromInput,
+  type FieldRunProgress,
+  type QueryNames,
+} from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleDashed, Eye, Hash, NotebookPen, Search, Sparkles, TriangleAlert } from "lucide-react";
+import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
-import { settingsSearch } from "@/lib/settings-sections";
+import { partSearch } from "@/lib/settings-sections";
 import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
@@ -39,16 +56,20 @@ interface Step {
   /** A view to open again, or an item to open in the details. */
   link?: { label: string } & ({ to: string; search?: Record<string, unknown> } | { focusId: string });
   tone?: "problem";
+  /** What a call of an MCP server's tool was sent, shown on a click. */
+  sent?: string;
 }
 
 /**
  * One tool call in words: what the agent did, not how. `names`: the people and sprints a view's
  * conditions may name. `progress`: how far a run of a field's agent has got, while it runs.
+ * `servers`: the names of the MCP servers I added, to tell whose a call is before it answered.
  */
-export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunProgress): Step {
+export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunProgress, servers?: readonly string[]): Step {
   const running = call.state !== "complete" && call.state !== "error" && call.output === undefined;
   const output = (call.output ?? {}) as Record<string, unknown>;
   const args = parsedArgs(call);
+  if (!SLUIS_TOOL_NAMES.includes(call.name)) return serverStep(call, args, running, servers);
   const problem = typeof output.error === "string" ? output.error : undefined;
   if (problem) return { icon: <TriangleAlert />, text: problem, tone: "problem" };
   switch (call.name) {
@@ -112,7 +133,26 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
         return { icon: <NotebookPen />, text: running ? "Looking at the memories…" : one ? `Looked at ${one}'s memory` : "Looked at the memories" };
       }
       if (running) return { icon: <NotebookPen />, text: "Proposing a change to a memory…" };
-      return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${label ?? "a field"}'s memory` : `Proposed a change to ${label ?? "a field"}'s memory`, link: { to: "/settings", search: settingsSearch("memories"), label: "Memories" } };
+      // What the agent knows itself isn't a field's: said as its own.
+      const whose = output.field === "knowledge" ? "the general knowledge" : `${label ?? "a field"}'s memory`;
+      return { icon: <NotebookPen />, text: output.waits === false ? `Changed ${whose}` : `Proposed a change to ${whose}`, link: { to: "/memories", ...(typeof output.field === "string" ? { search: { memory: output.field } } : {}), label: "Memories" } };
+    }
+    case "load_skill": {
+      const name = typeof output.skill === "string" ? output.skill : typeof args.name === "string" ? args.name : "a skill";
+      const what = typeof args.file === "string" && args.file ? `${args.file} of the skill ${name}` : `the skill ${name}`;
+      // Nothing in it: the conversation had it already.
+      return { icon: <BookMarked />, text: running ? `Reading ${what}…` : output.text === "" ? `Goes by ${what}, read earlier` : `Read ${what}` };
+    }
+    case "propose_skill": {
+      if (running) return { icon: <BookMarked />, text: "Writing a skill…" };
+      const name = typeof output.skill === "string" ? output.skill : "";
+      const what = output.op === "new" ? `a new skill: ${name}` : `a change to the skill ${name}`;
+      return { icon: <BookMarked />, text: output.waits === false ? `Saved ${what}` : `Proposed ${what}`, link: { to: "/settings", search: partSearch("ai", "skills"), label: "Open" } };
+    }
+    case "propose_terminal": {
+      if (running) return { icon: <SquareTerminal />, text: "Proposing a terminal…" };
+      const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
+      return { icon: <SquareTerminal />, text: `Proposed a ${kind} terminal${typeof output.item === "string" ? ` for ${shortId(output.item)}` : ""}: it waits for your Start` };
     }
     case "suggest_field": {
       if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };
@@ -150,11 +190,54 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
   }
 }
 
+/** Whether a call is of a tool of an MCP server I added: any that isn't one of sluis's own. */
+export const isServerCall = (call: ToolCall) => !SLUIS_TOOL_NAMES.includes(call.name);
+
+/**
+ * A call of an MCP server's tool: whose it was from what came back, or while it runs from the
+ * servers' names (the longest that the tool's name starts with); its name alone without either.
+ */
+function serverStep(call: ToolCall, args: Record<string, unknown>, running: boolean, servers: readonly string[] = []): Step {
+  const answer = typeof call.output === "string" ? readMcpAnswer(call.output) : undefined;
+  const server = answer?.server ?? [...servers].sort((a, b) => b.length - a.length).find((name) => call.name.startsWith(`${name}_`));
+  const tool = answer?.tool ?? (server ? call.name.slice(server.length + 1) : undefined);
+  const who = server && tool ? `${server}'s ${tool}` : call.name;
+  const sent = Object.keys(args).length > 0 ? { sent: JSON.stringify(args, null, 2) } : {};
+  const problem = call.output && typeof call.output === "object" && typeof (call.output as { error?: unknown }).error === "string" ? String((call.output as { error: string }).error) : undefined;
+  if (running) return { icon: <Plug />, text: `Using ${who}…`, ...sent };
+  if (problem) return { icon: <TriangleAlert />, text: `${who} failed: ${firstLine(problem)}`, tone: "problem", ...sent };
+  if (answer?.notOn) return { icon: <TriangleAlert />, text: `${who} isn't switched on`, tone: "problem", ...sent };
+  if (answer?.failed) return { icon: <TriangleAlert />, text: `${who} failed: ${firstLine(answer.said)}`, tone: "problem", ...sent };
+  return { icon: <Plug />, text: `Used ${who}`, ...sent };
+}
+
+/** A failure's first line, short enough for a step. */
+function firstLine(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line || "it said nothing more";
+}
+
 /** The changes to a memory these calls proposed, by the ids the api gave them, in the order they were made. */
 export function memoryChangeIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "remember" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
     return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
+  });
+}
+
+/** The skills these calls wrote or changed, by the ids the api gave the changes, in the order they were made. */
+export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_skill" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
+  });
+}
+
+/** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
+export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && output.id.startsWith("tpr_") ? [output.id] : [];
   });
 }
 
@@ -175,7 +258,7 @@ export function StepLine({ step }: { step: Step }) {
   return (
     <li className={cn("flex items-start gap-1.5 text-xs text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0", step.tone === "problem" && "text-amber-700 dark:text-amber-400")}>
       {step.icon}
-      <span className="min-w-0">
+      <div className="min-w-0">
         {step.text}
         {step.link && (
           <>
@@ -191,7 +274,13 @@ export function StepLine({ step }: { step: Step }) {
             )}
           </>
         )}
-      </span>
+        {step.sent && (
+          <details className="mt-0.5">
+            <summary className="w-fit cursor-pointer select-none underline underline-offset-2 hover:no-underline">What was sent</summary>
+            <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-[11px] break-all whitespace-pre-wrap text-foreground">{step.sent}</pre>
+          </details>
+        )}
+      </div>
     </li>
   );
 }

@@ -26,15 +26,23 @@ import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
+import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
+import { skillsOnSchema } from "./skills";
+import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
-/** The Settings page's sections that hold settings, in its order. About and Reset hold none. */
-type SettingSection = "connections" | "mapping" | "ai" | "planning" | "notifications" | "jobs";
+/**
+ * The sections of the Settings page that hold settings, in the page's order. About and Reset
+ * hold none. Skills and MCP servers were sections until 2026-12-18 and are in AI since, here as
+ * on the page, so a new settings.jsonc has them under AI too.
+ */
+type SettingSection = "connections" | "mapping" | "ai" | "terminals" | "planning" | "notifications" | "jobs";
 
-/** What each of those sections is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
+/** What each section is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
 export const SETTING_SECTION_LABELS = {
   connections: "Connections",
   mapping: "Mapping",
   ai: "AI",
+  terminals: "Terminals",
   planning: "Planning",
   notifications: "Notifications",
   jobs: "Background jobs",
@@ -46,7 +54,7 @@ export const SETTING_SECTION_LABELS = {
  * with the new mapping ("mapping"), the model clients are built again ("ai"), or the jobs get
  * their new times ("schedules"). A setting without one is read where it's used.
  */
-export type SettingEffect = "connections" | "mapping" | "ai" | "schedules";
+export type SettingEffect = "connections" | "mapping" | "ai" | "schedules" | "mcp";
 
 export interface Setting<Schema extends z.ZodType = z.ZodType> {
   section: SettingSection;
@@ -58,9 +66,9 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
   schema: Schema;
   follows?: SettingEffect;
   /**
-   * It decides where a token is sent, what an Apply writes, or whether something of the agent's
-   * waits for my click. A change to it that wasn't made in the app's own window isn't to be used
-   * until I've said so there (hard rule 1).
+   * It decides where a token is sent, what an Apply writes, whether something of the agent's
+   * waits for my click, or where a terminal may run and with what. A change to it that wasn't
+   * made in the app's own window isn't to be used until I've said so there (hard rules 1 and 9).
    */
   restricted?: true;
   /**
@@ -68,6 +76,11 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
    * models open, "write" for what only an Apply may.
    */
   secret?: SecretUse;
+  /**
+   * Its value names secrets inside it, each as `${secret:name}` among other text, all of them for
+   * reading: the MCP servers' environments, headers and addresses. Secrets lists what uses each.
+   */
+  secretsIn?: (value: unknown) => readonly string[];
   /** The ids it had before. The file is still read by them. */
   was?: readonly string[];
   /** A value or two, for the schema and for an empty field. */
@@ -350,6 +363,13 @@ export const SETTINGS = {
     follows: "ai",
     examples: ["low", "high"],
   }),
+  "ai.chat.compaction": setting({
+    section: "ai",
+    title: "Compaction",
+    description:
+      "Whether the agent clears older tool results from what the chat model is sent when a question or a field's press nears the model's context, so it can read on: the oldest go first and never the newest, each a line that says it was cleared, and the agent can ask the tool again. Off, one that fills the context answers with what it has. The conversation in the sidebar keeps every result either way.",
+    schema: z.boolean().default(true),
+  }),
   "ai.embeddings.address": setting({
     section: "ai",
     title: "Embeddings model: address",
@@ -375,18 +395,25 @@ export const SETTINGS = {
     restricted: true,
     secret: "read",
   }),
+  "ai.memories.knowledge": setting({
+    section: "ai",
+    title: "General knowledge",
+    description:
+      "Whether the agent in the sidebar reads the general knowledge with every question, and proposes what to add to it as you talk. Off, it reads none of it, and the sentences wait as they are under Memories, in the menu on the left.",
+    schema: z.boolean().default(true),
+  }),
   "ai.memories.enabled": setting({
     section: "ai",
     title: "Field agents",
     description:
-      "Whether a field of a work item can have an agent: the button that writes its title, improves its description or suggests a value for it, from what that field's memory says. Off, no field shows one, and the memories wait as they are in Settings, under Memories.",
+      "Whether a field of a work item can have an agent: the button that writes its title, improves its description or suggests a value for it, from what that field's memory says. Off, no field shows one, and the memories wait as they are under Memories, in the menu on the left.",
     schema: z.boolean().default(true),
   }),
   "ai.memories.askBeforeSaving": setting({
     section: "ai",
     title: "Ask before saving a memory",
     description:
-      "Whether a change the chat agent proposes to a field's memory waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says what it changed. A memory is said to the model at every later press of that field's button.",
+      "Whether a change the chat agent proposes to a memory, the general knowledge or a field's, waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and Memories, in the menu on the left, says what it changed. A memory is said to the model every time it's used.",
     schema: z.boolean().default(true),
     restricted: true,
   }),
@@ -394,9 +421,73 @@ export const SETTINGS = {
     section: "ai",
     title: "Model calls at a field",
     description:
-      "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers.",
+      "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server is on, since a web page takes one call to open and another to read.",
     schema: z.literal(FIELD_AGENT_CALLS).default(DEFAULT_FIELD_AGENT_CALLS),
   }),
+
+  // Skills (PLAN.md M29): how a kind of task is done, written down in skills/ in the data folder.
+  // The agent reads the ones that are on and may write one; only I switch one on. In AI since
+  // 2026-12-18, on the page and in the file; their ids stay as they were.
+  "skills.enabled": setting({
+    section: "ai",
+    title: "Use skills",
+    description: "Whether the agent in the sidebar is told of the skills that are on, and can write one. Off, they stay where they are and it knows of none.",
+    schema: z.boolean().default(true),
+  }),
+  "skills.on": setting({
+    section: "ai",
+    title: "Skills",
+    description:
+      "The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with a SKILL.md. The agent sees the name and the description of each one that's on with every question, and reads the rest when a question fits. A skill that isn't here is off.",
+    schema: skillsOnSchema.default([]),
+    restricted: true,
+    examples: [["read-web-pages"]],
+  }),
+  "skills.askBeforeSaving": setting({
+    section: "ai",
+    title: "Ask before saving a skill",
+    description:
+      "Whether a skill the agent writes, or a change it makes to one, waits for your click on Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is off until you switch it on either way.",
+    schema: z.boolean().default(true),
+    restricted: true,
+  }),
+
+  // MCP servers (PLAN.md M32): servers whose tools the chat's and the fields' agents may use, and
+  // that New terminal can give a terminal. sluis adds none and switches on no tool by itself.
+  // In AI since 2026-12-18, as the skills are.
+  "mcp.servers": setting({
+    section: "ai",
+    title: "MCP servers",
+    description:
+      "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
+    schema: mcpServersSchema.default({}),
+    follows: "mcp",
+    restricted: true,
+    secretsIn: secretsOfMcpServers,
+    examples: [{ playwright: { command: "npx", args: ["@playwright/mcp@0.0.87"] } }],
+  }),
+  "mcp.tools": setting({
+    section: "ai",
+    title: "MCP servers: tools that are on",
+    description:
+      "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
+    schema: mcpToolsSchema.default({}),
+    restricted: true,
+    examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
+  }),
+  // sluis's own MCP server (2026-12-18): another MCP client and a terminal's program reach its
+  // tools through sluis, and each is on until I switch it off. It has its row in the servers' list.
+  "mcp.sluis.toolsOff": setting({
+    section: "ai",
+    title: "sluis's MCP server: tools that are off",
+    description:
+      "The tools of sluis's own MCP server that another MCP client and a terminal's program don't get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis keep their own tools either way.",
+    schema: sluisToolsOffSchema.default([]),
+    restricted: true,
+    examples: [["propose_changes", "propose_work_item", "edit_draft"]],
+  }),
+
+  // Duplicate detection, which is last in AI on the page.
   "duplicates.enabled": setting({
     section: "ai",
     title: "Duplicate detection",
@@ -411,6 +502,52 @@ export const SETTINGS = {
     schema: chatModel.judgeEffort,
     follows: "ai",
     examples: ["off", "low"],
+  }),
+
+  // -------------------------------------------------------------------------
+  // Terminals (PLAN.md M31): a shell in a short-lived container on a Kubernetes cluster. Off
+  // until switched on. Which clusters is decided here; their sign-ins stay in kubectl's files.
+  // -------------------------------------------------------------------------
+  "terminals.enabled": setting({
+    section: "terminals",
+    title: "Terminals",
+    description: "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
+    schema: z.boolean().default(false),
+    restricted: true,
+  }),
+  "terminals.kubeconfig": setting({
+    section: "terminals",
+    title: "kubectl's file",
+    description:
+      "Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several, read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in and never writes these files. The variable itself isn't read.",
+    schema: kubeconfigFilesSchema.default([...DEFAULT_KUBECONFIG]),
+    restricted: true,
+    examples: [["~/.kube/config"], ["~/.kube/config", "~/.kube/homelab.yaml"]],
+  }),
+  "terminals.contexts": setting({
+    section: "terminals",
+    title: "Clusters",
+    description:
+      "The contexts of kubectl's file where terminals may run, each by its name and the cluster's address it had when it was switched on. One whose address changed since isn't used until it's switched on again.",
+    schema: enabledContextsSchema.default([]),
+    restricted: true,
+    examples: [[{ name: "minikube", server: "https://192.168.64.2:8443" }]],
+  }),
+  "terminals.profiles": setting({
+    section: "terminals",
+    title: "Kinds of terminal",
+    description:
+      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+    schema: terminalProfilesSchema.default([]),
+    restricted: true,
+    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] }]],
+  }),
+  "terminals.removeAfterHours": setting({
+    section: "terminals",
+    title: "Remove an ended terminal after",
+    description: "How many hours an ended terminal's container stays on its cluster, for its files. Then the cluster removes it, also while sluis isn't running, and its files and secrets go with it.",
+    schema: removeAfterHoursSchema.default(DEFAULT_REMOVE_AFTER_HOURS),
+    examples: [24],
   }),
 
   // -------------------------------------------------------------------------
@@ -452,6 +589,12 @@ export const SETTINGS = {
     section: "notifications",
     title: NOTIFICATION_KIND_LABELS.sync.label,
     description: NOTIFICATION_KIND_LABELS.sync.description,
+    schema: z.boolean().default(true),
+  }),
+  "notifications.terminal": setting({
+    section: "notifications",
+    title: NOTIFICATION_KIND_LABELS.terminal.label,
+    description: NOTIFICATION_KIND_LABELS.terminal.description,
     schema: z.boolean().default(true),
   }),
   "notifications.commentPreview": setting({

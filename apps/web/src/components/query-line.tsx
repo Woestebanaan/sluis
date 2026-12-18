@@ -48,7 +48,7 @@ function HowTo() {
       <p className="text-muted-foreground">
         Fields: {QUERY_TEXT_FIELDS.join(", ")}. A field takes <code>=</code>, <code>!=</code>, <code>in (a, b)</code>, <code>not in (a, b)</code> or <code>is empty</code>; text takes <code>~</code>; updated takes{" "}
         <code>&gt;=</code> and <code>&lt;</code> a day; start and end, the first and the last day an item is planned for, take <code>&lt;</code>, <code>&lt;=</code>, <code>=</code>, <code>&gt;=</code> and{" "}
-        <code>&gt;</code> a day; drafted, planned, blocked and blocking take <code>= yes</code> or <code>= no</code>. A value with spaces goes in quotes.
+        <code>&gt;</code> a day; drafted, planned, blocked, blocking and duplicates take <code>= yes</code> or <code>= no</code>. A value with spaces goes in quotes.
       </p>
       <ul className="flex flex-col gap-1 font-mono text-xs">
         {EXAMPLES.map((example) => (

@@ -8,20 +8,21 @@
  * (screenshot-editor.tsx). Open GitHub issue form opens sluis's new-issue form in my
  * browser with the report filled in (lib/bug-report.ts; in the app's own window the shell hands
  * the link to my browser, main.rs's for_my_browser) and copies the screenshot, boxes burnt in,
- * to paste into it. sluis sends nothing itself and holds no GitHub token. Closing the dialog
- * keeps what I wrote, the screenshot and its boxes for next time; Discard, or a report that went
- * out whole, starts a new one.
+ * in the same click, to paste into it; the button says so, and the dialog stays open with the
+ * report as it was (issue #13). sluis sends nothing itself and holds no GitHub token. Closing the
+ * dialog keeps what I wrote, the screenshot and its boxes for next time, and the bug in the top
+ * bar has a yellow dot while it does; Discard starts a new one.
  */
 import { useLocation } from "@tanstack/react-router";
-import { Bug, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { Bug, Check, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Code } from "@/components/code";
 import { ScreenshotEditor } from "@/components/screenshot-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EMPTY_REPORT, issueAddress, reportText, technicalDetails, type BugReportFields } from "@/lib/bug-report";
 import { errorMessage } from "@/lib/format";
@@ -108,6 +109,9 @@ export function BugReport() {
   };
 
   const taking = shot.state === "taking";
+  // A report is kept: something written, or a screenshot. Not while one is taken, so the dot isn't in it.
+  const kept = !taking && (shot.state !== "new" || Object.values(fields).some((value) => value.trim() !== ""));
+  const name = kept ? "Report a bug: yours is kept" : "Report a bug";
   return (
     <>
       <Tooltip>
@@ -117,12 +121,14 @@ export function BugReport() {
            * the pointer says so. aria-disabled, not disabled: a click then doesn't fall through to
            * the title bar's drag region (as in top-bar.tsx).
            */}
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6 aria-busy:cursor-progress" onClick={() => void openReport()} aria-label="Report a bug" aria-busy={(taking && !open) || undefined} aria-disabled={(taking && !open) || undefined}>
+          <Button variant="ghost" size="icon-sm" className="relative text-muted-foreground title-bar:size-6 aria-busy:cursor-progress" onClick={() => void openReport()} aria-label={name} aria-busy={(taking && !open) || undefined} aria-disabled={(taking && !open) || undefined}>
             <Bug className="size-4 title-bar:size-3.5" />
+            {/* Amber asks for attention, as a count on the menu does (nav-menu.tsx): a report waits to be sent or discarded. */}
+            {kept && <span aria-hidden data-testid="bug-report-kept" className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500 title-bar:top-0 title-bar:right-0" />}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="end">
-          Report a bug
+          {name}
         </TooltipContent>
       </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -150,7 +156,7 @@ interface DialogProps {
   take: () => void;
   remove: () => void;
   setBoxes: (boxes: Box[]) => void;
-  /** Empties the report and closes it: Discard, and the form opened with the whole report and the screenshot copied, when it's GitHub's. */
+  /** Empties the report and closes it: Discard. */
   discard: () => void;
 }
 
@@ -164,6 +170,13 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
   const linkRef = useRef<HTMLAnchorElement>(null);
   // What the last copy or the last open said, under the buttons.
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
+  // Open GitHub issue form, said on the button for a moment: the form is open, and the screenshot copied when there is one.
+  const [sent, setSent] = useState<"form" | "screenshot" | null>(null);
+  useEffect(() => {
+    if (!sent) return;
+    const timeout = setTimeout(() => setSent(null), 4000);
+    return () => clearTimeout(timeout);
+  }, [sent]);
 
   const details = technicalDetails({
     about: __SLUIS_ABOUT__,
@@ -203,7 +216,10 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
   };
 
   // The link opens the form itself; this copies the screenshot, in the same click, while the window still has the focus.
+  // The report stays as it was, open, for another try or a copy: only Discard empties it.
   const opened = async () => {
+    setSaid(null);
+    setSent(null);
     if (taken) {
       try {
         await copyImage(finalImage(taken));
@@ -212,16 +228,8 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         return;
       }
     }
-    if (address.cut) {
-      setSaid({ text: "GitHub's form is open in your browser, but the report was too long for it and is cut off at the end. Copy report, and paste the rest into the form.", problem: true });
-      return;
-    }
-    toast.add({
-      type: "success",
-      title: "GitHub's issue form is open in your browser",
-      description: taken ? "The screenshot is copied: paste it into the form where it says so, then submit." : "Look it over there, then submit.",
-    });
-    discard();
+    setSent(taken ? "screenshot" : "form");
+    if (address.cut) setSaid({ text: "The report was too long for GitHub's form and is cut off at the end. Copy report, and paste the rest into the form.", problem: true });
   };
 
   return (
@@ -290,9 +298,7 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
           </summary>
           <div className="flex flex-col gap-2 border-t px-3 py-2">
             <p className="text-xs text-muted-foreground">Added to the report: the version, the system, the page without its filters, how many projects each tool has, and the errors this window met. Look them over before you submit: reports are public.</p>
-            <pre className="max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap" aria-label="Technical details">
-              {details}
-            </pre>
+            <Code code={details} label="Technical details" wrap className="max-h-60" />
           </div>
         </details>
       </div>
@@ -313,10 +319,14 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
             </Button>
             <Button asChild size="sm">
               <a ref={linkRef} href={address.url} target="_blank" rel="noreferrer noopener" onClick={() => void opened()}>
-                Open GitHub issue form
-                <ExternalLink aria-hidden />
+                {sent ? <Check aria-hidden /> : null}
+                {sent === "screenshot" ? "Screenshot copied" : sent === "form" ? "Form opened" : "Open GitHub issue form"}
+                {sent ? null : <ExternalLink aria-hidden />}
               </a>
             </Button>
+            <span role="status" className="sr-only">
+              {sent === "screenshot" ? "GitHub's issue form is open in your browser, and the screenshot is copied: paste it into the form." : sent === "form" ? "GitHub's issue form is open in your browser." : ""}
+            </span>
           </div>
         </div>
       </div>

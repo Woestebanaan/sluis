@@ -23,6 +23,16 @@ function refresh(client: QueryClient, event: PlannerEvent): void {
     void client.invalidateQueries({ queryKey: queryKeys.memories });
     return;
   }
+  // A skill written, changed, used or taken away (PLAN.md M29): Settings, the menu's mark and what / offers follow.
+  if (event.type === "skills.changed") {
+    void client.invalidateQueries({ queryKey: queryKeys.skills });
+    return;
+  }
+  // A terminal started, came up, rang its bell, ended or was removed: the page and the menu's count follow.
+  if (event.type === "terminals.changed") {
+    void client.invalidateQueries({ queryKey: queryKeys.terminals });
+    return;
+  }
   if (event.type === "duplicates.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.items });
     return;
@@ -61,18 +71,35 @@ export function useLiveUpdates(onEvent?: (event: PlannerEvent) => void): void {
 
   useEffect(() => {
     // EventSource reconnects by itself, and anything sent in between is lost, so catch up on each return.
-    const source = new EventSource("/api/events");
+    let source: EventSource;
+    let again: ReturnType<typeof setTimeout> | undefined;
     let connectedBefore = false;
-    source.addEventListener("ready", () => {
-      if (connectedBefore) void client.invalidateQueries();
-      connectedBefore = true;
-    });
-    source.addEventListener("planner", (message) => {
-      const event = parseEvent(message.data as string);
-      if (!event) return;
-      refresh(client, event);
-      callback.current?.(event);
-    });
-    return () => source.close();
+    let done = false;
+    const open = () => {
+      source = new EventSource("/api/events");
+      source.addEventListener("ready", () => {
+        if (connectedBefore) void client.invalidateQueries();
+        connectedBefore = true;
+      });
+      source.addEventListener("planner", (message) => {
+        const event = parseEvent(message.data as string);
+        if (!event) return;
+        refresh(client, event);
+        callback.current?.(event);
+      });
+      // By itself only after a break. An answer that's no stream ends it for good: `pnpm dev`'s proxy says "bad gateway"
+      // while the backend restarts under watch. Then this asks again.
+      source.onerror = () => {
+        if (done || source.readyState !== EventSource.CLOSED) return;
+        clearTimeout(again);
+        again = setTimeout(open, 2000);
+      };
+    };
+    open();
+    return () => {
+      done = true;
+      clearTimeout(again);
+      source.close();
+    };
   }, [client]);
 }

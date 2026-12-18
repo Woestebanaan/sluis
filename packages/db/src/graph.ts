@@ -20,7 +20,7 @@ import {
   isGroupId,
   isTempId,
   matchesQuery,
-  type Blocks,
+  type ItemFacts,
   overlayDrafts,
   parseGroupId,
   treeGroup,
@@ -55,7 +55,7 @@ import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import { rowToItem } from "./mapping";
-import { blocksAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, textQuery, titleMatch } from "./query";
+import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds, textQuery, titleMatch } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 
@@ -119,14 +119,15 @@ export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = 
   // With "Show drafts", links a draft adds or removes count, as on the board and in the list.
   const aroundIds = plan.around ? await neighborhood(db, plan.around, plan.includeDrafts ? draftEdgeChanges(await open()) : undefined) : undefined;
   const draftedIds = plan.usesDrafted ? draftedItemIds(await open()) : undefined;
+  const ids = { around: aroundIds, drafted: draftedIds, duplicates: await possibleDuplicateIds(db, plan) };
   const filtered = isFiltered(plan);
   const match = and(
     sql`${w.status} <> 'removed'`,
     sql`${w.topId} IS NOT NULL`,
-    filtersOf(plan, aroundIds, draftedIds),
+    filtersOf(plan, ids),
     hideDone ? sql`${w.status} <> 'done' AND NOT ${w.doneAbove}` : undefined,
   )!;
-  const passes = filtered && plan.also ? (ownFiltersOf(plan, aroundIds, draftedIds) ?? sql`true`) : undefined;
+  const passes = filtered && plan.also ? (ownFiltersOf(plan, ids) ?? sql`true`) : undefined;
   return { plan, aroundIds, hideDone, filtered, match, ...(passes ? { passes } : {}), open, spans };
 }
 
@@ -463,8 +464,8 @@ interface DraftedTree {
   stored: Map<string, string | null>;
   /** The planning dates the tool has for each, before the drafts. */
   dates: Map<string, { startDate?: string; endDate?: string }>;
-  /** Which of them are blocked or block others, when the filters ask (blocksAmong). */
-  blocks: Blocks | undefined;
+  /** Which of them are blocked, block others or have possible duplicates, when the filters ask (factsAmong). */
+  facts: ItemFacts | undefined;
 }
 
 /** Undefined without "Show drafts" or without open drafts. */
@@ -489,12 +490,12 @@ async function draftedTree(db: Db, view: View): Promise<DraftedTree | undefined>
     parent.set(item.id, parentId ?? (!item.parentId && item.kind !== "epic" ? `group:${item.source.system}:${item.kind}` : null));
   }
   const dates = new Map(liveItems.map((item) => [item.id, { ...(item.startDate ? { startDate: item.startDate } : {}), ...(item.endDate ? { endDate: item.endDate } : {}) }]));
-  return { items, parent, stored, dates, blocks: await blocksAmong(db, view.plan, [...items.keys()]) };
+  return { items, parent, stored, dates, facts: await factsAmong(db, view.plan, [...items.keys()]) };
 }
 
 /** Whether a drafted item shows in this view, as the database would decide for a stored one. */
-const draftShows = (view: View, item: OverlaidItem, blocks: Blocks | undefined) =>
-  item.status !== "removed" && (!view.hideDone || item.status !== "done") && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, blocks));
+const draftShows = (view: View, item: OverlaidItem, facts: ItemFacts | undefined) =>
+  item.status !== "removed" && (!view.hideDone || item.status !== "done") && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, facts));
 
 /**
  * A page with drafts applied: items drafts move away leave it, drafted values show on the
@@ -505,12 +506,12 @@ const draftShows = (view: View, item: OverlaidItem, blocks: Blocks | undefined) 
 function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLevel {
   const here = level.parent;
   const moved = [...drafted.parent].filter(([id, parent]) => drafted.stored.get(id) !== parent && drafted.items.has(id));
-  const arrivals = moved.filter(([id, parent]) => parent === here && draftShows(view, drafted.items.get(id)!, drafted.blocks)).map(([id]) => id);
+  const arrivals = moved.filter(([id, parent]) => parent === here && draftShows(view, drafted.items.get(id)!, drafted.facts)).map(([id]) => id);
   const leaving = new Set(moved.filter(([id, parent]) => parent !== here && drafted.stored.get(id) === here).map(([id]) => id));
   const delta = new Map<string, number>();
   for (const [id, parent] of moved) {
     const item = drafted.items.get(id)!;
-    if (!draftShows(view, item, drafted.blocks)) continue;
+    if (!draftShows(view, item, drafted.facts)) continue;
     if (parent !== null) delta.set(parent, (delta.get(parent) ?? 0) + 1);
     const from = drafted.stored.get(id);
     if (from) delta.set(from, (delta.get(from) ?? 0) - 1);

@@ -25,6 +25,8 @@
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-table": "catalog:",
     "@tanstack/react-virtual": "catalog:",
+    "@xterm/addon-fit": "catalog:",
+    "@xterm/xterm": "catalog:",
     "@xyflow/react": "catalog:",
     "class-variance-authority": "catalog:",
     "cmdk": "catalog:",
@@ -37,6 +39,7 @@
     "react-dom": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "shiki": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

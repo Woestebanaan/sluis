@@ -4,9 +4,13 @@
  * Only the desktop app offers it: Playwright's api has no reset route, so settings-page.tsx
  * doesn't list the section there. Each reset asks first, with the word typed, since nothing of it
  * comes back. Nothing in Jira or Azure DevOps changes.
+ *
+ * A reset that takes the terminals' list (a factory reset, or Terminals picked) says which are
+ * still on their clusters, and removes them first when I say so (PLAN.md M31, "At a reset"):
+ * after it, sluis no longer knows them. kubectl's files aren't touched.
  */
 import { Link } from "@tanstack/react-router";
-import { RESET_PART_WORDS, RESET_PARTS, resetPartTakenBy, withResetPart, type ResetPart, type ResetRequest } from "@planner/core";
+import { RESET_PART_WORDS, RESET_PARTS, resetPartTakenBy, terminalIsThere, withResetPart, type ResetPart, type ResetRequest, type Terminal } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -19,7 +23,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useResetStatus } from "@/lib/queries";
+import { useResetStatus, useTerminals } from "@/lib/queries";
 import { clearResetDone, forgetWindowChoices, noteResetDone, readResetDone, waitForNextRun } from "@/lib/reset";
 
 /** The part only the page can reset: what this window remembers by itself. */
@@ -43,6 +47,13 @@ function doneText(asked: Asked): string {
   const labels = labelsOf(asked);
   const reconnect = asked.parts.includes("connections") ? " Connect your tools again under Connections." : "";
   return `Reset: ${labels.join(", ")}.${reconnect}`;
+}
+
+/** Removes each terminal from its cluster, and says which couldn't be: the reset doesn't go on then. */
+async function removeTerminals(terminals: readonly Terminal[]): Promise<void> {
+  const failed: string[] = [];
+  for (const terminal of terminals) await api.removeTerminal(terminal.id, false).catch((error: unknown) => void failed.push(errorMessage(error)));
+  if (failed.length > 0) throw new Error(`${failed.length === 1 ? "A terminal" : `${failed.length} terminals`} couldn't be removed, so nothing was reset. ${failed[0] ?? ""} Leave them on their clusters to reset anyway.`);
 }
 
 /** Asks for the reset, waits for sluis to start again without it, then opens this section afresh. */
@@ -158,9 +169,19 @@ function PartSwitch({ label, description, note, checked, disabled, onChange }: {
 function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const inputId = useId();
-  const reset = useMutation({ mutationFn: () => runReset(asked) });
-  const busy = reset.isPending || reset.isSuccess;
   const factory = asked.kind === "factory";
+  // The terminals still on their clusters, when this reset takes the list of them.
+  const takesTerminals = factory || asked.parts.includes("terminals");
+  const there = (useTerminals({ evenWhenOff: true }).data?.terminals ?? []).filter((terminal) => terminalIsThere(terminal.state));
+  const [removeFirst, setRemoveFirst] = useState(true);
+  const removing = takesTerminals && there.length > 0 && removeFirst;
+  const reset = useMutation({
+    mutationFn: async () => {
+      if (removing) await removeTerminals(there);
+      await runReset(asked);
+    },
+  });
+  const busy = reset.isPending || reset.isSuccess;
   const confirmed = typed.trim().toLowerCase() === CONFIRM_WORD;
 
   return (
@@ -170,7 +191,7 @@ function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void })
           <DialogTitle>{factory ? "Factory reset?" : "Reset these?"}</DialogTitle>
           <DialogDescription>
             {factory
-              ? "Everything sluis keeps on this computer goes: connections and tokens, AI and its models, work items, drafts and applied changes, duplicates, chats, the background jobs and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too."
+              ? "Everything sluis keeps on this computer goes: connections and tokens, AI and its models, work items, drafts and applied changes, duplicates, chats, the background jobs and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too. The folders the MCP servers worked in, beside it, stay: empty one from its server's row under MCP servers first."
               : "These go, and sluis starts again without them:"}
           </DialogDescription>
         </DialogHeader>
@@ -182,6 +203,19 @@ function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void })
           </ul>
         )}
         <p className="text-sm">Nothing of it comes back. Nothing changes in Jira or Azure DevOps.</p>
+        {takesTerminals && there.length > 0 && (
+          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <label htmlFor={`${inputId}-terminals`} className="flex min-w-0 flex-col text-sm">
+              <span>
+                Remove {there.length === 1 ? "the terminal" : `the ${there.length} terminals`} still on {[...new Set(there.map((terminal) => terminal.context))].join(", ")} first
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {removeFirst ? "With every file in them." : `Left, ${there.length === 1 ? "it runs" : "they run"} on and sluis no longer knows ${there.length === 1 ? "it" : "them"}; each goes some hours after its program ends.`}
+              </span>
+            </label>
+            <Switch id={`${inputId}-terminals`} className="mt-0.5" checked={removeFirst} disabled={busy} onCheckedChange={setRemoveFirst} />
+          </div>
+        )}
         {busy ? (
           <p role="status" className="text-sm text-muted-foreground">
             Resetting… sluis stops, clears what you picked and starts again. This page opens again when it's back.

@@ -1,4 +1,4 @@
-import { changeFieldMemory, FIELD_AGENTS_OFF, fieldAgentOf, type CompactItem, type FieldAgentPress, type FieldMemoryChange, type FieldName, type FieldPress } from "@planner/core";
+import { changeFieldMemory, FIELD_AGENTS_OFF, fieldAgentOf, type AgentName, type CompactItem, type FieldAgentPress, type FieldMemoryChange, type FieldPress } from "@planner/core";
 import type { ApiRefusal, InternalApi } from "@planner/tools";
 import { afterEach, describe, expect, it } from "vitest";
 import { startFakeLlm, type FakeLlm } from "../test/fake-llm";
@@ -7,12 +7,12 @@ import { llamaAdapter } from "./model";
 
 const NOW = new Date("2026-02-04T09:12:00.000Z");
 
-/** The field's agent with a memory that has this change made to it; no change is none, or as sluis comes with it. */
-function agentOf(field: FieldName, change: FieldMemoryChange | null, agentsOn = true): FieldAgentPress {
-  if (!change) return { ...fieldAgentOf(field, null), agentsOn };
-  const changed = changeFieldMemory(field, null, change, "me", NOW, () => `mem_${Math.random()}`);
+/** The field's agent with a memory that has this change made to it; no change is none, or as sluis comes with it. With the rules of the memories it follows, none unless given. */
+function agentOf(field: AgentName, change: FieldMemoryChange | null, agentsOn = true, followed: FieldAgentPress["followed"] = []): FieldAgentPress {
+  if (!change) return { ...fieldAgentOf(field, null), agentsOn, followed };
+  const changed = changeFieldMemory(field, null, change, "me", NOW);
   if ("problem" in changed) throw new Error(changed.problem);
-  return { ...fieldAgentOf(field, changed.stored), agentsOn };
+  return { ...fieldAgentOf(field, changed.stored), agentsOn, followed };
 }
 
 const ITEM: CompactItem = {
@@ -44,6 +44,12 @@ function fakeApi(given: { agent?: FieldAgentPress | null; text?: { title: string
     model: notUsed,
     memories: notUsed,
     proposeMemoryChange: notUsed,
+    proposeTerminal: notUsed,
+    lookBack: notUsed,
+    terminalKinds: async () => null,
+    skills: notUsed,
+    skill: notUsed,
+    proposeSkillChange: notUsed,
     query: notUsed,
     count: notUsed,
     item: notUsed,
@@ -54,6 +60,10 @@ function fakeApi(given: { agent?: FieldAgentPress | null; text?: { title: string
     proposeDrafts: notUsed,
     editDraft: notUsed,
     turnUnseen: notUsed,
+    mcpTools: async () => [],
+    mcpCall: notUsed,
+    mcpRelease: async () => {},
+    sluisToolsOff: async () => [],
     fieldAgent: async (field) => {
       if (given.agent === null) throw new Error("The api didn't answer.");
       return given.agent ?? agentOf(field, null);

@@ -216,6 +216,22 @@ describe("PATCH /api/settings", () => {
     expect(lines()).toEqual({ "jira.readToken": "${secret:work.jira}" });
   });
 
+  it("refuses a kind of terminal's config file that holds a saved secret's value, and doesn't repeat it", async () => {
+    await saveNamedSecret(db, keys, { name: "qwen-code.key", use: "read", value: "sk-made-up-qwen-key-0123" }, new Date());
+    const kind = (text: string) => ({ name: "Qwen Code", image: "docker.io/library/node:22", command: "qwen", files: [{ path: "~/.qwen/settings.json", text }] });
+    const response = await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
+    expect(response.status).toBe(400);
+    const text = await response.text();
+    expect(text).not.toContain("sk-made-up-qwen-key-0123");
+    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.profiles"]).toBe(
+      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to Qwen Code under Secrets, as a variable its program reads.",
+    );
+    expect(existsSync(store.file)).toBe(false);
+    // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
+    await viewOf(await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
+    expect(lines()["terminals.profiles"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+  });
+
   it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
     // Nothing has to be turned on first, or off before the model is taken away.
     expect((await change({ set: { "ai.chat.address": chat.baseUrl } })).status).toBe(200);
@@ -635,6 +651,16 @@ describe("asking a model server which effort levels a model has", () => {
     expect(asked).toEqual([{ url: "http://localhost:8080/props?model=unsloth%2FQwen4-35B-A3B-GGUF%3AIQ3_S&autoload=false", authorization: null, redirect: "manual" }]);
     expect(existsSync(store.file)).toBe(false);
     expect(followed).toBe(0);
+  });
+
+  it("gives the model's context with its levels, as the server says it of a slot, for the page to show what the agent counts with", async () => {
+    const withContext = (settings: Record<string, unknown>, caps?: Record<string, unknown>) => () =>
+      Response.json({ model_alias: "qwen4", default_generation_settings: settings, ...(caps ? { chat_template_caps: caps } : {}) });
+    const levels = { supports_reasoning_effort: true, reasoning_effort_levels: ["low", "high"] };
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: 131_072 }, levels)).send }), question)).json()).toEqual({ efforts: ["low", "high"], context: 131_072 });
+    // Without levels it still says the context; a context that isn't a count is left out.
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: 32_768 })).send }), question)).json()).toEqual({ unknown: "not-said", context: 32_768 });
+    expect(await (await efforts(app({ send: server(withContext({ n_ctx: "big" }, levels)).send }), question)).json()).toEqual({ efforts: ["low", "high"] });
   });
 
   it("has the server load the model only when I asked for that", async () => {

@@ -59,6 +59,59 @@ module.exports = {
       to: { path: "^@planner/settings($|/)" },
     },
     {
+      name: "agent-no-memories-file",
+      comment:
+        "Hard rules 3 and 8, and PLAN.md M30: memories.jsonc is in the data folder, which the agent never reads or writes. apps/agent and packages/tools may not depend on packages/memories, where the file's store is, directly or through anything else they import: they read the memories from the api's internal port, and propose a change there.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^packages/memories/", reachable: true },
+    },
+    {
+      name: "agent-no-memories-file-by-name",
+      comment: "The same, for a package name that doesn't resolve because the agent doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: AGENT },
+      to: { path: "^@planner/memories($|/)" },
+    },
+    {
+      name: "jobs-no-memories-file",
+      comment:
+        "PLAN.md M30: a memory changes at my click in the app's own window, or by the chat agent's proposal while I've switched asking off. The worker's jobs have no use for the memories and may not depend on packages/memories, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^packages/memories/", reachable: true },
+    },
+    {
+      name: "jobs-no-memories-file-by-name",
+      comment: "The same, for a package name that doesn't resolve because the worker doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: "^apps/worker/" },
+      to: { path: "^@planner/memories($|/)" },
+    },
+    {
+      name: "internal-port-no-memories-store",
+      comment:
+        "Hard rule 8 and PLAN.md M30: the agent's port is handed the memories to read and to propose a change to (core's MemoriesAccess), never the store, so nothing the agent calls can open, make or remove memories.jsonc or learn where it is. apps/api/src/internal.ts may not reach packages/memories or the public port's memory routes.",
+      severity: "error",
+      from: { path: "^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/memories/|apps/api/src/memories-routes\\.ts$)", reachable: true },
+    },
+    {
+      name: "agent-jobs-and-agents-port-no-skills-folder",
+      comment:
+        "Hard rule 8 and PLAN.md M29: the skills folder is in the data folder, and only the api reads and writes it. apps/agent and packages/tools ask the api's internal port for a skill by its name, and propose a change there; the worker's jobs have no use for one. That port (apps/api/src/internal.ts) is handed what it may do with the skills (core's SkillsAccess), never the store, so nothing the agent calls can learn where the folder is, take a skill away or open one. None of them may reach packages/skills or the public port's skill routes, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/skills/|apps/api/src/skills-routes\\.ts$)", reachable: true },
+    },
+    {
+      name: "agent-and-jobs-no-skills-folder-by-name",
+      comment: "The same, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^@planner/skills($|/)" },
+    },
+    {
       name: "internal-port-no-settings-store",
       comment:
         "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.jsonc or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
@@ -102,6 +155,52 @@ module.exports = {
       severity: "error",
       from: { path: "^apps/worker/" },
       to: { path: "^(apps/api/src/apply/|packages/connectors/src/[^/]+/writer\\.ts$)", reachable: true },
+    },
+    {
+      name: "clusters-only-from-the-terminals-routes",
+      comment:
+        "Hard rule 9: the code that talks to a Kubernetes cluster lives in packages/clusters, and only apps/api/src/terminals/** may import it. Its own tests sit inside it.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/terminals/", "^packages/clusters/"] },
+      to: { path: "^packages/clusters/" },
+    },
+    {
+      name: "clusters-only-from-the-terminals-routes-by-name",
+      comment: "Hard rule 9 again, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/terminals/", "^packages/clusters/"] },
+      to: { path: "^@planner/clusters($|/)" },
+    },
+    {
+      name: "agent-jobs-and-agents-port-no-terminals",
+      comment:
+        "Hard rules 8 and 9: an agent may propose a terminal; it starts none, types in none and reads none, and no job does either. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts) may not reach packages/clusters or the terminals' part of the api, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/clusters/|apps/api/src/terminals/)", reachable: true },
+    },
+    {
+      name: "mcp-servers-only-from-the-apis-own-part",
+      comment:
+        "Hard rules 3 and 8 (PLAN.md milestone 32): the code that starts an MCP server I added, or talks to one, lives in packages/mcp-servers, and only apps/api/src/mcp-servers/** may import it. Its own tests sit inside it.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/mcp-servers/", "^packages/mcp-servers/"] },
+      to: { path: "^packages/mcp-servers/" },
+    },
+    {
+      name: "mcp-servers-only-from-the-apis-own-part-by-name",
+      comment: "The same, for a package name that doesn't resolve because its importer doesn't declare it. Fails closed.",
+      severity: "error",
+      from: { pathNot: ["^apps/api/src/mcp-servers/", "^packages/mcp-servers/"] },
+      to: { path: "^@planner/mcp-servers($|/)" },
+    },
+    {
+      name: "agent-jobs-and-agents-port-no-mcp-servers",
+      comment:
+        "Hard rules 3 and 8: an agent calls a tool of an MCP server only by asking the api, which decides at each call whether I switched that tool on, and no job calls one at all. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts, which is handed the two things it may do) may not reach packages/mcp-servers or that part of the api, directly or through anything else they import.",
+      severity: "error",
+      from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
+      to: { path: "^(packages/mcp-servers/|apps/api/src/mcp-servers/)", reachable: true },
     },
     {
       name: "desktop-apply-only-where-the-app-is-built",

@@ -224,6 +224,12 @@ export type Verdict = z.infer<typeof verdictSchema>;
 /** Verdicts that show as suggestions. */
 export const SUGGESTED_VERDICTS: readonly Verdict["verdict"][] = ["duplicate", "overlap"];
 
+/**
+ * How alike two titles have to be for a pair the judge hasn't looked at (or without a chat model)
+ * to show as a suggestion: the details' Possible duplicates and the query's `duplicates` both.
+ */
+export const UNJUDGED_SUGGESTION_SCORE = 0.6;
+
 /** What the judge reads about one item. */
 export interface JudgeSide {
   item: WorkItem;

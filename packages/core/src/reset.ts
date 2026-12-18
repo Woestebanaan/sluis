@@ -8,21 +8,33 @@
 import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
-export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "jobs", "keys"] as const;
+export const RESET_PARTS = ["connections", "ai", "items", "drafts", "duplicates", "chats", "memories", "skills", "terminals", "jobs", "keys"] as const;
 const resetPartSchema = z.enum(RESET_PARTS);
 export type ResetPart = z.infer<typeof resetPartSchema>;
 
 export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: string }> = {
   connections: { label: "Connections", description: "Jira and Azure DevOps, their tokens, who you are in each, and the mapping." },
-  ai: { label: "AI", description: "The chat and embeddings models with their keys, and whether field agents and duplicate detection run." },
+  // Skills and MCP servers are under AI on the Settings page (2026-12-18), and aren't part of this.
+  ai: { label: "AI", description: "The chat and embeddings models with their keys, and whether field agents and duplicate detection run. The skills and the MCP servers stay." },
   items: {
     label: "Work items",
     description: "Everything read from your tools: items, links, history, comments, boards and sprints. While a tool is still connected, they're read again when sluis starts.",
   },
   drafts: { label: "Drafts and changes", description: "Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis." },
-  duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them." },
-  chats: { label: "Chats", description: "Your conversations with the agent." },
-  memories: { label: "Memories", description: "What each field's agent does and keeps in mind, and the changes to them the agent proposed. The title's and the description's go back to how sluis came with them." },
+  duplicates: { label: "Duplicates", description: "The pairs found, the judge's verdicts and your decisions about them, and when each item was scanned." },
+  chats: { label: "Chats", description: "Your conversations with the agent, and the list of the calls the agents made to MCP servers." },
+  memories: {
+    label: "Memories",
+    description: "The general knowledge, what each field's agent does and keeps in mind, and the changes to them the agent proposed: memories.jsonc is taken away. The title's and the description's go back to how sluis came with them.",
+  },
+  skills: {
+    label: "Skills",
+    description: "The skills folder with every skill in it, your own too, which of them are on, and what the agent proposed. Copy out first what you want to keep.",
+  },
+  terminals: {
+    label: "Terminals",
+    description: "The list of terminals, and Settings › Terminals: the switch, the clusters you enabled and the kinds. A terminal that's still on a cluster stays there until the cluster removes it. kubectl's own file isn't touched.",
+  },
   jobs: { label: "Background jobs", description: "When each job runs, back to the usual times, and how its runs went." },
   keys: {
     label: "New keys",

@@ -167,14 +167,9 @@
 .markdown a {
   @apply underline underline-offset-2;
 }
-.markdown code {
+/* Code inside a line; a fenced block is shadcn's Code Block (components/code.tsx), styled by itself. */
+.markdown :not(pre) > code {
   @apply rounded bg-muted px-1 py-0.5 font-mono text-xs;
-}
-.markdown pre {
-  @apply rounded-md bg-muted p-3 whitespace-pre-wrap;
-}
-.markdown pre code {
-  @apply bg-transparent p-0;
 }
 .markdown blockquote {
   @apply border-l-2 pl-3 text-muted-foreground;

@@ -10,6 +10,205 @@ shown beside it.
 
 ## Unreleased
 
+- **A link to the Mac's Local Network setting.** When a cluster on your own network doesn't answer in
+  Settings › Terminals, macOS may be keeping sluis off it: **Open Local Network settings** under the cluster
+  takes you to the switch.
+- **None and a list only where they hold.** When you switch a cluster on, sluis starts a small test container
+  there to see whether the cluster keeps a terminal to its network. If it doesn't, its line in Settings ›
+  Terminals says so, and New terminal can't choose **None** or **The addresses listed** on it, since they
+  would let a terminal reach anything: only the internet. **Test again** under the cluster, once it has a
+  network plugin that holds them.
+
+## 0.68.4 — 2026-12-18
+
+- **The Mac's update is back.** 0.68.1, 0.68.2 and 0.68.3 came out for Windows and Linux alone, so a Mac's
+  **Check for updates** found nothing after 0.68.0. This version has the Mac's update again, with everything
+  those three brought: a kind's config files, New terminal's task and Context, Qwen Code's start on its own
+  image, and a network for each terminal, with names in its list.
+
+## 0.68.3 — 2026-12-18
+
+- **Each terminal has a network of its own.** New terminal starts at the kind's, and you can choose another
+  for that start: none, the addresses you list, or the internet. The kind's network in Settings is what New
+  terminal starts with. Where it's none, both say that a program that installs something or asks a model's
+  server won't work.
+- **A terminal's list of addresses takes names,** such as `model.example.com:443`, besides addresses and
+  ranges. A name is looked up inside the terminal once it's up, through the cluster's name server, so a
+  cluster's own names work too, and its first lines say which addresses each name found. They're the ones it
+  reaches until it ends.
+- **Qwen Code's start runs the Qwen team's own image,** with Qwen Code in it, so nothing is installed when a
+  terminal starts. Its settings file has your model server's address to fill in, `OPENAI_BASE_URL`: without
+  one, Qwen Code sent your key to Alibaba's server, which refused it. The setup asks your server which model it
+  has, so you don't name one, unless you want another (`OPENAI_MODEL`). And it starts in yolo mode: it asks
+  you about nothing, the task's file included. A Qwen Code kind you added before keeps what it has; add one
+  again from its start, or copy those lines into yours.
+- **The line beside a kind's Setup shows only when the setup writes over a config file,** such as a copy over
+  it, and no longer when it only reads one.
+
+## 0.68.2 — 2026-12-18
+
+- **A kind of terminal has config files: its program's own settings.** Under **Settings**, **Terminals**, a kind
+  opens to **Config files**, each a path and its text, written into the container before the setup runs. Claude
+  Code's start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off, so
+  every option those programs have is yours to set. A `.json` file has to be strict JSON. No key goes in one: a
+  key goes in from the kind's secrets. A kind you added before has no config files; add one with **Add a file**.
+  A Qwen Code kind from before copies sluis's MCP file over its settings in its setup, and says so: add it again
+  from its start.
+- **New terminal: choose the task, or say it yourself.** **Task** searches for a work item, whatever New terminal
+  was opened on, and **No work item** clears it. **Context** takes your own words, which go first in the task's
+  file, or are the task when there's no item. With neither, the file says there's no task, so a program that reads
+  it asks you. The kind's config files are shown there as they are, each with **Show**.
+- **Open a terminal is a button of its own** in an item's details, at the left, apart from Apply, Discard and
+  Delete.
+
+## 0.68.1 — 2026-12-18
+
+- **sluis's own MCP server is listed under Settings, AI, MCP servers,** first, built in: its address, and its
+  tools when you open it. Switch them off and on there, a group or one at a time; every tool is on until you
+  switch it off. A tool that's off is gone for another MCP client, such as Claude Code pointed at sluis, and for a
+  terminal's program: New terminal doesn't offer it. The agent in the sidebar keeps all of its own tools.
+
+## 0.68.0 — 2026-12-18
+
+- **Skills for the agent.** Write down how a kind of task is done, once, and the agent reads it when a question
+  fits: how a bug report is made, how to read a web page. A skill is a folder with a `SKILL.md`, the format other
+  agents use too, in `skills` in sluis's data folder. **Settings**, **AI**, **Skills** lists them, each with a switch: a new one is off
+  until you switch it on.
+- **The agent writes a skill when you ask.** "Make a skill of this", or "from now on, do it like that". It
+  shows what it wrote under its answer, with **Save**, **Save and switch on** and **Don't save**. To have it save
+  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI. It changes
+  only a skill that's on: of one that's off it says so, since it can't read it until you switch it on.
+- **`/learn` has the agent look back at a conversation** and propose what to keep for later ones: a sentence it
+  should know, a new skill or a change to one, at most three, each with **Save**. "Nothing to keep" is a fine
+  answer. It reads what you said and what it did, never what a page or a work item said. A skill it writes
+  stays off until you switch it on.
+- **MCP servers are under AI in Settings now,** after Skills: what the agent knows, how it does a kind of task
+  and which servers' tools it has are in one place. A new `settings.jsonc` lists them under AI too; a file you
+  have already stays as it is. The command menu's **Settings: MCP servers** is gone with the section: type
+  "mcp" there to find its settings, or pick **Settings: AI**. Resetting AI leaves the servers and the skills
+  as they are.
+- **`/` in the message box** lists the skills that are on. `/bug-report` and your question uses that one.
+- **The agent reads the page it opened, also on a model with a small context.** With all of a browser's
+  tools on, a question could run out of room after opening a page and answer that it couldn't read it. Now what
+  it reads is cut shorter first, so there's room for it.
+- **When the model's context is full, the agent says so,** with how much of it your MCP servers' tools
+  take and what makes room, in place of a reason it made up.
+- **`npx` is found when sluis is opened from the Dock,** with Node from Homebrew or from its own installer. With
+  nvm you still give its full path.
+
+## 0.67.0 — 2026-12-17
+
+- **MCP servers for the agents.** Add a server under Settings, MCP servers, as other programs write
+  it: a command sluis starts, such as Playwright's browser, or an address. Look at its tools
+  and switch on the ones the agents may call. None is on until you do, and a tool does what its server
+  does without asking you: with a server that changes Jira or Azure DevOps, it changes them.
+  If a command such as `npx` isn't found, give its full path: what `which npx` says in a terminal.
+- **Try it, and see what was called.** The play button on a server's row makes one call of a tool
+  and shows what came back. Below the servers is each call the agents made, for 30 days.
+- **Your MCP servers in a terminal.** New terminal lists them, and a program in the container
+  gets only the tools you tick. There's a new kind of terminal, Claude Code with a browser.
+- **The agent reads for as long as its model has room.** A question gets as many steps as the
+  model's context allows, up to 20, in place of six, and older results are cleared as it fills up. That's
+  **Compaction** under Settings, AI, where you also see the context your model's server has.
+- **A field's agent gets 5 model calls** in place of 3 while a server's tool is on, so it can
+  read a page. Model calls at a field, under Settings, AI, is Automatic unless you chose a number.
+
+## 0.66.1 — 2026-12-15
+
+- **Add a terminal's missing secret in one click.** When a kind of terminal names a secret
+  that isn't saved yet, its **Secrets** link opens Settings › Secrets with that secret ready
+  for you to paste it in. Secrets now also lists the secrets your kinds of terminal use, and
+  which kind uses each.
+- **Claude Code and Qwen Code start with new secret names and no time limit.** A new Claude
+  Code kind looks for the secret `claude-code.token`, and a new Qwen Code kind for
+  `qwen-code.key`, named like the other secrets. Neither stops after four hours any more. A
+  kind you made before keeps its own.
+- **New terminal fits a small screen.** With the MCP tools open, the dialog no longer grows
+  past the window: Start stays in sight, and the rest scrolls.
+
+## 0.66.0 — 2026-12-15
+
+- **Update originals.** In a terminal's **Files**, tick the files you want back and select
+  **Update originals**: they go back into the folders they were copied from, to the same place.
+  First you see each file and where it goes. A file you changed in your own folder since the
+  terminal started is shown in red, and is overwritten only when you select **Overwrite and
+  update**. Nothing is deleted in your folder, nothing is kept of what's replaced, and nothing
+  is written into a `.git`.
+- **Files as a tree.** A terminal's files are shown as folders you can open and close: what
+  changed since the start, or all of them. Tick a file, or a folder for everything in it, and
+  **Download** takes the ticked files together.
+- **Stop and Remove on a terminal's row.** In the list on the Terminals page, the selected row,
+  or a row you point at, has its own button: Stop while it runs, Remove once it has ended.
+
+## 0.65.0 — 2026-12-14
+
+- **The New item dialog has field agents of its own.** Its description button now writes a
+  first description from the title and what you noted, with the questions they leave open;
+  its title button writes a title from the description. Each has its own memory, so they can
+  work differently from the ones in an item's details.
+- **A memory can follow another**, so a rule you give one field agent holds for another too:
+  **Follows** on the Memories page. To start with, the New item dialog's title and description
+  follow the details' Title and Description.
+- **Field agents by where they are.** The Memories page lists each field agent under where its
+  button is: Details side panel, New item dialog, or No agent yet.
+- **Rules to start with.** The title's and the description's agents come with a few rules,
+  marked sluis. Change or remove them as you like; **Reset** brings them back.
+- **General knowledge** is what the agent knows about you and your work now, and whether it
+  reads it is a setting: Settings, AI, Memories, beside Field agents, with **Open
+  memories.jsonc**.
+
+## 0.64.0 — 2026-12-14
+
+- **Terminals.** A short-lived container on a Kubernetes cluster for a task, with a shell in it
+  in sluis's window, for Claude Code, Qwen Code or anything else. They're off until you switch
+  them on in Settings, Terminals, where you also choose which of kubectl's contexts sluis may use
+  (it signs in as kubectl does), copy the kubectl commands that make a namespace ready, to run
+  once yourself, and set up kinds of terminal: an image, a command, the secrets it gets, its
+  network and how long it may run.
+- **Start one from an item.** **New terminal** shows all a container will get: the item as a
+  task file, copies of the folders you pick, and the secrets you tick, nothing else. The
+  Terminals page, in the menu on the left, lists them; **Files** gives you back what the
+  container changed, and a bell or an end shows as a notification.
+- **sluis's MCP server in a terminal**, when you tick it in New terminal, with only the tools
+  you tick, so a program in it can read your work items and draft changes. You still review and
+  apply them. The agent can propose a terminal too; it starts only when you select **Start**.
+- **The agent remembers what you tell it.** The agent in the sidebar has a memory of its own:
+  short sentences about you and your work, which it reads with every question. When you tell it
+  something that will matter later, it proposes to keep it, and nothing is kept until you select
+  **Save**. When it drafts a field that has an agent, it follows that field's rules too.
+- **Memories has a page of its own**, in the menu on the left: what the agent knows and each
+  field's agent in a list, and the one you pick beside it, where you add, change and remove
+  what it keeps in mind. **Talk about it** discusses one with the agent.
+- **Your memories are a file you can edit**: `memories.jsonc` in sluis's data folder. **Open
+  memories.jsonc**, on the Memories page or in the command menu, opens it in your editor; sluis
+  reads it again when you save it, keeps your comments when it writes, and shows a mistake with
+  its line while it goes on using what it read before. What your fields' agents kept moves into
+  the file on the first start of this version.
+- **Activity is under Planning** in the menu on the left.
+- **Code is easier to read and copy**: kubectl's commands, a terminal's task, the bug report's
+  details and code in the agent's answers are shown highlighted, each with a copy button.
+- **The bug report stays open** when you open its GitHub issue form, so nothing you wrote is
+  lost; only **Discard** empties it, and a dot on the bug at the top shows that one is kept.
+- **Fixed:** the first answer in a new conversation no longer switches the window to an empty one.
+
+## 0.63.2 — 2026-12-14
+
+- **Scan every open item for duplicates.** Settings, Background jobs has **Scan every open item**:
+  **Run now** scans each open item in turn, as Scan for duplicates does, the AI judge included. With
+  the judge that takes a few seconds an item, so hours for a big project; it says how far it got,
+  **Stop** ends it after the item it's on, a scan you start on an item goes first, and after sluis
+  quits it goes on from where it was. Items whose closest haven't changed keep their verdicts, so
+  a second run is quick.
+- **Find the items with possible duplicates.** The Filter menu has **Possible duplicates** under
+  Drafts: **Only** keeps the items a scan found possible duplicates for that you haven't decided
+  on, and **Hide** leaves the items without. In the query line it's `duplicates = yes` or `= no`.
+- **Show, Only and Hide are icons** in the Filter menu, for Drafts and Possible duplicates: an
+  eye, a frame round a dot, and an eye struck through. Point at one to see what it does.
+- **An item says when it was last scanned**, also when the scan of every open item did it or the
+  scan found nothing, so "Not scanned yet" means just that.
+- **The duplicate search index says how many open items it holds**, under Settings, Background
+  jobs, beside how many it embedded in its last run.
+
 ## 0.63.1 — 2026-12-13
 
 - **Apply and Discard on the activity page.** Each draft that waits for you there has its own

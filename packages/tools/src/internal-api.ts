@@ -5,6 +5,9 @@
  * token (CLAUDE.md, hard rule 3).
  */
 import {
+  agentMcpAnswerSchema,
+  agentMcpToolsSchema,
+  sluisMcpToolsOffSchema,
   agentModelSchema,
   type AgentModel,
   AGENT_TOKEN_HEADER,
@@ -13,6 +16,7 @@ import {
   agentDraftsResponseSchema,
   agentMetaSchema,
   agentQueryResponseSchema,
+  agentSkillsSchema,
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
@@ -21,12 +25,22 @@ import {
   fieldCheckSchema,
   fieldPressSchema,
   type FieldPressSubject,
+  type MemoryName,
   fieldTextSchema,
   type FieldText,
   memoryProposalResponseSchema,
+  skillProposalResponseSchema,
+  lookBackSchema,
+  type LookBack,
+  skillReadSchema,
   tagsInUseSchema,
+  terminalKindsSchema,
+  terminalProposalResponseSchema,
   traverseResponseSchema,
   unseenTurnResponseSchema,
+  type AgentMcpAnswer,
+  type AgentMcpCall,
+  type AgentMcpTool,
   type AgentDraftEditResponse,
   type AgentDraftList,
   type AgentDraftsRequest,
@@ -34,6 +48,10 @@ import {
   type AgentMeta,
   type AgentQuery,
   type AgentQueryResponse,
+  type AgentSkills,
+  type SkillProposalRequest,
+  type SkillProposalResponse,
+  type SkillRead,
   type CompactItem,
   type CountRequest,
   type CountResponse,
@@ -42,11 +60,14 @@ import {
   type FieldAgentPress,
   type FieldAgentsResponse,
   type FieldCheck,
-  type FieldName,
+  type AgentName,
   type FieldPress,
   type MemoryProposalRequest,
   type MemoryProposalResponse,
   type SuggestedField,
+  type TerminalKinds,
+  type TerminalProposalRequest,
+  type TerminalProposalResponse,
   type TagsInUse,
   type TraverseRequest,
   type TraverseResponse,
@@ -72,11 +93,12 @@ export interface InternalApi {
    */
   model(): Promise<AgentModel>;
   /**
-   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model.
+   * A field's agent with its memory (PLAN.md M30): what that field's button says to the model,
+   * with the rules of the memories it follows. The New item dialog's two agents too.
    * Not a tool, and read only: the agent's app asks before the button's model call. Throws when
    * the api doesn't answer.
    */
-  fieldAgent(field: FieldName): Promise<FieldAgentPress>;
+  fieldAgent(field: AgentName): Promise<FieldAgentPress>;
   /**
    * A press of a field's agent at a field the person chooses or sets (PLAN.md M30): the field's
    * agent, the item as the details show it, what the field takes for it, and how many model calls
@@ -91,13 +113,25 @@ export interface InternalApi {
   fieldText(field: "title" | "description", itemId: string): Promise<{ value: FieldText } | ApiRefusal>;
   /** Whether the field takes the value its agent answered with, by the check a draft gets. It drafts nothing. Not a tool either. */
   checkFieldValue(field: SuggestedField, item: FieldPressSubject, value: unknown): Promise<{ value: FieldCheck } | ApiRefusal>;
-  /** Every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30, `remember`). */
+  /** What the agent knows, every field with its agent and memory, and the agent's changes that want looking at (PLAN.md M30: the chat's prompt, and `remember`). */
   memories(): Promise<FieldAgentsResponse | ApiProblem>;
   /**
-   * Proposes a change to a field's memory. It waits for the person's click in the app, unless
+   * Proposes a change to a memory: a field's, or what the agent knows (`knowledge`). It waits for the person's click in the app, unless
    * they switched asking off: the answer says which. What can't be kept comes back as the problem.
    */
-  proposeMemoryChange(field: FieldName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  proposeMemoryChange(memory: MemoryName, request: MemoryProposalRequest): Promise<MemoryProposalResponse | ApiProblem>;
+  /** Whether the person has the agent use skills, and those that are on (PLAN.md M29). None, and not used, when the api can't say. Asked at each turn. */
+  skills(): Promise<AgentSkills>;
+  /** A skill that's on: its instructions, or another file of it. `continued`: only reading on in what it was given, or reading it to change it, so it isn't counted as used. */
+  skill(name: string, options?: { file?: string; continued?: boolean }): Promise<SkillRead | ApiProblem>;
+  /** Proposes a new skill or a change to one. It waits for the person's click in the app, unless they switched asking off: the answer says which. */
+  proposeSkillChange(name: string, request: SkillProposalRequest): Promise<SkillProposalResponse | ApiProblem>;
+  /** A conversation as a look back reads it, at most `maxChars` of it (PLAN.md M29): what the person said and what the agent did, never what a tool answered. Not a tool. */
+  lookBack(threadId: string, maxChars: number): Promise<{ value: LookBack } | ApiRefusal>;
+  /** The kinds of terminal, while terminals are on; null while they're off, or when the api can't say (PLAN.md M31). Asked at each turn. */
+  terminalKinds(): Promise<TerminalKinds["kinds"]>;
+  /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */
+  proposeTerminal(request: TerminalProposalRequest): Promise<TerminalProposalResponse | ApiProblem>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -118,6 +152,20 @@ export interface InternalApi {
    * whether I get a notification. Not a tool: the agent's app calls it, never the model.
    */
   turnUnseen(turn: UnseenTurn): Promise<{ notified: boolean } | ApiProblem>;
+  /**
+   * The tools of the MCP servers that are on, each as I saw it (PLAN.md M32). None when the api
+   * can't say. Not a tool: the agent asks at each turn and press, and makes tools of them.
+   */
+  mcpTools(): Promise<AgentMcpTool[]>;
+  /** A call of one of those, which the api checks is still on. Ends when `signal` does: Stop, or the turn ended. */
+  mcpCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer | ApiProblem>;
+  /** A turn or a press ended: the servers it held go to the next in line. Not a tool. */
+  mcpRelease(holder: string): Promise<void>;
+  /**
+   * The tools of sluis's own MCP server that are switched off, which its endpoint doesn't offer;
+   * null when the api can't say. Not a tool: the MCP endpoint asks at each message.
+   */
+  sluisToolsOff(): Promise<string[] | null>;
 }
 
 export interface InternalApiOptions {
@@ -135,13 +183,19 @@ const errorSchema = z.object({ error: z.string() });
 /** A scan with the judge takes about 10 s, more while the chat model is busy; the api gives up waiting at 45 s. */
 const ANALYZE_WAIT_MS = 50_000;
 
+/**
+ * A call of an MCP server's tool: the wait for a server another question holds (60 s), a start
+ * (up to 120 s, a first npx downloads its package) and the call itself (60 s), and a little more.
+ */
+const MCP_CALL_WAIT_MS = 250_000;
+
 export function createInternalApi(options: InternalApiOptions): InternalApi {
   const base = options.baseUrl.replace(/\/+$/, "");
   const send = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 20_000;
 
   /** One request: what the api answered, or what went wrong, with the api's status when it's the api that said no. */
-  async function ask<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs): Promise<{ value: T } | ApiRefusal> {
+  async function ask<T>(method: "GET" | "POST" | "PATCH", path: string, schema: z.ZodType<T>, body?: unknown, waitMs = timeoutMs, stop?: AbortSignal): Promise<{ value: T } | ApiRefusal> {
     let response: Response;
     try {
       response = await send(`${base}${path}`, {
@@ -149,9 +203,10 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
         // OpenTelemetry's fetch instrumentation adds `traceparent`, so the api's span joins the agent's trace.
         headers: { [AGENT_TOKEN_HEADER]: options.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(waitMs),
+        signal: stop ? AbortSignal.any([AbortSignal.timeout(waitMs), stop]) : AbortSignal.timeout(waitMs),
       });
     } catch {
+      if (stop?.aborted) return { error: "Stopped." };
       return { error: "The planner's api didn't answer. Say so, and don't guess what it would have said." };
     }
     const json: unknown = await response.json().catch(() => undefined);
@@ -190,6 +245,21 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     checkFieldValue: (field, item, value) => ask("POST", `/internal/field-agents/${encodeURIComponent(field)}/check`, fieldCheckSchema, { ...item, value }),
     memories: () => call("GET", "/internal/memories", fieldAgentsResponseSchema),
     proposeMemoryChange: (field, request) => call("POST", `/internal/memories/${encodeURIComponent(field)}/proposals`, memoryProposalResponseSchema, request),
+    async skills() {
+      const result = await call("GET", "/internal/skills", agentSkillsSchema);
+      return "error" in result ? { enabled: false, asks: true, skills: [] } : result;
+    },
+    skill: (name, { file, continued } = {}) => {
+      const query = new URLSearchParams({ ...(file ? { file } : {}), ...(continued ? { continued: "yes" } : {}) }).toString();
+      return call("GET", `/internal/skills/${encodeURIComponent(name)}${query ? `?${query}` : ""}`, skillReadSchema);
+    },
+    proposeSkillChange: (name, request) => call("POST", `/internal/skills/${encodeURIComponent(name)}/proposals`, skillProposalResponseSchema, request),
+    lookBack: (threadId, maxChars) => ask("GET", `/internal/look-backs/${encodeURIComponent(threadId)}?chars=${maxChars}`, lookBackSchema),
+    async terminalKinds() {
+      const result = await call("GET", "/internal/terminal-kinds", terminalKindsSchema);
+      return "error" in result ? null : result.kinds;
+    },
+    proposeTerminal: (request) => call("POST", "/internal/terminal-proposals", terminalProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),
@@ -201,5 +271,20 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     proposeDrafts: (request) => call("POST", "/internal/drafts", agentDraftsResponseSchema, request),
     editDraft: (id, change) => call("PATCH", `/internal/drafts/${encodeURIComponent(id)}`, agentDraftEditResponseSchema, change),
     turnUnseen: (turn) => call("POST", "/internal/turns/unseen", unseenTurnResponseSchema, turn),
+    async mcpTools() {
+      const result = await call("GET", "/internal/mcp-tools", agentMcpToolsSchema);
+      return "error" in result ? [] : result.tools;
+    },
+    async mcpCall(request, signal) {
+      const answer = await ask("POST", "/internal/mcp-calls", agentMcpAnswerSchema, request, MCP_CALL_WAIT_MS, signal);
+      return "value" in answer ? answer.value : { error: answer.error };
+    },
+    async mcpRelease(holder) {
+      await ask("POST", "/internal/mcp-holds/release", z.unknown(), { holder });
+    },
+    async sluisToolsOff() {
+      const result = await call("GET", "/internal/sluis-mcp-tools", sluisMcpToolsOffSchema);
+      return "error" in result ? null : result.off;
+    },
   };
 }

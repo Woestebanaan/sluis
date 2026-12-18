@@ -14,8 +14,10 @@
  *
  * The fields' agents (PLAN.md M30): each field whose agent is on has the agent's button inside
  * it, at its right end, and nothing else of the agent's, since the dialog lies over the sidebar.
- * The title's writes a title from the description, which I can keep, edit or ask again. The
- * description's improves the wording of what I wrote, in the field, and Put mine back undoes it.
+ * They're the dialog's own two (PLAN.md M30, "New item's agents"), apart from the item's Title
+ * and Description, each with its own memory. The title's writes a title from the description,
+ * which I can keep, edit or ask again. The description's writes a first description from the
+ * title and what I noted in the field, and Put mine back undoes it.
  * Parent's suggests an item to put it under (field-suggestion.tsx): the item goes to the agent
  * as it stands here, nothing is stored for it, and Use picks the parent as I would. A question
  * it asks is answered under the field, and so is the one question the title's or the
@@ -63,7 +65,7 @@ import { isMac } from "@/lib/keys";
 import { hierarchyOptions } from "@/lib/editing";
 import { childChoice, newItemSubject, readLastChoice, startingChoice } from "@/lib/new-item";
 import { useFieldAgentOn, useMeta } from "@/lib/queries";
-import { improveDescription, suggestTitle } from "@/lib/agent-writing";
+import { suggestNewTitle, writeNewDescription } from "@/lib/agent-writing";
 import { errorMessage, fileSize } from "@/lib/format";
 import { imagesRefusal, STILL_ADDING, useDescriptionImages } from "@/lib/description-images";
 
@@ -176,10 +178,10 @@ export function NewItemDialog({
   onSaved?: (id: string) => void;
 }) {
   const { data: meta } = useMeta();
-  // The agent writes the title only while AI is on (Settings, under AI) and the title's agent is (PLAN.md M30).
-  const ai = useFieldAgentOn("title");
-  // The description's agent, the same way: it improves the wording of what's written.
-  const descriptionAi = useFieldAgentOn("description");
+  // The agent writes the title only while AI is on (Settings, under AI) and this dialog's title agent is (PLAN.md M30).
+  const ai = useFieldAgentOn("newTitle");
+  // This dialog's description agent, the same way: it writes a first description from the title and my notes.
+  const descriptionAi = useFieldAgentOn("newDescription");
   const [improving, setImproving] = useState(false);
   // What I wrote, while the field holds the agent's version of it.
   const [mine, setMine] = useState<string | null>(null);
@@ -330,7 +332,7 @@ export function NewItemDialog({
     const before = form.state.values.title;
     setSuggesting(true);
     try {
-      const written = await suggestTitle(description, controller.signal, asked);
+      const written = await suggestNewTitle(description, controller.signal, asked);
       if (controller.signal.aborted) return;
       if ("question" in written) return setQuestion({ field: "title", question: written.question, asked });
       if (form.state.values.title === before) {
@@ -349,15 +351,16 @@ export function NewItemDialog({
     }
   };
 
-  /** The agent's wording of the description, in the field. What I wrote is kept, to put back. */
+  /** The agent's first description, from the title and what I noted, in the field. What I wrote is kept, to put back. */
   const improve = async (asked: FieldAsked = []) => {
     const description = form.state.values.description;
+    const title = form.state.values.title.trim();
     setProblem(null);
     setQuestion(null);
-    if (!description.trim()) {
-      setMissing((was) => new Set([...was, "description"]));
-      setProblem("Write the description first: the agent improves the wording of what's there.");
-      descriptionRef.current?.focus();
+    if (!title && !description.trim()) {
+      setMissing((was) => new Set([...was, "title"]));
+      setProblem("Write the title first, or a few notes in the description: the agent writes the description from them.");
+      titleRef.current?.focus();
       return;
     }
     improvement.current?.abort();
@@ -365,7 +368,7 @@ export function NewItemDialog({
     improvement.current = controller;
     setImproving(true);
     try {
-      const written = await improveDescription(description, controller.signal, asked);
+      const written = await writeNewDescription({ title, notes: description.trim() }, controller.signal, asked);
       if (controller.signal.aborted) return;
       if ("question" in written) return setQuestion({ field: "description", question: written.question, asked });
       form.setFieldValue("description", written.text);
@@ -374,7 +377,7 @@ export function NewItemDialog({
       descriptionRef.current?.focus();
     } catch (error) {
       if (controller.signal.aborted) return;
-      setProblem(errorMessage(error, "The agent couldn't improve the description. Try again in a minute."));
+      setProblem(errorMessage(error, "The agent couldn't write the description. Try again in a minute."));
     } finally {
       if (improvement.current === controller) {
         improvement.current = null;
@@ -508,8 +511,8 @@ export function NewItemDialog({
                 <InputGroupAddon align="inline-end" className="self-start pt-2">
                   <InputGroupButton
                     size="icon-xs"
-                    aria-label="Improve the description with the agent"
-                    title={improving ? "The agent is improving the wording…" : "Let the agent improve the wording of what you wrote: you can put yours back"}
+                    aria-label="Write the description with the agent"
+                    title={improving ? "The agent is writing the description…" : "Let the agent write the description from the title and what you noted: you can put yours back"}
                     aria-busy={improving || undefined}
                     disabled={improving}
                     onClick={() => void improve()}
@@ -524,7 +527,7 @@ export function NewItemDialog({
             )}
             {mine !== null && !improving && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                The agent's wording. Change it as you like, or
+                The agent's description. Change it as you like, or
                 <Button
                   type="button"
                   variant="link"
@@ -536,7 +539,7 @@ export function NewItemDialog({
                     descriptionRef.current?.focus();
                   }}
                 >
-                  put mine back
+                  {mine.trim() ? "put mine back" : "empty it"}
                 </Button>
               </p>
             )}

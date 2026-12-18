@@ -1,0 +1,28 @@
+// sluis's memories, as JSON with comments. sluis reads this file again whenever it's saved,
+// and what you change on the Memories page, or the agent with your yes, is written here too.
+// No token or key belongs in it: those are in Settings, under Secrets.
+{
+  "$schema": "./memories.schema.json",
+
+  // The general knowledge: what the agent in the sidebar knows about your work and about you,
+  // short sentences said to it with every question while it's on in Settings, under AI, Memories.
+  // At most 3,000 characters together, 300 a sentence.
+  // Such as: "Sprints run two weeks, from Thursday to Wednesday."
+  "knowledge": {
+    "knows": []
+  },
+
+  // What you changed about a field's agent, by field: title, description, type, state, assigneeId, priority,
+  // sprintId, labels, points, parentId, startDate, endDate,
+  // and the New item dialog's own two: newTitle and newDescription.
+  //   "task"         what its button does. Left out for the ones sluis comes with: its task.
+  //   "keepsInMind"  rules said after the task, every time. At most 1,000 characters together.
+  //                  Left out: the rules sluis comes with, a few for title, description, newTitle and
+  //                  newDescription and none for the others; [] keeps nothing in mind.
+  //   "follows"      other fields' memories whose rules it keeps in mind too, such as ["title"].
+  //                  Left out: as sluis comes, where newTitle follows title, newDescription description.
+  //   "on"           false takes the field's button away and keeps its memory.
+  //   "mayAsk"       the ones that write text only: true lets its agent ask one question first.
+  // Such as: "title": { "keepsInMind": ["Titles are at most eight words."] }
+  "fields": {}
+}

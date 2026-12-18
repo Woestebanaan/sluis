@@ -46,6 +46,14 @@ describe("parseQueryText", () => {
     expect(parse('tool = "Azure DevOps" and status = "To do"')).toEqual({ sources: ["azure-devops"], status: ["todo"] });
     expect(parse('text ~ "delivery date" and updated >= 2026-11-01')).toEqual({ text: "delivery date", updatedSince: "2026-11-01T00:00:00Z" });
     expect(parse("drafted = yes and planned = yes")).toEqual({ drafted: true, planned: true });
+    // The Filter menu's Possible duplicates: Only and Hide.
+    expect(parse("duplicates = yes")).toEqual({ duplicates: true });
+    expect(parse("duplicates = no and kind = bug")).toEqual({ duplicates: false, kinds: ["bug"] });
+    expect(parse("duplicates != yes")).toEqual({ duplicates: false });
+    // Inside an "or" it stays a condition.
+    expect(parse("duplicates = yes or blocked = yes")).toEqual({ where: { or: [{ field: "duplicates", is: true }, { field: "blocked", is: true }] } });
+    expect(print({ duplicates: true })).toBe("duplicates = yes");
+    expect(print({ kinds: ["bug"], duplicates: false })).toBe("kind = bug and duplicates = no");
   });
 
   it("knows people and sprints by name, and me", () => {

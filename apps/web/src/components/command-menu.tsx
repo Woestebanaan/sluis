@@ -1,17 +1,18 @@
 /**
  * The command menu, from the search field in the top bar, Ctrl/⌘+K or "/": one place to
  * find work items, to get around and to start every command. Opened with nothing typed, it
- * shows only where to go and what to make: the views, the activity and Settings (Go to), and
- * New item (Create). As you type it offers, in this order:
+ * shows only where to go and what to make: the views, the activity, the memories and Settings
+ * (Go to), and New item (Create). As you type it offers, in this order:
  *
  * - the item with that id, when what's typed is one (SHOP-14, #1207);
- * - commands whose names have the words: Go to and Create (the views and the activity keep the
- *   filters and the selected item, like the menu on the left); Sync now, as the top bar's
- *   button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
+ * - commands whose names have the words: Go to and Create (the views keep the filters and the
+ *   selected item, the activity and the memories the selected item, like the menu on the left);
+ *   Sync now, as the top bar's button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
  *   Settings' sections (Settings: Secrets); Open settings.jsonc, which hands the file to this
  *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
  *   place it's started from, and a row's gear opens it at that setting's line
- *   (setting-row.tsx); What's new, and in the app's own window Check for updates and, once a
+ *   (setting-row.tsx); Open memories.jsonc, the same for the memories' file, which the
+ *   Memories page opens too; What's new, and in the app's own window Check for updates and, once a
  *   new version is downloaded, Restart to update (lib/updates.ts); Report a bug
  *   (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
@@ -25,14 +26,14 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { searchSettings, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
 import { NewItemDialog } from "@/components/new-item-dialog";
-import { sectionLabel, SETTINGS_SECTION_LIST } from "@/components/settings-page";
+import { SETTINGS_SECTION_LIST } from "@/components/settings-page";
 import { toast } from "@/components/ui/toast";
 import { startBugReport } from "@/components/bug-report";
 import { showWhatsNew } from "@/components/whats-new";
@@ -46,17 +47,17 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMeta, useSettings } from "@/lib/queries";
+import { useAiOn, useMemories, useMeta, useSetting, useSettings } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
-import { sectionOf, settingsSearch } from "@/lib/settings-sections";
+import { settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
-const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Updates", "Help"] as const;
+const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
 
 /** How many settings the words find at most. The Settings page's own search shows them all. */
 const SETTING_RESULTS = 5;
@@ -80,10 +81,12 @@ export function CommandMenu() {
   const report = updates?.report;
   // Whether this sluis can hand a file to the computer's editor: the desktop app can.
   const canOpenFile = useSettings().data?.canOpen ?? false;
+  const canOpenMemories = useMemories().data?.file.canOpen ?? false;
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
   const syncing = useSyncing();
+  const terminalsOn = useSetting("terminals.enabled").value;
 
   // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
   // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
@@ -143,6 +146,14 @@ export function CommandMenu() {
       }),
     ),
     { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
+    // Terminals (PLAN.md M31), only while they're switched on. New terminal opens the page's own dialog: Start is my click there.
+    ...(terminalsOn
+      ? ([
+          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
+          { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
+        ] satisfies MenuCommand[])
+      : []),
+    { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
     {
       id: "new-item",
       label: "New item",
@@ -165,7 +176,9 @@ export function CommandMenu() {
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
-    // Each of Settings' sections, by its name. Reset is only in the app's own window, as in the list beside the page.
+    // Each of Settings' sections, by its name, as the page's own menu lists them: what's under one, such as Skills and MCP
+    // servers under AI, has no command, and its settings are found by their words (In Settings, below).
+    // Reset is only in the app's own window, as in the list beside the page.
     ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).map(
       ({ key, label, icon }): MenuCommand => ({
         id: `settings-${key}`,
@@ -186,6 +199,19 @@ export function CommandMenu() {
             icon: FileJson,
             keywords: ["preferences", "file", "json", "editor", "edit", "text"],
             run: () => void api.openSettingsFile().catch((error: unknown) => toast.add({ type: "error", title: "settings.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
+          } satisfies MenuCommand,
+        ]
+      : []),
+    // The memories' file, the same way: what the agent knows and the fields' memories, to edit as text.
+    ...(canOpenMemories
+      ? [
+          {
+            id: "open-memories-file",
+            label: "Open memories.jsonc",
+            group: "Memories",
+            icon: FileJson,
+            keywords: ["memory", "memories", "knowledge", "remember", "file", "json", "editor", "edit", "text"],
+            run: () => void api.openMemoriesFile().catch((error: unknown) => toast.add({ type: "error", title: "memories.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
           } satisfies MenuCommand,
         ]
       : []),
@@ -318,12 +344,12 @@ export function CommandMenu() {
               {settings.length > 0 && (
                 <CommandGroup heading="In Settings">
                   {settings.map((id) => {
-                    const section = sectionOf(id);
+                    const section = SETTINGS[id].section;
                     return (
                       <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section, id) }))}>
                         <SlidersHorizontal />
                         <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
-                        <CommandShortcut className="tracking-normal">{sectionLabel(section)}</CommandShortcut>
+                        <CommandShortcut className="tracking-normal">{SETTING_SECTION_LABELS[section]}</CommandShortcut>
                       </CommandItem>
                     );
                   })}

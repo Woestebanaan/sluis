@@ -28,6 +28,12 @@ describe("cleanQuery", () => {
     expect(cleanQuery({ includeDrafts: false, also: { childrenOf: ["ado:101"] } })).toEqual({ includeDrafts: false, also: { childrenOf: ["ado:101"] } });
   });
 
+  it("keeps the two falses that filter: Hide drafts and only the items without possible duplicates", () => {
+    expect(cleanQuery({ duplicates: false, drafted: false, planned: false })).toEqual({ duplicates: false });
+    expect(cleanQuery({ duplicates: true })).toEqual({ duplicates: true });
+    expect(cleanQuery({ includeDrafts: false, duplicates: false })).toEqual({ includeDrafts: false, duplicates: false });
+  });
+
   it("keeps a where as it is", () => {
     expect(cleanQuery({ text: "", where: { not: { field: "kind", in: ["bug"] } } })).toEqual({ where: { not: { field: "kind", in: ["bug"] } } });
   });

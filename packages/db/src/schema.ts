@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, DraftOp, FieldMemoryEntry, FieldName, JobOutcome, Kind, MemoryAuthor, MemoryChangeStatus, MemoryOp, Source, SprintState, ItemStatus, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -465,6 +465,17 @@ export const duplicateCandidates = pgTable(
   ],
 );
 
+/**
+ * When each item was last scanned for duplicates, by its own scan or the scan of every open item,
+ * and how many pairs that scan kept (PLAN.md section 13): the details say "Scanned 3 min ago"
+ * from it whichever scan it was, also when it found nothing. One row an item, each scan's own.
+ */
+export const itemScans = pgTable("item_scans", {
+  itemId: text("item_id").primaryKey(),
+  scannedAt: timestamptz("scanned_at").notNull(),
+  found: integer("found").notNull(),
+});
+
 export const embeddings = pgTable(
   "embeddings",
   {
@@ -515,36 +526,19 @@ export const chatThreads = pgTable(
 );
 
 /**
- * What I changed about a field's agent (PLAN.md M30): its task, whether it's on, and what it
- * keeps in mind. One row a field, and only for a field whose memory was defined or changed: the
- * title's and the description's are as sluis comes with them while they have no row (core's
- * field-agents.ts). Not a setting, and not in settings.jsonc: the chat agent may change one.
- * Only packages/db/src/field-memories.ts reads or writes it. Nothing here holds a token.
- */
-export const fieldMemories = pgTable("field_memories", {
-  field: text("field").$type<FieldName>().primaryKey(),
-  /** Null: the task sluis comes with, which follows a later version's. */
-  task: text("task"),
-  switchedOn: boolean("switched_on").notNull().default(true),
-  mayAsk: boolean("may_ask").notNull().default(false),
-  /** What it keeps in mind, in the order it's said. */
-  entries: jsonb("entries").$type<FieldMemoryEntry[]>().notNull(),
-  changedBy: text("changed_by").$type<MemoryAuthor>().notNull(),
-  changedAt: timestamptz("changed_at").notNull(),
-});
-
-/**
- * A change to a field's memory that the chat agent proposed with `remember` (PLAN.md M30). It
- * waits here, as it was shown, until I save it or drop it in the app's own window; while I've
- * switched asking off it's kept as saved and not seen, so the page can say what the agent
- * changed since I looked. The memory itself changes only in field_memories. Only packages/db/src/field-memories.ts reads
- * or writes it.
+ * A change to a memory that the chat agent proposed with `remember` (PLAN.md M30): to a field's
+ * memory, or to what the agent itself knows (`field` is then "knowledge"). It waits here, as it
+ * was shown, until I save it or drop it in the app's own window; while I've switched asking off
+ * it's kept as saved and not seen, so the page can say what the agent changed since I looked.
+ * The memory itself is in memories.jsonc in the data folder (packages/memories), not in the
+ * database: the table field_memories held the fields' until 0.64. Only
+ * packages/db/src/memory-changes.ts reads or writes it.
  */
 export const memoryChanges = pgTable(
   "memory_changes",
   {
     id: text("id").primaryKey(),
-    field: text("field").$type<FieldName>().notNull(),
+    field: text("field").$type<MemoryName>().notNull(),
     /** The change, with the entry it's about by its id and the words that entry had. */
     op: jsonb("op").$type<MemoryOp>().notNull(),
     /** What was there and what there would be, as it was when proposed. */
@@ -560,6 +554,169 @@ export const memoryChanges = pgTable(
     seenAt: timestamptz("seen_at"),
   },
   (t) => [index("memory_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
+);
+
+/**
+ * A change to a skill that the agent proposed with `propose_skill` (PLAN.md M29): a new one, or a
+ * passage or the description of one there is. It waits here, as it was shown, until I save it or
+ * drop it in the app's own window; while I've switched asking off it's kept as saved and not
+ * seen. The skill itself is a folder in skills/ in the data folder (packages/skills). Only
+ * packages/db/src/skills.ts reads or writes it.
+ */
+export const skillChanges = pgTable(
+  "skill_changes",
+  {
+    id: text("id").primaryKey(),
+    /** The skill's name, which is its folder's. */
+    name: text("name").notNull(),
+    op: jsonb("op").$type<SkillOp>().notNull(),
+    reason: text("reason"),
+    status: text("status").$type<SkillChangeStatus>().notNull(),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+    /** Null while it wants looking at: it waits, or it was saved without asking and I haven't said I saw it. */
+    seenAt: timestamptz("seen_at"),
+  },
+  (t) => [index("skill_changes_seen_at_idx").on(t.seenAt, t.createdAt)],
+);
+
+/** How often the agent was given a skill, by itself or because I named it, and when last: Settings, under AI, Skills shows it. Only packages/db/src/skills.ts reads or writes it. */
+export const skillLoads = pgTable("skill_loads", {
+  name: text("name").primaryKey(),
+  loads: integer("loads").notNull(),
+  loadedAt: timestamptz("loaded_at").notNull(),
+});
+
+/**
+ * A terminal I started (PLAN.md M31): what the cluster doesn't keep about it. The item, the kind
+ * as it was, the cluster by its context's name and the address it had, what was copied in, and
+ * where it is in its life. Its secrets are here by name and never by value, and nothing of what
+ * it shows is here. Only packages/db/src/terminals.ts reads or writes it.
+ */
+export const terminals = pgTable(
+  "terminals",
+  {
+    /** Short, small letters and digits: the Job on the cluster is `sluis-<id>`. */
+    id: text("id").primaryKey(),
+    /** The item it was started on, as it was then. */
+    item: jsonb("item").$type<TerminalItem>(),
+    /** The kind it was started from, as it was then. */
+    profile: jsonb("profile").$type<TerminalProfile>().notNull(),
+    /** The secrets that went in: the kind's, less the ones I left out, and the ones I added to this start. */
+    secrets: jsonb("secrets").$type<TerminalSecret[]>().notNull(),
+    /** The MCP servers sluis passes through to it: the kind's, or what I chose for this start. */
+    mcp: jsonb("mcp").$type<TerminalMcp>().notNull().default({}),
+    context: text("context").notNull(),
+    /** The cluster's address when it was started: its context is used for it only while it still has this one. */
+    server: text("server").notNull(),
+    namespace: text("namespace").notNull(),
+    /** The pod's name on the cluster, once it has one. */
+    pod: text("pod"),
+    folders: jsonb("folders").$type<CopiedFolder[]>().notNull(),
+    /** What went in, file by file: [path under /workspace, size, seconds of its last change, the start of its SHA-256]. For telling what's new and what changed. */
+    manifest: jsonb("manifest").$type<[string, number, number, string?][]>(),
+    /** The task's file as it was written, and what was cut from it. */
+    task: text("task"),
+    taskCut: jsonb("task_cut").$type<string[]>(),
+    state: text("state").$type<TerminalState>().notNull(),
+    stage: text("stage").$type<TerminalStage>(),
+    said: text("said"),
+    /** How long its container stays once it ended, in seconds. */
+    keepSeconds: integer("keep_seconds").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    endedAt: timestamptz("ended_at"),
+    exitCode: integer("exit_code"),
+    ranTooLong: boolean("ran_too_long").notNull().default(false),
+    stopped: boolean("stopped").notNull().default(false),
+    goneAt: timestamptz("gone_at"),
+    /** When it last rang its bell or ended, and when I last looked: it wants me while the first is later. */
+    rangAt: timestamptz("rang_at"),
+    seenAt: timestamptz("seen_at"),
+    /** Whether the cluster held it to its network when sluis tried. Null: not tried, or the image had nothing to try with. */
+    networkHeld: boolean("network_held"),
+  },
+  (t) => [index("terminals_started_at_idx").on(t.startedAt)],
+);
+
+/**
+ * The terminals the agent proposed (PLAN.md M31, "The agent proposes and starts nothing"): its
+ * text, a kind by name and an item by id, never a folder or a secret. Written by the agent's
+ * port, and decided on the public port by my Start or Don't start: nothing here starts one.
+ */
+export const terminalProposals = pgTable(
+  "terminal_proposals",
+  {
+    id: text("id").primaryKey(),
+    task: text("task").notNull(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id"),
+    status: text("status").$type<TerminalProposalStatus>().notNull(),
+    /** The terminal my Start started from it. */
+    terminalId: text("terminal_id"),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+  },
+  (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
+);
+
+/**
+ * Whether a cluster holds a terminal to its network (PLAN.md M31, "Does the cluster hold the
+ * network?"), by its context's name and the address it had: as the test container sluis starts on
+ * my click in Settings found it, or a terminal once it was up, whichever was last. `held` is null
+ * when the last test couldn't tell, and `said` then says why. Only packages/db/src/cluster-networks.ts
+ * reads or writes it.
+ */
+export const clusterNetworks = pgTable(
+  "cluster_networks",
+  {
+    context: text("context").notNull(),
+    server: text("server").notNull(),
+    held: boolean("held"),
+    said: text("said"),
+    by: text("by").$type<"test" | "terminal">().notNull(),
+    at: timestamptz("at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.context, t.server] })],
+);
+
+// ---------------------------------------------------------------------------
+// MCP servers
+// ---------------------------------------------------------------------------
+
+/**
+ * The calls the chat's and the fields' agents made to an MCP server I added (PLAN.md M32, "And a
+ * call is kept"): when, for which conversation or field's press, the server, the tool, what was
+ * sent, how long it took and how much came back, or why it failed. Never what came back. A turn
+ * goes on after its window closed, and its answer isn't kept then, so this is where I see what an
+ * agent opened. Kept MCP_CALLS_KEPT_DAYS days: what's older is cleared away when a call is
+ * written (mcp-calls.ts). A terminal's calls aren't here: its program isn't sluis's agent.
+ */
+export const mcpCalls = pgTable(
+  "mcp_calls",
+  {
+    id: text("id").primaryKey(),
+    at: timestamptz("at").notNull(),
+    server: text("server").notNull(),
+    tool: text("tool").notNull(),
+    by: text("by").$type<McpCallBy>().notNull(),
+    /** The conversation it was in, for the chat's. */
+    threadId: text("thread_id"),
+    /** The item and the field of a field's press. */
+    itemId: text("item_id"),
+    field: text("field"),
+    /** What was sent, as JSON, cut to MCP_CALL_SENT_MAX characters. */
+    sent: text("sent").notNull(),
+    ms: integer("ms").notNull(),
+    /** How many characters came back. Null when it failed. */
+    answerChars: integer("answer_chars"),
+    /** Why it failed, in words. Null when it didn't. */
+    problem: text("problem"),
+  },
+  (t) => [index("mcp_calls_at_idx").on(t.at)],
 );
 
 // ---------------------------------------------------------------------------

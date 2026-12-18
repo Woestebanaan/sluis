@@ -16,11 +16,13 @@ import {
   appliedChanges,
   boards,
   chatThreads,
+  clusterNetworks,
   draftBatches,
   drafts,
   duplicateCandidates,
   embeddings,
-  fieldMemories,
+  itemScans,
+  mcpCalls,
   memoryChanges,
   jobRuns,
   localLinks,
@@ -28,9 +30,13 @@ import {
   people,
   placements,
   relations,
+  skillChanges,
+  skillLoads,
   sprints,
   syncState,
   tags,
+  terminalProposals,
+  terminals,
   workItemAttachments,
   workItemComments,
   workItems,
@@ -48,10 +54,15 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   // sync_state too, so a tool that's still connected is read in full again.
   items: [workItems, workItemVersions, workItemComments, workItemAttachments, relations, placements, embeddings, people, sprints, boards, workItemTypes, tags, syncState],
   drafts: [appliedChanges, drafts, draftBatches, attachmentFiles, localLinks],
-  duplicates: [duplicateCandidates],
-  chats: [chatThreads],
-  // The title's and the description's are then as sluis comes with them: that's a field without a row (core's field-agents.ts).
-  memories: [fieldMemories, memoryChanges],
+  duplicates: [duplicateCandidates, itemScans],
+  // The calls the agents made to the MCP servers belong to the conversations they were in.
+  chats: [chatThreads, mcpCalls],
+  // What the agent proposed. The memories themselves are memories.jsonc, which whoever calls this takes away (apps/desktop/src/desktop.ts).
+  memories: [memoryChanges],
+  // The same for skills, and how often each was used. The skills are a folder, which goes the same way.
+  skills: [skillChanges, skillLoads],
+  // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them, and what was found of each cluster's network.
+  terminals: [terminals, terminalProposals, clusterNetworks],
   jobs: [jobRuns],
 };
 

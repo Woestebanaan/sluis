@@ -4,7 +4,9 @@
  * - a title for a new item, from its description (POST /agent/chat/title), in the New item
  *   dialog's title field;
  * - a description improved in its wording (POST /agent/chat/description), beside the pencil on
- *   an item's description in the details.
+ *   an item's description in the details;
+ * - in the New item dialog, by its own two agents: a title (POST /agent/chat/new-title), and a
+ *   first description from the title and what I noted (POST /agent/chat/new-description).
  *
  * Nothing is drafted or changed: the text only lands in the field or the editor, for me to keep,
  * edit or throw away. What each says to the model is its field's memory (field-agents.ts,
@@ -14,7 +16,7 @@
  * of the text (`writtenQuestion`), and a request can carry what was asked and answered before.
  */
 import { z } from "zod";
-import { WRITTEN_QUESTION } from "./field-agents";
+import { NEW_DESCRIPTION_NOTES, NEW_DESCRIPTION_TITLE, WRITTEN_QUESTION } from "./field-agents";
 import { fieldAskedSchema } from "./field-suggestions";
 
 /** The most of a description that's sent for a title: enough to say what it's about, little enough to answer fast. */
@@ -116,6 +118,22 @@ export const descriptionImprovementRequestSchema = z.strictObject({
 });
 
 export const descriptionImprovementResponseSchema = z.union([z.object({ description: z.string().min(1) }), writtenQuestionSchema]);
+
+/** What the New item dialog's description agent writes from: the title, what I noted, or both. */
+export const newDescriptionRequestSchema = z
+  .strictObject({
+    title: z.string().trim().max(TITLE_LIMIT, { error: `A title is at most ${TITLE_LIMIT} characters.` }),
+    notes: z.string().trim().max(IMPROVE_DESCRIPTION_LIMIT, {
+      error: `What's in the description is too long to write it from in one go (over ${IMPROVE_DESCRIPTION_LIMIT.toLocaleString("en")} characters). Shorten it, or write the description yourself.`,
+    }),
+    asked: fieldAskedSchema.optional(),
+  })
+  .refine((request) => request.title !== "" || request.notes !== "", { error: "Write the title first, or a few notes in the description: the agent writes the description from them." });
+
+/** What's sent to the model for it: the title, and under it the notes, as the task says they come. A part that's empty is left out: an empty "Title:" had the model write its own instructions into the description. */
+export function newDescriptionText(request: { title: string; notes: string }): string {
+  return [...(request.title ? [`${NEW_DESCRIPTION_TITLE} ${request.title}`] : []), ...(request.notes ? [`${NEW_DESCRIPTION_NOTES}\n${request.notes}`] : [])].join("\n\n");
+}
 
 /**
  * The model's answer as a description: without thinking out loud, a code fence around all of

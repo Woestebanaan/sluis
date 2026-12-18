@@ -4,7 +4,8 @@
  * it's flipped (setting-row.tsx), once for the app. The desktop app's shell shows them as the
  * system's own notifications while sluis runs, and a click on one opens what it's about
  * (lib/shell-open.ts). Send a test goes the whole way, through the worker's notify job; it's
- * offered in the app's own window only, since a browser shows none.
+ * offered in the app's own window only, since a browser shows none. Terminals' kind shows only
+ * while terminals are switched on (PLAN.md M31).
  */
 import { NOTIFICATION_KINDS } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import { Setting } from "@/components/setting";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
+import { useSetting } from "@/lib/queries";
 import { useUpdates } from "@/lib/updates";
 
 /** Each kind's setting, in the kinds' own order. */
@@ -23,11 +25,12 @@ export function NotificationSettings() {
   // The shell is there when the page can ask it about updates: only the app's own window can.
   const inTheApp = useUpdates() !== undefined;
   const test = useMutation({ mutationFn: api.testNotification });
+  const terminalsOn = useSetting("terminals.enabled").value;
 
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="What sluis tells you about" className="flex flex-col divide-y rounded-lg border">
-        {KINDS.map((id) => (
+        {KINDS.filter((id) => terminalsOn || id !== "notifications.terminal").map((id) => (
           <div key={id} className="p-4">
             <Setting id={id} />
           </div>

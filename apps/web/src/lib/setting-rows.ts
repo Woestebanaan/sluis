@@ -118,7 +118,7 @@ export const CHOICE_LABELS = {
     SYNC_EVERY_MINUTES.map((minutes) => [String(minutes), scheduleWords("poll", { poll: { on: true, everyMinutes: minutes }, full: { on: true, at: "00:00" }, notifyDaily: { on: true, at: "00:00" } })]),
   ),
   // Its reading gets two fewer: one call is the answer, and one is kept for a value sent back (core's FIELD_AGENT_CALLS).
-  "ai.fieldAgents.calls": { "2": "2: it answers from the item alone", "3": "3: it reads once first", "4": "4: it reads twice first", "5": "5: it reads three times first", "6": "6: it reads four times first", "8": "8: it reads six times first" } satisfies Record<(typeof FIELD_AGENT_CALLS)[number], string>,
+  "ai.fieldAgents.calls": { auto: "Automatic: 3, or 5 with an MCP server's tool on", "2": "2: it answers from the item alone", "3": "3: it reads once first", "4": "4: it reads twice first", "5": "5: it reads three times first", "6": "6: it reads four times first", "8": "8: it reads six times first" } satisfies Record<(typeof FIELD_AGENT_CALLS)[number], string>,
 } as const satisfies Partial<Record<SettingId, Record<string, string>>>;
 
 const choiceLabel = (id: SettingId, value: unknown): string | undefined => (CHOICE_LABELS as Partial<Record<SettingId, Record<string, string>>>)[id]?.[String(value)];

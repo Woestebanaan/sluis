@@ -4,14 +4,17 @@
  * in `delta.reasoning_content`, then tool calls or text.
  *
  * It lists two models, as the settings page asks (GET /v1/models), and says which effort levels
- * each has the way llama.cpp's server does (GET /props?model=…; docs/notes/llama-settings.md):
- * "fake" has low, high and xhigh; "fake-unloaded" has low, medium and high, and says so only
- * when it may load the model (`autoload` isn't false).
+ * each has, and its context, the way llama.cpp's server does (GET /props?model=…;
+ * docs/notes/llama-settings.md): "fake" has low, high and xhigh; "fake-unloaded" has low, medium
+ * and high, and says so only when it may load the model (`autoload` isn't false). Each answer
+ * ends with its count of tokens, as llama.cpp's does when asked (`stream_options.include_usage`):
+ * a quarter of the request's characters, unless the script says. A script may also have it refuse
+ * a request as longer than its context, as llama.cpp does.
  *
  * Run it on its own with `pnpm --filter @planner/agent fake-llm` (FAKE_LLM_PORT, default 18099).
  */
 import { createServer, type Server } from "node:http";
-import { FIELD_AGENTS, fieldPressPrompt, splitQuestionNotes, WRITTEN_QUESTION } from "@planner/core";
+import { FIELD_AGENTS, fieldPressPrompt, readMcpAnswer, splitQuestionNotes, splitSkillNote, WRITTEN_QUESTION } from "@planner/core";
 
 export interface FakeMessage {
   role: string;
@@ -28,6 +31,10 @@ export interface FakeReply {
   toolCalls?: { name: string; arguments: unknown }[];
   /** Stop as if the model reached its token limit. */
   cut?: boolean;
+  /** The tokens the request is counted as, in place of a quarter of its characters. */
+  promptTokens?: number;
+  /** Refuse the request as longer than the context, in llama.cpp's words. */
+  overflow?: boolean;
 }
 
 export type FakeScript = (messages: FakeMessage[], request: Record<string, unknown>) => FakeReply;
@@ -175,37 +182,69 @@ const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.
 /**
  * The script the end-to-end tests use. A title request answers with the description's first
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
- * and a full stop at the end. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
+ * and a full stop at the end; the New item dialog's first description is "## What to do" with
+ * the title and the notes after it, each as a sentence. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
- * title" proposes taking it out, anything else answers in words. After a tool
- * result, it says what happened in one sentence.
+ * title" proposes taking it out, "Know from now on: Sprints run two weeks." proposes that for
+ * what the agent knows itself, "Change what you know, number 1: Sprints run three weeks."
+ * proposes those words for its first sentence and "Forget what you know, number 1" proposes
+ * taking it out, "Start Shell on SHOP-14" proposes a terminal of that kind for
+ * that item while it has propose_terminal (and says terminals are off otherwise), anything else
+ * answers in words. After a tool result, it says what happened in one sentence.
  *
- * In a conversation about a field's memory (the question has the app's [About …] note) it goes
- * by the note's field: "What is this about?" repeats the note and says which messages it was
- * sent, "switch it off" and "switch it on" propose that, "drop the second one" or "drop number
- * 2" proposes taking that rule out, and anything else is proposed as a rule to keep in mind,
- * or, for a field that has no agent yet, as its task.
+ * In a conversation about a memory (the question has the app's [About …] note) it goes by the
+ * note's field, which is `knowledge` for what the agent knows: "What is this about?" repeats
+ * the note and says which messages it was sent, "switch it off" and "switch it on" propose
+ * that, "drop the second one" or "drop number 2" proposes taking that sentence out, and
+ * anything else is proposed as a sentence to keep in mind or to know, or, for a field that has
+ * no agent yet, as its task.
  *
  * A press of a field's agent at a field I choose or set answers as fieldPressReply says. In a
  * conversation such an agent started with a question, what I answer is handed to the field with
  * suggest_field, as I said it.
  */
+/**
+ * A look back at a conversation (look-back.ts, PLAN.md M29): what I said as "Next time, …" is a
+ * sentence to keep, "Next time, the steps for NAME: …" a skill, and anything else nothing. With
+ * "take your time" in the conversation it thinks for a few seconds, for what stops one.
+ */
+function lookBackReply(messages: FakeMessage[], request: Record<string, unknown>): FakeReply {
+  if (toolResults(messages).length > 0) return { text: "Done." };
+  const asked = lastUserText(messages);
+  const said = [...asked.slice(asked.indexOf("<<<"), asked.lastIndexOf(">>>")).matchAll(/^The person: Next time, (?:the steps for ([\w-]+): )?(.+)$/gm)];
+  const toolCalls = said.map(([, name, words]) =>
+    name && toolNames(request).includes("propose_skill")
+      ? { name: "propose_skill", arguments: { action: "new", name, description: `How ${name} is done.`, instructions: words, reason: "The person said so in the conversation." } }
+      : { name: "remember", arguments: { action: "add", field: "knowledge", text: words, reason: "The person said so in the conversation." } },
+  );
+  const slowly = /take your time/i.test(asked) ? { delayMs: 4_000 } : {};
+  return toolCalls.length > 0 ? { ...slowly, reasoning: "That's worth keeping.", toolCalls } : { ...slowly, text: "Nothing to keep." };
+}
+
 export const defaultScript: FakeScript = (messages, request) => {
+  if (textOf(messages[0]?.content).startsWith("You look back at a conversation")) return lookBackReply(messages, request);
   // A press at a field the person chooses or sets (field.ts).
   const press = fieldPressOf(messages);
   if (press) return fieldPressReply(press, messages, request);
   // A field the person writes (writing.ts). While its memory says it may ask first (the sentence after
   // its task names "QUESTION:"), a description that says "somewhere" gets a question, once: after the
   // person's answer it writes, with the answer where "somewhere" stood.
-  const written = (["title", "description"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
+  const written = (["title", "description", "newDescription"] as const).find((field) => messages.some((m) => m.role === "system" && textOf(m.content).startsWith(FIELD_AGENTS[field].task)));
   if (written) {
     const system = textOf(messages.find((m) => m.role === "system")?.content);
     const given = textOf(messages.find((m) => m.role === "user")?.content).trim();
     const answered = messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(WRITTEN_QUESTION));
     if (system.includes(`"${WRITTEN_QUESTION}"`) && !answered && /\bsomewhere\b/i.test(given)) return { reasoning: "It doesn't say where.", text: `${WRITTEN_QUESTION} Where does it happen?` };
     const text = answered ? given.replace(/\bsomewhere\b/i, lastUserText(messages).trim().replace(/[.!?]+$/, "")) : given;
+    // The New item dialog's first description: a heading, the title as a sentence, and the notes with their spelling fixed.
+    if (written === "newDescription") {
+      const title = /^Title: (.*)$/m.exec(text)?.[1] ?? "";
+      const notes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(text)?.[1] ?? "";
+      const fix = (part: string) => part.trim().replace(/\bteh\b/g, "the").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/(?<![.!?])$/, ".");
+      return { reasoning: "A first description.", text: ["## What to do", ...(title ? [fix(title)] : []), ...(notes ? [fix(notes)] : [])].join("\n\n") };
+    }
     // A title: the description's first sentence, quoted the way a model might.
     if (written === "title") return { reasoning: "A short title.", text: `Title: "${text.split(/(?<=[.!?])\s|\n/)[0] ?? ""}"` };
     // A description improved: "teh" spelled right, a capital at the start and a full stop at the end, in a fence the agent takes off.
@@ -236,6 +275,19 @@ export const defaultScript: FakeScript = (messages, request) => {
       const asked = run.asked?.length ? ` It asked: ${run.asked.map((one) => one.question).join(" ")}` : "";
       return { text: `${run.label ?? "The field"}'s agent drafted ${run.drafted?.length ?? 0}. Review and apply them in the drafts.${asked}` };
     }
+    // A skill (PLAN.md M29): its first line said back, or that it had it already.
+    if (last.name === "load_skill") {
+      const given = last.result as { error?: string; skill?: string; text?: string; note?: string };
+      return { text: given.error ? `That didn't work: ${given.error}` : given.text ? `By ${given.skill}: ${given.text.split("\n")[0]}` : `${given.note}` };
+    }
+    if (last.name === "propose_skill") {
+      const proposed = last.result as { error?: string; waits?: boolean };
+      return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I wrote it down. It waits for your click on Save." : "I wrote it down and saved it, as you switched asking off." };
+    }
+    if (last.name === "propose_terminal") return { text: result.error ? `That didn't work: ${result.error}` : "I proposed a terminal. It waits for your Start." };
+    // A tool of an MCP server (PLAN.md M32): what it said, as the api framed it.
+    const server = typeof last.result === "string" ? readMcpAnswer(last.result) : undefined;
+    if (server) return { text: server.failed ? `That didn't work: ${server.said}` : `The server said: ${server.said}` };
     if (last.name === "remember") {
       const proposed = last.result as { error?: string; waits?: boolean };
       return { text: proposed.error ? `That didn't work: ${proposed.error}` : proposed.waits ? "I proposed it. It waits for your click on Save." : "Saved, as you switched asking off." };
@@ -263,6 +315,19 @@ export const defaultScript: FakeScript = (messages, request) => {
     if (drop) return propose("remove", "", drop[2] ? Number(drop[2]) : ["first", "second", "third"].indexOf(drop[1]!.toLowerCase()) + 1);
     return propose(about.startsWith("[About giving") ? "set_task" : "add", question);
   }
+  // Skills (PLAN.md M29): one the person named is in front of the question; one to write, change or use is said as here.
+  const { skill } = splitSkillNote(lastUserText(messages));
+  if (skill) return { text: `By ${skill.name}, which you named: ${skill.text.split("\n")[0]}` };
+  const write = /^write a skill ([\w-]+): (.+?) Steps: ([\s\S]+)$/i.exec(question);
+  if (write) return { reasoning: "How a kind of task is done.", toolCalls: [{ name: "propose_skill", arguments: { action: "new", name: write[1], description: write[2], instructions: write[3], reason: "Asked for in the chat." } }] };
+  const rewrite = /^in the skill ([\w-]+), (.+) becomes (.+)$/i.exec(question);
+  if (rewrite) return { toolCalls: [{ name: "propose_skill", arguments: { action: "change", name: rewrite[1], find: rewrite[2], replace: rewrite[3], reason: "Asked for in the chat." } }] };
+  const use = /^use the skill ([\w-]+)\b/i.exec(question);
+  if (use) return toolNames(request).includes("load_skill") ? { toolCalls: [{ name: "load_skill", arguments: { name: use[1] } }] } : { text: "I have no skills." };
+  if (/^which skills do you have\b/i.test(question)) {
+    const told = /^The skills that are on:\n((?:- .+\n?)+)/m.exec(textOf(messages[0]?.content))?.[1];
+    return { text: told ? `I have: ${[...told.matchAll(/^- ([\w-]+):/gm)].map((match) => match[1]).join(", ")}.` : "I have none." };
+  }
   const id = itemIdIn(question);
   const state = /\bto ([A-Z][\w ]+?)\.?$/.exec(question)?.[1];
   if (/^draft\b/i.test(question) && id && state) {
@@ -278,11 +343,32 @@ export const defaultScript: FakeScript = (messages, request) => {
   // A field's agent at many items (PLAN.md M30): the field as the person said it, and the items they named.
   const runAt = /^run the (\w+) agent (?:at|on|for) (.+)$/i.exec(question);
   if (runAt) return { reasoning: "The person wants that field's agent run at these.", toolCalls: [{ name: "run_field_agent", arguments: { field: runAt[1], itemIds: itemIdsIn(runAt[2]!) } }] };
+  // A terminal for an item (PLAN.md M31): proposed while the agent has the tool, which it has only while terminals are on.
+  const startOn = /^start (.+?) on (\S+?)\.?$/i.exec(question);
+  if (startOn) {
+    if (!toolNames(request).includes("propose_terminal")) return { text: "I can't propose a terminal: terminals are switched off in Settings." };
+    const item = itemIdIn(startOn[2]!);
+    return { reasoning: "The person wants work started in a terminal.", toolCalls: [{ name: "propose_terminal", arguments: { task: `Work on ${startOn[2]!}: make it done, and say what you changed.`, kind: startOn[1], ...(item ? { itemId: item } : {}) } }] };
+  }
+  // A tool of an MCP server I switched on (PLAN.md M32): the scripted server's echo, by the server's name.
+  const echo = /^echo (.+) with (\S+?)\.?$/i.exec(question);
+  if (echo) {
+    const tool = `${echo[2]!}_echo`;
+    if (!toolNames(request).includes(tool)) return { text: `I have no tool ${tool}: switch it on in Settings, under AI, MCP servers.` };
+    return { reasoning: "The person wants it said back by that server.", toolCalls: [{ name: tool, arguments: { text: echo[1] } }] };
+  }
   // A field's memory (PLAN.md M30): a rule to keep in mind, or one to take out by its number.
   const keep = /^remember for (\w+): (.+)$/i.exec(question);
   if (keep) return { reasoning: "A rule for that field's agent.", toolCalls: [{ name: "remember", arguments: { action: "add", field: keep[1], text: keep[2], entry: 0, reason: "Asked for in the chat." } }] };
   const forget = /^forget number (\d+) of (\w+)\.?$/i.exec(question);
   if (forget) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: forget[2], text: "", entry: Number(forget[1]), reason: "Asked for in the chat." } }] };
+  // What the agent knows itself (PLAN.md M30): a sentence to know, one to say another way, or one to take out, by its number.
+  const know = /^know from now on: (.+)$/i.exec(question);
+  if (know) return { reasoning: "Something to know in later conversations.", toolCalls: [{ name: "remember", arguments: { action: "add", field: "knowledge", text: know[1], entry: 0, reason: "You told me in the chat." } }] };
+  const changeKnown = /^change what you know, number (\d+): (.+)$/i.exec(question);
+  if (changeKnown) return { toolCalls: [{ name: "remember", arguments: { action: "change", field: "knowledge", text: changeKnown[2], entry: Number(changeKnown[1]), reason: "You told me in the chat." } }] };
+  const forgetKnown = /^forget what you know, number (\d+)\.?$/i.exec(question);
+  if (forgetKnown) return { toolCalls: [{ name: "remember", arguments: { action: "remove", field: "knowledge", text: "", entry: Number(forgetKnown[1]), reason: "You told me in the chat." } }] };
   if (/^what am i looking at\b/i.test(question)) {
     const note = lastScreenNote(messages);
     return { text: note ? `You're looking at this: ${note}` : "I can't see what you have open." };
@@ -319,7 +405,10 @@ export interface FakeLlm {
   close(): Promise<void>;
 }
 
-export async function startFakeLlm(options: { port?: number; script?: FakeScript } = {}): Promise<FakeLlm> {
+/** The context its /props says a slot has, unless it's started with another. */
+export const FAKE_CONTEXT = 131_072;
+
+export async function startFakeLlm(options: { port?: number; script?: FakeScript; contextTokens?: number } = {}): Promise<FakeLlm> {
   const script = options.script ?? defaultScript;
   const requests: Record<string, unknown>[] = [];
   const authorizations: string[] = [];
@@ -340,7 +429,13 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
         const refusal = !levels ? { code: 404, message: "model not found" } : model === "fake-unloaded" && url.searchParams.get("autoload") === "false" ? { code: 400, message: "model is not loaded" } : null;
         response
           .writeHead(refusal?.code ?? 200, { "content-type": "application/json" })
-          .end(JSON.stringify(refusal ? { error: { ...refusal, type: "invalid_request_error" } } : { model_alias: model, chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: levels }, is_sleeping: false }));
+          .end(
+            JSON.stringify(
+              refusal
+                ? { error: { ...refusal, type: "invalid_request_error" } }
+                : { model_alias: model, default_generation_settings: { n_ctx: options.contextTokens ?? FAKE_CONTEXT }, chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: levels }, is_sleeping: false },
+            ),
+          );
         return;
       }
       if (request.method !== "POST" || !request.url?.endsWith("/chat/completions")) {
@@ -352,6 +447,14 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
       authorizations.push(request.headers.authorization ?? "");
       const reply = script((parsed.messages as FakeMessage[]) ?? [], parsed);
       const id = `fake-${++counter}`;
+      if (reply.overflow) {
+        const tokens = Math.ceil(body.length / 4);
+        const context = options.contextTokens ?? FAKE_CONTEXT;
+        response
+          .writeHead(400, { "content-type": "application/json" })
+          .end(JSON.stringify({ error: { code: 400, message: `request (${tokens} tokens) exceeds the available context size (${context} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: tokens, n_ctx: context } }));
+        return;
+      }
       response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       response.write(chunk(id, { role: "assistant", content: null }));
       if (reply.reasoning) for (const word of reply.reasoning.split(/(?<= )/)) response.write(chunk(id, { reasoning_content: word }));
@@ -366,6 +469,10 @@ export async function startFakeLlm(options: { port?: number; script?: FakeScript
         for (const word of (reply.text ?? "").split(/(?<= )/)) response.write(chunk(id, { content: word }));
         response.write(chunk(id, {}, reply.cut ? "length" : "stop"));
       }
+      // The count comes last, in a chunk of its own with no choices.
+      const prompt = reply.promptTokens ?? Math.ceil(body.length / 4);
+      const written = Math.ceil(((reply.reasoning ?? "").length + (reply.text ?? "").length + JSON.stringify(reply.toolCalls ?? []).length) / 4);
+      response.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: "fake", choices: [], usage: { prompt_tokens: prompt, completion_tokens: written, total_tokens: prompt + written } })}\n\n`);
       response.write("data: [DONE]\n\n");
       response.end();
     };

@@ -310,8 +310,10 @@ export const JOB_QUEUES = {
   placements: "placements.rebuild",
   reconcile: "drafts.reconcile",
   embeddings: "embeddings.update",
-  /** One item's duplicates, because I asked or the agent did: the only search and the only judging (PLAN.md section 13). */
+  /** One item's duplicates, because I asked or the agent did (PLAN.md section 13). */
   scanItem: "duplicates.scan-item",
+  /** Every open item's duplicates in turn, because I clicked Run now: one item's scan each, a step at a time (PLAN.md section 13). */
+  scanAll: "duplicates.scan-all",
   /** One notification found (PLAN.md milestone 16), shown by the desktop app's shell (M27, step 8). */
   notify: "notify",
   /** Once a day: tokens close to running out. */
@@ -344,6 +346,10 @@ export const plannerEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.changed") }),
   /** A field's memory was defined, changed or taken away (PLAN.md M30). The fields' buttons and the Memories page read again. */
   z.object({ type: z.literal("memories.changed") }),
+  /** A skill was written, removed or given to the agent, or the agent proposed one (PLAN.md M29). Settings, under AI, Skills reads again. */
+  z.object({ type: z.literal("skills.changed") }),
+  /** A terminal was started, changed where it is in its life, rang its bell or was removed (PLAN.md M31). The page and the menu's count read again. */
+  z.object({ type: z.literal("terminals.changed") }),
 ]);
 export type PlannerEvent = z.infer<typeof plannerEventSchema>;
 

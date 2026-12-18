@@ -23,6 +23,7 @@ import {
   revealInList,
   readDraftItemDetail,
   readItemDetail,
+  readItemScan,
   listSecrets,
   readMeta,
   readTags,
@@ -37,6 +38,7 @@ import {
   searchTreeItems,
   type Db,
 } from "@planner/db";
+import { memoriesInMemory } from "@planner/memories";
 import { exceptionAttributes, log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -45,18 +47,22 @@ import type { Applier } from "./apply/applier";
 import { registerApplyRoutes } from "./apply/routes";
 import { registerAttachmentRoutes } from "./attachment-routes";
 import { registerChatRoutes } from "./chat-routes";
-import { registerMemoryRoutes } from "./memories-routes";
+import { registerMemoryRoutes, type MemoryRouteDeps } from "./memories-routes";
+import { registerSkillRoutes, type SkillRouteDeps } from "./skills-routes";
 import { registerDraftRoutes } from "./drafts-routes";
 import type { ApiEnv } from "./env";
 import type { EventHub } from "./events";
 import { jsonBody, problemsOf } from "./input";
 import { registerJobRoutes } from "./job-routes";
-import { SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
+import { latestScan, SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
 import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
+import { registerMcpServerRoutes } from "./mcp-servers/routes";
+import type { McpServers } from "./mcp-servers/servers";
 import { registerSecretRoutes } from "./secrets-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
+import { registerTerminalRoutes, type TerminalRouteDeps } from "./terminals/routes";
 
 export interface AppDeps {
   db: Db;
@@ -82,6 +88,18 @@ export interface AppDeps {
   settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
   /** The settings in use, when they aren't the store's: a test's. */
   values?: () => SettingsValues;
+  /**
+   * The memories (PLAN.md M30): memories.jsonc in the data folder as its store has it, and what
+   * opens that file in an editor. Without it they're kept in memory, for a test, and are gone
+   * with the process.
+   */
+  memories?: Pick<MemoryRouteDeps, "memories" | "open">;
+  /** The skills (PLAN.md M29): skills/ in the data folder, and what opens it and a file of it. Without it there are no routes for them. */
+  skills?: Pick<SkillRouteDeps, "skills" | "open">;
+  /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
+  terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
+  /** Settings › AI › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
+  mcpServers?: McpServers;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
   /** How often an idle event stream sends a comment, so proxies keep it open. */
@@ -229,10 +247,14 @@ export function createPublicApp(deps: AppDeps): Hono {
     }
   });
 
+  // Its last scan, whichever it was: its own, or the scan of every open item's (latestScan).
   app.get("/api/items/:id/duplicates/scan", async (c) => {
-    if (!deps.scans || !(await duplicatesOn())) return c.json({ state: "none" });
+    if (!(await duplicatesOn())) return c.json({ state: "none" });
+    const id = c.req.param("id");
+    const recorded = await readItemScan(deps.db, id);
+    if (!deps.scans) return c.json(latestScan({ state: "none" }, recorded));
     try {
-      return c.json(await deps.scans.scanStatus(c.req.param("id")));
+      return c.json(latestScan(await deps.scans.scanStatus(id), recorded));
     } catch (error) {
       if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
       throw error;
@@ -251,7 +273,10 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerDraftRoutes(app, { db: deps.db });
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
-  registerMemoryRoutes(app, { db: deps.db, values });
+  registerMemoryRoutes(app, { db: deps.db, values, ...(deps.memories ?? { memories: memoriesInMemory() }) });
+  if (deps.skills) registerSkillRoutes(app, { db: deps.db, values, ...deps.skills });
+  registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
+  if (deps.mcpServers) registerMcpServerRoutes(app, deps.mcpServers);
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {

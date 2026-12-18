@@ -52,7 +52,7 @@ describe("the settings of a new installation", () => {
     expect(mappingOf(DEFAULT_SETTINGS)).toEqual(NO_MAPPING);
     expect(aiSettingsOf(DEFAULT_SETTINGS)).toEqual(NO_AI);
     expect(jobSchedulesOf(DEFAULT_SETTINGS)).toEqual(DEFAULT_JOB_SCHEDULES);
-    expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true }, commentPreview: false });
+    expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true, terminal: true }, commentPreview: false });
     expect(myIdsOf(DEFAULT_SETTINGS)).toEqual([]);
   });
 
@@ -362,7 +362,7 @@ describe("the jobs on a clock", () => {
 describe("the notifications that show", () => {
   it("are each kind's own line, and the comment's first words only when asked", () => {
     expect(notificationSettingsOf(valuesOf({ "notifications.comment": false, "notifications.sync": false, "notifications.commentPreview": true }))).toEqual({
-      kinds: { assigned: true, comment: false, agent: true, sync: false },
+      kinds: { assigned: true, comment: false, agent: true, sync: false, terminal: true },
       commentPreview: true,
     });
   });
@@ -379,9 +379,11 @@ describe("what a reset takes out", () => {
       "ai.chat.model",
       "ai.chat.key",
       "ai.chat.effort",
+      "ai.chat.compaction",
       "ai.embeddings.address",
       "ai.embeddings.model",
       "ai.embeddings.key",
+      "ai.memories.knowledge",
       "ai.memories.enabled",
       "ai.memories.askBeforeSaving",
       "ai.fieldAgents.calls",
@@ -391,9 +393,18 @@ describe("what a reset takes out", () => {
     expect(settingsResetBy(["jobs"])).toEqual(["sync.changes.enabled", "sync.changes.everyMinutes", "sync.full.enabled", "sync.full.at", "dailyCheck.enabled", "dailyCheck.at"]);
   });
 
+  it("leaves the skills and the MCP servers at a reset of AI, though they're in AI's section: Skills takes the skills', and no part the servers", () => {
+    const inAi = (Object.keys(SETTINGS) as SettingId[]).filter((id) => sectionOf(id) === "ai");
+    expect(inAi).toEqual(expect.arrayContaining(["skills.enabled", "skills.on", "skills.askBeforeSaving", "mcp.servers", "mcp.tools"]));
+    expect(settingsResetBy(["ai"]).filter((id) => id.startsWith("skills.") || id.startsWith("mcp."))).toEqual([]);
+    expect(settingsResetBy(["skills"])).toEqual(["skills.enabled", "skills.on", "skills.askBeforeSaving"]);
+    expect(settingsResetBy(RESET_PARTS).filter((id) => id.startsWith("mcp."))).toEqual([]);
+  });
+
   it("keeps the list's order whatever order the parts come in, each setting once", () => {
     const both = settingsResetBy(["jobs", "ai", "connections", "ai"]);
-    expect(both).toEqual((Object.keys(SETTINGS) as SettingId[]).filter((id) => ["connections", "mapping", "ai", "jobs"].includes(sectionOf(id))));
+    const own = (id: SettingId) => id.startsWith("skills.") || id.startsWith("mcp.");
+    expect(both).toEqual((Object.keys(SETTINGS) as SettingId[]).filter((id) => ["connections", "mapping", "ai", "jobs"].includes(sectionOf(id)) && !own(id)));
   });
 
   it("leaves the file alone for the parts that are data and not settings, and never touches what no part names", () => {

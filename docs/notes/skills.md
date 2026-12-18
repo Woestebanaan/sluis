@@ -280,6 +280,10 @@ Decided 2026-12-11: this waits until skills and files are in, as a milestone of 
 and with it a sentence for rule 1 and a rule 9; whether a non-open program I installed may be
 called; and which modes a harness may run in.
 
+Planned since 2026-12-12 as `PLAN.md` M31, turned around: I start a terminal in a container
+on a remote and run the harness in it, and the agent can only propose one
+(`docs/notes/terminals.md`).
+
 Sources: the two programs' `--help`; <https://qwenlm.github.io/qwen-code-docs/en/users/features/headless>;
 <https://agentclientprotocol.com/protocol/overview.md>;
 <https://agentclientprotocol.com/protocol/v1/file-system.md>; npm's registry for the versions
@@ -351,3 +355,125 @@ What it asks for that isn't there:
   computer."
 
 The milestone is M29 (`PLAN.md`): M28 is the settings file.
+
+## What changed since (2026-12-17)
+
+Checked when M29 was brought up to date. The sections above are as they were written.
+
+- **Compaction clears a loaded skill.** Since M32 the oldest tool results are cleared as a question
+  nears the context, whichever tool they're from (`clearOldestResults` in
+  `apps/agent/src/compaction.ts`), and a skill comes in as a tool's result. The format's guide says
+  to keep it out of that. Earlier questions' results are shortened for MCP servers alone, so a skill
+  stays whole there.
+- **No fixed context, and no six calls.** The numbers above for 64,000 tokens follow the model's
+  context now (core's `model-context.ts`), and a question gets as many calls as that leaves room for.
+- **The package**: `@tanstack/ai-skills` 1.0.8 (2026-12-16, MIT) asks for `@tanstack/ai` ^1.15.0;
+  sluis has 1.13.1, which 1.0.7 takes.
+- **A write that waits** has a pattern in sluis since M30: a change of `remember` is kept in the
+  database until I save it (`packages/db/src/memory-changes.ts`). It needs no turn that waits, which
+  `needsApproval` does.
+- **Conversations are in the database** (`chat_threads`), so the api can hand one to a look back.
+- **kubectl's files hold a cluster's sign-in** (M31), and the terminals' copies already keep them
+  and the data folder out (`apps/api/src/terminals/life.ts`).
+- **The shell has a folder dialog** now, for a terminal's copy (`pick_folder` in `folders.rs`).
+
+## As built (2026-12-17)
+
+What differs from what's above, and why. The code is in `docs/code-map.md`, under Skills.
+
+- **The tool that writes is `propose_skill`**, not a name with "write" in it: the test on the tools' names
+  (`packages/tools/src/tools.test.ts`) refuses one that sounds like it changes something, and this one
+  proposes.
+- **A name is the folder's.** The format wants `name` in the frontmatter the same as the folder; a skill
+  from elsewhere where it differs, or that has none, works under its folder's name.
+- **A description with a colon in it** isn't YAML, and is common in skills found elsewhere. Read once more
+  with that one line as plain text, as the format's guide advises.
+- **The rest of the frontmatter is kept** when the agent changes a skill (`license`, `metadata`,
+  `allowed-tools`); sluis does nothing with it.
+- **`load_skill` gives a skill once a conversation.** Asked again it answers that it's there already,
+  unless the file changed since.
+- **Not measured yet** on a model: whether it loads the right one, and does better with it. The cases are
+  in `evals/agent/cases.yaml` (`skill-…`), with `--no-skills` for the same questions without.
+
+## Learning from a conversation, as built (2026-12-17)
+
+- **It runs in the agent's process**, as a chat turn does: `POST /agent/learn` for `/learn`, and a timer for
+  by itself. The api gives the conversation already turned into lines (`conversationSaid`), so what a tool
+  answered never leaves the api's process: the agent couldn't hand it to the model by mistake.
+- **"Gives way"** is counted in that process (`model-use.ts`): a question, a press of a field's agent and a
+  writing button each hold the model while they run, and a look back by itself stops the moment one begins.
+  A duplicate scan is the api's; the agent asks about one every five seconds while it looks back.
+- **Its tools are the chat's own**, said for a look back: `remember` for sentences alone (no task, switch or
+  whole memory), `load_skill` without counting as a use, and `propose_skill`. At most three proposals,
+  counted by the tool, not the model.
+- **What it came to is kept in the conversation**, as an activity message TanStack AI never sends to the
+  model, so the next question goes on as if `/learn` hadn't been typed.
+- **Not measured yet.** The cases are in `evals/agent/learning.yaml`, run with `pnpm eval:learning`.
+
+## After a review (2026-12-18)
+
+Asked: "Can you study the plan? And review m29", then "What do you think about the self improvement /
+learning? Would it work?", and of the answer: "Yes simplify it". What was found by reading the code,
+and what changed. Nothing here was measured on a model.
+
+- **Looking back by itself is taken out; `/learn` stays.** What spoke against it: a question takes
+  three to eight tool calls (`docs/notes/desktop.md`), so "five calls in a conversation" was nearly
+  every conversation; four conversations with nothing to keep, three runs each, can't show that it
+  rarely proposes something unwanted (twelve runs without one still allow one in five, by the rule
+  of three); nothing checked that what it kept helped; and it was most of the step's parts: the
+  timer, who's at the model, which conversation is due, how far each was read, two columns.
+- **The sections above describe it as built on 2026-12-17**: "by itself", "gives way" and
+  `model-use.ts` are history. Migration 0037 went with it, unreleased.
+- **A file of a skill stayed in the context for good.** Compaction left every answer of
+  `load_skill`, also another file of a skill and each piece after a cut, each up to a tenth of the
+  context, and `load_skill` answered "you have this already" to a second ask. Now only the
+  instructions stay; a file is cleared like any result and given again.
+- **A hidden file could be read**: the list left out names that start with a dot, the read didn't,
+  so `.git/config` of a cloned skill was one call away.
+- **`find` without `replace` took the passage out**: the tool filled in an empty `replace`, so core's
+  "Give replace too" never spoke.
+- **A look back wasn't told why a call failed**, only that it did, which is too little to tell a
+  call written wrong from a server that was off. It's told one of four kinds now, picked by the
+  shape of sluis's own answer; a server's or an item's words still never reach it.
+- **A "Don't save" wasn't known in the next conversation.** It's told the last ten from anywhere now.
+- **The evals measure less than they seem to.** In all four conversations with something to keep I
+  state the rule, which the chat's prompt already tells the agent to propose then. And a pass
+  means a proposal names a word. `--then` asks a question afterwards, without and with what was
+  kept; two cases have one.
+- **Open**: the agent can propose a change to a skill that's off, which it can't read.
+
+## "Don't Train the Model, Evolve the Harness" (read 2026-12-17)
+
+Asked to read before building: <https://huggingface.co/spaces/joelniklaus/harness-optimization>, by
+Joel Niklaus. An open model (DeepSeek V4 Pro) was left as it is, and a loop rewrote only the code
+around it, the harness, on Harvey's Legal Agent Benchmark: Claude Opus 4.8 read the runs so far and
+proposed one change at a time, and a script kept it only when it scored at least a point better on
+24 tasks, three runs each.
+
+| Found | Number |
+|---|---|
+| Criteria passed on 100 tasks never tuned on | 63.4% to 80.1% |
+| Tasks passed whole, the same 100 | 0% to 5.0% |
+| The largest single step: the answer's file put where the judge looks, by code after the run | 72.8% to 79.2% on the 24 |
+| Of the six best harnesses, changed by code rather than by the prompt | 5 |
+| The same harness on a smaller model of the same family | +14.4 points |
+| On a model of another family | +0.4: repairing broken tool calls helped, the tuned instructions cost it tasks it could do |
+| Three general harnesses with the same model | 45.4%, 23.2% and 3.5%, all under the benchmark's own 63.4% |
+
+What its author says limits it: 24 tasks show only the failures those have, one run of a task can
+fall from 80% to 0%, the loop tried 14 changes of code and only 4 of instructions, and the last
+misses looked like the model's own. A bug kept a worse harness once, because its score was compared
+with one computed by an older formula.
+
+What it means for skills and the look back:
+
+- A skill is an instruction in the prompt: the kind that helped early, and that didn't carry over
+  to another model. So it's measured on the model in use, with and without, and again after a
+  change of model.
+- What goes wrong every time belongs in code. The fixes of 2026-12-17 (a call that had no room, a
+  page that took two calls) were of that kind.
+- Compare like with like: the same questions, the same context, three runs, and a margin above what
+  two runs of the same thing differ.
+- The proposer there was much stronger than the model it worked for. sluis's look back asks the same
+  local model, with no score to keep or drop a change by: I'm the one who decides, or nobody when
+  asking is switched off.

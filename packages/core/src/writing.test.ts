@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDescription, cleanTitle, descriptionImprovementRequestSchema, IMPROVE_DESCRIPTION_LIMIT, TITLE_LIMIT, titleSuggestionRequestSchema } from "./writing";
+import { cleanDescription, cleanTitle, descriptionImprovementRequestSchema, IMPROVE_DESCRIPTION_LIMIT, newDescriptionRequestSchema, newDescriptionText, TITLE_LIMIT, titleSuggestionRequestSchema } from "./writing";
 
 describe("cleanTitle", () => {
   it("keeps a plain answer as it is", () => {
@@ -74,5 +74,42 @@ describe("descriptionImprovementRequestSchema", () => {
     expect(descriptionImprovementRequestSchema.safeParse({ description: " " }).success).toBe(false);
     expect(descriptionImprovementRequestSchema.safeParse({ description: "x".repeat(IMPROVE_DESCRIPTION_LIMIT + 1) }).success).toBe(false);
     expect(descriptionImprovementRequestSchema.parse({ description: "teh card " })).toEqual({ description: "teh card" });
+  });
+});
+
+describe("newDescriptionRequestSchema", () => {
+  const NOTHING = "Write the title first, or a few notes in the description: the agent writes the description from them.";
+  const problem = (body: unknown) => newDescriptionRequestSchema.safeParse(body).error?.issues[0]?.message;
+
+  it("takes the title, the notes or both, trimmed", () => {
+    expect(newDescriptionRequestSchema.parse({ title: "  Saved cards at checkout ", notes: "\n teh cards \n" })).toEqual({ title: "Saved cards at checkout", notes: "teh cards" });
+    expect(newDescriptionRequestSchema.parse({ title: "Saved cards", notes: "" })).toEqual({ title: "Saved cards", notes: "" });
+    expect(newDescriptionRequestSchema.parse({ title: " ", notes: "teh cards" })).toEqual({ title: "", notes: "teh cards" });
+    const asked = [{ question: "Which page?", answer: "Checkout." }];
+    expect(newDescriptionRequestSchema.parse({ title: "Saved cards", notes: "", asked })).toEqual({ title: "Saved cards", notes: "", asked });
+  });
+
+  it("says in words that it needs one of them, and what's too long", () => {
+    expect(problem({ title: "", notes: "" })).toBe(NOTHING);
+    expect(problem({ title: "  ", notes: "\n\t" })).toBe(NOTHING);
+    expect(problem({ title: "x".repeat(TITLE_LIMIT + 1), notes: "" })).toBe(`A title is at most ${TITLE_LIMIT} characters.`);
+    expect(problem({ title: "Saved cards", notes: "x".repeat(IMPROVE_DESCRIPTION_LIMIT + 1) })).toBe(
+      "What's in the description is too long to write it from in one go (over 6,000 characters). Shorten it, or write the description yourself.",
+    );
+    // Both are needed in the body, even empty, and nothing else.
+    expect(newDescriptionRequestSchema.safeParse({ title: "Saved cards" }).success).toBe(false);
+    expect(newDescriptionRequestSchema.safeParse({ notes: "teh cards" }).success).toBe(false);
+    expect(newDescriptionRequestSchema.safeParse({ title: "Saved cards", notes: "", description: "x" }).success).toBe(false);
+  });
+});
+
+describe("newDescriptionText", () => {
+  it("is the title after Title:, and the notes under Notes:, with an empty line between", () => {
+    expect(newDescriptionText({ title: "Saved cards at checkout", notes: "teh cards\n- Visa" })).toBe("Title: Saved cards at checkout\n\nNotes:\nteh cards\n- Visa");
+  });
+
+  it("leaves out the part that's empty", () => {
+    expect(newDescriptionText({ title: "Saved cards at checkout", notes: "" })).toBe("Title: Saved cards at checkout");
+    expect(newDescriptionText({ title: "", notes: "teh cards" })).toBe("Notes:\nteh cards");
   });
 });

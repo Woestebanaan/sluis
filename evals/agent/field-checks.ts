@@ -24,8 +24,10 @@ export const fieldCaseSchema = z
     asked: z.array(z.strictObject({ question: z.string().min(1), answer: z.string().min(1) })).max(3).optional(),
     /** A draft of mine that waits for the item first, as fields: the press sees the item with it. */
     drafted: z.record(z.string(), z.unknown()).optional(),
-    /** How many model calls the press may take. Left out: the setting's default. */
+    /** How many model calls the press may take. Left out: what the setting gives as sluis comes, 3, or 5 with `browser`. */
     calls: z.number().int().optional(),
+    /** Playwright MCP's tools are switched on, playing back the recorded pages (M32, browser.ts): the press may read a page. */
+    browser: z.boolean().optional(),
     expect: z.strictObject({
       /** The kinds of answer that are right. */
       answer: z.array(answerKind).min(1),
@@ -36,6 +38,8 @@ export const fieldCaseSchema = z
       addsNot: z.array(z.string()).optional(),
       /** Whether it has to read other items first (true) or may not (false). */
       reads: z.boolean().optional(),
+      /** Whether it has to read a page with the browser's tools first (true) or may not (false). */
+      readsPage: z.boolean().optional(),
       /** Words of which the reason, the question or the why has to hold one, whatever their case. */
       says: z.array(z.string().min(1)).optional(),
     }),
@@ -71,6 +75,9 @@ export function checkPress({ expect }: Pick<FieldCase, "expect">, outcome: Press
   }
   if (expect.reads === true && outcome.reads.length === 0) failures.push("read nothing, and its task needs other items");
   if (expect.reads === false && outcome.reads.length > 0) failures.push(`read (${outcome.reads.join(", ")}) where the item says enough`);
+  const pages = outcome.reads.filter((tool) => tool.startsWith("playwright_"));
+  if (expect.readsPage === true && pages.length === 0) failures.push("read no page, and the item points at one");
+  if (expect.readsPage === false && pages.length > 0) failures.push(`read a page (${pages.join(", ")}) where the item says enough`);
   if (expect.says) {
     const text = (answer.kind === "value" ? answer.reason : answer.kind === "question" ? answer.question : answer.why).toLowerCase();
     if (!expect.says.some((word) => text.includes(word.toLowerCase()))) failures.push(`says none of: ${expect.says.join(", ")}`);

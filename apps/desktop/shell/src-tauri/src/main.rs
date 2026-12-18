@@ -23,7 +23,9 @@
 //
 // The window has no title bar of its own: the page's top bar is it (TITLE_BAR). The page may ask
 // this app to move the window and to zoom it, for the four things of updates.rs, and for a
-// screenshot of what it shows, for a bug report (screenshot.rs; capabilities/default.json); on Windows and Linux also to minimize, maximize and close it,
+// screenshot of what it shows, for a bug report (screenshot.rs; capabilities/default.json), and to
+// pick a folder for a terminal's copy in the system's dialog (folders.rs), and on a Mac to open
+// System Settings at Local Network (system_settings.rs); on Windows and Linux also to minimize, maximize and close it,
 // since the window's buttons are the page's there (capabilities/window-buttons.json); and no
 // more, and only the page at the app's own address may.
 
@@ -32,8 +34,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod container;
+mod downloads;
+mod folders;
 mod notifications;
 mod screenshot;
+mod system_settings;
 mod updates;
 
 #[cfg(any(target_os = "linux", test))]
@@ -44,7 +49,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 #[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, TitleBarStyle};
@@ -345,6 +350,22 @@ fn open_when_ready(app: AppHandle, key: String) {
             }
             NewWindowResponse::Deny
         })
+        // A terminal's files from Files, saved in Downloads; no other download (downloads.rs).
+        .on_download(|webview, event| match event {
+            DownloadEvent::Requested { url, destination } => {
+                if !downloads::allowed(&url, PORT) {
+                    eprintln!("sluis: the page asked to save something that isn't a terminal's file, so nothing was saved");
+                    return false;
+                }
+                downloads::begun(&url, destination.clone());
+                true
+            }
+            DownloadEvent::Finished { url, success, .. } => {
+                downloads::ended(webview.app_handle(), &url, success);
+                true
+            }
+            _ => true,
+        })
         .build();
     if let Err(e) = window {
         eprintln!("sluis: the window didn't open: {e}");
@@ -364,6 +385,9 @@ fn main() {
     // The system's notifications (notifications.rs): the page may ask only whether they're allowed,
     // which the plugin's own script in it does (capabilities/default.json).
     let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    // The system's dialog for a folder to copy into a terminal (folders.rs). The page gets none of
+    // the plugin's own commands (capabilities/default.json), only pick_folder.
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     // The updater, in every shape but the Mac App Store's (Cargo.toml, the `updater` feature;
     // PLAN.md M27, step 9). It checks what it downloads against the public key in
     // tauri.conf.json, and looks where its `endpoints` say. The page can't reach it:
@@ -371,7 +395,7 @@ fn main() {
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder
-        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart, screenshot::screenshot])
+        .invoke_handler(tauri::generate_handler![updates::update_state, updates::update_mode, updates::update_look, updates::update_restart, screenshot::screenshot, folders::pick_folder, system_settings::open_local_network_settings])
         .setup(move |app| {
             // Before any notification shows: one shown before the handler exists reports no click.
             notifications::on_click(app.handle());

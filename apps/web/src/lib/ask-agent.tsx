@@ -2,14 +2,15 @@
  * What the rest of the page asks of the agent's sidebar: a question, such as the command
  * menu's "Ask the agent"; a conversation about a field's memory, which the + and the balloon
  * at a field start and Talk about it on the Memories page; and a conversation a field's agent
- * starts with a question, when its button was pressed and it can't do its task (PLAN.md M30).
+ * starts with a question, when its button was pressed and it can't do its task (PLAN.md M30);
+ * and an earlier conversation, the one a proposal is from (M29).
  * The sidebar expands for each and takes it once it's ready: its conversation has loaded, and
  * it isn't answering another question.
  *
  * And the way back: what the chat agent hands a field in such a conversation (`suggest_field`)
  * waits here, in this window, until that field of that item shows it (useHandedSuggestion).
  */
-import type { FieldName, FieldQuestion, FieldSuggestion } from "@planner/core";
+import type { FieldName, FieldQuestion, FieldSuggestion, MemoryName } from "@planner/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** `id` tells two questions with the same words apart. */
@@ -18,16 +19,22 @@ export interface AgentQuestion {
   text: string;
 }
 
-/** A conversation to start about this field's memory. `id` tells two clicks on the same field apart. */
+/** A conversation to start about this memory: a field's, or what the agent knows. `id` tells two clicks on the same one apart. */
 export interface MemoryTalkAsked {
   id: number;
-  field: FieldName;
+  field: MemoryName;
 }
 
 /** A conversation to start with what a field's agent asked. `id` tells two questions at the same field apart. */
 export interface FieldQuestionAsked {
   id: number;
   asked: FieldQuestion;
+}
+
+/** An earlier conversation to open. `id` tells two clicks on the same one apart. */
+export interface EarlierAsked {
+  id: number;
+  threadId: string;
 }
 
 interface AskAgent {
@@ -38,7 +45,7 @@ interface AskAgent {
   taken: (id: number) => void;
   /** The conversation about a memory that waits for the sidebar, if any. */
   talk: MemoryTalkAsked | null;
-  talkAbout: (field: FieldName) => void;
+  talkAbout: (field: MemoryName) => void;
   /** The sidebar opened it. */
   talkTaken: (id: number) => void;
   /** The question of a field's agent that waits for the sidebar, if any. */
@@ -46,6 +53,11 @@ interface AskAgent {
   askFieldQuestion: (asked: FieldQuestion) => void;
   /** The sidebar opened its conversation. */
   fieldQuestionTaken: (id: number) => void;
+  /** An earlier conversation that waits for the sidebar, if any: the one a proposal is from (PLAN.md M29). */
+  earlier: EarlierAsked | null;
+  openConversation: (threadId: string) => void;
+  /** The sidebar opened it. */
+  earlierTaken: (id: number) => void;
 }
 
 const AskAgentContext = createContext<AskAgent>({
@@ -58,6 +70,9 @@ const AskAgentContext = createContext<AskAgent>({
   fieldQuestion: null,
   askFieldQuestion: () => {},
   fieldQuestionTaken: () => {},
+  earlier: null,
+  openConversation: () => {},
+  earlierTaken: () => {},
 });
 
 /** What was handed to the fields and not shown yet, by item and field. A context of its own: only the fields it's for look. */
@@ -74,14 +89,17 @@ export function AskAgentProvider({ children }: { children: ReactNode }) {
   const [talk, setTalk] = useState<MemoryTalkAsked | null>(null);
   const ask = useCallback((text: string) => setQuestion((previous) => ({ id: (previous?.id ?? 0) + 1, text })), []);
   const taken = useCallback((id: number) => setQuestion((previous) => (previous?.id === id ? null : previous)), []);
-  const talkAbout = useCallback((field: FieldName) => setTalk((previous) => ({ id: (previous?.id ?? 0) + 1, field })), []);
+  const talkAbout = useCallback((field: MemoryName) => setTalk((previous) => ({ id: (previous?.id ?? 0) + 1, field })), []);
   const talkTaken = useCallback((id: number) => setTalk((previous) => (previous?.id === id ? null : previous)), []);
   const [fieldQuestion, setFieldQuestion] = useState<FieldQuestionAsked | null>(null);
   const askFieldQuestion = useCallback((asked: FieldQuestion) => setFieldQuestion((previous) => ({ id: (previous?.id ?? 0) + 1, asked })), []);
   const fieldQuestionTaken = useCallback((id: number) => setFieldQuestion((previous) => (previous?.id === id ? null : previous)), []);
+  const [earlier, setEarlier] = useState<EarlierAsked | null>(null);
+  const openConversation = useCallback((threadId: string) => setEarlier((previous) => ({ id: (previous?.id ?? 0) + 1, threadId })), []);
+  const earlierTaken = useCallback((id: number) => setEarlier((previous) => (previous?.id === id ? null : previous)), []);
   const value = useMemo(
-    () => ({ question, ask, taken, talk, talkAbout, talkTaken, fieldQuestion, askFieldQuestion, fieldQuestionTaken }),
-    [question, ask, taken, talk, talkAbout, talkTaken, fieldQuestion, askFieldQuestion, fieldQuestionTaken],
+    () => ({ question, ask, taken, talk, talkAbout, talkTaken, fieldQuestion, askFieldQuestion, fieldQuestionTaken, earlier, openConversation, earlierTaken }),
+    [question, ask, taken, talk, talkAbout, talkTaken, fieldQuestion, askFieldQuestion, fieldQuestionTaken, earlier, openConversation, earlierTaken],
   );
 
   const [waiting, setWaiting] = useState<ReadonlyMap<string, FieldSuggestion>>(new Map());

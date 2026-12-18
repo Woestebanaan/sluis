@@ -15,16 +15,24 @@
  * read, watched and written by the settings store as in the desktop app, with what follows a
  * change (settings-follow.ts) going to the faked jobs.
  *
- * Eight routes exist only here, for the tests: one puts the sample data back, one changes
+ * The MCP servers are real too (PLAN.md M32): a server a test adds is started by its command,
+ * which the tests make packages/mcp-servers' scripted server, in a folder beside the settings'.
+ *
+ * The memories are real too: memories.jsonc in that folder, through the store the desktop app
+ * uses. Opening it in an editor is pretended: the file is made, and its path only noted.
+ *
+ * Eleven routes exist only here, for the tests: one puts the sample data back, one changes
  * an item "in the tool", so the app's next change to it is a conflict, one stores such a change
  * the way a sync would (with the job that read it and who made it), one stores a verdict
  * the way the worker's duplicate judge would (for a pair the sample data lacks, too), one
  * stores a link this app keeps as an earlier "Same work" did, one takes a tool's write token
  * away until the next reset, one writes settings.jsonc the way an editor outside the app would,
- * and one says what the file holds.
+ * one says what the file holds, two do the same for memories.jsonc, and one says which files
+ * the app asked to have opened in an editor.
  */
 import { serve } from "@hono/node-server";
 import {
+  AGENT_TOKEN_HEADER,
   DUPLICATE_PAIR_SEPARATOR,
   JOB_QUEUES,
   jobCrons,
@@ -33,16 +41,19 @@ import {
   PLANNER_EVENTS_CHANNEL,
   plannerEventSchema,
   relationSchema,
+  SKILLS_FOLDER,
   versionJobSchema,
   type ItemScan,
   type JobKey,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { openMemoriesStore } from "@planner/memories";
 import { openSettingsStore, readSettingsText } from "@planner/settings";
-import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
+import { openSkillsStore } from "@planner/skills";
+import { addLocalLink, confirmedSettings, duplicateCandidates, finishJobRun, forgetModelEfforts, noteJobRun, readItemCandidates, saveDetectedMe, saveMappingFound, saveNamedSecret, saveSyncState, seedSampleData, startJobRun, upsertSyncedItems, workItems, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -51,8 +62,12 @@ import { createApplier, type Writers } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
 import type { ApiEnv } from "./env";
 import { createEventHub } from "./events";
+import { createTerminals } from "./terminals/life";
+import { agentMcp } from "./terminals/mcp";
+import { clustersFor } from "./terminals/routes";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
+import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
 import { followSettings } from "./settings-follow";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,6 +89,11 @@ const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
 process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(0));
 const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
+// memories.jsonc beside it, followed the same way. No editor opens here: what the app asked to open is kept for a test to read.
+const memories = await openMemoriesStore({ folder, warn: (message) => console.warn(message) });
+// The skills folder beside them, as the desktop app has it.
+const skills = openSkillsStore(path.join(folder, SKILLS_FOLDER));
+const openedFiles: string[] = [];
 
 /** The settings a test starts with, as the lines I'd have set in the window. */
 const START_SETTINGS = {
@@ -145,10 +165,14 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, field_memories, memory_changes, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, cluster_networks, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
+  // Every memory as sluis comes with it: no file, as in a new data folder.
+  await memories.clear();
+  await skills.clear();
+  openedFiles.length = 0;
   // The people are in the database by now, so "This is me" is someone the sync has seen.
   writeFileSync(store.file, "{}\n");
   await store.reload();
@@ -231,6 +255,34 @@ const JOB_START_MS = 300;
 /** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
+/**
+ * The scan of every open item, as the worker's steps record it: one run that says how far it got,
+ * an item a second, until Stop or the last item. The run's id, its timer, and how far it got.
+ */
+const SCAN_ALL_TOTAL = 21;
+let scanningAll: { run: string; timer: ReturnType<typeof setInterval>; scanned: number } | undefined;
+const endScanAll = async (summary: string) => {
+  if (!scanningAll) return;
+  clearInterval(scanningAll.timer);
+  const { run } = scanningAll;
+  scanningAll = undefined;
+  await finishJobRun(db, run, { outcome: "succeeded", summary, now: new Date() });
+};
+const scanAll = async () => {
+  const run = await startJobRun(db, JOB_QUEUES.scanAll, new Date());
+  const progress = (scanned: number) => `${scanned} of ${SCAN_ALL_TOTAL} open items scanned.`;
+  await noteJobRun(db, run, progress(0));
+  scanningAll = {
+    run,
+    scanned: 0,
+    timer: setInterval(() => {
+      if (!scanningAll) return;
+      scanningAll.scanned += 1;
+      if (scanningAll.scanned >= SCAN_ALL_TOTAL) void endScanAll(`Scanned ${SCAN_ALL_TOTAL} open items. 13 open items have possible duplicates.`);
+      else void noteJobRun(db, run, progress(scanningAll.scanned));
+    }, 1_000),
+  };
+};
 /** The embeddings model's name whose run of the embeddings job fails here, for the browser tests. */
 const NOT_FOR_EMBEDDINGS = "listed-but-not-for-embeddings";
 let schedulesTaken = 0;
@@ -239,8 +291,15 @@ let preparing = false;
 const jobs: JobControl = {
   runJob: async (key) => {
     if (preparing) return "queued";
-    if (waitingJobs.has(key)) return "already-queued";
+    if (waitingJobs.has(key) || (key === "scanAll" && scanningAll)) return "already-queued";
     waitingJobs.add(key);
+    if (key === "scanAll") {
+      setTimeout(() => {
+        waitingJobs.delete(key);
+        void scanAll();
+      }, JOB_START_MS);
+      return "queued";
+    }
     setTimeout(() => {
       waitingJobs.delete(key);
       void (async () => {
@@ -259,6 +318,14 @@ const jobs: JobControl = {
       })();
     }, JOB_START_MS);
     return "queued";
+  },
+  // The step it's on ends a moment later, as the worker's would.
+  stopJob: async (key) => {
+    if (waitingJobs.delete(key)) return "stopping";
+    if (!scanningAll) return "not-running";
+    const { scanned } = scanningAll;
+    setTimeout(() => void endScanAll(`Stopped after ${scanned} of ${SCAN_ALL_TOTAL} open items. 13 open items have possible duplicates.`), 500);
+    return "stopping";
   },
   schedule: async () => {
     if (!preparing) schedulesTaken += 1;
@@ -290,19 +357,38 @@ const notifications: NotificationQueue = { queueNotification: async () => "queue
 
 const env: ApiEnv = { timeZone: TIME_ZONE };
 
+// The MCP servers a test adds, each in a folder of its own beside this process's settings.jsonc (PLAN.md M32).
+const mcpServers = createMcpServers({ db, keys: { settings: settingsKeys.settings }, values: () => store.state().values, store, folder: mcpServersFolderOf(folder) });
+process.once("exit", () => rmSync(mcpServersFolderOf(folder), { recursive: true, force: true }));
 // What follows a change of the settings, as in the desktop app: the faked jobs get the schedules and the reads.
-const settings = await followSettings({ db, store, jobs, timeZone: TIME_ZONE });
+const settings = await followSettings({ db, store, jobs, timeZone: TIME_ZONE, mcpServers: (how) => mcpServers.follow(how) });
 await prepare(db);
 
 // The applier reads this object on every change, so a reset can swap in fresh pretend tools.
 const writers: Writers & ReturnType<typeof createFakeWriters> = createFakeWriters(db);
 const applier = createApplier({ db, writers, log: () => {} });
 
+// Terminals on the pretend cluster (PLAN.md M31): nothing is reached, and a start makes one in memory.
+const clusters = clustersFor(true);
+// sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
+const agentUrl = process.env.E2E_AGENT_URL;
+const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
+/** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
+async function removeTerminals(): Promise<void> {
+  for (const terminal of await terminals.list()) await terminals.remove(terminal.id, { forget: true });
+  const cluster = clusters.on([], { name: "sluis-pretend", server: "https://pretend.example.com:6443" });
+  for (const name of await cluster.there()) await cluster.remove(name);
+}
+
 const app = new Hono();
 app.post("/__test/reset", async (c) => {
+  await removeTerminals();
   await prepare(db);
   scanStates.clear();
   waitingJobs.clear();
+  if (scanningAll) clearInterval(scanningAll.timer);
+  scanningAll = undefined;
   Object.assign(writers, createFakeWriters(db));
   return c.json({ ok: true });
 });
@@ -343,6 +429,40 @@ app.get("/__test/settings-file", (c) => {
   // The text, and its lines as the store reads them: the file has comments, so it isn't JSON to parse.
   return c.json({ text, lines: readSettingsText(text).values });
 });
+app.post("/__test/memories-file", async (c) => {
+  // memories.jsonc written as an editor outside the app would: the text as given, read as any change of the file.
+  const { text } = (await c.req.json()) as { text: string };
+  writeFileSync(memories.file, text);
+  await memories.reload();
+  return c.json({ ok: true });
+});
+app.get("/__test/memories-file", (c) => {
+  let text: string | null = null;
+  try {
+    text = readFileSync(memories.file, "utf8");
+  } catch {
+    // No file: every memory is as sluis comes with it.
+  }
+  return c.json({ text });
+});
+app.post("/__test/skill-file", async (c) => {
+  // A file of a skill put in its folder, as I'd copy one in: nothing tells the page.
+  const { file, text } = (await c.req.json()) as { file: string; text: string };
+  const at = path.join(skills.folder, file);
+  mkdirSync(path.dirname(at), { recursive: true });
+  writeFileSync(at, text);
+  return c.json({ ok: true });
+});
+app.get("/__test/skill-file", (c) => {
+  let text: string | null = null;
+  try {
+    text = readFileSync(path.join(skills.folder, c.req.query("file") ?? ""), "utf8");
+  } catch {
+    // Not there.
+  }
+  return c.json({ text });
+});
+app.get("/__test/opened-files", (c) => c.json({ files: openedFiles }));
 app.post("/__test/read-only", async (c) => {
   // A tool without a write token: the app can only draft its changes, as in production today.
   const { tool } = (await c.req.json()) as { tool: "jira" | "azure-devops" };
@@ -365,10 +485,28 @@ app.post("/__test/local-link", async (c) => {
   return c.json(await addLocalLink(db, { ...relation, source: { system: "app", rawType: relation.type } }));
 });
 // The settings page saves for real, into this process's settings.jsonc and database. The pretend tools stay as they are.
-app.route("/", createPublicApp({ db, env, events, sync, scans, jobs, notifications, applier, settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed } }));
+app.route(
+  "/",
+  createPublicApp({
+    db,
+    env,
+    events,
+    sync,
+    scans,
+    jobs,
+    notifications,
+    applier,
+    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed },
+    // The file is real; the editor isn't: the path is noted for a test to read.
+    memories: { memories, open: async (file) => void openedFiles.push(file) },
+    skills: { skills, open: async (file) => void openedFiles.push(file) },
+    terminals: { clusters, life: terminals },
+    mcpServers,
+  }),
+);
 
 serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, notifications, scans, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, skills, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

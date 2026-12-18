@@ -5,7 +5,7 @@
  * to say which job found a change.
  */
 import type { JobKey, VersionJob } from "@planner/core";
-import { BellRing, BrainCircuit, ClipboardCheck, RefreshCw, ScanSearch, SquareKanban, type LucideIcon } from "lucide-react";
+import { BellRing, BrainCircuit, ClipboardCheck, ListChecks, RefreshCw, ScanSearch, SquareKanban, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,7 @@ const PLAIN: Partial<Record<JobKey, LucideIcon>> = {
   reconcile: ClipboardCheck,
   embeddings: BrainCircuit,
   scanItem: ScanSearch,
+  scanAll: ListChecks,
   notify: BellRing,
 };
 

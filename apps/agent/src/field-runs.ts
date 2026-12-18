@@ -12,9 +12,10 @@
  * Nothing here drafts: the tool drafts what a press gave, as the agent's (CLAUDE.md, hard rule 3).
  */
 import type { AnyTextAdapter } from "@tanstack/ai";
-import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
+import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, pressedMemory, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
 import type { FieldAgentRunner, FieldRunAnswer, InternalApi } from "@planner/tools";
+import type { ContextSource } from "./context";
 import { FieldPressError, pressField } from "./field";
 import type { ToolCallRecord } from "./tracing";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
@@ -23,8 +24,11 @@ const API_AWAY = "The agent can't reach the planner's api right now. Try again i
 
 export interface FieldRunnerDeps {
   api: InternalApi;
-  /** The chat model of the turn that runs it. */
+  /** The chat model of the turn that runs it, and its context. */
   adapter: AnyTextAdapter;
+  context?: ContextSource | undefined;
+  /** Whether older results are cleared as a press nears the context (`ai.chat.compaction`). Left out: on. */
+  compaction?: boolean | undefined;
   /** The day it is, as 2026-11-24, for a field that takes a day. */
   today: () => string;
   onToolCall?: (call: ToolCallRecord) => void;
@@ -46,7 +50,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
     if (!agent.agentsOn) return { error: FIELD_AGENTS_OFF };
     if (!agent.memory) return { error: `${label} has no agent yet, so there's nothing to run. Tell the person: they give it one with the + at the field, or ask you to propose what it should do.` };
     if (!agent.memory.on) return { error: fieldAgentOff(label) };
-    return isSuggestedField(field) ? { press: (itemId, signal) => pressSuggested(field, itemId, signal) } : { press: writer(field, agent.memory) };
+    return isSuggestedField(field) ? { press: (itemId, signal) => pressSuggested(field, itemId, signal) } : { press: writer(field, pressedMemory(agent) ?? agent.memory) };
   };
 
   /** The title's or the description's press: one model call on its memory, from the item's description as drafted. */
@@ -83,11 +87,13 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
     const press = await deps.api.fieldPress(field, { itemId });
     if (!("value" in press)) return failed(press.status === undefined ? API_AWAY : press.error, press.status === undefined);
     // The memory as it is at this item: a change meanwhile counts from here on, as at the button.
-    const { memory } = press.value.agent;
+    const memory = pressedMemory(press.value.agent);
     if (!memory?.on) return failed(fieldAgentOff(FIELD_AGENTS[field].label));
     try {
       const { answer } = await pressField(deps.adapter, deps.api, field, { itemId }, press.value, memory, {
         today: deps.today(),
+        ...(deps.context ? { context: deps.context } : {}),
+        ...(deps.compaction === false ? { compaction: false } : {}),
         ...tracing,
         ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
         ...(signal ? { signal } : {}),

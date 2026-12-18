@@ -1,10 +1,12 @@
 /**
  * Duplicate detection's tables (PLAN.md section 13): embeddings, a scan's searches over them and
- * over the words, the pairs a scan keeps, the judge's verdicts, and what the app shows of them.
+ * over the words, the pairs a scan keeps, the judge's verdicts, the open items the scan of every
+ * open item goes through, and what the app shows of them.
  * The worker's jobs call these; decisions are mine, made in the app.
  */
 import {
   SUGGESTED_VERDICTS,
+  UNJUDGED_SUGGESTION_SCORE,
   type Candidate,
   type JudgeExample,
   type Relation,
@@ -15,9 +17,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./client";
 import { rowToItem } from "./mapping";
-import { loadRelations, selectItems } from "./query";
+import { duplicatesFilter, loadRelations, selectItems } from "./query";
 import { rowsOf } from "./raw";
-import { duplicateCandidates, embeddings, workItems } from "./schema";
+import { duplicateCandidates, embeddings, itemScans, workItems } from "./schema";
 
 // ---------------------------------------------------------------------------
 // Embeddings
@@ -288,6 +290,20 @@ export async function saveItemPairs(db: Db, itemId: string, candidates: readonly
   return { added, removed: removed.length };
 }
 
+/** Records that an item was scanned just now, and how many pairs the scan kept: whichever scan it was, the details say when. */
+export async function recordItemScan(db: Db, itemId: string, scan: { found: number; at: Date }): Promise<void> {
+  await db
+    .insert(itemScans)
+    .values({ itemId, scannedAt: scan.at, found: scan.found })
+    .onConflictDoUpdate({ target: itemScans.itemId, set: { scannedAt: scan.at, found: scan.found } });
+}
+
+/** When an item was last scanned, and how many pairs that scan kept. Undefined before its first. */
+export async function readItemScan(db: Db, itemId: string): Promise<{ scannedAt: Date; found: number } | undefined> {
+  const [row] = await db.select({ scannedAt: itemScans.scannedAt, found: itemScans.found }).from(itemScans).where(eq(itemScans.itemId, itemId));
+  return row;
+}
+
 /** Drops undecided pairs with an item that's done, removed or gone. Decisions stay, as history. */
 export async function dropFinishedCandidates(db: Db): Promise<number> {
   const open = (column: typeof duplicateCandidates.aId | typeof duplicateCandidates.bId) =>
@@ -366,15 +382,51 @@ export async function readJudgeExamples(db: Db): Promise<JudgeExample[]> {
 }
 
 // ---------------------------------------------------------------------------
+// The scan of every open item
+// ---------------------------------------------------------------------------
+
+/** The next open items after `after`, in id order: the scan of every open item goes through them a page at a time. */
+export async function readOpenItemIds(db: Db, page: { after?: string | undefined; limit: number }): Promise<string[]> {
+  const rows = await db
+    .select({ id: workItems.id })
+    .from(workItems)
+    .where(and(isOpen(), page.after === undefined ? undefined : gt(workItems.id, page.after)))
+    .orderBy(asc(workItems.id))
+    .limit(page.limit);
+  return rows.map((row) => row.id);
+}
+
+/** How many items are open: what the scan of every open item has ahead of it when it starts. */
+export async function countOpenItems(db: Db): Promise<number> {
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(workItems).where(isOpen());
+  return row?.count ?? 0;
+}
+
+/** How many open items have a vector from this model: what the embeddings job says the index holds, beside how many are open. */
+export async function countIndexedOpenItems(db: Db, model: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workItems)
+    .innerJoin(embeddings, and(eq(embeddings.itemId, workItems.id), eq(embeddings.model, model)))
+    .where(isOpen());
+  return row?.count ?? 0;
+}
+
+/** How many open items have a possible duplicate I haven't decided on: what that scan ends by saying. */
+export async function countItemsWithPossibleDuplicates(db: Db): Promise<number> {
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(workItems).where(and(isOpen(), duplicatesFilter()));
+  return row?.count ?? 0;
+}
+
+// ---------------------------------------------------------------------------
 // What the app shows
 // ---------------------------------------------------------------------------
 
 /**
  * A pair is a suggestion when the judge says duplicate or overlap, or, before it has looked (or
- * without a chat model), when the titles are this alike.
+ * without a chat model), when the titles are alike enough. `duplicatesFilter` in query.ts says
+ * the same in SQL, for the query's `duplicates`.
  */
-const UNJUDGED_SUGGESTION_SCORE = 0.6;
-
 export const isSuggestion = (row: { verdict: string | null; score: number; status: string; decision: string | null }) =>
   row.status === "candidate" &&
   row.decision === null &&

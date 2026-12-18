@@ -32,6 +32,8 @@ pub(crate) enum Target {
     Item { id: String },
     Drafts,
     App,
+    /// A terminal of M31 that rang or ended, by its id: the page opens it on its Terminals page.
+    Terminal { id: String },
 }
 
 /// One notification to show (core's ShellNotification).
@@ -49,7 +51,8 @@ struct Answer {
 }
 
 /// The notifications in the backend's answer and the number to ask after next. One that can't
-/// be read, or names an item no id is that long, is left out; the rest still show.
+/// be read, or names an item no id is that long, or a terminal by what isn't its id, is left out;
+/// the rest still show.
 fn answer_of(body: &[u8]) -> Result<(Vec<Shown>, u64), String> {
     let answer: Answer = serde_json::from_slice(body).map_err(|e| format!("its answer isn't in the shape the shell reads: {e}"))?;
     let shown = answer
@@ -57,6 +60,7 @@ fn answer_of(body: &[u8]) -> Result<(Vec<Shown>, u64), String> {
         .into_iter()
         .filter_map(|value| serde_json::from_value::<Shown>(value).ok())
         .filter(|shown| !matches!(&shown.open, Target::Item { id } if id.is_empty() || id.chars().count() > 200))
+        .filter(|shown| !matches!(&shown.open, Target::Terminal { id } if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())))
         .collect();
     Ok((shown, answer.next))
 }
@@ -154,6 +158,12 @@ fn show(app: &AppHandle, notification: Shown) {
     }
 }
 
+/// A notification of the shell's own, which a click only brings the window forward for: a
+/// download that's saved (downloads.rs).
+pub(crate) fn tell(app: &AppHandle, title: &str, body: &str) {
+    show(app, Shown { title: title.to_string(), body: body.to_string(), open: Target::App });
+}
+
 /// What the page is handed for a click: a `sluis:open` event with where to go. Nothing for the app
 /// itself, which only comes forward.
 pub(crate) fn open_script(target: &Target) -> Option<String> {
@@ -242,6 +252,7 @@ mod tests {
         assert_eq!(open_script(&Target::Item { id: "jira:SHOP-14".into() }).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"item","id":"jira:SHOP-14"} }));"#);
         assert_eq!(open_script(&Target::Drafts).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"drafts"} }));"#);
         assert_eq!(open_script(&Target::App), None);
+        assert_eq!(open_script(&Target::Terminal { id: "ab12cd34ef".into() }).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"terminal","id":"ab12cd34ef"} }));"#);
         // An id is a JSON string in the script, whatever it holds: it can't end the string or the call.
         let script = open_script(&Target::Item { id: "x\"}));alert(1);//</script>".into() }).unwrap();
         assert!(script.contains(r#""id":"x\"}));alert(1);//</script>""#));

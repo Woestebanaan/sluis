@@ -1,5 +1,5 @@
 import { NO_AI, pairKey, type JudgeAnswer } from "@planner/core";
-import { duplicateCandidates, embeddings, EMBEDDING_DIMENSIONS, readItemDetail, seedSampleData, workItems, type Db } from "@planner/db";
+import { countIndexedOpenItems, countOpenItems, duplicateCandidates, embeddings, EMBEDDING_DIMENSIONS, readItemDetail, readItemScan, seedSampleData, workItems, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -43,8 +43,12 @@ describe("embeddings.update", () => {
       calls += texts.length;
       return fakeEmbed(texts);
     };
+    expect(await countIndexedOpenItems(db, MODEL)).toBe(0);
     const first = await updateEmbeddings({ db, embed, model: MODEL });
     expect(first.embedded).toBeGreaterThan(20);
+    // What the job's line says the index holds: every open item, and only this model's vectors.
+    expect(await countIndexedOpenItems(db, MODEL)).toBe(await countOpenItems(db));
+    expect(await countIndexedOpenItems(db, "another-model")).toBe(0);
     // Nothing changed: nothing is read again.
     expect(await updateEmbeddings({ db, embed, model: MODEL })).toEqual({ embedded: 0, unchanged: 0, dropped: 0 });
     expect(calls).toBe(first.embedded);
@@ -192,6 +196,19 @@ describe("duplicates.scan-item", () => {
     await db.update(workItems).set({ revision: "r-2", description: "Now with the carrier's name too." }).where(eq(workItems.id, "jira:SHOP-14"));
     expect((await scanItem({ db, itemId: "jira:SHOP-14", judge, judgeModel: "qwen" })).unchanged).toBe(false);
     expect(asked).toHaveLength(2);
+  });
+
+  it("records when it scanned the item and what it kept, also when its judge fails", async () => {
+    expect(await readItemScan(db, "jira:SHOP-14")).toBeUndefined();
+    const at = new Date("2026-12-13T09:00:00.000Z");
+    const scan = await scanItem({ db, itemId: "jira:SHOP-14", now: () => at });
+    expect(await readItemScan(db, "jira:SHOP-14")).toEqual({ scannedAt: at, found: scan.found });
+    const later = new Date("2026-12-13T10:00:00.000Z");
+    const failing: Judge = async () => {
+      throw new Error("The chat model's server didn't answer.");
+    };
+    await expect(scanItem({ db, itemId: "jira:SHOP-14", judge: failing, judgeModel: "qwen", now: () => later })).rejects.toThrow(ScanJudgeError);
+    expect((await readItemScan(db, "jira:SHOP-14"))?.scannedAt).toEqual(later);
   });
 
   it("compares words only without an embeddings model, and shows how alike the titles are without a judge", async () => {

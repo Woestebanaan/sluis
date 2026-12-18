@@ -36,9 +36,12 @@
  */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, type AppVersion, type ResetRequest } from "@planner/core";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
 import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
+import { openMemoriesStore } from "@planner/memories";
+import { openSkillsStore } from "@planner/skills";
 import { openSettingsStore } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -52,12 +55,17 @@ import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
 import { followSettings } from "../../api/src/settings-follow";
+import { createTerminals } from "../../api/src/terminals/life";
+import { createMcpServers, mcpServersFolderOf } from "../../api/src/mcp-servers/servers";
+import { agentMcp } from "../../api/src/terminals/mcp";
+import { clustersFor } from "../../api/src/terminals/routes";
 import { startWorker } from "../../worker/src/worker";
 import { startAgent, type AgentProcess } from "./agent-process";
 import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
-import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
+import { copiesBeside, emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
+import { moveMemoriesToFile } from "./memories-move";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { openInSystem } from "./open-file";
 import { PACKAGED, resources } from "./resources";
@@ -229,7 +237,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     }
     // A copy beside the folder first when this version is about to change the database, and no
     // database a newer sluis changed (M27, step 9a).
-    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources);
+    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources, {
+      // The memories a database from 0.64 or before held go to memories.jsonc, before the migration that takes their table away.
+      beforeMigrating: (old) => moveMemoriesToFile(old, options.folder),
+    });
     opened.push(() => database.close());
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
@@ -261,6 +272,22 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       if (parts.includes("keys")) forgetKeys(options.folder);
       log.info(`Reset: ${parts.join(", ")}.`);
     }
+    // memories.jsonc, followed from here on: what the agent knows and the fields' memories (M30).
+    const memories = await openMemoriesStore({ folder: options.folder, warn });
+    opened.push(() => memories.close());
+    if (start.reset?.kind === "parts" && start.reset.parts.includes("memories")) {
+      // I asked for this in the app's own window: the file goes, and every memory is as sluis comes with it.
+      await memories.clear().catch((error: unknown) => {
+        log.warn(`The reset couldn't take memories.jsonc away, so the memories in it stay: ${safeErrorText(error)} Take the file away yourself: it's at ${memories.file}.`);
+      });
+    }
+    // The skills: skills/ in the folder, read again at every ask (M29).
+    const skills = openSkillsStore(path.join(options.folder, SKILLS_FOLDER));
+    if (start.reset?.kind === "parts" && start.reset.parts.includes("skills")) {
+      await skills.clear().catch((error: unknown) => {
+        log.warn(`The reset couldn't take the skills folder away, so the skills in it stay: ${safeErrorText(error)} Take it away yourself: it's at ${skills.folder}.`);
+      });
+    }
     // Two keys. The public port's settings and apply routes get both. The jobs and the agent's
     // port get the first alone, so no job and no agent can open a write token.
     const keys = folderKeys(options.folder);
@@ -285,7 +312,12 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const following = writersFromSettings({ db, keys, values, env: { CONNECTORS_MODE: options.env.CONNECTORS_MODE } });
     // What follows a change of the settings, from this moment: what was found in the tools before
     // this start is under the file's lines before anything reads a setting.
-    const settings = await followSettings({ db, store, writers: following.follow, jobs, timeZone: options.timeZone });
+    // The MCP servers I added (PLAN.md M32): each started by its command in a folder of its own,
+    // beside the data folder and never in it, or reached at its address, with only secrets saved
+    // for reading. The public port alone adds one or switches a tool on (CLAUDE.md, hard rule 3).
+    const mcpServers = createMcpServers({ db, keys: readKeys, values, store, folder: mcpServersFolderOf(options.folder), version: resources.version });
+    opened.push(() => mcpServers.close());
+    const settings = await followSettings({ db, store, writers: following.follow, jobs, timeZone: options.timeZone, mcpServers: (how) => mcpServers.follow(how) });
     opened.push(() => settings.stop());
 
     // The jobs read the settings and say when they found something in a tool. They change no setting.
@@ -344,6 +376,17 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
 
     // The changes under way on both ports, so a stop lets them finish (writes.ts).
     const writes = trackWrites();
+    // The terminals I started (PLAN.md M31): on the public port alone, behind this run's key. It
+    // has the key that opens a secret saved for changing, since adding one to a terminal is my
+    // own act there (CLAUDE.md, hard rules 1 and 9); the jobs and the agent's port get neither.
+    const clusters = clustersFor(sampleData);
+    // Never into a container: this folder, and the copies of it kept beside it (CLAUDE.md, rules 8 and 9).
+    const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
+    // sluis's MCP server in a terminal is the agent's endpoint, with the agent's token, which reads and drafts (CLAUDE.md, rule 3).
+    const mcp = options.agent ? agentMcp({ url: () => agent?.url, headers: { [AGENT_TOKEN_HEADER]: agentToken } }) : undefined;
+    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
+    // Lets go of their streams; stops none of them. After the changes under way are done.
+    opened.push(() => terminals.close());
     const app = new Hono();
     app.use("*", requireOwnHost(() => port, options.hosts));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
@@ -373,7 +416,11 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           changed: settings.changed,
           open: openInSystem,
         },
+        memories: { memories, open: openInSystem },
+        skills: { skills, open: openInSystem },
         reset: { run: runId, request: start.onReset },
+        terminals: { clusters, life: terminals },
+        mcpServers,
         tracer,
         meter,
       }),
@@ -390,7 +437,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, notifications: jobs, scans: jobs, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;
@@ -399,6 +446,8 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     opened.push(() => closeServer(site.server));
     port = site.port;
     const url = `http://${HOST}:${port}`;
+    // What became of the terminals while sluis wasn't running: a look at their clusters, which starts and stops nothing.
+    void terminals.resume().catch((error: unknown) => log.warn(`The terminals' clusters couldn't be looked at: ${safeErrorText(error)}`));
 
     if (options.agent) {
       agent = startAgent({

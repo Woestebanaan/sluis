@@ -21,6 +21,10 @@ export const JOB_WORDS: Record<JobKey, JobWords> = {
   reconcile: { name: "Drafts check", does: "Marks drafts that were already done in the tools, or that went out of date." },
   embeddings: { name: "Duplicate search index", does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },
   scanItem: { name: "Duplicate scans", does: "Compares one item with every open item, and lets the judge look at the closest." },
+  scanAll: {
+    name: "Scan every open item",
+    does: "Scans each open item for duplicates in turn, as Scan for duplicates does, the judge included: about 7 seconds an item, so hours for a big project. An item whose closest haven't changed keeps its verdicts, which is quick.",
+  },
   notify: { name: "Notifications", does: "Shows what sluis tells you as your system's own notification, if Settings, Notifications has its kind on." },
 };
 
@@ -44,6 +48,7 @@ export const JOB_TRIGGERS: Partial<Record<JobKey, string>> = {
   reconcile: "After the board places.",
   embeddings: "After the board places, when sluis starts, and when you change the embeddings model.",
   scanItem: "When you click Scan for duplicates on an item, or the agent asks.",
+  scanAll: "When you click Run now. A scan you start on an item goes first, and it goes on after sluis quits from where it was.",
   notify: "When a sync spots something for you, after an agent's answer you didn't see, after the daily check, and when you send a test.",
 };
 

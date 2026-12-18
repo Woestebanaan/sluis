@@ -4,15 +4,20 @@
  * confirmation, straight to the tool). Everything else is edited in place, in its category,
  * draft first (item-fields.tsx, item-links.tsx): closing it is its Status or State in Fields.
  * Reverting, and each draft on its own, are in the activity (activity-feed.tsx).
+ *
+ * Open a terminal, while terminals are switched on (PLAN.md M31): it goes to the Terminals page
+ * with New terminal open on this item as its task. Nothing starts before my Start there. A button
+ * of its own at the left, apart from the group that changes the item (2026-12-18).
  */
 import { closeStates, displayId, SOURCE_LABELS, type WorkItem } from "@planner/core";
-import { Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { SquareTerminal, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useChanges, type ChangeOutcome } from "@/lib/changes";
 import { canWrite, statesOf } from "@/lib/editing";
-import { useMeta } from "@/lib/queries";
+import { useMeta, useSetting } from "@/lib/queries";
 
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
@@ -67,21 +72,36 @@ export function ItemActions({
   const writable = canWrite(meta, system);
   const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, system, item.source.project, type)).find((s) => s.name !== item.source.state)?.name;
 
-  if (item.status === "removed" || (!apply && !writable)) return null;
+  const terminals = useSetting("terminals.enabled").value;
+
+  if (item.status === "removed" || (!apply && !writable && !terminals)) return null;
 
   const jira = system === "jira";
   return (
     <div className="flex flex-col gap-2">
-      {/* Apply and Discard, then Delete, as one group. */}
-      <ButtonGroup aria-label="Actions" className="self-end">
-        {apply}
-        {writable && (
-          <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
-            <Trash2 />
-            Delete…
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Apart from what changes the item: it changes nothing. */}
+        {terminals && (
+          <Button size="xs" variant="outline" asChild>
+            <Link to="/terminals" search={{ for: item.id }}>
+              <SquareTerminal />
+              Open a terminal
+            </Link>
           </Button>
         )}
-      </ButtonGroup>
+        {/* Apply and Discard, then Delete, as one group. */}
+        {(apply || writable) && (
+          <ButtonGroup aria-label="Actions" className="ml-auto">
+            {apply}
+            {writable && (
+              <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
+                <Trash2 />
+                Delete…
+              </Button>
+            )}
+          </ButtonGroup>
+        )}
+      </div>
 
       {confirming && (
         <section role="alertdialog" aria-labelledby="delete-title" className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">

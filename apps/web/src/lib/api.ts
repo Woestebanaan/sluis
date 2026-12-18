@@ -26,15 +26,19 @@ import {
   applyResponseSchema,
   chatListSchema,
   fieldAgentSchema,
-  fieldAgentsResponseSchema,
+  KNOWLEDGE,
+  knowledgeSchema,
+  memoriesViewSchema,
   memoryChangeSavedSchema,
   memoryChangeSchema,
   type FieldAgent,
-  type FieldAgentsResponse,
   type FieldMemoryChange,
+  type Knowledge,
+  type KnowledgeChange,
+  type MemoriesView,
   type MemoryChange,
   type MemoryChangeSaved,
-  type FieldName,
+  type AgentName,
   chatSummarySchema,
   chatThreadSchema,
   type ChatSummary,
@@ -85,10 +89,43 @@ import {
   type Query,
   type ViewCount,
   jobRunResponseSchema,
+  jobStopResponseSchema,
   jobsOverviewSchema,
   type JobsOverview,
   type RunnableJob,
+  clusterLookSchema,
+  clusterNetworkSchema,
+  clustersViewSchema,
+  folderLookSchema,
+  type FolderLook,
+  terminalFilesSchema,
+  homeLookSchema,
+  homeResultSchema,
+  tickedListSchema,
+  type TerminalFiles,
+  type HomeLook,
+  type HomeResult,
+  terminalSchema,
+  type Terminal,
+  type terminalStartSchema,
+  terminalsViewSchema,
+  terminalProposalSchema,
+  type TerminalProposal,
+  type TerminalsView,
+  type StoppableJob,
   secretsViewSchema,
+  mcpServersViewSchema,
+  namedSkillSchema,
+  skillChangeSchema,
+  skillReadSchema,
+  skillsViewSchema,
+  type NamedSkill,
+  type SkillChange,
+  type SkillRead,
+  type SkillsView,
+  type McpServersView,
+  mcpTryAnswerSchema,
+  type McpTryAnswer,
   settingsViewSchema,
   resetStatusSchema,
   type ResetRequest,
@@ -102,6 +139,10 @@ import {
   type ModelList,
   type ModelListInput,
   type SecretsView,
+  type ClusterLook,
+  type ClusterNetwork,
+  type ClustersView,
+  type EnabledContext,
   type SecretDayInput,
   type SecretInput,
   type SettingsChange,
@@ -148,6 +189,12 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   return parsed.data;
 }
 
+/** What Add and a change of an MCP server send: the lines, and the values saved as secrets before they're written. */
+interface McpServersInput {
+  servers: Record<string, unknown>;
+  secrets: { name: string; value: string }[];
+}
+
 const postJson = (body: unknown, method = "POST"): RequestInit => ({
   method,
   headers: { "content-type": "application/json" },
@@ -155,6 +202,10 @@ const postJson = (body: unknown, method = "POST"): RequestInit => ({
 });
 
 const syncResponseSchema = z.object({ status: z.enum(["queued", "already-queued"]) });
+const okSchema = z.object({ ok: z.literal(true) });
+/** A task's file as text, and what was cut from it to fit. */
+const taskPreviewSchema = z.object({ text: z.string(), cut: z.array(z.string()) });
+export type TaskPreview = z.infer<typeof taskPreviewSchema>;
 const discardedSchema = z.object({ status: z.literal("discarded") });
 const uploadedSchema = z.object({ file: attachmentFileSchema });
 
@@ -191,6 +242,7 @@ export const api = {
   },
   jobs: (): Promise<JobsOverview> => request("/api/jobs", jobsOverviewSchema),
   runJob: (key: RunnableJob) => request(`/api/jobs/${key}/run`, jobRunResponseSchema, { method: "POST" }),
+  stopJob: (key: StoppableJob) => request(`/api/jobs/${key}/stop`, jobStopResponseSchema, { method: "POST" }),
   /**
    * The settings (M28): each one's value in use, where it's from, what's wrong in settings.jsonc and which lines wait for
    * my yes. No token is in it: a setting that needs one holds a secret's name.
@@ -215,9 +267,59 @@ export const api = {
   /** Only the day a saved secret runs out; null for none. */
   saveSecretDay: (name: string, input: SecretDayInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}/expires`, secretsViewSchema, postJson(input, "PUT")),
   removeSecret: (name: string): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, { method: "DELETE" }),
+  /** Settings, MCP servers (M32). A secret's value goes up with Add and never comes back: the lines name it. */
+  mcpServers: (): Promise<McpServersView> => request("/api/mcp-servers", mcpServersViewSchema),
+  addMcpServers: (input: McpServersInput): Promise<McpServersView> => request("/api/mcp-servers", mcpServersViewSchema, postJson(input)),
+  changeMcpServer: (name: string, input: McpServersInput): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}`, mcpServersViewSchema, postJson(input, "PUT")),
+  removeMcpServer: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}`, mcpServersViewSchema, { method: "DELETE" }),
+  /** Starts the server, when it isn't running, and lists its tools. */
+  lookAtMcpServer: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/look`, mcpServersViewSchema, { method: "POST" }),
+  emptyMcpServerFolder: (name: string): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/folder`, mcpServersViewSchema, { method: "DELETE" }),
+  /** Try it: one call of a tool the last look saw, on my click. */
+  tryMcpTool: (name: string, tool: string, input: Record<string, unknown>): Promise<McpTryAnswer> => request(`/api/mcp-servers/${encodeURIComponent(name)}/try`, mcpTryAnswerSchema, postJson({ tool, input })),
+  switchMcpTools: (name: string, tools: readonly string[]): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/tools`, mcpServersViewSchema, postJson({ tools }, "PUT")),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
   /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
+  // Settings › Terminals: the contexts of kubectl's files, and a look at one I'm about to switch on. Never a sign-in.
+  terminalClusters: (): Promise<ClustersView> => request("/api/terminals/clusters", clustersViewSchema),
+  lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
+  /** On my click: a test container on the cluster says whether it holds a terminal to its network. It can take a minute, for its image. */
+  testClusterNetwork: (context: EnabledContext): Promise<ClusterNetwork> => request("/api/terminals/clusters/network", clusterNetworkSchema, postJson(context)),
+  // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
+  terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
+  startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),
+  stopTerminal: (id: string): Promise<Terminal> => request(`/api/terminals/${encodeURIComponent(id)}/stop`, terminalSchema, { method: "POST" }),
+  /** `forget`: off the list alone, for one whose cluster can't be reached. */
+  removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
+  terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
+  /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
+  terminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}`, terminalProposalSchema),
+  declineTerminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}/decline`, terminalProposalSchema, { method: "POST" }),
+  terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),
+  /** What's typed in a terminal, as the bytes a terminal sends for it. */
+  terminalInput: (id: string, typed: Uint8Array<ArrayBuffer>) => request(`/api/terminals/${encodeURIComponent(id)}/input`, okSchema, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: typed }),
+  /** Whether I'm looking at a terminal in this window: in front, with the keyboard. */
+  terminalLooking: (id: string, window: string, looking: boolean) => request(`/api/terminals/${encodeURIComponent(id)}/looking`, okSchema, postJson({ window, looking })),
+  /** A terminal's files under /workspace, each marked against what went in. */
+  terminalFiles: (id: string): Promise<TerminalFiles> => request(`/api/terminals/${encodeURIComponent(id)}/files`, terminalFilesSchema),
+  /** Where one of a terminal's files downloads from: a link's address, which the browser follows itself. */
+  terminalFileAddress: (id: string, path: string): string => `/api/terminals/${encodeURIComponent(id)}/files/one?path=${encodeURIComponent(path)}`,
+  /** Where a .tar of what changed, of all of /workspace, or of the files I ticked (by the list `terminalTicked` kept), downloads from. */
+  terminalArchiveAddress: (id: string, which: "changed" | "all" | "ticked", list?: string): string =>
+    `/api/terminals/${encodeURIComponent(id)}/files/archive?which=${which}${list ? `&list=${encodeURIComponent(list)}` : ""}`,
+  /** The ticked files kept for one download, since an address holds only so many: the word its address names them by. */
+  terminalTicked: (id: string, paths: readonly string[]): Promise<{ list: string }> => request(`/api/terminals/${encodeURIComponent(id)}/files/ticked`, tickedListSchema, postJson({ paths })),
+  /** Update originals, before my yes: where each ticked file goes home, and what's there now. Writes nothing. */
+  terminalHomeLook: (id: string, paths: readonly string[]): Promise<HomeLook> => request(`/api/terminals/${encodeURIComponent(id)}/files/home/look`, homeLookSchema, postJson({ paths })),
+  /** Update originals, on my yes: the ticked files written into the folders they were copied from. */
+  terminalHome: (id: string, paths: readonly string[], overwrite: readonly string[]): Promise<HomeResult> =>
+    request(`/api/terminals/${encodeURIComponent(id)}/files/home`, homeResultSchema, postJson({ paths, overwrite })),
+  /** A folder of mine as a terminal's copy would take it: refused, with why, as a start would refuse it. Only reads. */
+  lookAtFolder: (path: string): Promise<FolderLook> => request("/api/terminals/folder", folderLookSchema, postJson({ path })),
+  /** The task's file an item would give a terminal, to read before a start. */
+  taskOf: (itemId: string): Promise<TaskPreview> => request(`/api/terminals/task?item=${encodeURIComponent(itemId)}`, taskPreviewSchema),
+  terminalSize: (id: string, size: { columns: number; rows: number }) => request(`/api/terminals/${encodeURIComponent(id)}/size`, okSchema, postJson(size)),
   testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),
@@ -249,10 +351,14 @@ export const api = {
   editItemFields: (itemId: string, body: FieldEditRequest): Promise<FieldEditResponse> =>
     request(`/api/items/${encodeURIComponent(itemId)}/draft`, fieldEditResponseSchema, postJson(body)),
 
-  /** Every field of a work item with its agent, and its memory where it has one, and whether fields have their agents at all (PLAN.md M30). */
-  memories: (): Promise<FieldAgentsResponse> => request("/api/memories", fieldAgentsResponseSchema),
+  /** The general knowledge and whether it's read, every field of a work item with its agent and its memory where it has one, whether fields have their agents at all, and the file they're kept in (PLAN.md M30). */
+  memories: (): Promise<MemoriesView> => request("/api/memories", memoriesViewSchema),
+  /** Changes the general knowledge: the whole list. Changes nothing in a tool. */
+  changeKnowledge: (change: KnowledgeChange): Promise<Knowledge> => request(`/api/memories/${KNOWLEDGE}`, knowledgeSchema, postJson(change, "PATCH")),
+  /** Opens memories.jsonc in this computer's editor, made first when there's none yet. Only where sluis can open a file: `file.canOpen` of the memories says so. */
+  openMemoriesFile: (): Promise<{ file: string }> => request("/api/memories/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Defines a field's memory or changes it: its task, on or off, what it keeps in mind as the whole list. Changes nothing in a tool. */
-  changeMemory: ({ field, change }: { field: FieldName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
+  changeMemory: ({ field, change }: { field: AgentName; change: FieldMemoryChange }): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, postJson(change, "PATCH")),
   /** One change the chat agent proposed to a memory, as it is now: waiting, saved or not (PLAN.md M30, `remember`). */
   memoryChange: (id: string): Promise<MemoryChange> => request(`/api/memories/changes/${encodeURIComponent(id)}`, memoryChangeSchema),
   /** My click on Save: the memory becomes what the agent proposed, as it was shown. */
@@ -262,7 +368,26 @@ export const api = {
   /** I looked at what the agent saved without asking. */
   memoryChangesSeen: (): Promise<{ seen: number }> => request("/api/memories/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
-  removeMemory: (field: FieldName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
+  removeMemory: (field: AgentName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
+
+  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `skills.on`. */
+  skills: (): Promise<SkillsView> => request("/api/skills", skillsViewSchema),
+  /** A skill's instructions, or another file of it, to read before it's switched on. */
+  skill: (name: string, file?: string): Promise<SkillRead> => request(`/api/skills/${encodeURIComponent(name)}${file ? `?file=${encodeURIComponent(file)}` : ""}`, skillReadSchema),
+  /** A skill's instructions for a question I name it in (/name): counted as used. Refused while it's off. */
+  useSkill: (name: string): Promise<NamedSkill> => request(`/api/skills/${encodeURIComponent(name)}/use`, namedSkillSchema, { method: "POST" }),
+  /** Opens the skills folder, made first when there's none yet, or a skill's SKILL.md. Only where sluis can open a file: `canOpen` of the skills says so. */
+  openSkills: (name?: string): Promise<{ file: string }> => request(name ? `/api/skills/${encodeURIComponent(name)}/open` : "/api/skills/open", z.object({ file: z.string() }), { method: "POST" }),
+  /** Takes a skill's folder away, with everything in it. Refused while it's on. */
+  removeSkill: (name: string): Promise<{ removed: string }> => request(`/api/skills/${encodeURIComponent(name)}`, z.object({ removed: z.string() }), { method: "DELETE" }),
+  /** One skill the agent wrote or changed, as it is now: waiting, saved or not. */
+  skillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}`, skillChangeSchema),
+  /** My click on Save: the skill becomes what the agent wrote, as it was shown. A new one is off until it's switched on. */
+  saveSkillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}/save`, skillChangeSchema, { method: "POST" }),
+  /** Don't save: the folder stays as it is. */
+  dropSkillChange: (id: string): Promise<SkillChange> => request(`/api/skills/changes/${encodeURIComponent(id)}/drop`, skillChangeSchema, { method: "POST" }),
+  /** I looked at what the agent saved without asking. */
+  skillChangesSeen: (): Promise<{ seen: number }> => request("/api/skills/changes/seen", z.object({ seen: z.number() }), { method: "POST" }),
 
   /** The agent's conversations, newest first, without their messages. */
   chats: async (): Promise<ChatSummary[]> => (await request("/api/chats", chatListSchema)).chats,

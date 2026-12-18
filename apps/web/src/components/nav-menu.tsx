@@ -1,19 +1,23 @@
 /**
- * The menu on the left of every page, under the top bar: the graph, board and list, and the
- * activity (with how many drafts wait for me), as icons with their names in a tooltip; at its
- * bottom, Settings (settings-page.tsx). Filters carry over from view to view, and the selected
- * item to every page, so the details stay open.
+ * The menu on the left of every page, under the top bar: the graph, board, list and planning,
+ * with the activity under them (with how many drafts wait for me), then the terminals (with how
+ * many rang their bell; PLAN.md M31) and the memories (with how many of the chat agent's
+ * changes to one want looking at; memories-page.tsx), as icons with their names in a tooltip;
+ * at its bottom, Settings (settings-page.tsx), with how many skills the agent wrote want looking at
+ * (PLAN.md M29). Filters carry over from view to view, and the selected item to every page,
+ * so the details stay open.
  */
 import { Link, useLocation } from "@tanstack/react-router";
-import { isWaitingDraft } from "@planner/core";
-import { ChartGantt, History, List, Network, Settings, SquareKanban, type LucideIcon } from "lucide-react";
+import { isWaitingDraft, terminalsWantingMe } from "@planner/core";
+import { ChartGantt, History, List, Network, NotebookPen, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useDrafts } from "@/lib/queries";
+import { useAiOn, useDrafts, useMemories, useSetting, useSkills, useTerminals } from "@/lib/queries";
+import { partSearch } from "@/lib/settings-sections";
 import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
@@ -80,22 +84,84 @@ export function NavMenu() {
           />
         );
       })}
-      <Separator className="my-1 w-6!" />
+      {/* Under planning, with the views: what changed in the work, and what waits for me. */}
       <ActivityItem focus={focus} current={pathname === "/activity"} />
+      <Separator className="my-1 w-6!" />
+      <TerminalsItem focus={focus} current={pathname === "/terminals"} />
+      <MemoriesItem focus={focus} current={pathname === "/memories"} />
       {/* At the bottom. Install only while the browser offers it. */}
       <div className="mt-auto flex flex-col items-center gap-1">
-        <MenuItem
-          label="Settings"
-          current={pathname === "/settings"}
-          // Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
-          link={
-            <Link to="/settings" aria-label="Settings" aria-current={pathname === "/settings" ? "page" : undefined}>
-              <Settings />
-            </Link>
-          }
-        />
+        <SettingsItem current={pathname === "/settings"} />
       </div>
     </nav>
+  );
+}
+
+/**
+ * Settings, with how many of the chat agent's skills want looking at (PLAN.md M29): the ones that
+ * wait for my click, and the ones saved while asking was off. With one it opens at Skills, under AI.
+ * Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
+ */
+function SettingsItem({ current }: { current: boolean }) {
+  const waiting = useSkills({ enabled: useAiOn() }).data?.fromAgent.length;
+  const label = !waiting ? "Settings" : `Settings: ${waiting} ${waiting === 1 ? "skill" : "skills"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/settings" search={waiting ? partSearch("ai", "skills") : {}} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <Settings />
+          <MenuCount count={waiting} testId="settings-count" />
+        </Link>
+      }
+    />
+  );
+}
+
+/**
+ * Terminals, with how many want me: the ones that rang their bell or ended since I looked at
+ * them. Not there while terminals are switched off (PLAN.md M31). Live updates refresh the
+ * list, so the count follows a bell.
+ */
+function TerminalsItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const on = useSetting("terminals.enabled").value;
+  const wantMe = terminalsWantingMe(useTerminals().data?.terminals ?? []);
+  if (!on) return null;
+  const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/terminals" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <SquareTerminal />
+          <MenuCount count={wantMe} testId="terminals-count" />
+        </Link>
+      }
+    />
+  );
+}
+
+/**
+ * Memories (PLAN.md M30), with how many of the chat agent's changes to one want looking at: the
+ * ones it proposed that I haven't decided on, and the ones it saved while asking was off that I
+ * haven't seen. Live updates refresh the memories, so it follows a proposal.
+ */
+function MemoriesItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const waiting = useMemories().data?.fromAgent.length;
+  const label = !waiting ? "Memories" : `Memories: ${waiting} ${waiting === 1 ? "change" : "changes"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
+  return (
+    <MenuItem
+      label={label}
+      current={current}
+      link={
+        <Link to="/memories" search={focus} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
+          <NotebookPen />
+          <MenuCount count={waiting} testId="memories-count" />
+        </Link>
+      }
+    />
   );
 }
 

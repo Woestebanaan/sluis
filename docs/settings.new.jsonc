@@ -200,6 +200,14 @@
   // which ones there are differs per model.
   // "ai.chat.effort": "low",
 
+  // Compaction
+  // Whether the agent clears older tool results from what the chat model is sent when a
+  // question or a field's press nears the model's context, so it can read on: the oldest go
+  // first and never the newest, each a line that says it was cleared, and the agent can ask the
+  // tool again. Off, one that fills the context answers with what it has. The conversation in
+  // the sidebar keeps every result either way.
+  // "ai.chat.compaction": true,
+
   // Embeddings model: address
   // The address of the server with the model that compares meanings, for duplicate detection.
   // Without one, a scan compares words only.
@@ -221,16 +229,24 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "ai.embeddings.key": "${secret:embeddings.key}",
 
+  // General knowledge
+  // Whether the agent in the sidebar reads the general knowledge with every question, and
+  // proposes what to add to it as you talk. Off, it reads none of it, and the sentences wait as
+  // they are under Memories, in the menu on the left.
+  // "ai.memories.knowledge": true,
+
   // Field agents
   // Whether a field of a work item can have an agent: the button that writes its title,
   // improves its description or suggests a value for it, from what that field's memory says.
-  // Off, no field shows one, and the memories wait as they are in Settings, under Memories.
+  // Off, no field shows one, and the memories wait as they are under Memories, in the menu on
+  // the left.
   // "ai.memories.enabled": true,
 
   // Ask before saving a memory
-  // Whether a change the chat agent proposes to a field's memory waits for your click on Save,
-  // shown whole. Off, it's saved at once as the agent's, and Settings, under Memories, says
-  // what it changed. A memory is said to the model at every later press of that field's button.
+  // Whether a change the chat agent proposes to a memory, the general knowledge or a field's,
+  // waits for your click on Save, shown whole. Off, it's saved at once as the agent's, and
+  // Memories, in the menu on the left, says what it changed. A memory is said to the model
+  // every time it's used.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "ai.memories.askBeforeSaving": true,
 
@@ -238,9 +254,50 @@
   // How many times a field's agent may call the model when you press its button at a field you
   // choose or set, such as Priority: its reading of other items, one call for its answer, and
   // one more when that answer wasn't something the field takes. Fewer is quicker; more lets it
-  // read further before it answers.
-  // One of: 2, 3, 4, 5, 6, 8.
-  // "ai.fieldAgents.calls": 3,
+  // read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server
+  // is on, since a web page takes one call to open and another to read.
+  // One of: "auto", 2, 3, 4, 5, 6, 8.
+  // "ai.fieldAgents.calls": "auto",
+
+  // Use skills
+  // Whether the agent in the sidebar is told of the skills that are on, and can write one. Off,
+  // they stay where they are and it knows of none.
+  // "skills.enabled": true,
+
+  // Skills
+  // The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with
+  // a SKILL.md. The agent sees the name and the description of each one that's on with every
+  // question, and reads the rest when a question fits. A skill that isn't here is off.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.on": [],
+
+  // Ask before saving a skill
+  // Whether a skill the agent writes, or a change it makes to one, waits for your click on
+  // Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is
+  // off until you switch it on either way.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "skills.askBeforeSaving": true,
+
+  // MCP servers
+  // The MCP servers sluis knows, each by its name, as other programs keep them under
+  // mcpServers: the command sluis starts it with, its arguments and its env, or its url and
+  // headers. A key is named as ${secret:name}, never written here, and never in the arguments.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.servers": {},
+
+  // MCP servers: tools that are on
+  // For each server, the tools the chat's and the fields' agents have, which they use without
+  // asking you. A tool that isn't here is off. A terminal gets the ones you tick in New
+  // terminal instead.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.tools": {},
+
+  // sluis's MCP server: tools that are off
+  // The tools of sluis's own MCP server that another MCP client and a terminal's program don't
+  // get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis
+  // keep their own tools either way.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.sluis.toolsOff": [],
 
   // Duplicate detection
   // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a
@@ -251,6 +308,41 @@
   // How much the chat model thinks when it judges a pair of possible duplicates: one of the
   // model's levels, or off for no thinking at all, which is the fastest.
   // "duplicates.judgeEffort": "off",
+
+  // ── Terminals ──────────────────────────────────────────────────────────────────────────────
+
+  // Terminals
+  // Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A
+  // terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.enabled": false,
+
+  // kubectl's file
+  // Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several,
+  // read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in
+  // and never writes these files. The variable itself isn't read.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.kubeconfig": ["~/.kube/config"],
+
+  // Clusters
+  // The contexts of kubectl's file where terminals may run, each by its name and the cluster's
+  // address it had when it was switched on. One whose address changed since isn't used until
+  // it's switched on again.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.contexts": [],
+
+  // Kinds of terminal
+  // What New terminal offers under Start: for each kind the image it starts from, the lines
+  // that set it up, the command that runs, the secrets you added to it, its network and its
+  // limits. A secret is named as it's saved under Secrets and as its program looks for it. Its
+  // value is never written here.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "terminals.profiles": [],
+
+  // Remove an ended terminal after
+  // How many hours an ended terminal's container stays on its cluster, for its files. Then the
+  // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
+  // "terminals.removeAfterHours": 24,
 
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
@@ -277,6 +369,11 @@
   // Sync trouble
   // Syncing failed three times in a row, or a token runs out within a week. At most once a day.
   // "notifications.sync": true,
+
+  // Terminals
+  // A terminal rang its bell, or its program ended, while you weren't looking at it. A bell at
+  // most once an hour.
+  // "notifications.terminal": true,
 
   // A comment's first words
   // Whether a comment's notification shows its first words. Off to start with: they show on the

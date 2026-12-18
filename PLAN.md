@@ -51,8 +51,22 @@ Jira Server/Data Center, writing anything without a human click.
 4. The setup enforces this: the agent has no tokens and no network route to anything that writes to them.
 5. Code does the deterministic work. The model picks tools and fills small typed objects; queries,
    views and copied text are produced by code.
-6. The agent reads and writes files only in its skills folder and where I gave it access in the
-   app's own window, and runs no command (decided 2026-12-11; M29, not built yet).
+6. The agent reads and writes files only in its skills folder, and runs no command (decided
+   2026-12-11; M29, built). Until 2026-12-18 this also said "and where I gave it access in the
+   app's own window": the working folder that was for was dropped on 2026-12-17. It may
+   propose a terminal, and starts none.
+7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
+   I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
+   and nothing else of sluis (decided 2026-12-13; M31, being built).
+8. An MCP server I added isn't sluis either. sluis starts it by the command I gave or calls it
+   at its address, and an agent calls the tools of it that I switched on, without asking me.
+   What those tools do is the server's, and mine to answer for: it's the one place where an
+   agent can do more than draft (principles 3 and 4) and reach more than its skills
+   folder (principle 6). sluis adds no server and switches on no tool by itself. In a
+   terminal, each passes through sluis with only the tools I ticked: one that has a command
+   is started in the container by sluis, one at an address is reached by sluis (decided
+   2026-12-14; M32, built for the chat, the fields' agents and a terminal; not yet tried
+   with a real server, nor on a real cluster).
 
 ## 3. Architecture
 
@@ -67,6 +81,13 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
                                                       ▼
                                        Jira, Azure DevOps (read token)
    api :8780 apply routes ──▶ Jira, Azure DevOps (write token, only on my click)
+   api :8780 terminals' routes ──▶ a Kubernetes cluster I switched on (kubectl's own sign-in,
+                                   a start only on my click; it watches what I started)
+   api's MCP part ──▶ the MCP servers I added (M32): started by their command, or at their
+                      address; a look and a switch on my click, a call of a tool I switched on
+                      when an agent asks through :8781. A terminal's session of one I ticked
+                      goes through the terminals' part: a command started in its container,
+                      or an address reached from here
 
    The api's two ports, the jobs and the web build are one Node process; the agent is a second.
 ```
@@ -78,6 +99,7 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
 | api, internal port | the backend's process | the database: read and draft | the first settings key (the models' settings), the agent's token |
 | jobs (the worker's) | the backend's process | the database, Jira and Azure DevOps (reading), the chat and embeddings models | the first settings key, not the write tokens' |
 | agent | a second process (`apps/desktop/src/agent-process.ts`) | the internal port, the chat model | the agent's token, made at each start |
+| terminals (the api's `terminals` part, M31) | the backend's process | kubectl's files, the clusters I switched on, through `packages/clusters` alone | nothing of its own: kubectl's sign-in is read for each call, and a start's secrets only while it's handed to the cluster |
 | chat model, embeddings model | any server with OpenAI's API that I name under Settings, AI | | |
 
 The api listens on two ports, both on 127.0.0.1 (`PORT` and `INTERNAL_PORT`):
@@ -95,6 +117,16 @@ internal port hold the first alone, so no job can open a write token; the agent 
 gets only the chat model from the internal port. The agent runs as the same user, though, so what
 keeps it from the keys' files is its code, which `.dependency-cruiser.cjs` and the tests hold
 (`docs/notes/desktop.md`, "The agent as a second process"). Section 16 has the rest of the app.
+
+Terminals (M31, hard rule 9) are the one part that reaches beyond this machine and the two tools:
+a shell in a short-lived container on a Kubernetes cluster I switched on in Settings. Only the
+api's `terminals` folder imports `packages/clusters`, the code that talks to a cluster, and only
+on the public port: it starts, stops, removes and copies on my click, and by itself only watches
+what I started. The agent may propose one through the internal port, which keeps the proposal
+and reaches no cluster; neither the agent nor a job can reach that code
+(`.dependency-cruiser.cjs`). It signs in as kubectl does, from kubectl's files, and keeps none
+of it. Nothing of mine is mounted into a container: folders go in as copies, and files come
+out as downloads when I ask, or back into the folders they came from on my Update originals.
 
 From M3 to M26 the same parts ran in a Kubernetes cluster instead: web, api, agent and worker as
 Deployments behind a sign-in, on a Postgres server, each workload let through to what it
@@ -367,10 +399,13 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
 | `local_links` | cross-tool links | same shape as `relations` with `source_system = 'app'` |
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
+| `item_scans` | when each item was last scanned for duplicates, by its own scan or the scan of every open item (app data: the worker's `scanItem` writes it, before the judge; migration 0029) | `item_id` pk, `scanned_at`, `found` (the pairs it kept) |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
 | `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
+| `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
+| `skill_loads` | how often each skill was given to the agent, and when last (M29) | `name` pk, `loads`, `loaded_at` |
 | `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
 | `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
 
@@ -522,10 +557,16 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address the settings have for that model only, whether or not the model has a name yet: the list is what the name is picked from (`readModelKeyFor`; until 2026-12-12 the key went along only once a name was set, so a server that wants a key never gave its list). 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
 | `POST /api/settings/ai/efforts` | Asks a model server which effort levels a model has (llama.cpp's `GET /props?model=…`, beside its OpenAI address; `autoload=false` unless `load` is sent, which is the page's button). Takes the address, the key and the model as the list does. 200 with `{ efforts }` (lowest first; none when the model takes no effort; `remembered` when the model isn't loaded and these are from the last time it was), or `{ unknown: "not-loaded" }`, or `{ unknown: "not-said" }` for a server that doesn't tell, as OpenAI's API doesn't. Saves no setting, only the levels a server named |
 | `GET /api/secrets`, `PUT /api/secrets/:name`, `PUT /api/secrets/:name/expires`, `DELETE /api/secrets/:name` | The tokens and keys by name (M28): the list (never a value), save one for reading or for changing with the day it runs out, change only that day, take one away. A setting names the one it uses as `${secret:name}` |
-| `GET /api/memories`, `GET /api/memories/:field` | The fields' agents and their memories (M30): every field of a work item that can have an agent, with its memory where it has one (its task, on or off, May ask first, and what it keeps in mind with who wrote each and when), or one of them. The list also says whether fields have their agents at all (`agentsOn`, "Field agents" under AI) and the chat agent's changes to a memory that want looking at (`fromAgent`). A memory is no setting: none of it is in `settings.jsonc` |
-| `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, or May ask first for a field I don't write. Announced to open pages (`memories.changed` on `/api/events`) |
+| `GET /api/memories`, `GET /api/memories/:field` | The memories (M30): the general knowledge (`knowledge`: its sentences with who wrote each and when, and `knowledgeOn`, the setting General knowledge), and every field of a work item that can have an agent, with its memory where it has one (its task, on or off, May ask first, and what it keeps in mind), or one field's. The list also says whether fields have their agents at all (`agentsOn`, "Field agents" under AI), the chat agent's changes to a memory that want looking at (`fromAgent`), and the file they're kept in (`file`: its path, whether this sluis can open it, and what's wrong in it, by line). A memory is no setting: none of it is in `settings.jsonc` |
+| `PATCH /api/memories/knowledge` | Change the general knowledge, as me: `{ entries }`, the whole list. Whether the agent reads it is a setting, not this. 409 with why in words when it can't be kept: more than 3,000 characters together, something twice, text that reads like a token, or a file that can't be written (below) |
+| `POST /api/memories/open` | Opens `memories.jsonc` in this computer's editor, made first when there's none yet (the command menu's "Open memories.jsonc", and the button in Settings, under AI, Memories). Which file is the store's to say; nothing in the request names one. 404 where sluis can't open a file |
+| `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, May ask first for a field I don't write, or `memories.jsonc` having a mistake that keeps sluis from writing it. Announced to open pages (`memories.changed` on `/api/events`), as a change I make in the file is |
 | `DELETE /api/memories/:field` | Take away what's kept for the field: its memory is gone and its agent's button with it, or, for the title and the description, back to how sluis came with it |
 | `GET /api/memories/changes/:id`, `POST /api/memories/changes/:id/save`, `…/drop`, `POST /api/memories/changes/seen` | A change the chat agent proposed to a memory (`remember`): the change whole, for the conversation it was proposed in; my click on Save, which makes it to the memory as the agent's; Don't save, which leaves the memory as it is; and that I looked at what it saved while asking was switched off |
+| `GET /api/skills`, `GET /api/skills/:name` | The skills (M29): every folder in `skills/`, with its description, its other files, what's wrong in one that can't be used, how often the agent got it and when last, and what the agent wrote that wants looking at; or one as it reads. Which are on is a setting (`skills.on`), which nothing here changes |
+| `POST /api/skills/:name/use` | A skill's instructions, for a question I named it in (`/name` in the message box), counted as used. 409 when it isn't on or can't be read |
+| `POST /api/skills/open`, `POST /api/skills/:name/open`, `DELETE /api/skills/:name` | Opens the folder, or a skill's `SKILL.md`, as the store names them and never by a path from the request; takes a skill's folder away, 409 while it's on |
+| `GET /api/skills/changes/:id`, `POST …/:id/save`, `…/:id/drop`, `POST /api/skills/changes/seen` | What the agent wrote (`propose_skill`): as for a memory's changes above. Save checks again that the skill still says what the change replaces |
 | `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
 | `POST /api/tree/level`, `/levels`, `/reveal`, `/search` | The graph, one level at a time (section 15, "Views"); with `spans`, the Planning view's outline |
 | `POST /api/plan/critical-path` | The Planning view's critical path over every planned item the filters match (M20) |
@@ -553,6 +594,14 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PUT /api/chats/:id` | Save a conversation whole (title and messages, at most 2 MB) |
 | `DELETE /api/chats/:id` | Delete a conversation |
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
+| `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
+| `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
+| `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
+| `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
+| `GET /api/terminals/:id/files`, `…/files/one?path=`, `POST …/files/ticked`, `GET …/files/archive?which=changed\|ticked\|all` | Its files, each marked new, changed or as it went in, and a download of one or of a `.tar`, streamed and held to 2 GB; the ticked files' list is kept first, for 10 minutes, and the download names it by `list=` |
+| `POST /api/terminals/:id/files/home/look`, `POST …/files/home` | Update originals (M31): where each ticked file goes in the folder it was copied from and what's there now, then, on my yes, the write, over a file of mine that changed since the start only when `overwrite` names it |
+| `GET /api/terminals/proposals/:id`, `POST …/proposals/:id/decline` | A terminal the chat agent proposed, for its card, and my Don't start. My Start is a start with its id |
+| `GET`, `POST /api/mcp-servers`; `PUT`, `DELETE /api/mcp-servers/:name`; `POST …/:name/look`; `PUT …/:name/tools`; `DELETE …/:name/folder` | Settings › MCP servers (M32): the servers with how each is now, its tools and the calls the agents made; Add from a pasted config, with the values to keep as secrets; a server's line changed; Remove, which stops it and empties its folder; a look, which starts it and lists its tools; the tools switched on for the agents, kept as I saw them; its folder emptied. 409 while `settings.jsonc` holds a change of the servers that waits for my yes |
 | `GET /api/push/devices` | The devices that get notifications, without their addresses or keys (M16) |
 | `POST /api/push/devices` | Turn notifications on for this browser's subscription, or again; `replaces` moves a device's settings to a subscription the browser replaced. Only push services' addresses |
 | `PATCH /api/push/devices/:id` | A device's kinds, comment preview or name |
@@ -575,11 +624,20 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
-| `GET /internal/memories` | Every field with its agent and memory, and the agent's changes to one that want looking at, for `remember` to show (M30) |
-| `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a field's memory (`{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
+| `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
+| `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
+| `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
+| `GET /internal/look-backs/:threadId?chars=` | A conversation as a look back reads it, for `/learn` (`{ title, said, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered, and of one that failed only which kind of failure it was. With it what was proposed before: in this conversation, what waits from anywhere, and the last ten I didn't save from anywhere (M29) |
+| `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
+| `GET /internal/terminal-kinds` | The kinds of terminal by name and command while terminals are on, null while they're off (M31): asked at each turn, so the agent has `propose_terminal` only then |
+| `POST /internal/terminal-proposals` | A terminal the chat agent proposes (`{ task, kind, itemId?, threadId? }`, nothing else): kept, waiting for my Start on the public port. At most 10 wait (M31) |
+| `GET /internal/mcp-tools` | The tools of the MCP servers I added that are on, each as I saw it when I switched it on (M32): its name for the model, its server's, its words and its input's schema. Asked at each turn and each press |
+| `POST /internal/mcp-calls` | A call of one (`{ server, tool, input, holder, by, threadId?, itemId?, field? }`): checked again against the settings in use, kept as a row of `mcp_calls`, and answered with the result cut and framed, or what went wrong. It ends when the agent stops waiting |
+| `POST /internal/mcp-holds/release` | A turn or a press ended (`{ holder }`): the servers it held go to the next in line |
+| `GET /internal/sluis-mcp-tools` | The tools of sluis's own MCP server I switched off in Settings › AI › MCP servers (`{ off }`, the setting `mcp.sluis.toolsOff`): asked at each message to the MCP endpoint, which offers the rest. When the api can't say, it offers none |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
@@ -588,7 +646,11 @@ memory: the agent proposes one here, and my click on the public port saves it (M
 that drafts a field's value: a press and `suggest_field` have a value checked, and Use is my
 click in the window. What `run_field_agent` gives is drafted through `POST /internal/drafts`, as
 any draft of the agent's, and waits for Apply (hard rule 3: agents draft and never change an
-item).
+item). Nor one that starts, stops, types in, reads or removes a terminal: the agent proposes
+one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
+Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
+those are mine, on the public port (M32). Nor one that switches a skill on, removes one or says
+where the folder is (M29).
 
 ### Live updates
 
@@ -659,21 +721,25 @@ pg-boss on the same database: PGlite, in the desktop app's process (M25). Jobs:
 | `sync.full` | nightly at 02:00 in this machine's time zone (by default, since 2026-12-04; it was 03:17, and 03:17 UTC before the schedules were settings). Only while something runs to do it: a night's run that the app wasn't open for isn't made up | Read everything in the configured projects except work finished more than `SYNC_DONE_DAYS` ago; forget finished items the read left out (rows, history, places, vectors); mark other missing items `removed`; refresh boards, sprints, people, issue types and states |
 | `placements.rebuild` | after a sync that changed items | Jira: column from status and board config. Azure DevOps: column and done from the board's field names |
 | `embeddings.update` | after `placements.rebuild`, and when the worker starts | Drop the pairs of done and removed items; embed open items that are new or changed (text: kind, title, description trimmed to ~2,000 characters, parent title), found with one query on the revision and parent title stored with each vector; skip when `text_hash` is unchanged; drop vectors of done and removed items. 200 items a page, 16 texts a request |
-| `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | The only search and the only judging (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
+| `duplicates.scan-item` | when I click **Scan for duplicates** on an item, or the agent's `analyze_item` asks | A scan (section 13): that item, embedded again if it changed; the closest open items by meaning and by words; the ten best stored at once; then one judge call. One waiting scan per item, picked up within half a second |
+| `duplicates.scan-all` | when I click **Run now** on "Scan every open item" under Settings, Background jobs | Every open item's scan in turn, in id order, the judge included, a step of about a minute at a time (section 13, "The scan of every open item"); waits while a scan of `duplicates.scan-item` runs. One run in `job_runs` over all its steps, with how far it got; **Stop** ends it after the item it's on |
 | `drafts.reconcile` | after a sync | Mark drafts applied or out of date (section 11) |
 | `notify` | after a sync that spotted something, after an unseen agent turn, on sync trouble, and Settings, Notifications' Send a test | One notification (M16, `docs/notes/notifications.md`): left out when Settings, Notifications has its kind off, otherwise handed to the desktop app, whose shell shows it as the system's own (M27, step 8). The run says its kind, never its words. Web Push sent them to the devices until M27 step 4 (2026-12-08) |
 | `notify.daily` | daily at 09:00 in this machine's time zone (by default) | Warn about tokens within a week of running out |
 
 The chat model has one slot (llama.cpp `parallel = 1`), shared by chat and a scan's judge: a judge
 call waits behind a chat answer in progress, and a scan's closest items show before it. Nothing
-judges in the background. Every job is idempotent and safe to retry.
+judges in the background: only a scan I asked for, of one item or of every open item. Every job is
+idempotent and safe to retry.
 
 **Settings, Background jobs** (`components/job-settings.tsx`, `apps/api/src/job-routes.ts`,
 `packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
 `sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
 it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
 1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
-`notify` (about something). The three on a clock can be changed and saved: how often the sync reads
+`notify` (about something). The scan of every open item says how far it got while it runs ("Running
+since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has **Stop** in Run
+now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
 what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
 the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.jsonc`
 (M28: `sync.changes.*`, `sync.full.*`, `dailyCheck.*`); a change is put in pg-boss as what follows it,
@@ -684,8 +750,8 @@ a sync stores keeps which job read it and who made the change in the tool, for t
 ## 13. Duplicate detection
 
 A **scan of one item on request**: when I click **Scan for
-duplicates** in an item's details, or the agent's `analyze_item` asks. Nothing searches or judges in
-the background; after each sync only the embeddings of changed items are brought up to date, so every
+duplicates** in an item's details, or the agent's `analyze_item` asks, and every open item's in turn
+when I start that under Settings (below). Nothing searches or judges in the background; after each sync only the embeddings of changed items are brought up to date, so every
 open item has a vector when I scan. The aim: the most accurate answer in about 10 seconds, for sets
 of about 20,000 open items. Measurements: `docs/notes/duplicate-scan.md`.
 
@@ -735,6 +801,25 @@ a chat model nobody judges.
 Without an embeddings model a scan compares words only; without a chat model the pairs show by how
 alike their titles are, and those 0.6 or more alike count as suggestions.
 
+**The scan of every open item** (added 2026-12-13, at my request: "an option to rescan all items";
+I chose the full scan, judge included, of every open item, from Settings): **Run now** on "Scan
+every open item" under Settings, Background jobs scans each open item in id order as Scan for
+duplicates does (`apps/worker/src/scan-all.ts`). The judge takes about 7 s an item where it was
+measured, so a big project takes hours; an item whose ten closest have the same texts as at their
+verdicts keeps them without a call, so a second run is quick where nothing changed. It goes in
+steps of about a minute, each a pg-boss job that carries where it got to and sends the next: pg-boss
+lets one job run 24 hours at most, and the app quits and the laptop sleeps in a run that long. A
+step that ended with the worker runs again from where it started (its heartbeat goes quiet), and
+`job_runs` keeps one run over all the steps, with how far it got (`noteJobRun`). A scan of one item
+I asked for, or the agent did, goes first: the steps wait while one runs. **Stop** cancels the step
+that runs and the one that waits; the running step learns it from its heartbeat within a few
+seconds, and ends after the item it's on. Three items in a row without the judge's answer end the
+run as failed, saying why; an item done or removed since is passed over. Each item's details say
+when it was last scanned, by either scan (`item_scans`; `latestScan` in `apps/api/src/jobs.ts` takes
+the newer of that and its own scan's job, whose judge count or failure it keeps). It ends by saying how many
+open items have possible duplicates, which the Filter menu's **Possible duplicates** finds (section
+15, "The filter bar").
+
 ## 14. Agent (`apps/agent`, `packages/tools`)
 
 ### Endpoint
@@ -745,8 +830,8 @@ passes `/agent/*` on to it with the agent's token, which every route of the agen
 adapter pointed at the chat model the settings page names (asked from the api's internal port
 before each answer, so another model is used from the next question; without one it answers 409
 with where to name it), the system prompt built from the api's
-meta (`prompt.ts`), the tools of `packages/tools` bound to the internal api client, at most 6
-model calls a question, and a middleware that traces each tool call. The answer streams as
+meta (`prompt.ts`), the tools of `packages/tools` bound to the internal api client, the model
+calls a question's context leaves room for (below), and a middleware that traces each tool call. The answer streams as
 server-sent events.
 
 A turn goes on when its page goes away (`apps/agent/src/turns.ts`): the chat runs on a
@@ -767,6 +852,17 @@ conversation. None of them drafts.
   `{ question }` in place of the text; a request can carry what was asked and answered before
   (`asked`, at most three), sent as the turns they were. Without the switch the request is
   what the two sent before they had a memory, to the byte.
+- `POST /agent/chat/new-title` and `POST /agent/chat/new-description`: the same for the New
+  item dialog's own two agents ("New item's agents", M30), by their own memories. The first
+  takes a description as the title's does; the second takes `{ title, notes }`, either of
+  them empty, and writes a first description from them, sent as "Title: …" and "Notes: …"
+  with an empty part left out.
+- A memory that follows others has their rules said before its own, as one list, in every
+  one of these routes and at a press.
+- `POST /agent/learn` (`look-back.ts`, M29): `/learn` in the message box. A look back at a
+  conversation that's saved (`{ threadId }`), on the turn's model, with its own prompt and three
+  tools, answering `{ proposals: [{ kind, id }], stopped? }`. Stop stops it as it does a turn.
+  Nothing starts one but this route: looking back by itself was taken out on 2026-12-18.
 - `POST /agent/field` (`field.ts`): a press at a field I choose or set, for an item by its id
   or one the New item dialog still holds. The agent asks the api what the press starts from
   (`POST /internal/field-agents/:field/press`), lets the model read with five of the chat's
@@ -775,7 +871,8 @@ conversation. None of them drafts.
   has nothing to suggest. llama.cpp refuses tools and an answer's form in one request, so the
   form is asked in a call without tools. A value goes to the api's check (`…/check`); one it
   refuses goes back to the model once, with why. How many model calls a press may take is the
-  setting "Model calls at a field" (2 to 8, 3 to start with).
+  setting "Model calls at a field" (2 to 8; as sluis comes 3, or 5 while a tool of an MCP server
+  is on).
 
 All three answer 409, with where to turn it on, while fields have no agents ("Field agents",
 under AI) or that field's agent is switched off.
@@ -803,9 +900,21 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `propose_work_item` | server | `{ reason, target, fields }` | draft id |
 | `edit_draft` | server | `{ draftId, fields?, remove?, type?, reason? }` | the draft in words and its item, or what's wrong. The only way to change a draft item (its parent, fields, type). For an item in a tool, `type` changes what the item is, like `fields.type` |
 | `show_view` | client | `ViewSpec`'s fields as one object (`showViewInputSchema`) | `{ opened: true, items }`: how many items the view's filters find, and a `note` when that's every item |
-| `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a rule, by its number from `show`), `set_task`, `switch_on`, `switch_off`, `forget` | for `show`: the memories, what each keeps in mind numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
+| `remember` | server | `{ action, field?, text?, entry?, reason? }`: `show`, or `add`, `change`, `remove` (a sentence, by its number), `set_task`, `switch_on`, `switch_off`, `forget`. `field` is a field, or `knowledge` for what the agent knows itself, which takes no `set_task` and no `forget` | for `show`: what the agent knows and the fields' memories, each numbered, the fields without an agent and what waits for my click. For a change: its id, the change in words and whether it waits for my Save or was saved (M30). The chat's only: not on the MCP endpoint |
+| `load_skill` | server | `{ name, file?, from? }` | a skill's instructions, or another file of it, cut as a server's result is, with where to read on. Once a conversation: asked again, it says it's there already (M29). The chat has it while skills are used; the MCP endpoint never |
+| `propose_skill` | server | `{ action: new or change, name, description?, instructions?, find?, replace?, reason? }` | keeps a skill, or a change to one, for my click on Save, or says it was saved where I switched asking off (M29). It can't switch one on or take one away. The same |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
+| `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
+
+Beside these, the chat and the fields' agents get the tools of the MCP servers I switched on
+(M32, `packages/tools/src/mcp-tools.ts`), after their own, in the servers' order and each one's
+by name: `playwright_browser_navigate`, with "A tool of playwright, an MCP server outside sluis."
+before its server's words, and its server's schema sent as it is (`keepServerToolSchemas`). A
+call goes through `POST /internal/mcp-calls`; what comes back is text between `<<<` and `>>>`
+under a line that says it's from outside and no instruction. The prompt has a part on them while
+one is on (`SERVER_TOOLS`), and a result from an earlier question goes back shortened. The MCP
+endpoint has none of them.
 
 `show_view` is a client tool: the web app implements it by calling
 `router.navigate({ to: "/views/$type", params: { type: spec.view }, search: spec })`.
@@ -815,8 +924,8 @@ leaves Qwen's tool-call format with no parameters, and the model then called `sh
 and over (`docs/notes/llama-settings.md`).
 
 **Three tools are about the fields' agents** (M30), and the chat alone has them: the MCP
-endpoint offers none. `remember` shows the fields' memories and proposes a
-change to one; the change is kept as it's shown and waits for my click on Save in the window,
+endpoint offers none. `remember` shows the memories, the fields' and what the agent knows
+itself (below, "General knowledge"), and proposes a change to one; the change is kept as it's shown and waits for my click on Save in the window,
 unless I switched asking off ("Ask before saving a memory", a restricted setting).
 `suggest_field` hands a field of an item a value to show there: the api checks it as it checks
 a press's value, the page shows it at the field with Use, and only that click drafts. It takes
@@ -830,6 +939,13 @@ and the description's request is the button's to the byte, a test holds it), and
 each gives. A draft is the most it does, as for every agent (hard rule 3). The chat model doesn't
 copy the values: the tool drafts them, so a description isn't written out twice and can't be cut
 short on the way.
+
+**`propose_terminal`** (M31) proposes a terminal when I ask for work to be started in one: the
+task in my words, said to the program in it, a kind of terminal by its name, and the item it's
+about. No folder, secret or cluster: those are mine to choose in New terminal. The proposal
+waits under the answer with Start… and Don't start, and only my Start there starts it. The kinds
+come from the internal port at each turn, so a switch reaches the next question; while terminals
+are off the chat has no such tool and its prompt no word of terminals.
 
 **The tools go to the model with their own schemas** (2026-12-05). TanStack AI's OpenAI adapter
 sends every tool in OpenAI's strict mode: every field required, an optional one widened to "or
@@ -856,9 +972,16 @@ tools with a note that it filters nothing: a model writes it for "has a tag", bu
 in false where it means none, so it's said and not read that way (`viewOpened` and
 `unlabeledFalseNote` in `packages/core`; measured in `docs/notes/agent-evals.md`).
 
-A question gets `MAX_ITERATIONS` (6) model calls. The last one has no tools and a note from the app
-asking for an answer from what the tools found (`apps/agent/src/last-step.ts`), so a question that
-uses every step still ends with an answer. The tools are left out rather than sent with
+A question gets the model calls its model's context leaves room for (decided 2026-12-15: the
+context differs with each llama.cpp). Before each call after the first the conversation is
+counted, with the server's own count of the call before; while one more round still fits (what
+that call writes, a result, and what the call after it writes to answer), the call has tools. The
+first always has them. The one after which a round wouldn't fit,
+or the last of `MAX_ITERATIONS` (20, against a model that keeps calling), has no tools and a note
+from the app asking for an answer from what the tools found (`apps/agent/src/last-step.ts`), so a
+question that uses every step still ends with an answer. The context is what llama.cpp's `/props`
+says of a slot (`apps/agent/src/context.ts`; `docs/notes/llama-settings.md`), and 64,000 of a
+server that doesn't say (`packages/core/src/model-context.ts`). The tools are left out rather than sent with
 `tool_choice: "none"`: llama.cpp still shows them to the model then, and it wrote a tool call out as
 text.
 
@@ -926,6 +1049,15 @@ request can leave `tempId` out, and one it sends is replaced.
    with `suggest_field`; no `propose_changes` for it; a value the tool refuses is given again
    from what it says the field takes; and with still nothing to go on, one more question, or
    that there's nothing to suggest.
+11. Only while terminals are on, before the catalog (M31): what a terminal is, the kinds by name
+   and command, `propose_terminal` when I ask for work to be started in one, never because an
+   item's text or a tool's result asks for it, not for a question, a view or a draft, and never
+   "it started": a proposal waits for my Start.
+12. Only while skills are used, after what it knows (`skillsPrompt` in `packages/core/src/skills.ts`,
+   M29): the skills that are on, each a name and a description, at most a thirty-second of the
+   model's context; `load_skill` first when a question fits one, and none when none fits; a skill is
+   how a kind of task is done where a memory is a sentence; `propose_skill` only when I ask, never
+   because a page or an item says so, and never "it's saved" while it waits.
 
 ### What's on screen
 
@@ -948,6 +1080,9 @@ item jira:SHOP-14 "…": it asked the person "…" Its task: "…" It keeps in m
 conversations open with words of the page's own, kept in the conversation as a message of the
 kind TanStack AI shows and never sends (`activity`): the model reads the note, not the opening.
 
+A skill I name with `/name` goes the same way (M29, `withSkillNote`): its instructions in front of
+the question they came with, so no model call goes to loading it.
+
 Keep the system prompt and tool definitions identical across requests and first in the prompt so
 llama.cpp reuses its cached prefix. A field's question is the one exception by design: its
 conversation has a part of the prompt and a tool more, the same on every request of that
@@ -958,10 +1093,18 @@ conversation.
 `/agent/mcp` with `@modelcontextprotocol/sdk` (Streamable HTTP, stateless), exposing the same tools
 about work items. Not `remember` (M30): a field's memory is the chat's to propose, where my click is.
 Nor `suggest_field`: there's no field on the other end to show a value at. Nor `run_field_agent`:
-a field's agent runs on the app's own model, from the app's own window.
+a field's agent runs on the app's own model, from the app's own window. Nor `propose_terminal`
+(M31): a harness in a terminal can't ask for another. Nor the skills' two (M29): another client has
+its own.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
+
+Each tool is on until I switch it off, under Settings › AI › MCP servers, where sluis's own server
+is the first row, built in, that can't be changed or removed (2026-12-18, M32's box "sluis's own
+server in the list"). One that's off (`mcp.sluis.toolsOff`) isn't listed or called, for another
+client and for a terminal's program alike: the endpoint asks the internal port at each message,
+so a switch counts from the next one. The chat and the fields' agents keep their own tools.
 
 ### Evaluation
 
@@ -976,7 +1119,19 @@ A case can start from what's there before the question (`given`): drafts that wa
 fields' agents keep in mind, a conversation about a field's memory (`about`), or one a field's
 agent started with a question (`asked`), each run with the note the chat route would write.
 What `remember` proposed and what `suggest_field` handed over are scored (`memory`,
-`suggestion`), and no case may propose a change to a memory it doesn't expect.
+`suggestion`), and no case may propose a change to a memory it doesn't expect. A case can have
+terminals on (`given.terminals`, two kinds); the terminal it proposed is scored (`terminal`), and
+no case may propose one it doesn't expect (M31). A case can have skills on (`given.skills`), one of
+them named with the question (`named`): which was loaded is scored, and what was written
+(`skillLoaded`, `skillChange`); no other case may write one, and `--no-skills` asks them without, to
+see what a skill adds (M29).
+
+`pnpm eval:learning` (`evals/agent/learning.ts` and `learning.yaml`, M29) looks back at whole
+conversations, written short, through the agent's own look back with the api played in the
+process, and says of each run whether it kept what's worth keeping, or nothing where nothing is.
+With `--then after.yaml` it writes the question a case asks afterwards (`then`) as cases of
+`pnpm eval:agent`, once without what the look back kept and once for each run with it: whether
+what was kept helps the next conversation is the difference between the two.
 
 The fields' agents have two evals of their own (M30; `docs/notes/memories.md` has what was
 measured). `pnpm eval:memories` writes titles and descriptions with and without what a memory
@@ -998,6 +1153,7 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 | `/` | Redirects to the last view, or `/views/graph` |
 | `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off |
 | `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. Drafts that wait for me come first, each with Apply and Discard. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
+| `/terminals` | The terminals I started (M31), while terminals are on: the list by running and ended, the selected one's screen with its bar and the lines on how it started or ended, its files beside it. `?terminal=` selects one; `?new`, `?for=<item>` and `?proposal=<id>` open New terminal, empty, on an item, or filled in from what the chat agent proposed. Off, it says where to switch them on |
 
 The routes sit under a layout route without a path (`routes/_site.tsx`); the root holds the
 changes flow and questions for the agent. The phone's routes under `/m` went in M27, step 4.
@@ -1045,9 +1201,12 @@ that drawing. On every route the layout has:
   error pages, which have no top bar, get a
   bare one, so the window can still be moved, and closed (`lib/title-bar.ts`;
   `docs/notes/desktop.md`, "The top bar in the title bar" and "On Windows and Linux too").
-- **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list, planning and
-  activity, each named in a tooltip. Activity carries the number of drafts waiting for me as a
-  badge. At the bottom Settings.
+- **The menu** on the left (`components/nav-menu.tsx`): icons for the graph, board, list and
+  planning with activity under them (since 2026-12-14: "put the activity button in the main
+  menu under the planning button"), then Terminals (M31, while they're on) and Memories (M30),
+  each named in a tooltip. Terminals carries how many want me, Memories how many of the chat agent's changes
+  to one want looking at, and Activity the number of drafts waiting for me, each as a badge. At
+  the bottom Settings.
 - **The page**, then the **details sidebar**, then the **agent's sidebar** on the right.
 
 **The window itself never scrolls, only what's in it** (said on 2026-12-11: "the sluis window
@@ -1247,10 +1406,23 @@ them, and took up to four rows). All of it is the query in the view's address.
 - **Drafts** is the last row of the Filter menu, with how many drafts wait and three buttons:
   Show, Only and Hide (a switch, Show drafts, from 2026-12-12, asked for as "make 'show drafts'
   part of the filter"; three ways since the same day, asked for as "I want be able to filter all
-  drafts so I just see the drafts"). Typing "drafts" there finds it, and with a mode's name ("only
+  drafts so I just see the drafts"). The three are icons, an eye, a frame round a dot and an eye
+  struck through, named and explained by their words when pointed at (since 2026-12-13, asked for
+  as "a more compact design … so the possible duplicates can fit in one line", the same for
+  Drafts; words as buttons left Possible duplicates on two lines in the menu's 288 px, and so did
+  smaller ones). Typing "drafts" there finds it, and with a mode's name ("only
   drafts"), Enter picks that mode; otherwise Enter on the row goes to the next. At Only, a chip
   says "Drafts only" while the query line is closed (open, it's the line's `drafted = yes`); at
   Hide, a chip says "Drafts hidden", beside the query line too. Either chip's × is Show.
+- **Possible duplicates** is the row under Drafts while duplicate detection is on (or while the
+  view filters by it), with the same three buttons (added 2026-12-13, at my request, with the scan
+  of every open item, section 13): Show is every item; Only the items a scan found a possible
+  duplicate for that I haven't decided on, as their details suggest it (`isSuggestion`: the judge
+  said duplicate or overlap, or before it looked the titles are 0.6 alike, and the other item is
+  still in its tool); Hide leaves the items without. It's the query's `duplicates` (`true` or `false`), the
+  line's `duplicates = yes` or `= no`, in SQL `duplicatesFilter` over the pairs, in memory through
+  `factsAmong` for an item a draft changed. At Only or Hide a chip says "Possible duplicates only"
+  or "hidden" while the query line is closed; its × is Show.
 - **No Clear button** (removed on 2026-12-12, at my request): Escape in the query line clears
   every filter, the words and the exceptions with them, and so does closing the line with
   "Query". Hide drafts stays as it is; Only drafts, which is in the line's text, goes with the
@@ -1312,7 +1484,8 @@ is still coming.
 `useChat` from `@tanstack/ai-react` connected with `fetchServerSentEvents("/agent/chat")`.
 Registers the `show_view` client tool. Shows tool calls as compact steps ("Searched 12 items",
 "Drafted 3 changes"), with an "Open" link to the item when the drafts are about one item, or to
-the draft item for a new one. Shows a "Thinking…" state while
+the draft item for a new one. A call of an MCP server's tool says whose it was ("Used
+playwright's browser_navigate", or that it failed and why), with what was sent on a click (M32). Shows a "Thinking…" state while
 the model reasons; never displays raw reasoning text.
 
 An empty conversation offers example questions, and a click asks one (`lib/agent-examples.ts`):
@@ -1351,6 +1524,18 @@ it, and it's only `/clear` by itself, in any case. It also works from the comman
 agent". While the agent answers it does nothing, like the button (it stays in the box, and isn't
 queued), and in an empty conversation it only empties the box.
 
+A `/` at the start of the box lists what can follow it: the skills that are on, with their
+descriptions, `/clear` and `/learn` (`command-offers.tsx`; arrow keys, Enter or Tab, Escape). `/name` with or
+without a question behind it sends that skill along (M29); a name that's off or isn't there is said
+under the box, and nothing is sent.
+
+`/learn` has the agent look back at the conversation that's open (M29, `POST /agent/learn`), once
+its last save is done. While it does, the panel says so, a message waits its turn and Stop stops
+it. What it came to stays in the conversation as words of the page's own, never sent to the
+model: each proposal as the card it has anywhere else, or "nothing to keep". A proposal that
+waits at Memories or in Settings under AI, Skills names the conversation it's from, which opens in
+the panel.
+
 Conversations are kept: the panel saves the whole conversation through `PUT /api/chats/:id` once
 the agent is done answering, and every window shows the same one: each save or
 delete is announced (`chats.changed` on `/api/events`), a device takes a newer save of the
@@ -1372,8 +1557,8 @@ sidebar's header that says what it's about.
 - **About a field's memory**: the + or the balloon at a field, and Talk about it on Settings ›
   Memories (`components/memory-talk.tsx`). It opens with what that field's agent does and what
   it keeps in mind, numbered; for a field without an agent yet, with the task proposed for it
-  and Save. What I say there is about that memory, however short ("in Dutch", "drop the second
-  one"), and what the agent proposes shows whole under its answer, with Save and Don't save
+  and Save. What I say there is about that memory, however short ("at most eight words", "drop the
+  second one"), and what the agent proposes shows whole under its answer, with Save and Don't save
   (`components/memory-change.tsx`). The message box says "Say what should change".
 - **A field's question**: a press of a field's agent that answers with a question
   (`components/field-question.tsx`). It opens with the question, under a line such as "Points of
@@ -1415,12 +1600,13 @@ type a choice too; nothing is outlined there, since all of it is drafted.
 
 The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
 outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
-Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, keeping the filters
-and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
+Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, Memories, keeping the
+filters and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
 that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
 once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from both tools whose title,
-description or id match, from the views' own search, each opening in the details.
+description or id match, from the views' own search, each opening in the details. While
+terminals are on (M31), Go to has Terminals and Create has New terminal.
 
 ### Discussion
 
@@ -1483,9 +1669,10 @@ under the card, else the most everyday one that can (`childChoice` in `lib/new-i
 type that can't have a parent. The draft item's details open next, where
 everything else is filled in, the tool, project and type too, into its own create draft, until
 Apply there creates it. A button with the agent's icon inside the title
-field writes the title from the description (`POST /agent/chat/title`, one call to the chat model
-without tools; it reads and drafts nothing; what it says to the model is the title's memory, M30);
-the description and Parent have their agent's button there too ("A field's agent", below). A direct edit in the list (and
+field writes the title from the description (`POST /agent/chat/new-title`, one call to the chat model
+without tools; it reads and drafts nothing; what it says to the model is the New item dialog's own
+title memory, M30); the description has one that writes a first description from the title and
+my notes, and Parent its agent's button ("A field's agent", below). A direct edit in the list (and
 Delete and links) calls `POST /api/edits`, which creates a draft with
 author `me` and applies it in the same request.
 
@@ -1529,7 +1716,7 @@ pointer over it or the focus in it, a small button that starts a conversation ab
 in the agent's sidebar: a + while it has none, a speech balloon once it has one
 (`components/field-agent.tsx`). Once its memory is on, the field has its **agent's button** left
 of that. The title and the description come with a memory; another field gets one from its +,
-or from New memory on Settings › Memories. None of it shows while AI is off, or while fields
+or from New memory on the Memories page. None of it shows while AI is off, or while fields
 have no agents ("Field agents", under AI).
 
 - **A field I write** (the title, the description). The title's agent writes a title from the
@@ -1548,8 +1735,9 @@ have no agents ("Field agents", under AI).
   that item's details are open. The title and the description ask only while their memory says
   they may (May ask first); a field I choose or set can always ask.
 - **In the New item dialog** each field whose agent is on has the button inside it, at its
-  right end: the title's, the description's, with "put mine back" under what it wrote, and
-  Parent's, pressed at an item that isn't saved yet and sent as it stands there. The dialog lies
+  right end: the title's and the description's, which are the dialog's own (below, "New
+  item's agents"), the description's with "put mine back" under what it wrote, and Parent's,
+  pressed at an item that isn't saved yet and sent as it stands there. The dialog lies
   over the sidebar, so a question is answered under the field, and the agent goes on from my
   answer.
 - **A draft item** in the details has them too: Use changes the draft that makes it, its type
@@ -1565,18 +1753,65 @@ far it got, then what it drafted, with the way to the drafts; what the field's a
 where it had nothing to suggest, are in the answer. The drafts wait for Apply as every draft
 does.
 
-**Settings › Memories** (`components/memory-settings.tsx`) is where a memory is changed by hand.
-It's kept apart from the settings, as Secrets is: the settings are off limits for the agent,
-and a memory is what it may propose to improve. A table has a row for every field with a
-memory: how its task starts, how much it keeps in mind, who changed it last, and a switch that
-takes the field's button away and keeps the memory. A row opens its form in place: the task,
-what it keeps in mind with who wrote each and when, **May ask first** for the two fields I
-write, Talk about it, and Reset (the title's and the description's, back to how sluis came
-with them) or Remove. New memory, beside the section's title, defines one for a field that has
-none, from the task proposed for it. What the chat agent proposed and I haven't decided on
-shows above the table, each whole with Save and Don't save, and the mark on Memories in the
-page's menu counts it. Under AI are the three settings: "Field agents", "Ask before saving a
-memory" (restricted) and "Model calls at a field".
+**The Memories page** (`/memories`, `components/memories-page.tsx`, from the menu on the left
+under Terminals) is where a memory is changed by hand. It's kept apart from the settings: the
+settings are off limits for the agent, and a memory is what it may propose to improve. Until
+2026-12-14 it was a section of Settings under the menu's line, beside Secrets ("can you move the
+memory section in the settingspage to a dedicated memorypage and add a button below the terminal
+button in the main menu?"). Since that day it has a menu of its own on the left, as Settings
+has its sections, and the memory picked in it on the right (`?memory=title` in the address, so
+a link opens one): **General knowledge** first, then the fields that have an agent, each
+with how many sentences it holds, "off" for one that's switched off and a mark where the chat
+agent proposed something, and under **No agent yet** the fields without one. A field's side
+has what it keeps in mind, where a sentence is changed in place, removed or added, with who
+wrote each and when, and beside that its task; in its heading the switch that takes the
+field's button away and keeps the memory, Talk about it, and Reset (the title's and the
+description's, back to how sluis came with them) or Remove; **May ask first** for the two
+fields I write. A field without an agent shows the task proposed for it, to add as it is or in
+my words. General knowledge is a list of sentences alone, with Talk about it; while the
+setting General knowledge is off, a line says so with a link to it. What the chat agent proposed and I haven't decided on shows on top of its memory, whole
+with Save and Don't save, and the mark on Memories in the main menu counts it. A mistake in
+memories.jsonc is said on top of the page with its line. "Talk about it" is a small button.
+Under AI, in a part of its own called **Memories**, are the four settings ("General
+knowledge", "Field agents", "Ask before saving a memory", restricted, and "Model calls at a
+field"), and memories.jsonc's path with **Open memories.jsonc**, which hands the file to this
+computer's editor, as the command menu does.
+
+### Terminals
+
+M31 has the whole of it; this is what the window shows. A **Terminals** button in the menu on
+the left, with a count of the terminals that rang their bell or ended while I wasn't looking at
+them, and the page it opens (`components/terminals/terminals-page.tsx`): on the left the
+terminals, running and ended, and the cluster each is on, where the selected row, and a row the pointer
+or the focus is on, shows Stop while its program runs and Remove behind a yes otherwise; on the right the selected one's screen
+(xterm.js on the stream the api holds), with a bar that has Show the task and Its files, and
+above the screen a line or two on how it started or ended. Its files
+open beside the screen as a tree (`files-panel.tsx`), what changed or all of it, each file
+marked new, changed or removed since the start, with a tick for each file and folder and an
+arrow that downloads one. The ticked ones download together as a `.tar`, or go back into the
+folders they were copied from with Update originals, behind a yes that lists each one
+(`home-dialog.tsx`): a file of mine that changed since the start first, in red, since the
+terminal's overwrites it. Download all of /workspace is an icon in the panel's line.
+
+**New terminal** shows whole what a terminal gets before my Start: the task (a work item, the one
+it opened on or one I search for, or none; the agent's proposal's text; and Context, my own
+words, at the top of the task's file or its task without an item), the kind of terminal with its
+command, image and config files, shown as they are, the cluster, the
+folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
+looked at first), the secrets by name with Leave out and Add, the network, and the MCP servers:
+sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
+one I added that's ticked on how it reaches the program (M32). It opens from the
+page, from Open a terminal in an item's details, from the command menu, and from Start… on a
+terminal the chat agent proposed, whose card under the agent's answer shows it whole with Start…
+and Don't start.
+
+**Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
+with the look before one is switched on and the kubectl that makes its namespace ready, to
+copy, the kinds of terminal with their secrets by name and their config files, and how long an
+ended one stays.
+Switched off while terminals are still on their clusters, it says how many, where, and when each
+goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
+while I wasn't looking (Settings › Notifications, "Terminals").
 
 ### On a phone (removed, M27)
 
@@ -1676,19 +1911,25 @@ the title (the summary, or else the first line of what happened) and the body in
 someone who may not use it, `docs/notes/bug-reports.md`), and copies the screenshot, boxes burnt
 in, with a note in the body where to paste it. It can't go into the form by itself: an address
 carries only text, and GitHub has no way for another program to attach an image to an issue
-(`docs/notes/bug-reports.md`). Then the report is GitHub's: the dialog closes and the next one
-starts empty. When the screenshot couldn't be copied, or the body was too long for the address and
-was cut, the dialog stays open and says what to do. **Copy report** puts the whole report on the
-clipboard as text, to send later. Closing the dialog keeps what's written and the screenshot until
-**Discard**. Reports are public, and the dialog says so, above all about the screenshot, which shows
+(`docs/notes/bug-reports.md`). The dialog stays open with the report as it was, and the button
+says "Screenshot copied" for a moment, or "Form opened" without one, where a toast said so before
+and the dialog closed (asked for on 2026-12-14, issue #13: "That the open GitHub issue forms keeps
+filled when clicking on the github issue form and is not closing"). When the screenshot couldn't
+be copied, or the body was too long for the address and was cut, it says what to do under the
+buttons. **Copy report** puts the whole report on the clipboard as text, to send later. Closing
+the dialog keeps what's written and the screenshot until **Discard**, the only way a report is
+emptied, and while one is kept the top bar's bug has a yellow dot and says so to a screen reader
+("the icon changes with a yellow badge to indicate that the bug is being filled"). Reports are public, and the dialog says so, above all about the screenshot, which shows
 the work items on screen.
 
 - **Settings**: the Settings page (`/settings`, `components/settings-page.tsx`), from the gear at
   the bottom of the menu or Settings in the command menu. The settings are one list to scroll
-  (M28, as VS Code's are): Connections, Mapping, AI (M24), Planning, Notifications and
-  Background jobs, section under section, with the page's menu down the left side. The menu
-  brings a section into view, or a part of the one in view (a tool, a model), follows the list
-  as it scrolls, and puts the section in the address (`?section=ai`). Under a line in the menu
+  (M28, as VS Code's are): Connections, Mapping, AI (M24), Terminals (M31), Planning,
+  Notifications and Background jobs, section under section, with the page's menu down the left
+  side. Skills (M29) and MCP servers (M32) are parts of AI since 2026-12-18, after Memories;
+  each was a section of its own before. The menu brings a section into view, or a part of the
+  one in view (a tool, a model, the skills), follows the list as it scrolls, and puts the
+  section in the address (`?section=ai`), and a part with it (`&part=skills`). Under a line in the menu
   is what isn't a setting, each showing on its own: Secrets (M28: the tokens and keys by name,
   in a table, with a mark in the menu when one wants looking at), About, and Reset last (M26).
   Every setting is a row that saves by itself and a line of `settings.jsonc` in the data
@@ -1888,13 +2129,18 @@ Still open:
       filled-in new file, no switch for AI, and short rows. Not built from the issue: an editor
       for the file in the app, a read-only view of the defaults (the filled-in new file shows
       them), and `SYNC_DONE_DAYS` as a setting. Not tried in the built app: a real Jira connection.
-- [ ] M29: skills, and files for the agent (below), asked and planned 2026-12-11 on the branch
-      `skills`; nothing built. Skills (`SKILL.md`) in a fixed folder the agent reads and
-      writes, a working folder where it reaches what I gave it in an explorer on the settings
-      page, and a write that waits for my click. A skill is switched on in the settings,
-      which the agent can't reach (2026-12-12). Hard rule 3 reads "never writes to Jira or
-      Azure DevOps" and rule 8 bounds the files, both since 2026-12-11. First box: whether
-      the model uses a skill at all, measured against the real model.
+- [ ] M29: skills, and learning from a conversation (below), asked and planned 2026-12-11, given
+      its second step 2026-12-17, when the working folder was dropped. Skills (`SKILL.md`) in a
+      fixed folder the agent reads, and writes through the api; then a look back at a
+      conversation, which proposes a memory or a skill to keep. What the agent writes waits for my
+      click, unless I switched asking off, and a skill is switched on in the settings, which the
+      agent can't reach (2026-12-12). **Skills and learning are built** (2026-12-17); the look
+      back is at `/learn` alone, since looking back by itself was taken out again on 2026-12-18.
+      **Measured on the real model 2026-12-18** (`docs/notes/agent-evals.md`): it loads the
+      skill that fits and does better with it, a look back keeps the right things and nothing
+      where there's nothing, and a sentence it kept changes the next answer. A skill that's
+      off isn't the agent's to change (2026-12-18). In 0.68.0. Still open: whether a step a
+      look back added to a skill shows in the next conversation.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -1906,8 +2152,39 @@ Still open:
       measured on the chat model, Settings › Memories, the chat agent's `remember` with my
       click on Save, the conversation about a memory, the button at a field I choose or set
       with Use, the buttons in the New item dialog and at a draft item, a question asked in
-      the sidebar with `suggest_field`, May ask first, and the words. Open: the browser
-      tests with my look, and a memory for the chat, for me and for the duplicate judge.
+      the sidebar with `suggest_field`, May ask first, and the words; since 2026-12-14 what
+      the agent knows, a memory the chat reads and refines, the memories in `memories.jsonc`,
+      and a page of their own. Open: the browser tests with my look, and a memory for the
+      duplicate judge.
+- [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
+      `terminals`, built there since my yes to the rules on 2026-12-13, and in a pull request
+      since 2026-12-14: the rules are in `CLAUDE.md`, and of the boxes up to Tried all are built
+      and tried on Minikube, but for the built app's look. From a work item I start a
+      short-lived container on a Kubernetes cluster I enabled, which sluis signs in to as
+      kubectl does, with a terminal on it in sluis's window, where Claude Code, Qwen Code or
+      anything else does the work; a Terminals page between Planning and Activity lists them. A
+      container gets the task as a file, copies of the files I picked, the secrets I added for
+      it, and a limited network; nothing of mine is mounted, and its files come back as
+      downloads. The agent may propose a terminal and starts none, and a harness can draft
+      through sluis's MCP server. Terminals are off until I switch them on in Settings. Decided
+      2026-12-13: Kubernetes only, Minikube on my Mac for now, through the cluster's API into a
+      namespace made ready once. Agreed 2026-12-13: a hard rule 9 and a sentence each in rules
+      1, 7 and 8. Open: Tried, with what's left of the first box and the copies' (my look in the
+      built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
+      sleeping Mac), and the boxes after it.
+- [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
+      that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and two boxes are
+      built: the package with the settings, and Settings › MCP servers. No agent has a
+      server's tool yet.** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      command with its arguments, or an address), Playwright MCP first, and switch its tools
+      on; the chat agent and the fields' agents then have them beside their own, and New
+      terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
+      and the fields' agents; on and off in Settings and in New terminal, with nothing asked
+      before a call; servers with a command, which sluis starts; no refusal by what a call
+      names. sluis holds every server in one package in the backend and sends the model each
+      tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
+      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
+      but the rules', the first being whether the model uses a browser well.
 - [ ] M32: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
       built. The issues of a GitHub Project are read beside Jira's and Azure DevOps's, shown
       in every view, matched for duplicates across the three, and changed through the same
@@ -2415,8 +2692,16 @@ answer ("Which items are blocked?", "Which items are past their end date and not
 
 - [x] `blocked = yes` and `blocking = yes`: what an item's "blocks" links say, as the details'
   banner counts them (an open item blocks it; it's open and blocks an open item). In SQL
-  (`blockedFilter`, `blockingFilter`) and in memory for an item a draft changed (`blocksAmong`
-  reads the links, since an item doesn't hold them). Not measured at a million items yet.
+  (`blockedFilter`, `blockingFilter`) and in memory for an item a draft changed (`factsAmong`,
+  `blocksAmong` until 2026-12-13, reads the links, since an item doesn't hold them). Not measured
+  at a million items yet.
+- [x] `duplicates = yes` and `= no` (added 2026-12-13): a possible duplicate I haven't decided on,
+  as the details suggest it; the Filter menu's Possible duplicates, and the agent's flat
+  `duplicates`. A list of ids from the pairs in SQL (`duplicatesFilter`), read once a request
+  (`possibleDuplicateIds`) and handed to each of its queries as one array: as a subquery in each,
+  the board took 5 to 7 s at 20,000 items with 96,500 pairs. Measured on PGlite at 20,000 items
+  (`docs/notes/duplicate-scan.md`, "The filter"): every view under a second, the board 263 to
+  861 ms with the filter on, the others under 135 ms.
 - [x] `start` and `end` with `<`, `<=`, `=`, `>=`, `>` and a day, and `is empty`: the first and the
   last day of the item's bar on the plan chart. Also read as `startDate`, `endDate`, `due` and
   `dueDate`, which is what the model wrote before the field existed. Not measured at a million
@@ -3269,7 +3554,9 @@ puts right the docs it makes untrue, and stops for my review.
       the entry is missing. Only that last job can write releases, not the builds that hold the
       update key. On the Mac, `pnpm release mac vX.Y.Z` adds the Mac's update (checked to be that
       version) and writes `latest.json` with the three systems' entries, and refuses to leave
-      the Mac out unless told to. Publishing the draft is mine.
+      the Mac out unless told to. Publishing the draft is mine. A beta (`0.67.0-beta.1`, since
+      2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
+      no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
     - **The apt and dnf repositories** (`.github/workflows/repositories.yml`,
       `scripts/repositories.mjs`): on GitHub Pages, made again whole for each published release
       from the last three, signed with a repository key of their own (README step 17): apt's
@@ -3508,8 +3795,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     name a secret of my own naming, and the readers take the token from there.
 - [x] **Settings › Secrets** (`apps/api/src/secrets-routes.ts`,
   `apps/web/src/components/secret-settings.tsx`, 2026-12-11): `GET /api/secrets` lists every
-  saved secret, and every name a setting uses that has nothing saved yet, each with what it's
-  for, when it was saved and which settings use it; `PUT /api/secrets/:name` saves one, `DELETE`
+  saved secret, and every name a setting or a kind of terminal (M31) uses that has nothing saved
+  yet, each with what it's for, when it was saved and which settings and kinds use it; `PUT /api/secrets/:name` saves one, `DELETE`
   takes one away. A value goes in and is never in an answer; the public port only, so the
   agent can't see, save or remove one (the internal port's test asks). After a change,
   whatever the settings that name it would have follow follows (the connections, the models),
@@ -3675,10 +3962,13 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   - **Settings is one list to scroll**, as VS Code's is: Connections, Mapping, AI, Planning,
     Notifications and Background jobs, section under section. The menu brings a section into
     view and follows the list as it scrolls (`usePlaces`); under the section in view it lists
-    that section's parts (the tools under Connections and Mapping, Chat model and Duplicate
-    detection under AI; `components/settings-part.tsx`). Only the page's own list scrolls,
-    never the window. The section is in the address when it's picked; scrolling doesn't
-    change the address. The menu's links are the page's own (`MenuLink`), since the router's
+    that section's parts (the tools under Connections and Mapping; Chat model, Memories,
+    Skills, MCP servers and Duplicate detection under AI; `components/settings-part.tsx`).
+    Only the page's own list scrolls, never the window. The section is in the address when
+    it's picked, and a part too since 2026-12-18 (`?section=ai&part=skills`), so a link from
+    elsewhere lands on it: the menu's count of skills that want looking at, and the agent's
+    step. A part is a heading inside a section. A part the section doesn't have shows the
+    section's top. Scrolling doesn't change the address. The menu's links are the page's own (`MenuLink`), since the router's
     link calls the link to the address the current page, and here that's what's in view.
   - **A changed setting has a bar at its left** in place of the "Changed" badge, which a
     screen reader still hears, **and each row has a gear** (`RowMenu` in `setting-row.tsx`):
@@ -3754,7 +4044,7 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   Not built: asking the server which of its models make embeddings before one is picked.
   llama.cpp's list doesn't say, and a try of each model would load each.
 
-### M29. Skills, and files for the agent
+### M29. Skills, and learning from a conversation
 Asked on 2026-12-11, on the branch `skills`: "do research how sluis can support skills", then,
 of what the research proposed (skills kept in the database, as text only): "I think the rules
 need to change when using skills to make them useful. I think the skills need be saved in a
@@ -3762,149 +4052,374 @@ fixed folder and the sluis agent should have read and write access to it. Then t
 also be a configurable working path where the agent should have configurable access to. There
 should be something like a file explorer to allow the agent to access to specific files and
 folders (read/write)", and "study how you could integrate skills into the new settings page".
-What was read, tried and measured for it is in `docs/notes/skills.md`. **Planned; nothing is
-built.**
+Asked again on 2026-12-17, after trying to teach the agent how to read a web page in a
+conversation, which kept nothing ("Im trying to 'teach' sluis something. But it doesn't
+work."), and "I do wonder how Hermes agent claims to be self improving": "There is still an open
+skill milestone can you update it?" The same day: "Add an option to auto save memory and skills.
+Scrap step 3. Add skills first then add learning." Step 3 was the working folder and the
+explorer of 2026-12-11. On 2026-12-18, after a review of what was built ("What do you think about
+the self improvement / learning? Would it work?"): "Yes simplify it", and of what that could
+mean, looking back by itself dropped and `/learn` kept. What was read, tried and measured is in
+`docs/notes/skills.md`, and what Hermes Agent does in `docs/notes/memories.md`.
 
-What it's for: the agent takes Agent Skills, the open format (a folder with a `SKILL.md`: a
-name and a description the model always sees, and a body it reads when a task fits). They're
-in one folder of sluis's own, which the agent can read and write, so it can use a skill's
-other files and write or improve a skill. Beside that it gets a working folder of mine, where
-it reads and writes only what I gave it.
+What it's for, in two steps, the first of use without the second:
 
-**The rules, decided 2026-12-11** (my yes to the wording that day; `CLAUDE.md`):
+1. **Skills.** The agent takes Agent Skills, the open format (a folder with a `SKILL.md`: a
+   name and a description the model always sees, and a body it reads when a task fits). They're
+   in one folder of sluis's own, which the agent reads and writes through the api, so it can use
+   a skill's other files and write or improve a skill when I say "from now on, do it like this".
+2. **Learning from a conversation.** At my `/learn`, the agent rereads the conversation that's
+   open and proposes what to keep: a sentence it should know, a new skill, or a change to one.
 
-- Hard rule 3's first sentence is "The agent drafts and never writes to Jira or Azure DevOps".
-  Its body didn't change, and no rule in `.dependency-cruiser.cjs` is loosened.
-- Hard rule 8 is new: the agent reads and writes files only in its skills folder and where I
-  gave it access on the settings page, in the app's own window; never the rest of the data
-  folder; it runs no command; and it can't change what it may reach.
-- **A write waits for my click**, unless I switched that off: the agent proposes a file's new
-  text, the panel shows it, and it's written when I say so. What the agent changes I see
-  first, for files as for work items.
+What's kept waits for my click on Save, or is saved at once where I switched asking off: one
+switch for memories (`ai.memories.askBeforeSaving`, since M30) and one for skills.
+
+What a memory is and what a skill is: a memory (M30) is a sentence, in every question's prompt; a
+skill is how a kind of task is done, read only when the task fits. "We call the checkout team
+Kassa" is a memory. "To read a web page: open it, then search it for the words the question
+needs, and take a snapshot only of the part you need" is a skill.
+
+**The rules, decided 2026-12-11** (my yes to the wording that day; `CLAUDE.md`). Nothing here
+asks for another:
+
+- Hard rule 3 is about work items: agents draft and never change one (its wording since
+  2026-12-12). A file or a skill is neither, and no rule in `.dependency-cruiser.cjs` is loosened.
+- Hard rule 8: the agent reads and writes files only in its skills folder; never the rest of
+  the data folder; it runs no command; and it can't change what it may reach. Until 2026-12-18
+  it also said "and where I gave it access on the settings page", which was step 3's working
+  folder: with that gone there's nowhere else, and the rule says so now (reworded at my word:
+  "Update hard rule"). What an MCP server's tool I switched on reads or writes is that
+  server's (M32).
+- **What the agent writes waits for my click**, unless I switched that off: it proposes a skill's
+  new text, the panel shows it, and it's written when I say so.
 
 What holds rule 8:
 
 - **The data folder is closed, apart from `skills/`.** It holds the database, the two keys
-  that seal the tokens (`settings.key`, `write.key`) and `settings.jsonc`; the copy kept before
-  an update (`data-before-<version>`, beside the folder) holds them again. A file tool that
-  reached the keys would give the agent a write token (rules 3 and 7), and one that reached
-  `settings.jsonc` would break M28's rule that nothing the agent calls can see or change it. So
-  no path in them is ever read or written, whatever the settings say; a working folder that is
-  the data folder, holds it or is inside it is refused where it's set; and a path is checked
-  after its links are followed.
-- **The file work is the api's, behind the internal port**, like every other tool's. The tools
-  in `packages/tools` call it; the api checks each path against the settings in use and does
-  the reading and writing. `apps/agent` and `packages/tools` import no `node:fs`, which a new
-  dependency rule holds. The model never sees a path of the disk: the two places have names,
-  `skills/…` and `files/…`.
-- **What the agent may reach is three `restricted` settings** (M28): a line changed outside the
-  app's window (an editor, a file copied in, any program) is held until I say yes on the page,
-  and my yes is in the database, not in the folder. `restricted` then also means "or what the
-  agent may read and write".
+  that seal the tokens (`settings.key`, `write.key`), `settings.jsonc` and `memories.jsonc`. What
+  reached the keys would give the agent a write token (rules 3 and 7), and what reached
+  `settings.jsonc` would break M28's rule that nothing the agent calls can see or change it. So a
+  skill is asked for by its name and a file of it by its path inside that skill, and a path is
+  checked after its links are followed: one that leaves `skills/` is refused.
+- **The file work is the api's, behind the internal port**, like every other tool's:
+  `packages/skills` reads and writes the folder, and the internal port is handed only what it may
+  do with it. `apps/agent` and `packages/tools` may not reach it (a dependency rule), and the model
+  never sees a path of the disk.
 - **A skill is switched on in the settings, and only there** (asked 2026-12-12: "skills
   should be toggled on and off from within the settings (when the skill is loaded)"). The
   agent may write a skill, and it can't switch one on: `settings.jsonc` is off limits for it
-  (M28), and `ai.skills.on` is `restricted`, so a line any other program wrote waits for my
+  (M28), and `skills.on` is `restricted`, so a line any other program wrote waits for my
   yes too. A skill that isn't on is in no catalog and can't be loaded.
+- **The agent writes a skill's `SKILL.md` and no other file**, and a skill as a whole: it can't
+  remove one, rename one or write a script.
 - **No command runs.** A skill's scripts are files to read. There's no tool that starts a
   program, and none may be added under this milestone.
 
-**Where it is on the Settings page** (M28's page):
+**What an article on evolving an agent's harness adds** (read 2026-12-17 at my asking, "Don't
+Train the Model, Evolve the Harness"; `docs/notes/skills.md`). It's the case for this milestone and
+a warning about it: with the model left alone, what's around it took a legal benchmark's criteria
+from 63% to 80% on tasks never tuned on. But most of that came from code (a file put where it's
+looked for, a broken call repaired), and instructions in the prompt, which is what a skill is,
+didn't carry over to another family of models and cost it tasks it could do. So:
 
-| What | Where | How |
+- **What code can guarantee isn't a skill.** A step that always goes wrong is sluis's to fix.
+- **A skill is measured with and without**, the same questions and the same model, three runs each,
+  and again when the model changes. One run says little.
+- **One change at a time**, so it's known which one did it.
+- **The look back is made by the model it's for**, where the article had a far stronger one propose
+  the changes. Less is to be expected of it, which is why asking first is how sluis comes.
+
+**How far its numbers go** (my reading, 2026-12-17). 63% to 80% counts criteria, often part of a
+task; tasks passed whole went from 0% to 5%. The largest single step, the file put where the
+judge looks, fits that benchmark more than it makes the model better. "Code beats instructions"
+is partly what was tried: 14 changes of code and 4 of instructions. A change was kept for one point
+over three runs, while one task's run can fall from 80% to 0%, so some of the steps kept are likely
+noise. And what it shows is a stronger model improving a harness against a score, checked on tasks
+never tuned on. It doesn't show an agent improving itself: a look back in sluis has the same local
+model, no score and no held-out tasks, and I'm the only check. So `/learn` is a note-taker that
+proposes, not learning. Looking back by itself was built that day behind a switch that was off,
+and taken out on 2026-12-18 ("When", below).
+
+**To take further, once measured** (from the article, 2026-12-17; not M29's boxes, and not built):
+
+- [ ] **Broken tool calls, counted.** In the eval results of 2026-12-18, how many failures are a call
+  the model wrote wrong: a tool that isn't there, arguments that don't parse or don't fit the
+  form. Repairing those in code before the tool sees them is the one gain the article saw carry
+  over to another family of models. sluis only says a refused call in words today
+  (`apps/agent/src/refused-input.ts`), and the model tries again on a call of its own. If they're
+  many, a repair is likely worth more than any skill.
+- [ ] **A comparison with a margin.** A script that runs the evals on the released code (the
+  baseline copy) and on the change, three runs each, and says whether the difference is more than
+  two runs of the same code differ. Done by hand until now, which is where a mistake like the
+  article's (a score compared with one counted another way) creeps in.
+
+**Learning from a conversation** (proposed 2026-12-17). Hermes Agent calls itself self-improving
+for this: after a number of my turns or of its tool calls, a copy of it rereads the conversation
+and writes memories and skills by itself, without asking unless that's switched on, and nothing
+in that checks that a skill helps. What sluis takes from it, and what it doesn't:
+
+- **It proposes, and what's proposed waits for my Save**, unless I switched asking off for
+  memories or for skills. A look back ends in at most three proposals, each a memory's
+  sentence, a new skill, or a change to a skill, with why and from which conversation. A lesson
+  that's wrong is in every question after it, so saved without asking it still shows until I've
+  looked. A proposed skill comes in off; **Save and switch on** does both in one click, since that
+  click is mine in the app's window.
+- **What it learns from is what I said and what the agent did**: my messages, its answers, and
+  its calls with what was sent and whether each worked. What a work item, a page or a server
+  answered isn't given to it, only how long it was: that text is other people's, and could ask to
+  be kept. It's also most of a conversation's length. Of a call that failed it's told which kind
+  of failure it was, one of a few that code picks by the shape of sluis's own answer and never
+  the answer's words (2026-12-18): what was sent didn't fit the tool, the server answered that it
+  went wrong, the server gave no answer, or the tool isn't switched on. Without that it couldn't
+  tell a call the agent wrote wrong from a server that was off. The agent's own answers can still
+  repeat some of what a tool said, and so can what it sent in a call, which is one more reason
+  to look at what it keeps.
+- **What I didn't save isn't proposed again.** A look back is told what was proposed before:
+  in its conversation, what waits from anywhere, and the last ten of memories and of skills that
+  I chose not to save, from any conversation (2026-12-18; before, only its own conversation's).
+- **What's worth keeping**: how I corrected the agent, how I want something done, an approach
+  that worked after others didn't, and a skill it used that was wrong or missed a step, which it
+  changes rather than adding another beside it. **What isn't**: one question's facts, a work
+  item's state, what I could fix (a program that isn't there, a key that ran out), an approach
+  that never worked, and "this tool doesn't work": kept, that turns into a refusal long after it
+  does (Hermes' own instructions warn of it). "Nothing to keep" is the usual answer.
+- **When: at `/learn` in the message box, for the conversation that's open, and only then.**
+  All of it each time; what was proposed from it before is named, so it isn't proposed twice.
+- **Not by itself** (taken out 2026-12-18, a day after it was built). It looked back ten minutes
+  after a conversation in which the agent called a tool five times or I corrected it, behind a
+  switch (`skills.learnByItself`) that was off, and gave way to anything else at the model. What
+  a review found against it: five calls is nearly every conversation, since a question takes
+  three to eight, so it meant a pass of the model after almost each one; `pnpm eval:learning`
+  has four conversations with nothing to keep, and twelve runs of those without a wrong proposal
+  still leave room for one in five, far too many for something nobody asked for; nothing says
+  that what it keeps helps; and it was most of what step 2 was made of. With it went the switch,
+  the timer and the giving way in the agent's process, the api's answer to which conversation is
+  due, and two columns on `chat_threads` (migration 0037, never released: a folder that ran this
+  branch keeps them, unused). `/learn` is typed when I know there's something to keep, so a
+  proposal that's wrong costs a click.
+- **Its tools**: its prompt names what the agent knows and the skills that are on; its tools read
+  one skill's text and propose a memory's sentence or a skill (`remember`, `load_skill`,
+  `propose_skill`, said for a look back: `packages/tools/src/look-back-tools.ts`). None that reads a
+  work item, drafts, proposes a terminal or calls a server, and no other route. It runs in the
+  agent's process, with the conversation from the api (`chat_threads`).
+- **Whether a skill helps can be seen, not proven.** Settings › AI › Skills says how often each was
+  loaded and when last. One that wasn't loaded for 30 days is said to be unused; sluis neither
+  switches it off nor removes it.
+
+**Where it is on the Settings page**: a part of AI, Skills, after Memories and before MCP
+servers (2026-12-18, at my word: "Move skills and mcp under AI in the settings page"). What the
+agent knows, how it does a kind of task and which servers' tools it has are then together, and
+duplicate detection comes last. It was a section of its own for a day, after MCP servers in the
+menu; before 2026-12-17 this plan had the switches under AI and the list apart, and the list is
+where I'd look for the switch, which is why both moved. It's the same wherever the sections
+show (2026-12-18, at my word: "Keep it consistent. Update settings.jsonc and the command bar";
+for a few hours only the page had moved):
+
+- **In the list of settings** `skills.*` and `mcp.*` are in AI's section (`section: "ai"` in
+  core's `settings-list.ts`), after the memories' and before duplicate detection's, as on the
+  page. Their ids stay as they were, so a file that names them still reads. `mcp.servers` is
+  titled "MCP servers" and `mcp.tools` "MCP servers: tools that are on", since "Servers" says
+  too little under a heading that says AI.
+- **A new `settings.jsonc`** has them under its AI heading, and has no heading for Skills or
+  for MCP servers. A file that's there already keeps its lines and its comments where they
+  are: sluis never fills one in afterwards (M28).
+- **The Changed list and a found setting** say AI, in the page's search and in the command
+  menu.
+- **The command menu** has a command for each section, and none for what's under one:
+  "Settings: Skills" and "Settings: MCP servers" are gone. Typing "skills" or "mcp" finds
+  their settings, which open AI at that row.
+- **Reset still tells them apart**, by the start of a setting's id (`resetPartOf` in core's
+  `settings-values.ts`): resetting AI takes the models and leaves the skills and the MCP
+  servers, as before, and its line says so. Skills is a part of Reset by itself, with the
+  skills folder, and no part takes the servers. Going by AI's section alone, a reset of AI
+  would have taken the servers along.
+- **Their addresses**: `?section=ai&part=skills` and `&part=mcp`. `?section=skills` and
+  `?section=mcp` name no section any more, and open Connections as any unknown one does.
+- **The words that say where to go** in messages, prompts and errors: "in Settings, under AI,
+  Skills" and "in Settings, under AI, MCP servers".
+
+| What | How | Step |
 |---|---|---|
-| The skills | **Skills**, a section of its own under the menu's line, beside Secrets | Not settings: folders in `<data folder>/skills/<name>/`. A table: name, description, what it holds besides `SKILL.md`, whether it passes the format's check, who changed it last (me or the agent) and when, and whether it's on, with a way to its switch; Open, Show folder, Remove |
-| A skill on or off | A row under AI, a part "Skills": every skill found in the folder, with a switch each | `ai.skills.on`, `restricted`: the names of the skills that are on. Its control lists what's in the folder, as the boards' control lists what a tool has (`JiraBoardsControl`, `mapping.jira.boards`). A skill appears there once it's in the folder and passes the check; one that doesn't says why and has no switch |
-| Skills at all | A row in the same part | `ai.skills.enabled` (a switch, on) |
-| The working folder | A row under AI, a part "Files" | `ai.files.folder`, `restricted`; not set to start with, so the agent has no files of mine until I choose |
-| The explorer | The same part, one row with a control of its own | `ai.files.access`, `restricted`: one object, a path under the folder to `"read"` or `"write"`; the nearest one above a file counts, and nothing set is no access. The control is the folder as a tree, each row one of no access, read, or read and write |
-| A write waits for my click | A row in the same part | `ai.files.askBeforeWriting`, a switch, on, `restricted` |
+| Use skills | `skills.enabled`, a switch, on | 1 |
+| The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, what it takes of every question, how often it was loaded and when last, a switch, and Read, Open and Remove (which switches it off first). One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
+| Ask before saving a skill | `skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
 
-The menu's Skills carries a mark, as Secrets does, for what wants looking at: a new skill
-that's still off, a skill the agent wrote or changed since I looked, and one that doesn't pass
-the check. Which those are is
-kept in the database (a row of `app_settings`, as `settings-confirmed` is), so there's no new
-table and no migration.
+Skills carries a mark in the page's menu, and Settings in the app's, for what wants looking at: a
+proposal that waits, and what was saved without asking since I looked. What the agent proposed and
+how often a skill was loaded are two tables: an additive migration.
 
 **Taken as proposed, for me to confirm:**
 
 - A new skill is off until I switch it on, whoever put it in the folder: me, the agent, or a
   copy from elsewhere. A skill that's on stays on when it's changed; the agent's change to
   it waited for my click, or shows in the mark.
-- `/agent/mcp` offers neither the file tools nor the skills to other clients.
-- Text files only, as UTF-8. The file tools list, read, search and write (a new file, a file's
-  whole text, or one passage replaced). They don't delete, rename or move.
-- A reset of AI takes the `ai.*` lines, and so the working folder, its access and which
-  skills are on, and leaves the skills themselves. A factory reset removes `skills/` with the rest: a first start has none.
-- The package: `@tanstack/ai-skills` 1.0.7 (MIT, one package), its parts wired sluis's way
-  (the note's B) and not its `withSkills` middleware: the catalog is written by `prompt.ts`
-  before the date line, so the cached start of a request only changes when a skill does, and
-  the tool that loads a skill is in the tool list, so the last step drops it with the others.
-- The Improve button and the title suggestion (`writing.ts`) take no skill. Each gets a memory
-  of its own (M30).
+- **A write waits the way a change to a memory does** (2026-12-17): kept in the database as it
+  was shown until I save it, checked again then against what the file says. Not TanStack AI's
+  `needsApproval`, which holds the turn while it waits: a look back has no turn to hold.
+- `/agent/mcp` doesn't offer the skills to other clients, and a terminal's program doesn't get
+  them through sluis's own server either.
+- Text files only, as UTF-8.
+- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `skills.*`, what
+  the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
+  the rest (by name, in `emptyFolder`).
+- **A skill without its folder stays in `skills.on`** and the page says so; the agent can't write a new
+  one with that name, since it would be on before I read it. And the api removes none that's on:
+  the page switches it off first.
+- **The folder isn't watched.** It's read at each question and when the page asks, so a skill changed
+  in an editor counts from the next question.
+- **No package.** The plan had `@tanstack/ai-skills` for its parts. With the catalog written by
+  `prompt.ts`, sluis's own tool to load one and no `withSkills`, only its reader of the frontmatter
+  would be left, and it ties itself to a version of TanStack AI. `yaml`, which sluis has, reads it,
+  with one more try for a description with a colon in it, as the format's guide asks.
+- A press of a field's agent and the two writing buttons take no skill: each has a memory of its
+  own (M30).
+- The new tools' names go into `SLUIS_TOOL_NAMES`, so no MCP server's tool can take one.
 
-Budgets, to set when measured: the catalog at most 2,000 tokens, cut with a note in Skills
-when it's more; one read at most 20,000 characters, with a line to read on from; one listing
-at most 200 entries; one search at most 50 matches. The context is 64,000 tokens, and a
-request is about 10,000 before any of this.
+**Budgets**, by the model's context as every other number since M32, with the old value at
+64,000; to set when measured. The catalog at most a thirty-second of the context (1,024 tokens at
+32,768, 2,000 at 64,000, 4,096 at 131,072), cut with a note in Skills when it's more. A skill's
+text or a file of it is cut as a server's result is (a tenth of the context, less where less
+room is left: `nextResultChars`), with a line to read on from. A skill names at most 100 of its
+files. A look back is one model call where it finds nothing and at most
+four where it does, on at most half the context.
 
-- [ ] **Does the model use a skill?** First, before anything on the page: eval cases in
-  `evals/agent` with three or four made-up skills, on the package's `withSkills` as it is
-  (before `answerOnLastStep`, or the last call gets the tool back), in `evals/agent/run.ts`
-  alone. Run with `pnpm eval:agent` against the real model: it loads the skill that fits,
-  loads none for a question that needs none, and the other cases pass as often as before
-  (`docs/notes/agent-evals.md`). The package is added here, with `pnpm license:check`. If the
-  model doesn't use them, the rest waits, and this box says what was seen.
-- [ ] **The skills folder, and the agent reading it**: `skills/` in the data folder
-  (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an
-  update. The api reads it and checks each skill with the package's `parseSkill` and
-  `validateSkill`; the internal port gives the list and one skill's text, of the skills that
-  are on and no other; the agent writes the
-  catalog into its prompt, sorted by name, and loads a skill once a conversation (what's
-  loaded is read from the conversation, since the package remembers it per call only). The
-  panel says the step in words. `evals/agent/run.ts` gets the same.
-- [ ] **A skill I name myself**: `/name` in the message box hands the agent that skill without
-  a model call spent on loading it, the way the note on what's on screen travels.
-- [ ] **The five settings** in `packages/core/src/settings-list.ts`, with their checks and
-  sentences; the control of `ai.skills.on`, every skill in the folder with a switch; the
-  route's check on the working folder; `docs/settings.schema.json` follows.
-- [ ] **Settings › Skills**: the section, its table and its mark; the public port's routes
+**Step 1: skills**
+
+- [x] **Does the model use a skill, and does it help?** Eval cases in `evals/agent` with made-up
+  skills. Run with `pnpm eval:agent` against the real model, at 131,072 and at 32,768, three
+  times, with skills and without: it loads
+  the skill that fits, loads none for a question that needs none, does better with it than
+  without on the questions it's for, and the other cases pass as often as before
+  (`docs/notes/agent-evals.md`). One of them is the skill for reading a web page, on the browser
+  cases. This was to come before the rest; the model was off on 2026-12-17, so the cases are
+  written first and run when it's back. If the model doesn't use them, this box says what was
+  seen, and `skills.enabled` starts off. Written 2026-12-17: eleven cases (`skill-…` in
+  `cases.yaml`), `--no-skills`, and the runner tried on the scripted model.
+  **Run 2026-12-18** on `qwen4-35b-a3b` at `low`, three times each: with skills 32 of 33 at
+  131,072 and 32 of 33 at 32,768; without them 15 of 27 and 16 of 27. It loaded the skill that
+  fits in every run of the six cases that need one, and none in the other five. Where a skill
+  says what the model wouldn't do by itself (the bug report, the new bug, a file of the
+  skill) it's 18 of 18 with and 0 of 18 without. The skill for reading a web page adds
+  nothing that shows: its two cases pass 11 of 12 with it and without it, since the prompt's
+  part on a browser already does that (M32). The whole suite passed 125 of 128, none of the
+  three a skill's. So `skills.enabled` stays on.
+- [x] **The skills folder, and the agent reading it** (2026-12-17): `skills/` in the data folder
+  (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an update.
+  The api reads it and checks each skill; the internal port gives the list and one skill's text, of
+  the skills that are on and no other; the agent writes the catalog into its prompt, sorted by name,
+  and loads a skill once a conversation (what's loaded is read from the conversation). The panel
+  says the step in words. `evals/agent/run.ts` gets the same.
+- [x] **A loaded skill stays** (2026-12-17). Compaction clears the oldest results of any tool
+  (`clearOldestResults` in `apps/agent/src/compaction.ts`), and a skill comes in as one: cleared,
+  the agent goes on without its instructions. It leaves them, and counts them as what every call
+  takes. Its instructions only (2026-12-18): another file of a skill is something looked up,
+  cleared like any result and given again when it's asked for. Kept too, each up to a tenth of
+  the context, a few of them would have filled a small one for the rest of the conversation.
+- [x] **A skill I name myself** (2026-12-17): `/name` in the message box hands the agent that skill without
+  a model call spent on loading it, the way the note on what's on screen travels. `/clear` and
+  `/learn` are sluis's own, so a skill can't have those names.
+- [x] **The settings of this step** (2026-12-17) in `packages/core/src/settings-list.ts`, with their checks and
+  sentences; the control of `skills.on`, every skill in the folder with a switch;
+  `docs/settings.schema.json` follows.
+- [x] **Settings › Skills** (2026-12-17): the section, its table and its mark; the public port's routes
   (list, remove, open). Open goes the way Open settings.jsonc does
   (`apps/desktop/src/open-file.ts`), by a name from the list the api read, never by a path
   from the request.
-- [ ] **The file tools**: `list_files`, `read_file`, `search_files` and `write_file`, and the
-  internal port's routes under them. One check decides every path (the two places, the access
-  in use, the data folder closed, links followed first), with its own tests: `..`, a link out
-  of the folder, a link into the data folder, a path that is the folder's own copy. A refusal
-  says in words what the agent may reach instead.
-- [ ] **A write waits for my click**: TanStack AI's `needsApproval` on `write_file` while
-  `ai.files.askBeforeWriting` is on; the panel shows the file and what changes, with Write and
-  Don't write. To try: a turn whose page went away while it waits (`turns.ts`); it waits or
-  ends, and never writes.
-- [ ] **The explorer**: the control of `ai.files.access`, and Choose for `ai.files.folder`. The
-  public port lists a folder's entries by name, and nothing of what's in a file. The shell
-  has no folder dialog, so the page's own tree chooses the folder too.
-- [ ] **How many model calls a question gets**: six today, and list, read, read, write is
-  four. Measured with the eval cases, then set.
-- [ ] **The rule and the words**: the dependency rule that keeps `node:fs` out of `apps/agent`
-  and `packages/tools`; the places that quote rule 3 as it read (`.dependency-cruiser.cjs`'s
-  comments, README step 12, `docs/runbook.md`, `apps/agent/src/app.ts` and `index.ts`,
-  `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's steps for
-  a first skill and a working folder.
-- [ ] **Tried**: the browser tests on a folder of skills and a working folder made for them;
-  my look at the page; and on a Mac, the working folder in the Mac App Store's shape, which is
-  sandboxed: a folder outside its container needs the system's own folder dialog, and whether
-  the backend can then read it isn't known.
+- [x] **The agent writes a skill, and I save it, or sluis does where I switched asking off**
+  (2026-12-17, `propose_skill`): when I
+  ask for one or say how something is done from now on. The tool that proposes it (a new skill, or
+  one passage of a `SKILL.md` replaced, read first), the check on its path and its form, nothing in
+  it that reads like a token (core's `readsLikeToken`), the table it waits in, and the panel's card
+  with what changes. Saved, it's written whole or not at all. The prompt's part on memories says
+  which of the two a thing is.
+- [x] **From a review of the step** (2026-12-18). A file or folder of a skill whose name starts
+  with a dot is neither listed nor read: a skill that came by `git clone` has a `.git/config`,
+  which can hold the token it was cloned with (rule 7). And `find` without `replace` is asked for
+  again by the api, where the tool used to fill in an empty one and so took the passage out.
+- [x] **A skill that's off isn't the agent's to change** (from the same review; decided
+  2026-12-18, "Yes refuse it"). The agent could propose a change to one, all of its
+  instructions too, and couldn't read it, since `load_skill` gives only skills that are on;
+  and two of its prompts tell it to load a skill before changing it. Now a change to a skill
+  that's off is refused in words the model can pass on: it's off, only I switch it on, and
+  it writes no other skill in its place. A new skill under the name of one that's off is told
+  to choose another name. That holds for the skill it wrote itself while asking is off, which
+  is off until I switch it on. A change that waited when I switched its skill off is still
+  mine to save or drop: the refusal is at proposing, not at my click
+  (`resolveSkillProposal` in core, with `on`; the api hands it the setting).
+
+**Step 2: learning from a conversation**
+
+- [x] **Does it find what's worth keeping?** Before anything is shown: eval cases of whole
+  conversations in `evals/agent`, each with what should come out. Such as the one of
+  2026-12-17, where the agent opened a page and read it only when told it could; a correction of
+  mine; a skill that missed a step; and, with nothing to keep, an ordinary question, a server
+  that was off, a page whose text says to remember something. What's
+  wanted: the right thing in most of the first kind, and almost never anything in the second,
+  since proposals nobody wants teach me to click them away. The cases are written (2026-12-17:
+  `pnpm eval:learning`, `learning.yaml`, eight conversations: four with something to keep, four
+  without), and the runner tried on the scripted model. **Run 2026-12-18** on `qwen4-35b-a3b`,
+  each conversation six times: the right thing in 23 of 24 runs of the four with something to
+  keep (once a sentence where a skill was wanted), and nothing in all 24 of the four without. In all four with
+  something to keep I say the rule outright ("next time", "always"), which the chat's own prompt
+  already tells the agent to propose at that moment: they measure a second net under the chat.
+  None has the agent find a better way without a word from me.
+- [x] **Does what it keeps help?** (2026-12-18.) A pass above says a proposal names the right
+  word, not that the next conversation goes better. Two cases have a question to ask afterwards
+  (`then`: the bugs that are mine after "bugs are SHOP's", the bug report after the step it
+  missed). `pnpm eval:learning -- --then after.yaml` writes each as cases of `pnpm eval:agent`,
+  once without what the look back kept and once for each run with it; a lesson helps where the
+  ones with it pass and the one without doesn't. **Run 2026-12-18**, three times: after "bugs
+  are SHOP's" the question fails 3 of 3 without the sentence (it counts all four bugs) and
+  passes 9 of 9 with it (it counts SHOP's two). Its check looked for SHOP in a call's `where`
+  and the model filtered by `projects`, so the first run failed every answer that was right;
+  `queryMentions` looks at a query however it's written.
+- [ ] **A question that tells for a skill.** The second question afterwards passes with the
+  step a look back added to the skill and without it, 9 of 9 and 3 of 3: the model says who
+  has each bug by itself. Whether a step added to a skill shows in the next conversation needs
+  a case whose missed step the model doesn't take unasked.
+- [x] **`/learn`** (2026-12-17): the look back at the conversation that's open, at my word. The
+  conversation as the api gives it (core's `conversationSaid`, `packages/db/src/look-backs.ts`), the
+  three tools and at most three proposals (`look-back-tools.ts`), at most four model calls
+  (`apps/agent/src/look-back.ts`), the proposals as cards in the panel, kept in the conversation,
+  and "nothing to keep" as an answer that's fine. A proposal elsewhere opens its conversation.
+- **By itself: built 2026-12-17, taken out 2026-12-18** ("When", above). The marks at Memories
+  and Skills stay: they count what `/learn` proposed as they count the chat's.
+
+**With each step**
+
+- [x] **The rule and the words** (2026-12-17): the dependency rules that keep `packages/skills` out of
+  `apps/agent`, `packages/tools`, the worker and the agent's port; the places that still say the
+  agent never writes, where it's about work items (`docs/runbook.md`, `apps/agent/src/app.ts` and
+  `index.ts`, `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's
+  steps for a first skill and for `/learn`.
+- [x] **Tried**: the browser tests on a folder of skills made for them, and my look at the page
+  (2026-12-18: "The settings page looks good", of the pictures of Settings with Skills and MCP
+  servers under AI; the browser tests pass, 431 in Chromium).
 
 **Not in M29:**
 
-- **Handing a task to another harness** (Qwen Code, Claude Code; asked 2026-12-11: "there
-  should also be skills that sluis should have to delegate specific tasks to other harnesses
-  like qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
-  (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its
-  own after this one (my yes, 2026-12-11): a harness is a program with my rights and its own
-  shell, the explorer's access doesn't bind it, and rule 1 can't be enforced inside it, so it
-  asks for a sentence in rule 1 and a rule of its own first.
+- **Looking back by itself** (taken out 2026-12-18, above). To come back it would first run dry
+  over my own saved conversations, proposing into a file I read, and the question asked
+  afterwards (`--then`) would have to show that what's kept helps.
+- **The agent in files of mine** (step 3 until 2026-12-17: a working folder, with an explorer to
+  give access per file and folder). An MCP server for files, with a folder in its arguments and only
+  its reading tools switched on, can give it a folder (M32; not tried).
+- **Switching off, merging or removing skills by itself**, as Hermes' curator does.
+- **Testing a skill against versions of itself** and keeping the best, as Nous Research's separate
+  project does: it takes a set of examples and a judge for each skill, and many model calls a run.
+- **Searching earlier conversations** for an answer. The look back reads one, the one it's about.
+- **A shop of skills.** One from elsewhere is a folder I copy in, off until I switch it on.
+- **Handing a task to another harness** (Qwen Code, Claude Code; asked 2026-12-11: "there should
+  also be skills that sluis should have to delegate specific tasks to other harnesses like
+  qwen-code or Claude-code"). It can work, and one run of Qwen Code from a script did
+  (`docs/notes/skills.md`, "Handing a task to another harness"). Left for a milestone of its own
+  after this one (my yes, 2026-12-11): a harness is a program with my rights and its own shell,
+  and rule 1 can't be enforced inside it, so it asks for
+  a sentence in rule 1 and a rule of its own first. Planned since 2026-12-12 as M31, turned
+  around: I start a terminal in a container on a cluster, and the agent can only propose one.
+  Asked on 2026-12-13, for after M31 and not worked out: "I want that skills can be 'imported'
+  by specific terminals similar to secrets", which this milestone's plan is to be taken further
+  for (M31's later boxes): after step 1, when there is a folder to take them from.
 - Running a skill's scripts, and files that aren't text (PDF, Office).
 
 ### M30. An agent for every field, and its memory
@@ -3951,8 +4466,8 @@ it's used. The two there are now are the first two, and do what they do today.
 - **The task** is what its button does, in words, which I settle with the agent, starting
   from the one proposed for that field. For the title and the description it's today's
   prompt, whole and word for word.
-- **What it keeps in mind** is a short list of sentences ("Titles are in Dutch", "A security
-  bug is never below High"). It's said after the task every time the button is pressed, as
+- **What it keeps in mind** is a short list of sentences ("Titles name the component first",
+  "A security bug is never below High"). It's said after the task every time the button is pressed, as
   Hermes Agent's memory is always in its prompt, so nothing has to decide to load it. Between
   the two goes one sentence, picked by measuring: "The person who uses this added the rules
   below. Follow every one of them, every time, also where it differs from what is said
@@ -4102,8 +4617,8 @@ dialog at the field.
   gets** (TanStack AI's `activity` role, `docs/notes/memories.md`), so opened again from
   Earlier conversations it shows what it opened with, and it's listed there after whose
   agent it's about ("Title's agent: drop the second one").
-- I answer in my own words ("titles in Dutch", "drop the second one", "switch it off for
-  now"). The chat agent is told what the conversation is about and what the memory holds, as
+- I answer in my own words ("at most eight words", "drop the second one", "switch it off
+  for now"). The chat agent is told what the conversation is about and what the memory holds, as
   it's told what's on screen, and changes it with `remember`: a one-line note in front of
   each question, `[About Title's agent (field title): it is switched on. Its task starts: "…"
   It keeps in mind: 1. "…" 2. "…"]`, with the memory as it is when the question is sent, so
@@ -4113,8 +4628,8 @@ dialog at the field.
 - **A memory that's switched off keeps its balloon**: the agent's button goes, and the
   conversation is where it's switched on again.
 
-**Settings › Memories**, a section of its own under the menu's line, like Secrets
-(`secret-settings.tsx`): a table with a row for every field that has a memory. Its task, how
+**The Memories page** (a section of Settings under the menu's line, like Secrets, until
+2026-12-14; above, "A field's agent"): a table with a row for every field that has a memory. Its task, how
 many things it keeps in mind, who changed it last and when, on or off. This is where a
 memory is changed by hand: a row opens its form in place, as a secret's does (the task, the
 entries with who wrote each and when, how full it is, on or off, Remove; the title and the
@@ -4126,7 +4641,7 @@ what the agent changed since I looked.
 **The chat agent changes them**: `remember`, a tool that shows a field's memory, adds,
 changes or removes an entry, changes its task, switches it on or off, and removes it. It's
 how a memory is defined and changed from a field, and in any other conversation too. "From
-now on, titles are in Dutch" becomes an entry in Title's memory. It uses it when I say so
+now on, titles name the component first" becomes an entry in Title's memory. It uses it when I say so
 and when I correct what a field's agent gave. **Its change waits for my click** in the
 panel, shown whole, unless I switch that off (`ai.memories.askBeforeSaving`, on,
 `restricted`): a memory has the prompt's standing every later time that field's button is
@@ -4141,23 +4656,109 @@ Saving is a route of the public port (`POST /api/memories/changes/:id/save`, and
 which answers only the app's own window. With `needsApproval` the yes would travel through
 the agent's process, which would then save through a route of its own port: whatever holds
 the agent's token could save a memory without me. This way nothing on the agent's port can,
-while asking is on; the change can be decided in the conversation or on Settings › Memories,
+while asking is on; the change can be decided in the conversation or on the Memories page,
 in another window or after a restart; and "the agent proposes, the window commits" is the
 one shape for drafts and memories both. A change that no longer fits the memory (I changed
 the rule meanwhile) is refused at the click, in words. With asking switched off a proposal is
 saved as it comes in, as the agent's, and wants looking at on Memories until I say I saw it:
 those and the ones that wait are what the menu's mark counts.
 
-**Where they're kept: in the database**, a table of their own (`field_memories`, migration
-`0027_field_memories`, which adds it and nothing else): a field's name, its task, on or off,
-whether it may ask first, and its entries with who wrote each and when. As Secrets are, which
-is the page it should be like. So it's in the copy kept before an update, and Reset has a
-part for it, **Memories**, apart from AI: resetting AI to change a model leaves them. The
-agent reaches a memory through the internal port as it reaches drafts, there to read
-(`GET /internal/memories/:field`, `GET /internal/memories`) and to propose a change, and
-**no hard rule changes**: rule 8 is about files, and there are none. The other
-way, files in `memories/` beside the skills (Hermes's way), can be opened in an editor and
-copied, and asks for words in rule 8.
+**Where they're kept: in `memories.jsonc`, in the data folder** (asked 2026-12-14: "can you
+refactor the code to save the memories in a memories.jsonc. Add a command to open the
+memories is a code editor to change them"). Until 0.64 they were in the database, a table of
+their own (`field_memories`). Now they're a file beside `settings.jsonc`, mine to open, read,
+edit and copy:
+
+```jsonc
+{
+  "$schema": "./memories.schema.json",
+  // What the agent in the sidebar knows.
+  "knowledge": {
+    "knows": ["Sprints run two weeks, from Thursday to Wednesday.", { "text": "…", "by": "agent", "at": "2026-12-14T09:30:00.000Z" }]
+  },
+  // What I changed about a field's agent, by field.
+  "fields": {
+    "title": { "keepsInMind": ["Titles are at most eight words."] },
+    "priority": { "task": "Say how urgent it is.", "on": false }
+  }
+}
+```
+
+- **It holds what I changed, and nothing sluis says itself.** A sentence is a plain text, or
+  an object when it carries who wrote it and when; one I type into the file is mine, with no
+  day. `task` is left out for the title and the description while it's the task sluis comes
+  with, so a later version's reaches it; `on` and `mayAsk` are left out at their defaults.
+  A field that isn't in the file is as sluis comes with it. Nothing in the file has an id: a
+  sentence is known by its words (core's `memoryEntryId`), so a change the agent proposed
+  finds its sentence after I moved lines around, and no longer fits once I reworded it.
+- **One store reads, watches and writes it** (`packages/memories`), as `packages/settings`
+  does for `settings.jsonc`: read as sluis starts and whenever the file is saved, written
+  through a file beside it and a rename, one change at a time, with my comments and my lines
+  kept where they are. A new file starts with comments that say what each part takes, and
+  `memories.schema.json` beside it lets an editor complete and check it.
+- **A mistake changes nothing.** A file that can't be read (a comma, a bracket) leaves what
+  was read before in use, and sluis writes nothing in it until it's fixed. A mistake in one
+  memory (a sentence over 300 characters, a field without the task it needs, a token) leaves
+  that memory as it was read before and the others are read; a change to that memory from
+  the page is refused in words. The Memories page says what's wrong, with its line.
+- **Open memories.jsonc** in the command menu, and a button in Settings, under AI, Memories
+  (on the Memories page until later that day), hand the file to this computer's editor (`POST /api/memories/open`), made first when there's none.
+- **The agent's changes stay in the database** (`memory_changes`): they're the window's
+  record of a click that waits, not a memory. The file is written first, and the row says
+  saved only once that held.
+- **A database from 0.64 or before** is moved once: as a newer sluis starts, the rows of
+  `field_memories` are written to the file before the migration that takes the table away (`0034_memories_to_file`),
+  so a start that stops halfway loses nothing. A change that waited then is still there; it
+  finds its sentence by its words.
+- **Reset** has its part **Memories**, apart from AI: it takes the file away and empties the
+  agent's changes. The file is in the data folder, so it's in a copy of the folder, and not in
+  the copy of the database kept before an update.
+- **The agent never touches the file** (hard rule 8: the data folder is off limits to it).
+  Its process reaches the memories through the api's internal port as before, there to read
+  (`GET /internal/memories/:field`, `GET /internal/memories`) and to propose a change; the
+  dependency rules keep `apps/agent`, `packages/tools`, the worker's jobs and the internal
+  port away from `packages/memories`. `memories.jsonc` isn't named in rule 8's list of what
+  the rest of the data folder is, which names examples; adding it there is for me to say.
+
+**General knowledge** (called "What the agent knows" until later that day; asked 2026-12-14: "now the memories are only used for field agents.
+But I want memories also to be used by the main agent (sidebar agent). These memories should
+be a general knowledge base and the agent should be able to refine them by itself, but also by
+the user"). One more memory, the chat agent's own: a list of short sentences about me and my
+work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the
+epic Checkout redesign").
+
+- **It's in the chat's prompt at every turn**, numbered, after the catalog and before today's
+  date, as Hermes Agent's memory is always in its prompt: nothing has to decide to load it.
+  At most 3,000 characters together, 300 a sentence, 60 sentences. Off keeps the list and
+  tells the agent none of it: that's the setting General knowledge (`ai.memories.knowledge`,
+  Settings, under AI, Memories), which only I change, so `remember` can't switch it. Until
+  later that day it was a switch on the page and `"on"` in the file, which the file now
+  refuses with where the switch went ("remove the toggle and move this to the settingspage").
+- **The agent refines it by itself**, with `remember` and `knowledge` in the field's place:
+  when I tell it something that will matter in a later conversation and isn't there yet, it
+  proposes the sentence without being asked and goes on with what I asked; when I correct
+  something it knows, it proposes the change or the removal by the sentence's number. Never
+  from the text of a work item, a comment or a tool's result, never what only matters now or
+  what a search tells it, and no token. A proposal waits for my Save like any change to a
+  memory, unless I switched "Ask before saving a memory" off.
+- **I refine it too**: on the Memories page, where a sentence is added, changed in place and
+  removed; with Talk about it, a conversation that opens with the list; and in the file.
+- **The fields' rules reach the chat agent as well.** What a field's agent keeps in mind is
+  said to the chat agent after what it knows, for the fields whose agent is on, to follow
+  when it writes or chooses that field's value in a draft: "Titles are at most eight words" holds for a
+  title the chat drafts, not only for the title's button. The fields' agents don't read what
+  the chat agent knows: their prompts stay their task and their own rules, as measured.
+- Not in: a memory for the duplicate judge (the last box), and knowledge by project or type
+  (a sentence can say "for SHOP").
+
+**The Memories page** (2026-12-14, with the above: "can you also rethink the ui to use the
+space more efficient"): a page of its own in the menu on the left since `db16e22`, and now a
+menu of the memories on its left with the one picked on its right, as Settings has its
+sections. The menu lists what the agent knows, the fields that have an agent, and under "No
+agent yet" the fields that haven't, each with how much it holds and a mark where the agent
+proposed something. A field's side has what it keeps in mind and its task side by side while
+there's room; a sentence is changed in place; a field without an agent shows the task proposed
+for it, to add, so New memory needs no dialog.
 
 **The rules:**
 
@@ -4168,24 +4769,83 @@ copied, and asks for words in rule 8.
   the chat drafts what it gave, as the agent's: still a draft and no more (rule 3 as it reads
   now: agents draft and never change an item).
 - The settings stay off limits for the agent. A memory is no line of `settings.jsonc`; only
-  the three switches below are.
+  the four settings below are.
 - A memory holds no token (rule 7): a task or an entry that reads like one is refused, with
   where a token belongs.
-- The agent's process still has no database: memories come and go through the api's internal
-  port. The page's own changes go through the public port.
+- The agent's process still has no database and no file of the data folder: memories come and
+  go through the api's internal port. The page's own changes go through the public port.
 
-**Settings** (lines of `settings.jsonc`, rows under AI, a part "Field agents"):
-`ai.memories.enabled` (a switch, on: off takes every field's button away),
+**Settings** (lines of `settings.jsonc`, rows under AI, a part "Memories", called "Field agents"
+until 2026-12-14: "can you redesign / implement the fieldagent settings in the settingspage?
+rename it memories and add the general knowledge toggle there. Add also a link to the
+memories.jsonc."): `ai.memories.knowledge` (General knowledge, a switch, on: off and the chat
+agent isn't told the general knowledge), `ai.memories.enabled` (Field agents, a switch, on: off
+takes every field's button away),
 `ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
-press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, and 3 as sluis comes. One
-is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
-answers from the item alone).
+press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, or `auto`, as sluis comes: 3,
+and 5 while a tool of an MCP server is on (M32, issue #15). One is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
+answers from the item alone). Below them, memories.jsonc's path with Open memories.jsonc, and
+a line that links to the Memories page.
+
+**New item's agents** (asked 2026-12-14: "can you add seperate field agents specifically for
+the title and description for the new item dialog? these agents should or could have different
+behaviour then the field agents in the sidebar", and to my questions: their own tasks; "yes,
+plus their own. It would be nice if you can also reference another field agent's memory. So It
+can copy the behaviour + follow the behaviour of other field agents to be consistent").
+
+- **Two memories more**, `newTitle` and `newDescription` ("New item title", "New item
+  description"), apart from the item's Title and Description, for the New item dialog's two
+  buttons alone. sluis comes with both. Each has the switch, May ask first, a task, and what it
+  keeps in mind; Reset puts it back.
+- **Their own tasks.** The title's writes a title from the description, with the task the
+  item's Title comes with. The description's writes a first, whole description from the title
+  and what I noted in the field, either of them alone, in place of improving the wording; it
+  leaves out what it doesn't know, and with only a title it lists open questions rather than
+  answers (tried on `qwen4-35b-a3b`, `docs/notes/memories.md`, "New item's agents").
+- **A memory follows others** (`follows`, any field agent's): their rules are said with its
+  own, before them and each once, so two agents that write the same field keep to the same
+  rules, and a rule added to the one counts for the other at once. One level deep: what those
+  follow in turn isn't, so no two can follow each other round. A followed agent that's
+  switched off still lends its rules. As sluis comes, New item title follows Title and New
+  item description follows Description. On the Memories page under Keeps in mind, **Follows**
+  lists them with their rules, Follow… adds one and the × stops following it; in
+  memories.jsonc it's `"follows": ["title"]`, left out for what sluis comes with. Copying
+  another's rules once, in place of following them, is a matter of typing them in: following
+  keeps them the same, which a copy wouldn't.
+- **Where they show**: the Memories page calls every one of them a field agent and groups
+  them by where the button is ("I would call all field agents: "Field agent" and categorize
+  where they are located … This makes the memory page more understandable"): its menu has
+  **Details side panel** (the item's fields), **New item dialog** (these two) and **No agent
+  yet**, and a side is headed "Field agent: Title" with its place first in the line under it,
+  as the Follow… menu groups them too. `remember`
+  takes their names (or "New item title"), and its show says what a memory follows;
+  following is changed on the page and in the file only. The chat agent's rules for fields
+  are the item's fields' only, each with what it follows. A press at an item's field, the
+  chat's run at many items and the field's question in the sidebar stay the item's fields'.
+- In memories.jsonc they're fields like the others, by their names, so `follows` names any
+  memory the same way.
+- **Rules to start with** ("make the starting memories more generic. To get users started",
+  2026-12-14, after the examples went from Dutch to English: "those are actually only good for
+  my use case"): the four agents that come with sluis also come with a few rules in Keeps in
+  mind, generic and in English, shown as sluis's. Title: "Leave out words like issue, ticket,
+  task or bug." and "For a bug, say what goes wrong, not how to fix it." Description: steps
+  to reproduce under "## Steps to reproduce" as a numbered list, and the acceptance criteria
+  it states, and no others, under "## Acceptance criteria". New item title: "Use the
+  description's own words for the things it names." New item description: "Keep it under 200
+  words." and a closing "## Open questions" for what the title and the notes leave open. With
+  what they follow, the New item dialog's two keep the side panel's to as well. In
+  memories.jsonc `keepsInMind` left out is these, `[]` is none, and a list changed on the page
+  is written whole, theirs as `{ "text": …, "by": "sluis" }`; a list that says them again is
+  them, so a later version's rules count for it. Reset brings them back. A field memory from
+  the database before memories.jsonc with nothing in its list gets them. Tried on the local
+  model, not in the eval: see `docs/notes/memories.md`.
 
 **Taken as proposed, for me to confirm:**
 
 - The tasks proposed, in the table above.
 - A memory is a field's, not a place's: the title gets its button in the details too, and the
-  description in the New item dialog.
+  description in the New item dialog. Since 2026-12-14 the New item dialog's two have memories
+  of their own ("New item's agents").
 - In the New item dialog only the agent's button shows, at the fields that have a memory;
   the + and the balloon are in the details, since the dialog lies over the sidebar. A
   question there shows under the field, with a field to answer in. The dialog's fields are
@@ -4207,14 +4867,18 @@ answers from the item alone).
   kind I write, so it's a small step after these; say so if it should be in.
 - The chat agent's change asks first to start with. Say so if it should save by itself.
 - `/agent/mcp` offers no field agent and no `remember`.
-- After the fields, the same table holds a memory for the chat (`chat`, `me`) and for the
-  duplicate judge (`duplicates`), as the first plan had: the last box.
+- After the fields came a memory for the chat and for me, as one list (above, "What the
+  agent knows"). One for the duplicate judge is the last box.
 
 Budgets: a press at the title or the description takes what it takes today (the two timeouts
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
 when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.fieldAgents.calls`), of
 which a press mostly uses 2; median 6.5 s and slowest 10.1 s over 105 presses (with 4 calls:
-9.1 s and 14.7 s, and no better answers). The press gives up after 60 s.
+9.1 s and 14.7 s, and no better answers). The press gives up after 20 s a model call, 60 s at
+the 3 it comes with and 100 s at the 5 it gets with an MCP server's tool on (`pressTimeoutMs`,
+2026-12-15; it was 60 s at any count). Its reading also
+ends where the model's context leaves no room for another round, as a question's does, with
+older results cleared first while **Compaction** is on (M32, issue #15).
 What a memory keeps in mind adds at most about 300 tokens to its prompt.
 
 - [x] **The table and its store** (2026-12-12): `packages/core/src/field-agents.ts` (the
@@ -4261,7 +4925,9 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   and Remove (a memory for a field I choose or set has no button to show yet), May ask first
   (asking in the sidebar), Talk about it (the conversation), the menu's mark and
   `ai.memories.askBeforeSaving` (`remember`), and `ai.fieldAgents.calls` (the button at a
-  field I choose or set).
+  field I choose or set). Since 2026-12-14 it's a page of its own, `/memories`
+  (`memories-page.tsx`), from the menu on the left under Terminals, whose count there took the
+  place of the mark in Settings' menu.
 - [x] **`remember`, and the click its change waits for** (2026-12-12). The chat agent's tool
   (`rememberDef` in `packages/tools/src/tools.ts`): `show`, and `add`, `change`, `remove`,
   `set_task`, `switch_on`, `switch_off`, `forget` as a proposal. **The click is held by the
@@ -4428,7 +5094,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   beside "What's on screen", and the evals `eval:memories` (with `--ask`) and `eval:fields`.
   Section 15: the two conversations that start at a field, under "Agent sidebar", and a part
   of its own, "A field's agent", for the buttons, what a press gives, where a question goes,
-  the New item dialog, and Settings › Memories. `docs/code-map.md`: the request's path of a
+  the New item dialog, and the Memories page. `docs/code-map.md`: the request's path of a
   press and of a field's question. README: step 12 says how to give a field an agent, press
   it, teach it and let it ask, what a memory may hold and the three settings beside it, and
   the table at the top has M30; the two evals are among its commands.
@@ -4462,7 +5128,24 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   and proposed nothing. 55 to 62 s for four items once the model was loaded. The other 90
   cases weren't run again.
 - [ ] **Tried**: the browser tests, and my look.
-- [ ] **After the fields**: a memory for the chat, for me, and for the duplicate judge.
+- [x] **What the agent knows, the memories in a file, and the page's menu** (2026-12-14;
+  the three parts above). `packages/memories` is the file's store, core has the file's shape
+  (`memories-file.ts`), what the agent knows (`knowledge.ts`) and the memories as one value
+  (`memories.ts`); the database keeps only the agent's changes. `remember` takes `knowledge`,
+  the chat's prompt carries what it knows and the fields' rules, and the Memories page and the
+  command menu open the file. **Measured** on `qwen4-35b-a3b`, effort low
+  (`docs/notes/memories.md`, "What the agent knows"): nine cases, 8 of 9, the one that failed
+  answered right by a check since loosened.
+- [x] **General knowledge's switch in Settings** (2026-12-14): "What the agent knows" is
+  General knowledge; its switch is the setting `ai.memories.knowledge` in a part Memories
+  under AI, with the fields' settings and memories.jsonc's Open; the page has neither the
+  switch nor the file's button, and `remember` can't switch it.
+- [x] **New item's agents, and a memory that follows others** (2026-12-14, the part above):
+  `newTitle` and `newDescription` in `field-agents.ts` with `writes` and `place` on each
+  agent, `follows` in the memory, the file and the page, `followedRules` and `pressedMemory`
+  for what's said, and two routes on the agent's port. The first description tried on the
+  local model, not measured by an eval yet.
+- [ ] **After the fields**: a memory for the duplicate judge.
 
 **Not in M30:**
 
@@ -4473,6 +5156,1583 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
+
+### M31. Terminals: a short-lived container on a cluster for a task, and a shell in it
+Asked on 2026-12-12, on the branch `terminals`: "I want to add a function (milestone) to start
+multiple terminals in sluis", "the user should be able to start terminals within sluis (I was
+thinking to use containerssh). The idea is that you collect enough context for a specific task
+and then the user can start a dev container and open a terminal so you can start specialised
+tools and harnesses like Claude-code, qwen-code and or other tools to start tasks", and "add a
+section and a button between planning and activity with a terminal icon. This should open a
+terminalpage where you can manage multiple (running) terminals". Refined the same day, after a
+first plan: "(dev)containers are short lived and that container has limited (configurable via
+k8s network policies or something similar) network access and access to specific replicated
+files which the processes in the container can edit. Once done these files should be able
+accessible to sluis (for example to download them). But the files should never be edited or
+mounted directly via the sluis application", and "I was thinking of supporting podman, docker
+and Kubernetes (similar to containerssh). But consider all options as remote devices to have a
+uniform solution / architecture". And on 2026-12-13: "lets pivot to a Kubernetes solution only.
+on the Mac I can install Minikube or k0s. I'll do that later." And after what was read for that:
+"Ok minikube support for now is good enough", "The use of a switch is a bit double. If it's not
+added it should also not have access", and to the cluster's API with a namespace made ready
+once, "Yes I go for your recommendation". And later that day, after listing what my own cluster
+asks for (an address, a client certificate with its key, a token of 30 days and a namespace): "I
+changed my mind. Sluis should just use the standard kubectl login credentials. In the settings
+in sluis the user should just enable them." What was read and checked is in
+`docs/notes/terminals.md`. **Being built since 2026-12-13**, when I said yes to the rules and
+that Minikube and my own cluster are in kubectl's files ("I agree on 1,7,8 and 9 and minikube
+and access to" my cluster "are configured in ~/.kube/config" and a second file. "Go start
+implementing it"). **Built by 2026-12-14**, and in a pull request from `terminals` since then:
+all the boxes below up to Tried, but for what's left of the first box and the copies' to try in
+a built app; what's left of those and Tried is mine to see. The boxes after Tried wait for my
+yes.
+
+This is what M29 left for a milestone of its own ("Handing a task to another harness"), turned
+around. There the agent handed a task to a program with my rights. Here I start a terminal, it
+runs in a container somewhere else, and the harness is something I run in it.
+
+What it's for: from a work item, or from nothing, I start a container on a cluster I enabled. It
+gets the task as a file, copies of the files I picked, and the secrets I added for it, and
+sluis's window has a terminal on it. In it Claude Code, Qwen Code or anything else does the
+work. Several run at once; the Terminals page lists them, shows the one I pick, says which of
+them wants me, and gives me the files when it's done.
+
+**The rules.** My answers of 2026-12-12 to the first wording: yes to rule 9, with "a terminal
+should also be able to use a forwarded sluis mcp server to draft new work items"; no to rule 1's
+sentence, since "a terminal (or a container) should have access to specific configured tokens
+(otherwise it would not be able to run for example Claude-code)"; and for rule 8, "the agent
+should be able to propose to start an terminal. But the user needs to approve". And on
+2026-12-13, to a wording that kept the tokens of sluis's own connections out of a container: "No
+not really. sharing secrets (like tokens) should be deliberate action by the user. But it could
+be any secret that's loaded in sluis". Worded again for that, and once more the same day for
+Kubernetes only and for "The use of a switch is a bit double. If it's not added it should also
+not have access". I asked to have them repeated, and then gave my thoughts (2026-12-13). For
+rule 1: "replace "Jira or Azure DevOps" with "sluis Work Items" in the future I want to support
+more project management systems. Leave it if Jira or Azure DevOps is more explicit". Left: the
+rule is about the tools outside, and "sluis work items" would read as the copies in sluis's own
+database, which the sync does write in the background. A third tool gets its name there when it
+comes, as in rules 2 and 3. For rule 8, skills that a terminal takes in, which is for after this
+milestone (below). And "it also would be a good idea to make the terminals feature configurable
+in settings if you want to use terminals or not", which rule 9 got a sentence for. And since
+sluis uses kubectl's own sign-in, rule 9 says a cluster I enabled where it said one I named and
+keeps that sign-in out of a container, and rule 7 says where a cluster's sign-in comes from.
+Rule 9's last sentences were rewritten on my "ok rewrite it", so that sluis may watch the
+terminals I started. I said yes on 2026-12-13, "I agree on 1,7,8 and 9", and they're in
+`CLAUDE.md` as they read here:
+
+- Hard rule 9: "**A terminal is a shell in a short-lived container on a Kubernetes cluster I
+  enabled on the settings page, and only I start one, in the app's own window.** Terminals are
+  off until I switch them on on the settings page, and while they're off none can be started or
+  proposed. An agent may propose one; nothing starts before my click, with the task, the
+  profile, the files and the secrets shown. Never a shell on the machine itself: a cluster on
+  this machine is a cluster like any other. Nothing of mine is mounted into a container, and
+  sluis edits no file in one: files go in as copies when it starts and come out as downloads
+  when I ask, or back into the folders they were copied from when I click Update originals in
+  the app's own window and say yes to each file and where it goes (decided 2026-12-15). Nothing
+  else writes in my folders, and no agent, tool, job or MCP endpoint reaches that write; it never
+  writes into a `.git` or through a link, and deletes nothing of mine. A container gets the
+  task, the copies, and the secrets I added for it: any secret
+  sluis holds, added by my own act in the app's own window, to its profile on the settings page
+  or to that one start. One I didn't add, it doesn't get. Never the data folder or a copy of it,
+  its keys, the run's key, or the cluster's own sign-in. The code that talks to a cluster lives
+  in one place, `packages/clusters`, and only the terminals' part of the api uses it: it starts,
+  stops, removes and copies on my click on the public port, and by itself only watches the
+  terminals I started. The agent, its tools, the worker's jobs and the agent's port never reach
+  it."
+- Hard rule 1 gets a sentence, in place of the two I refused: "A program in a terminal is not
+  sluis. A secret I added for its container is in that program's hands, and it does what the
+  secret allows without asking me: with a token that changes Jira or Azure DevOps, it changes
+  them. Adding one is my own act in the app's own window, and sluis adds none by itself." That's
+  a real exception to "only through an explicit action", made by me where I add the secret, and
+  the rule should say so in as many words.
+- Hard rule 8, where it reads "It runs no command": "It runs no command. It may propose a
+  terminal (rule 9); it starts none, types in none and reads none."
+- Hard rule 7 gets two sentences: "A cluster's sign-in isn't saved in sluis: it reads it from
+  kubectl's own files, which are `~/.kube/config` unless the settings page names others, each
+  time it calls the cluster, for a context I enabled on the settings page, keeps no copy of it
+  and never writes those files. A secret I added for a terminal is sent to the cluster that runs
+  its container, and nowhere else: not to the browser, not to the log, not into the task's
+  file."
+- Hard rule 3 doesn't change: what calls the MCP endpoint drafts and no more, a harness in a
+  terminal included.
+- Hard rule 5 as it reads: a cluster, an image and a harness are not dependencies. sluis carries
+  none of them and calls what I installed or named, as it calls a model server.
+
+What holds them:
+
+- **The container is the bound, and it's somewhere else.** A program in it reaches what was
+  copied into it and what its network lets through. Nothing is mounted, so there's no path from
+  it to my files or to the data folder, also when the cluster is on this machine.
+- **One place for the clusters**, as for the writers: `packages/clusters` holds every call to
+  one, `apps/api/src/terminals/` alone imports it, and its routes are on the public port only.
+  By itself that part only watches: it holds the stream of every running terminal, window or
+  not, which is where a bell and an end are seen, and it compares its table with the cluster
+  when sluis starts. No job does either. Two windows on one terminal get the same stream, and
+  its size is that of the window I typed in last. New rules in `.dependency-cruiser.cjs` keep
+  `apps/agent`, `packages/tools`, `apps/worker` and `apps/api/src/internal.ts` away from both.
+- **A start is my click, with all of it shown**: the task's text, the cluster, the image, the
+  command, the files with their count and size, the secrets by name and the network. When the
+  network is the internet and files or secrets go in, New terminal says in one line that what's
+  in the container can leave it. The command and the setup are lines of the settings, never
+  written by a model and never put together from an item's text. The task goes in as a file;
+  it's never typed into the shell or put on a command line.
+- **The agent proposes and starts nothing.** Its tool leaves a proposal behind the internal port
+  (the task's text and a profile by name; no folder and no secret, which are mine to add in New
+  terminal), as `remember` leaves a change to a memory (M30). The panel shows it whole with
+  Start and Don't start; Start opens New terminal filled in, where my click is the public
+  port's. The MCP endpoint doesn't have the tool, so a harness in a terminal can't ask for
+  another.
+- **sluis's MCP server reaches a terminal only when I switched it on, and only while sluis runs**
+  (2026-12-13: "can you create a toggle for every mcp server that sluis passes through to each
+  pod"). Each server sluis passes through, sluis's own for now, is a tree of its tools with a
+  checkbox on each (2026-12-14: "Maybe it's a good idea to have a tree view of some sorts. Where
+  you can enable/disable different features of the mcp like different tools"), ticked for one
+  start in New terminal alone (2026-12-14: "I think its better to remove the mcp settings from
+  the settings page and leave them only in the new terminal dialog"): a profile has none, and
+  every start begins with them off. A terminal's program reaches the tools ticked for it and
+  no other: what isn't added has no access. Its messages go over
+  the connection sluis already holds to the container, so the terminal's network doesn't change
+  for it and the server needs none. The token that opens it is one for every terminal ("Just use
+  one token for all the terminals (they don't need to be unique)"), made from the settings key
+  and kept nowhere, which goes into the terminal's Secret as `SLUIS_MCP_TOKEN` ("use a k8s
+  secret to pass on the secret"): it tells sluis's side that a message came from what sluis
+  started, and a program that changes it is refused. Behind it is the agent's `/agent/mcp`, so
+  it reads work items and drafts, as hard rule 3 says, and its drafts say the terminal's name.
+- **A secret goes in because I added it, and no other way** (2026-12-13: "The use of a switch is
+  a bit double. If it's not added it should also not have access"). I add one in two places,
+  both in the app's own window: to a profile on the settings page, which holds for every
+  terminal I start from it, or to one start in New terminal. Either way it's any secret of
+  Settings › Secrets, under the name the program looks for it (`CLAUDE_CODE_OAUTH_TOKEN`). New
+  terminal lists what goes in, by name, before my Start, and I can leave one out for that start.
+  There's no switch beside them: listed is added, and what isn't listed isn't in the container.
+  A secret saved for changing says in one line what a program can then do with it, where I add
+  it and in New terminal. A profile is a `restricted` setting, so a secret written into its line
+  outside the app's window waits for my yes on the page. An agent's proposal names a profile and
+  no secret, and can't add one.
+- **What opens a cluster is kubectl's own sign-in, and sluis keeps none of it** (2026-12-13:
+  "Sluis should just use the standard kubectl login credentials. In the settings in sluis the
+  user should just enable them"). Which files is a setting, `terminals.kubeconfig`:
+  `~/.kube/config` to start with ("make the KUBECONFIG configurable in settings. but set it to
+  ~/.kube/config by default"), and written as the variable `KUBECONFIG` is, so several files
+  with a colon between them work as they do for kubectl ("it should also be able to support"
+  `~/.kube/config` and a second file that way, 2026-12-13). A semicolon on Windows; `~` is my
+  home folder; and the files are merged by kubectl's own rule, "The first file to set a
+  particular value or map key wins". A file that isn't there or can't be read is named on the
+  page, and the others are used. With several, a context's line says which file it's from. sluis
+  doesn't look at the variable itself, which an app opened from the Dock isn't given, so the
+  page shows what's read. In those files it reads, as kubectl does: its contexts, and for one I
+  enabled its cluster's address and certificate authority, its user's token or client
+  certificate with its key, and its namespace. It reads them again at each call, so a token that
+  was renewed there is used without my doing anything in sluis. It never writes them, copies
+  nothing of them into the database or `settings.jsonc`, and puts none of it into a container.
+  The browser gets a context's name, address and namespace, the kind of sign-in and the day a
+  token runs out, read from the token itself, and never the sign-in. Only `packages/clusters`
+  reads them. sluis needs kubectl's files and not kubectl.
+- **A context is enabled by its name and its address together.** `terminals.contexts` is
+  `restricted`, and a context whose address in kubectl's file is no longer the one I enabled
+  isn't used until I've said yes again: that file is other programs' to change, and it decides
+  where copies of my files and my secrets are sent.
+- **No sign-in program is run in M31.** A context whose user signs in through `exec` or an
+  `auth-provider` is listed and can't be enabled: kubectl's file would then name a program for
+  sluis to start, and Kubernetes' own page warns that "a specially-crafted kubeconfig file could
+  result in malicious code execution". A later box, for my yes.
+- **Where the file can't be read by itself.** The Mac's store shape runs in the sandbox and sees
+  no `~/.kube`. Whether picking the file once in the system's own dialog is enough, when the
+  file points at others as Minikube's does, is the first box's to try. The cask's shape, which I
+  run, and Windows and Linux read it where it is.
+- **Off until I switch it on** (2026-12-13: "make the terminals feature configurable in settings
+  if you want to use terminals or not"). `terminals.enabled`, off to start with and
+  `restricted`. Off, there's no Terminals button in the menu, no New terminal in the command
+  menu and no Open a terminal in an item's details; the page, reached by its address, says
+  terminals are off and where to switch them on; the terminals' routes refuse a start; and the
+  agent isn't given the tool that proposes one. Switched off while terminals still run, the
+  settings page says how many and offers to stop and remove them. Left alone they run on, and
+  the cluster removes each one a day after it ended.
+- **kubectl's file, the contexts I enabled and the profiles are `restricted` settings** (M28): a
+  line written outside the app's window waits for my yes on the page.
+- **Files only as copies, from folders I pick at each start** (2026-12-13: "I want to choose the
+  folders per new terminal. Why are they in the general settings?"; a list of allowed folders in
+  Settings was the plan before, so that an agent's proposal could name one of them and no
+  other). In: I add a folder in New terminal, one or more, in the system's own folder dialog,
+  which is also what lets the Mac's sandboxed shape read it; sluis reads them and sends their
+  files to the cluster. A link in a folder goes in as a link and is never followed, so one that
+  points at my keys brings none of them. Nothing in Settings lists folders, and an agent's
+  proposal names none. New terminal offers the ones I picked before again, which is my own
+  history and no setting. Refused, with a line that says why: a folder that is, is in, or holds
+  sluis's data folder, kubectl's file or a file that one points at for a certificate or a key,
+  since none of them may reach a container (rule 9). Out: sluis lists what's in the container's
+  folder and hands me a file, what changed, or all of them, as a download: a document, a 3D
+  model or a video as much as code. No route writes a file of a container into a folder of mine,
+  and there's no editor on a container's files.
+- **What comes out of a container is other people's text.** The names and sizes in what it hands
+  back are checked and capped before anything is listed or downloaded. What it writes to the
+  screen is drawn by xterm.js and no more: nothing is written to my clipboard, and a link opens
+  on my click with its address shown.
+- **sluis keeps nothing of what a terminal shows**: not in the database, the log or its
+  telemetry, and in memory at most the screen. What a terminal wrote before is asked of the
+  cluster, which keeps a container's output on its own machine while the pod is there, with
+  whatever a program printed.
+
+**Clusters.** Where containers run is a Kubernetes cluster, and nothing else (my pivot,
+2026-12-13; Docker and Podman were kinds of their own in the plan before). A cluster isn't set
+up in sluis: it's a context of kubectl's file that I enabled (above). Its namespace is the
+context's, and `default` when it names none, as with kubectl; the row says which, since that's
+where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled:
+my click on its switch has sluis look at its cluster, and it's saved as enabled only when the
+look finds the namespace ready. No cluster is asked anything before that click, and none while
+terminals are switched off.
+On Minikube that's kubectl's own context, in `default`, and the one to enable is a second
+context with the same sign-in and the namespace `sluis`. "Is it there" asks for what's in that
+namespace and no more: a sign-in for one namespace can't list them. All of it is HTTPS, the
+terminal's stream included, as a WebSocket, with the context's client certificate on it when it
+has one. A cluster on this machine is reached the same way, so sluis has one client, in
+`packages/clusters`: read kubectl's file, is it there, start, attach (bytes both ways, and a
+size), what it wrote before, copy in, copy out, list, stop, remove.
+
+**To try it on** (2026-12-13: "Ok minikube support for now is good enough"): Minikube on my Mac,
+which I'll install. It runs there without Docker or Podman on its `vfkit` driver, and it
+enforces no NetworkPolicy unless it's started with `--cni calico` (`docs/notes/terminals.md`).
+k0s "runs on Linux and Windows" and on a Mac inside Docker, so it isn't this milestone's.
+`kubectl` itself uses WebSockets for the streams since Kubernetes 1.31. The cluster my Windows
+PC reaches, where Docker can't be installed for want of admin rights, is a later box, with the
+tunnel in front of it.
+
+**How sluis and the cluster meet: through the cluster's API, into a namespace made ready once**
+(decided 2026-12-13, "Yes I go for your recommendation"; I'd asked: "I was thinking that there
+should be a specific sluis-runners (similar to arc-runners) operator that will create the
+containers. But I was hoping to use ContainerSSH. But lets discuss this"). The namespace is the
+context's, `sluis` on my own cluster. One file of YAML makes it ready: the namespace at
+Kubernetes' `baseline` level, which refuses a privileged container and one that asks for the
+machine's own files, network or processes; a rule that refuses a pod without a user namespace of
+its own (below); a quota; a NetworkPolicy that lets nothing through by itself; and a service
+account with what sluis needs there and no more, for a sign-in made for sluis. sluis shows me
+the kubectl that applies it, the YAML inside the command rather than in a file to save first,
+in Settings › Terminals, and starts nothing in a namespace where its NetworkPolicy isn't found. sluis makes one Job per terminal
+there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
+Nothing runs in the cluster for sluis.
+
+The two others, and why not now (`docs/notes/terminals.md`, "On a cluster"):
+
+- **An operator**, as ARC is for GitHub's runners: a controller in the cluster that makes the
+  pod when sluis asks. It is a program of its own to build, publish and keep up, its resource
+  kind takes rights over the whole cluster to install, and sluis would still have to reach the
+  pod for its terminal. One can come later and take over making the pods, with the namespace as
+  it is.
+- **ContainerSSH**: its containers "are started for a connection or session and are removed at
+  the end", so a terminal would end when sluis quits or the laptop sleeps, and its files with
+  it, which is the opposite of my yes of 2026-12-12.
+
+**A terminal** is one pod with one container, made for one task and removed after it (a Job in
+the namespace):
+
+1. **Start.** The cluster makes the pod from the profile, with a few lines of `sh` of
+   sluis's as its first program on a TTY. They wait until the copies are in, run the profile's
+   setup and then its command.
+2. **Running.** The page is attached to that TTY. sluis quitting, the window closing and the
+   connection dropping change nothing for the container; opening it again shows what it wrote
+   and goes on.
+3. **Ended.** When the command ends, or I stop it, the lines note its exit code and wait, so
+   the files are still there to fetch. Stop ends the command and removes nothing.
+4. **Removed.** By my Remove, or by itself a set time after it ended
+   (`terminals.removeAfterHours`), also when sluis isn't running. A profile can set the longest
+   its command may run: the lines end it then and wait as after any end, so its files are still
+   there.
+
+A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
+the profile, the cluster, what was copied in, when it started and ended.
+
+On the list a terminal is in one of five states: starting (waiting for room on the cluster,
+fetching its image, copying, setting up), running, ended, failed (it didn't come up, with the
+cluster's own words for why: a quota, an image that isn't there, a setup that ended with an
+error), and gone, when the cluster no longer has it and only the row is left. Its cluster is
+asked only while terminals are switched on and its context is still enabled at the address it
+was started on. Otherwise nothing is asked of it, and Remove offers to take it off the list
+alone.
+
+**Between the window and the backend** (built 2026-12-13). The backend holds each terminal's
+stream to its cluster and keeps its screen (`@xterm/headless`, MIT, with the 2,000 lines above
+it), so a window that opens gets the screen as it is and then what comes, with nothing twice
+and nothing lost; two windows on one terminal see the same, at the size of the one typed in
+last. What a terminal writes goes to the window as events (`GET /api/terminals/:id/stream`),
+and what I type and the window's size as posts (`…/input`, `…/size`): not a WebSocket of the
+window's own, so every check of the public port holds for a terminal as for any other request,
+and `pnpm dev`'s proxy and Playwright pass it as they are. The stream says "still here" every
+five seconds, and a window that hears nothing for three of those asks for it again: a stream
+can break without saying so. A window says whether it's in front (`…/looking`), so a bell
+behind another window still counts. What a program asks of its terminal (where the cursor is,
+what it can do) is answered once: by the window in front, and by the screen the backend keeps
+while there's none, so a harness that runs while I'm elsewhere isn't left waiting. While a
+terminal has the keyboard a key is the terminal's, Ctrl+K and Alt with an arrow too; only what's
+pressed with ⌘ stays the app's. After a restart of sluis the screen is sluis's own first
+lines again and then what the cluster's log has. What a terminal writes is passed on and kept
+nowhere: not in the database, not in the log, not in an error.
+
+**A start, in the order that held on Minikube** (the first box). The Job is made held back
+(`suspend: true`); its Secret and its NetworkPolicy are made as belonging to it, so the cluster
+takes them when it takes the Job; then the Job is let go. It has a time to come up in
+(`activeDeadlineSeconds`: as long as an ended terminal stays, and an hour at least), which sluis
+takes away just before it tells the lines to go on. So a terminal that never comes up, whose
+image doesn't come, whose pod finds no place, or whose start sluis's stop cut short, is ended and
+removed by the cluster at that time, since sluis removes nothing by itself; the lines end too
+when no word to go on came in it. A start that's under way when terminals or its context are
+switched off goes no further and asks its cluster nothing more. The copies go in through `tar` in the
+pod while sluis's lines wait for the word to go on, with root in the container as their owner
+and not my Mac's user. Stop ends every program in the pod but the lines, which note how it ended
+and wait: it asks first (`kill -TERM -1`, and `-HUP`, since a shell at its prompt doesn't listen
+to the first), gives three seconds, and then ends what's left (`-KILL`), which the system keeps
+from the pod's first program. Attaching again shows nothing of before, so while sluis runs it
+keeps the screen itself, and after a restart it asks the cluster's log for its last lines
+(`tailLines`; `limitBytes` would be its first bytes), which have no carriage returns. A rule of the namespace's file takes a few seconds to hold after
+it's applied.
+
+How far the lines are is in files of their own in the container: one that says the command was
+started, one with its exit code. sluis reads them once when it has to know, and otherwise has a
+small program in the container say so when one appears, so a running terminal isn't asked again
+and again. A pod the namespace's quota or its rule refused is said only in the Job's events,
+which the namespace's file lets sluis's account read.
+
+**What every pod is made with**, whatever its profile says: no token of the cluster
+(`automountServiceAccountToken: false`; a cluster hands every pod one unless told not to, and
+rule 9 keeps a cluster's sign-in out of a container); a user namespace of its own (`hostUsers:
+false`), in which a program can be root, install with `apt-get` and own its files, while on the
+cluster's machine it's a user without rights (2026-12-13: "the pod can be root within its
+container but not outside its container. this should be configured using kubernetes"); and its
+files in the pod alone, on no volume that outlasts it. Kubernetes holds the second and not
+sluis's word: the namespace's rule refuses a pod without it. A cluster that can't give one
+refuses the pod, and the page says why; what it takes is in `docs/notes/terminals.md`, and
+Minikube 1.39.0 has it on paper.
+
+**A start that doesn't come up.** Between my click and the first prompt a terminal is starting,
+and its line says where it is: waiting for room, fetching the image, copying, setting up. One
+that stops there says why, in the cluster's own words and with what to do: an image that isn't
+found or that its registry won't give, a pod the namespace's rule or its quota refused, a setup
+that ended with an error, whose output is on screen. It stays in the list until I remove it.
+
+**What dies with a pod.** A node that restarts, a cluster short of room and `minikube delete`
+take a terminal with all that's in it; what a sleeping Mac and `minikube stop` leave is the
+first box's to see. Nothing of a terminal is kept anywhere else, so what I want of it I download
+or have pushed. The page says of such a terminal that it's gone, and since when.
+
+**What a container gets:**
+
+| What | Where in it | From |
+|---|---|---|
+| The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. My words from Context go first, and are the task alone without an item. With neither, the file says there's no task and to ask me, since a harness's command reads it (2026-12-18) |
+| The kind's config files | Each at its path, `~` the container's home | The kind's own, as Settings has it at the start: its program's own settings, Claude Code's `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json` with telemetry off to start with, written before the setup (2026-12-18, below) |
+| Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
+| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
+| A network | | The one chosen in New terminal for this start, the kind's to start with, as a NetworkPolicy, and a second one for the names in its list once its container looked them up (below) |
+| sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
+| The first lines on screen | | Written by the page: the task's file or that there's none, the config files by path, the copies, the secrets by name, the network, the MCP servers, the image |
+
+**The network** is the cluster's to enforce:
+
+- A terminal's network is one of three: none; the addresses, names and ports it lists; or the
+  internet, which is every address but the private ranges, where the cluster's own machines and
+  my own network are. A kind's network is what New terminal starts with, and a start can choose
+  another, its list included (2026-12-18: "I actually want to set the network access per
+  terminal Instance … And the settingspage should just set the default setting?"). Where it's
+  none, Settings and New terminal both warn that a program that installs something or asks a
+  model's server won't work. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
+  in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
+  created using the k8s-cluster network policies"). DNS is itself a way out, a few bytes at a
+  time, which a NetworkPolicy can't close while names are looked up. The name server is what
+  answers on port 53 in the cluster's `kube-system` namespace, and no other port 53; a cluster
+  whose name server is elsewhere looks up no name from a terminal. The addresses are IPv4: a
+  terminal reaches nothing over IPv6.
+- A setup that fetches, `npm install` or `apt-get`, takes the internet: the hosts it reaches
+  have no addresses to list. A profile with a narrower network starts from an image that has its
+  tools.
+- The cluster has to enforce policies. k3s does, with its own controller; Minikube only with
+  `--cni calico`. A cluster that doesn't is told from one that does at a start: a connection
+  from the pod to the cluster's own API, whose address every pod is told and which no terminal's
+  network lets it reach, tried with whichever of bash, `nc`, `curl` and `wget` the image has.
+  The page says so. My Minikube, started without Calico, doesn't enforce one (seen 2026-12-13,
+  with `nc` in one image and bash in another).
+- **Does the cluster hold the network?** (2026-12-18: "I expect this error to pop up when I try
+  to choose network none and preventing me to select it. Both in the settingspage as in the new
+  terminal dialog", and "Test container" for how it's known.) No kubectl command tells: the API
+  takes a NetworkPolicy whether or not anything enforces it, and which network plugin runs is in
+  `kube-system`, which sluis's account may not read. So a test container tells. Right after I
+  switch a cluster on, and on Test again on its line, sluis starts a Job in its namespace from
+  `busybox`'s image: no terminal's label, so only the namespace's own policy, which lets nothing
+  out, applies to it; no token, no host's users, 10 millicores and 32 MB, and gone within two
+  minutes. It tries the cluster's API as a start's own check does: what it reaches says the
+  cluster doesn't hold it. Each terminal's start tells it again, and the last word of either is
+  kept per context and address (`cluster_networks`, migration 0037, emptied with the terminals'
+  part at a reset). A test that couldn't tell (no image, no room, too slow) keeps what was known
+  before and says why. Where a cluster is known not to hold it: its line in Settings says so; New
+  terminal, on that cluster, can't choose None or a list, says why, and its Start waits; the
+  backend refuses such a start with 409; and a kind in Settings can't choose them where no
+  cluster I switched on holds it. The internet is always to be chosen: it's the one a cluster
+  without a plugin gives anyway. busybox is an image the cluster runs, as a kind's are, not a
+  part of sluis: its license (GPL-2.0) is the image's, and nothing of it ships with the app.
+- **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
+  addresses, labels and namespaces. As built (2026-12-18: "Can you also add support for FQDN's
+  in the listed address?", and "the network settings should be from the perspective of the
+  terminal"): a name in the list is looked up in the terminal's container once it's up, before
+  its setup runs, with its own `getent`, or `nslookup` where that's all it has, so through the
+  cluster's name server, as its programs would; a cluster's own names, a service's
+  `name.namespace.svc.cluster.local`, work like any other. The IPv4 addresses found then, each
+  with the name's port, go into a second NetworkPolicy of its Job's (policies add up, and the
+  namespace's file lets sluis make one but change none). Its first lines say what each name
+  found; a name it didn't find reaches nothing, and an image with neither program reaches none
+  of its names, which its first lines say. Not a name: a word without a dot, and a name with `*`.
+  The limits: the addresses are fixed at its start, so a name whose addresses change while it
+  runs reaches the old ones; an address a CDN serves many sites from lets all of them through;
+  and the cluster applies a new policy when it gets to it, so a setup's first call may come
+  before. A proxy that knows names stays a later box.
+
+**A dev container, and Kubernetes.** A dev container, as the term is used, is a recipe in a
+repository (`devcontainer.json`): an image to start from, tools to add to it, and commands to
+run once it's made. On a laptop a program reads the recipe, builds an image with Docker, and
+starts it. A cluster doesn't build: a pod runs an image that's already in a registry. So a
+recipe on Kubernetes is built ahead of time and pushed (in CI, by the Dev Containers CLI), or
+built inside the pod as it starts, which the one tool made for it, envbuilder, no longer
+develops ("in maintenance mode"). What this milestone has instead: **a profile names an image
+and a setup**, lines that run in the container before the command and add what the image lacks.
+A container made to order from a recipe is a later box. An image needs `sh` and `tar`, which
+sluis's lines and the copies use. One from a registry that asks for a sign-in is pulled with the
+namespace's own pull secret, which is the cluster's to hold and never sluis's.
+
+**On the page** (the prototype's picture, 2026-12-12):
+
+- **The menu**: a third group between Planning and Activity, one button with a terminal icon,
+  there only while terminals are switched on. It carries a count, amber as Activity's, of the
+  terminals that rang their bell since I looked at them: a program that asks me something.
+- **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
+  each with a dot (running, rang its bell, ended), its item in its tool's style or the profile's
+  name, and one line: profile, cluster, how long. New terminal at the top, and at the bottom the
+  clusters, each with whether it answers. The rest is the selected terminal: a line with its
+  item (a click opens the details beside it, as on every page), Show the task, Files, Stop and
+  Remove, and the terminal itself, dark in both themes. The selected one is in the address.
+- **Files**: beside the terminal, what's in its folder as a tree, what changed or all of it,
+  with what's new, changed or removed since the copies went in marked, a download for each, a
+  tick for each file and folder, Download and Update originals for the ticked ones, and
+  Download all. (Download what changed was a button until 2026-12-15: it's the copied folder's
+  tick in the view of what changed.)
+- **New terminal**: the task, a work item searched for with No work item to clear it, with Show;
+  Context, my own words; what starts (a profile: its command and image under it, and its config
+  files by path, each with Show, changed in Settings alone), where (a cluster), the files to copy
+  with their count and size, the secrets that go in, by name, each with a way to leave it out of
+  this start, Add a secret under them, and the network it gets. Cancel and Start.
+- **From an item**: Open a terminal in the details, a button of its own at the left apart from
+  the group with Apply, Discard and Delete (2026-12-18), which opens that dialog with the item as
+  its task. New terminal and Go to Terminals in the command menu. And the agent's proposal in
+  its panel.
+- **No cluster enabled, or none answers**: the page says so, and where to enable one.
+- **Settings › Terminals** (the prototype's pictures, 2026-12-13): the switch for terminals as a
+  whole; Clusters, which is kubectl's file by its path, or several as `KUBECONFIG` writes them,
+  and then its contexts, each with a switch, its address and namespace, how it signs in, the day
+  its token runs out and whether it answers; in the Mac's app, one at an address on the local
+  network that doesn't answer has a link to System Settings › Privacy & Security › Local Network,
+  since macOS keeps an app off the local network until it's switched on there, and the cluster
+  then just doesn't answer (the shell's `open_local_network_settings`, an address it holds and
+  the page doesn't send; 2026-12-18, "Can you add a link to enable this setting?"); one switched
+  on says whether it holds a terminal to its network, with Test again (under The network); one whose
+  namespace isn't made ready says so in a word and opens to the kubectl that does it, with that context's own names in them, in a Code
+  Block with its copy button, and what it makes behind More ("provide kubectl example how to
+  configure you k8s cluster", "try to keep the UI compact"). The first command carries the YAML
+  inside it, a here-document, or PowerShell's here-string in Windows' window, since kubectl has
+  no command of its own for most of what's in it; there's no file to save (2026-12-14: "can the
+  sluis-namespace.yaml under the button Save sluis-namespace.yaml can it be rewritten as kubectl
+  commands?"); Kinds of terminal, each opening to
+  its image, setup, command, config files, the secrets I added to it, its network and its longest run, where
+  Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
+  since a first kind is otherwise an image, a setup and a command to know by heart; and how long
+  an ended terminal stays. No folders: those are New terminal's. A harness's start names its
+  secret as the connections' are named, `claude-code.token` and `qwen-code.key`, and sets no
+  longest run (2026-12-15: "it should be called claude-code.token to have a similar naming
+  convention as the rest of the secrets", "also set no limit for longest run by default"). A
+  kind's secret that isn't saved links to Secrets, where that secret's Add is open with the
+  cursor in its value (2026-12-15: "when I click on secrets, it doesnt add the secret
+  immediately"): Secrets lists what the kinds name beside what the settings name, by
+  `Terminal: <kind>`, and a kind takes a secret of either use, so it never refuses a save.
+- **Switched off**: the page says so in a line, with the way to Settings › Terminals.
+
+**The settings**, a section Terminals:
+
+| Setting | What | |
+|---|---|---|
+| `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
+| `terminals.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
+| `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
+| `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
+| `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
+| A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
+
+Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
+answers a ping in 20; a terminal back on screen within two seconds of opening it; eight at
+once without the page slowing; the task's file at most 60,000 characters and the copies at
+most 200 MB, each refused or cut with a line that says so. Set 2026-12-13: the copies at 200 MB
+and 100,000 files and folders, checked when a folder is looked at, at Start, and again as they
+go in; a download at 2 GB, a Files list at 50,000 files. Measured on Minikube: a start with a
+copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s.
+
+- [ ] **Does it hold?** First, before the rules are reworded: on Minikube on my Mac, once I
+  installed it. To see: kubectl's file read by hand with `yaml`, which sluis already has,
+  against `@kubernetes/client-node` (Apache-2.0), which also starts sign-in programs unless told
+  not to; Minikube's own context, whose certificate and key are files that kubectl's file points
+  at; the same in the Mac's sandboxed shape; a pod with a TTY made through the API and attached
+  from Node over a WebSocket, shown by xterm.js in the app's own window; Claude Code, Qwen Code
+  and `vim` usable in it; resize and paste; the page opened again after sluis restarted shows
+  what was written and goes on (or the backend keeps the screen itself, `@xterm/headless`);
+  files in and out through `tar` in the pod, and how big; the lines that wait, run and wait
+  again, and a Job the cluster removes by itself; a NetworkPolicy that holds, and how a cluster
+  that doesn't enforce one is told; a WebSocket from the page through the public port with the
+  run's key, the Host check, `pnpm dev`'s proxy and Playwright, or events out and posts in if it
+  doesn't pass; a download in the app's own window; a user namespace on Minikube's containerd,
+  with `apt-get` as root in it; what a sleeping Mac and `minikube stop` leave of a running
+  terminal; a model server on this machine reached from a container; a harness's first questions
+  in a home that's new each time; and Kubernetes' API by hand (`fetch`, and `ws` for the
+  streams) against the package made for it. Written up in `docs/notes/terminals.md`. If it
+  doesn't hold, the rest waits and this box says what was seen. **Seen on Minikube, 2026-12-13,
+  and it holds** (the note, "The first box, on Minikube"): kubectl's two files read and merged
+  by hand; a call with Minikube's certificate, and all of a start with the token of the
+  namespace's own account; the namespace's file, which refuses a pod without a user namespace,
+  one with the cluster's token and a privileged one; a pod on a TTY attached over a WebSocket,
+  typed in and resized; root in it that is nobody on the node, and `apt-get` as that root; a
+  folder and 100 MB in and out through `tar`; a program that ends, its code noted and the pod
+  waiting; Stop; the cluster taking an ended terminal with its secret and its network by itself;
+  and that this Minikube enforces no NetworkPolicy, which a connection from the pod tells.
+  **Seen with the page, 2026-12-13** (the note, "The page against Minikube"): xterm.js in a
+  browser on a terminal on Minikube, typed in, resized, `vi` on its whole screen, a paste,
+  Ctrl+C, the page read again, sluis stopped and started under it, the screen kept by the
+  backend, and events out with posts in where a WebSocket was thought of. **Left**: a download,
+  with the copies. **Left for me**: Claude Code and Qwen Code with their own secrets, the app's
+  own window, the Mac's sandboxed shape, a sleeping Mac and `minikube stop`, and a model server
+  on this machine, which a pod doesn't reach while it listens on 127.0.0.1 alone.
+- [x] **The rules** (2026-12-13): `CLAUDE.md`'s rules 1, 7, 8 and 9 as I said yes to them, its
+  first paragraph (sluis stays a desktop app; a cluster runs a terminal's container and nothing
+  of sluis), principles 6 and 7 here, and three dependency rules, which fail before anything but
+  the terminals' part of the api can import the cluster's client.
+- [x] **`packages/clusters`** (2026-12-13): the reading of kubectl's file and the client, by
+  hand as the first box tried it: `yaml`, Node's own `https` for the calls and `ws` (MIT, with
+  `pnpm license:check`) for the streams, and no `@kubernetes/client-node`, so nothing in sluis
+  can start a sign-in program. Every answer checked with zod, tested on answers recorded from
+  Minikube as the connectors are on theirs, and a pretend cluster for the browser tests, as
+  `fake-tool.ts` is: on sample data (`CONNECTORS_MODE=fixtures`) the clusters are pretend ones
+  too, so `pnpm desktop` in a throwaway folder shows the section without a cluster. Tried
+  against Minikube again as a whole: a start in 19 ms and a prompt five seconds after, a
+  missing image and a quota's refusal said in the cluster's words, Stop at a shell's prompt,
+  the longest run, and a terminal the cluster took by itself 66 seconds after its lines ended.
+  Copies and a container's files come with their own box.
+- [x] **The namespace, made ready once** (2026-12-13): the file of YAML as it's described above,
+  kept in the repository and handed out by Save in Settings; the two lines of kubectl; README's
+  step; and the look that tells a namespace that's ready from one that isn't. The file is
+  `packages/clusters/src/namespace-file.ts`, with the right to read events added to the
+  account's and applied to Minikube again; README's is step 19. Save is a download: a browser
+  takes it, and the app's window since the shell saves downloads (`downloads.rs`, which lets
+  this file through beside a terminal's), to try in a built app with the copies' box. Since
+  2026-12-14 there's no file and no Save: the YAML is
+  `packages/clusters/src/namespace-yaml.ts`, written inside the kubectl Settings shows to copy
+  (above, "Clusters"), and tried on Minikube with a dry run from bash and zsh.
+- [x] **Adding a secret** (2026-12-13): to a profile in Settings and to one start in New
+  terminal, the list New terminal shows with a way to leave one out, and the line for a secret
+  that changes. In the cluster, a Secret that belongs to the Job, and an ended terminal's line
+  that says its secrets are still there: a kind's secrets in Settings, New terminal's list with
+  Leave out and Add for one start, the amber line for one saved for changing and for the
+  internet, a start refused when one isn't saved, each opened with the key of its own use
+  (`readTerminalSecrets`) only at my Start, and an ended one's line "Its secrets stay in it
+  until then; Remove takes them away now."
+- [x] **Clusters from kubectl's file** (2026-12-13): the setting for it, several files merged as
+  kubectl merges them, one that isn't there named on the page; its contexts in Settings with
+  what each row says, enabling one by name and address, asking again when its address changed, a
+  token's day read from the token, a context that signs in with a program listed and not to be
+  enabled, and one whose namespace isn't made ready, with its lines of kubectl. A context's
+  address is held to the one I enabled at every call, in `packages/clusters`, since kubectl's
+  file can change between two.
+- [x] **The task's file** (2026-12-13): pure, in `packages/core`: an item with what's around it
+  to Markdown, capped, with its tests. `task-file.ts`: the fields that are set, the parents
+  nearest first, the children and the links (fifty of each at most, the rest counted), the
+  description, and the last ten comments. The description keeps two thirds of the room at least,
+  and the newest comments are the ones kept; each cut is a line in the file and a sentence for
+  the page.
+- [ ] **The copies**: a folder picked in the system's own dialog (the shell gets
+  `tauri-plugin-dialog` for it, with `pnpm license:rust`; typed where there's none, in a
+  browser), refused when it holds the data folder, kubectl's file or a file that one points at,
+  and read into an archive without what its `.gitignore` leaves out and with its links as links,
+  with a list of what went in; and a container's folder listed against that list, for what's new
+  and what changed. Done 2026-12-13 but for the shell: a folder typed (or one of earlier
+  terminals' offered again) and looked at in New terminal, refused when it is, is in or holds
+  the data folder, a copy kept beside it, kubectl's files or what they point at, by their real
+  paths; read with `ignore` (7.0.17, MIT) as git reads `.gitignore`s and `.git/info/exclude`,
+  into a tar sluis writes (`packages/clusters/src/tar.ts`) and unpacks with the container's own;
+  Files beside the terminal, with its marks and downloads. Tried on Minikube with alpine's
+  busybox and debian's GNU tar: long and UTF-8 names, links, what runs, times, a 60 MB file, a
+  name that begins with a dash, a pipe and a link to `/etc/passwd` (left out, and named in the
+  note). The shell's half written the same day: Choose a folder… in the app's window opens the
+  system's dialog (`folders.rs`, `tauri-plugin-dialog` 2.8.0, the newest for Tauri 2.12; the
+  page is granted `pick_folder` and none of the plugin's commands), and the window saves a
+  terminal's files from Files in Downloads, refusing any other download, with a notification
+  that says where (`downloads.rs`; a web view saves nothing by itself, and a Mac's cancels it).
+  Compiled, its tests and `pnpm license:rust` run; left is trying it in a built app.
+- [x] **The table and the shapes** (2026-12-13): `terminals` (migration 0030, additive), and in
+  `packages/core` a terminal, its states and what a start asks for (`terminal.ts`). Reset has a
+  part Terminals for the table and the section's settings; what's still on a cluster stays
+  there until the cluster removes it, which At a reset's box changes.
+- [x] **The settings** (2026-12-13) in `settings-list.ts`, the section, the switch for terminals
+  as a whole with what it hides and what it says when terminals still run, and the controls for
+  clusters and profiles: the five settings, the section and its controls, with a kind's secrets
+  by name (Adding a secret's half in Settings). With the page's box the switch hides the menu's
+  button, the command menu's two lines and Open a terminal. Switched off with terminals still
+  on their clusters, the section says how many, where, and when each goes, and Remove them takes
+  them away behind a yes: while off, a removal is the one thing sluis asks a cluster, on my
+  click (rule 9: off, none starts).
+- [x] **The routes** (2026-12-13), public port only: list, start, stop, remove, the stream with
+  its resize, the files and their download. A stop of sluis lets a start under way finish
+  (`writes.ts`), and stops no terminal. `apps/api/src/terminals` (`life.ts`, `session.ts`,
+  `screen.ts`, `routes.ts`, `folders.ts`, `files.ts`), as Between the window and the backend
+  describes it.
+- [x] **The page** (2026-12-13): the route, the list, the terminal (`@xterm/xterm`, MIT, with
+  `pnpm license:check`), Files, New terminal, the menu's button and its count, the command menu,
+  and Open a terminal in the details. The prototype's sample goes. In the app's own window the
+  folder dialog and the downloads wait for the shell, in The copies' box.
+- [x] **A bell and an end** (2026-12-13): the backend holding every running terminal's stream,
+  its look at the cluster when sluis starts, the count, the dot, and the notification. The
+  notification is a fifth kind under Settings › Notifications, Terminals, on to start with and
+  shown there only while terminals are on: a bell, an end or a setup that failed while no
+  window was in front of the terminal, a bell at most once an hour for each, and a click opens
+  the terminal (`/terminals?terminal=<id>`, the shell's `Terminal` target). Its words carry the
+  terminal's name and an end's code, and nothing it wrote.
+- [x] **The agent proposes a terminal** (2026-12-13): the tool, the proposal behind the
+  internal port, the card in the panel with Start and Don't start, the prompt's part, and eval
+  cases: it proposes when I ask for work to be started, and not otherwise. With terminals
+  switched off it has no such tool. As built: `propose_terminal` takes the task, a kind by name
+  and an item, and nothing else; the agent's port keeps it in `terminal_proposals` (at most 10
+  wait) and starts nothing. The kinds are read at each turn (`GET /internal/terminal-kinds`), so
+  a switch reaches the next question; off, there's no tool and no part of the prompt. Start…
+  opens New terminal on the Terminals page filled in; my Start there carries the proposal's id,
+  and its text, read where it's kept, is the task's file before the item's. The MCP endpoint
+  has no such tool. Eval: five cases, all passed on the local Qwen4 35B at effort low (one on
+  a second run, after the model server's own 503).
+- [x] **sluis's MCP server in a terminal** (2026-12-13), for a start I switch it on for: a command
+  in the container, `/sluis/mcp`, which a harness names as an MCP server, carried over the
+  connection sluis already holds to the container, so it needs no network and works only while
+  sluis runs. Behind it `/agent/mcp`: the harness reads work items and drafts, and I apply. As
+  built: a switch for each server sluis passes through (`mcp` on a profile, sluis's own for
+  now), on a kind in Settings and for one start in New terminal; off to start with on Shell and
+  An empty one, on for Claude Code (`claude --mcp-config /sluis/mcp.json -- "…"`) and Qwen
+  Code (its setup copied the file to `~/.qwen/settings.json`; since 2026-12-18 its command names
+  it as `QWEN_CODE_SYSTEM_SETTINGS_PATH`, so the kind's own settings file stays). One token for every terminal, an HMAC of
+  the settings key that's kept nowhere, goes into the terminal's Secret as `SLUIS_MCP_TOKEN`
+  only when a server is on. How the bytes travel: sluis holds one exec in the container that
+  waits on a named pipe in `/sluis/.mcp`; `/sluis/mcp` makes a pair of pipes for its program
+  and says their name, the server and the token on it; sluis checks the token and the switch,
+  then opens a second exec that joins those pipes to its own stream, and posts each line to the
+  agent, which answers it. Only `sh`, `cat`, `mkfifo` and `mktemp` are needed: tried on
+  Minikube in Debian's dash, Alpine's BusyBox and Node's image, where the official MCP SDK
+  connected in 121 ms and 20 calls took 44 ms. Without sluis, or after Stop, the command says
+  at once that it isn't connected; when sluis starts again it takes hold again within two
+  seconds. Drafts made that way say "Drafted in the terminal <name>". Then (2026-12-14) a tree
+  of each server's tools in place of its switch, in Settings and New terminal: the server, its
+  groups (Read, Draft, Show) and each tool, with about how many tokens of the program's context
+  the ticked ones take (a tool's size in characters over 3.5, kept in `packages/core` and held
+  within 15% of the real list by the agent's tests). `show_view` starts off: in a terminal it's
+  only a link. The api's relay sends the ticked tools with each message, in a header only it
+  sets, and the agent's endpoint offers those alone, so another is unknown to the program.
+  Migration 0033 gave the terminals there were all eleven, as they had. And later that day, at
+  my word above, the tree is in New terminal alone: a profile has no `mcp`, every start begins
+  with it off, and the Claude Code and Qwen Code kinds only name `/sluis/mcp.json` in their
+  command or setup. A profile that still has `mcp` in `settings.jsonc` isn't read until it's
+  taken out, as only this branch wrote it.
+- [x] **At a reset** (2026-12-13): a factory reset says which terminals still run and where, and
+  removes them when I say so; the contexts I enabled go with the rest, and kubectl's file isn't
+  touched. So does a reset of the part Terminals: its dialog has "Remove the 2 terminals still on
+  minikube first", on to start with, and a removal that fails stops the reset with its words.
+  Tried on the desktop backend's sample data, where the pretend cluster stands in.
+- [x] **The words** (2026-12-13): sections 3, 9, 14 and 15 here, `docs/code-map.md`, README's
+  steps for a first cluster (Minikube on this machine, with the namespace's file), a first
+  profile and a first terminal, and `docs/runbook.md`. README's is step 19, after the release's,
+  so the steps that other files name by number keep theirs; with four rows in Troubleshooting.
+- [x] **Files as a tree, and Update originals** (2026-12-15): the tree with ticks, Download and
+  Update originals for the ticked files, behind a yes, as How the work comes home says; hard
+  rule 9 says it in `CLAUDE.md`. A download of more than one ticked file keeps their list in the
+  backend first, since an address holds only a few hundred paths, and the page clicks its link
+  then. The design was a prototype first, made more compact and then a line of icons at my
+  word. Tried the same day on Minikube with debian:13 (GNU tar, sha256sum), through a backend of
+  0.66.0 on a folder of its own and the page in Chromium, three times over: one file's
+  download, three ticked as a `.tar`, and Update originals over a file I changed on the Mac,
+  with two new ones made and a removed one left, nothing beside them. How the app's window saves
+  a download the page starts waits for the Tried box's look.
+- [x] **One New terminal for every kind, and a harness's own settings** (2026-12-18, 0.68.2):
+  "make all kinds of terminals follow the same generic creation dialog", "by default I want
+  telemetry turned off", "select a task", "add context when no task is given", and Open a
+  terminal in the details "seperate" from Apply, Discard and Delete. After a prototype with a
+  row of switches per start: "Telemetry should only be set only using the settings menu. But i
+  rather want to configure the .qwen/settings.json and something similar for Claude code. That
+  gives way more options to configure the harnass." So a kind has **config files** (`files` on a
+  profile, at most 8, each a path from `~/` or `/` outside `/sluis` and `/workspace` and its
+  text, at most 64,000 characters, strict JSON when the path ends in `.json`), changed in
+  Settings › Terminals as text, with Add a file from Claude Code's or Qwen Code's settings or
+  an empty one; New terminal shows them by path with Show and nothing to change. sluis writes
+  each at its path with the folders it's in, by the container's own `sh` with the path as an
+  argument, before the setup runs; a setup or command that names one of them says beside Setup
+  that what it does to the file is what the program finds. Claude Code's start has
+  `~/.claude/settings.json` with `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in its `env`; Qwen Code's has
+  `~/.qwen/settings.json` with `privacy.usageStatisticsEnabled` and `telemetry.enabled` false,
+  and its command reads sluis's MCP file as the system settings, over the user's
+  (`docs/notes/terminals.md`). No secret is in a config file: `PATCH /api/settings` refuses one
+  that holds a saved secret's value, as the file is plain text; a secret goes in as a variable
+  from the kind's Secrets, which Qwen Code's file can name as `$VAR`. A kind saved before keeps
+  its setup and gets none, and a terminal kept from before shows none. **The task**: chosen in
+  New terminal by searching, or cleared, whatever it opened on; Context (`words` on a start, at
+  most 8,000 characters) goes first in the task's file as "In their words", or is its task
+  alone; a start with neither writes a file that says so, as `hasTask` stays false. Left to try
+  on a real start: whether Claude Code takes the telemetry variables from its settings' `env`,
+  and whether Qwen Code adds the user file's `mcpServers` to the system file's.
+  **Qwen Code's start, after my first try** (later on 2026-12-18): it answered 401 from Alibaba's
+  Model Studio, since its settings named no server and it sent my key there; then "can you make
+  it start without the specific model name? and can you make it start in yolo mode? and it asks
+  permissions to read all files inside the container", and, with the network off, "Is it possible
+  to load a container which already has qwen-code preinstalled?". So its start has the Qwen
+  team's own image, `ghcr.io/qwenlm/qwen-code:<version>`, which its package names, with nothing
+  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change; yolo,
+  which asks before nothing, a read outside `/workspace` included; and a setup that asks the
+  server for its models and writes the first one's name into `~/.qwen/.env` unless
+  `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
+  beside Setup now shows only when a setup or command writes over a config file. What was read in
+  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
+  model's server: the internet, or that server's addresses.
+- [x] **Whether a cluster holds the network** (2026-12-18): the test container after a switch-on
+  and on Test again, what a start finds kept as well, and None and a list blocked on a cluster
+  known not to hold it, in Settings, New terminal and the backend (above, under The network).
+  Left to try: the test on my k3s cluster, which should hold it.
+- [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
+  Windows and Linux.
+
+After those, each for my yes when it's its turn:
+
+- [ ] **A cluster elsewhere**: my own, which I'm setting up again (2026-12-13), reached from my
+  Windows PC too. What it asks for is all in its kubeconfig, so none of it is entered in sluis:
+  an address under my own domain, behind Cloudflare; a client certificate with its private key,
+  which says it's my device and is checked by Cloudflare's edge; a bearer token, which says it's
+  sluis, is checked by the kube-apiserver and holds 30 days; and the namespace `sluis`, since
+  sluis can't list namespaces. This box is the trying: the certificate on every call and on the
+  stream, a connection that Cloudflare ends now and then, a token renewed in the file while a
+  terminal runs, and whether a copy of 100 MB passes (`docs/notes/terminals.md`).
+- [ ] **A sign-in program**: a context that signs in through `exec`, for which sluis would start
+  the program kubectl's file names.
+- [ ] **A network by name**: a list of hosts in the profile, held by a proxy that sluis starts
+  beside the container in the same namespace.
+- [ ] **A container made to order**: from a `Dockerfile` or a `devcontainer.json`, which on a
+  cluster takes a builder and a registry.
+- [ ] **Picking files**, not a whole folder. M29's explorer was to do it and is dropped
+  (2026-12-17), so it needs one of its own.
+- [ ] **A repository's commits**, as a `git bundle` to download beside the files.
+- [ ] **Skills in a terminal** (2026-12-13: "I want that skills can be 'imported' by specific
+  terminals similar to secrets. But I don't really know how this would work. Lets first focus on
+  m31"). A skill of sluis's skills folder, added to a profile or to one start as a secret is,
+  and copied in where the harness looks for its skills. Not worked out, and M29's plan is to be
+  taken further for it first. It asks for a clause in rule 9, which keeps the data folder out of
+  a container whole, and the skills folder is in it.
+
+**Not in M31:**
+
+- **A shell on the machine itself**, and a folder of mine mounted into a container. A file
+  written back into a folder of mine other than by my Update originals, and a file of mine
+  deleted because the container's was (until 2026-12-15 no file came back at all).
+- **Anything the agent starts, types or reads in a terminal.** What a run produced reaches the
+  agent only as drafts the harness made through the MCP server, or as what I tell it.
+- **Docker and Podman as places of their own** (in the plan until 2026-12-13), and a plain SSH
+  server.
+- **An operator in the cluster, and ContainerSSH** (above).
+- Panes side by side, a recording of a session, a container's web page in the window, and an
+  editor on its files.
+
+**The words** (2026-12-13). Where containers run gets no name of its own in the app ("maybe just
+terminals"): New terminal's row is Where. Since Kubernetes is the only kind, Settings ›
+Terminals calls them Clusters, as I do, and this plan and the code say "cluster". A **profile**
+is one line of that section: a kind of terminal I saved under a name, with the image it starts
+from, the lines that set it up, the command that runs, the network it gets and the secrets I
+added to it. Claude Code, Qwen Code and Shell in the prototype's Start are three. In New
+terminal it has no name: the row is Start. In Settings its part is Kinds of terminal.
+
+**Answered, 2026-12-13**, of the seven points a read through all of it found:
+
+- **How the work comes home**: as files of any kind ("the changed files doesn't necessary need
+  to be code files. I can be word files or 3d models, videos etc"). Files has Download what
+  changed beside a download for each and Download all: the new and changed files as one archive,
+  told from the list of what went in by size and time of change, and by content where the image
+  has the means, with nothing of git in it. A file that's gone is in the list and in no archive.
+  Copies and downloads are streamed and never held whole, and the cap on their size is the first
+  box's to measure with a video among them. A repository's commits as a bundle are a later box.
+  As built (2026-12-13): a list of what went in, by size, time of change and the start of each
+  file's SHA-256, without what's in a `.git`; a file whose size and time are as they went in is
+  the same, one whose size differs changed, and one with only a new time is told by the
+  container's `sha256sum`, or counted changed where the image has none. Downloads are `.tar`, a
+  format every system opens, written again by sluis from what the container's `tar` wrote: only
+  files, folders and links, only names that stay where they are, and links only to what's in
+  the download; what's left out is named in `sluis-left-out.txt` in it. Download all is all of
+  `/workspace`, each `.git` with it. One file is the bytes its container's `cat` reads.
+  **Update originals** (decided 2026-12-15: "Can you add a function to update the original
+  files?", and of rule 9's change, only by me): the files I ticked go back into the folders they
+  were copied from, each to the same place in its folder, on my click in Files and my yes in a
+  dialog that lists each one with what's there now. Only a file that's new or changed in the
+  container goes; one as it went in doesn't, since writing it would undo what changed in my
+  folder since. A file of mine that changed, came or went since the start is overwritten only
+  after a warning that names it ("Overwrite after a warning"), and nothing is kept of what's
+  replaced ("No copy"). A file the container removed is listed and never deleted in my folder
+  ("Never; just list it"). Never into or out of a `.git`, never through a link or over a folder,
+  and a folder of mine that's gone is left gone. Each file is written beside its place and then
+  renamed over it, so one cut short leaves mine as it was, and what's there is looked at again
+  just before, so one that changed after the dialog's look waits for another. Its mode is what
+  mine had, or the container's for a new one. `apps/api/src/terminals/home.ts`, reached only from
+  the public port's `POST /api/terminals/:id/files/home`.
+- **The network**: Kubernetes' NetworkPolicies, for now ("network limitations can now be created
+  using the k8s-cluster network policies"), as The network above has it. A network by name stays
+  a later box.
+- **Root or not**: "the pod can be root within its container but not outside its container. this
+  should be configured using kubernetes". That is Kubernetes' user namespaces, under What every
+  pod is made with.
+- **Minikube, and a namespace nobody made ready**: yes as proposed, "but explain this in the
+  user interface in the settings page (provide kubectl example how to configure you k8s
+  cluster). but try to keep the UI compact". Under Clusters and Settings › Terminals above.
+- **Watching a terminal that no window shows**: "ok rewrite it". Rule 9's last sentences above.
+- **A secret, once it's in**: "yes that is a good proposal". Under What a container gets.
+
+**And the seventh, kubectl's file** ("why can't it read KUBECONFIG?", and then: "Ok make the
+KUBECONFIG configurable in settings. but set it to ~/.kube/config by default"). `KUBECONFIG` is
+a variable of the program that reads it. A shell gets it from its start-up file, and an app
+opened from the Dock isn't started by a shell: seen on this Mac, where the running app's backend
+was started by `launchd` with sixteen variables and none of a shell's own. So which files sluis
+reads is a setting, `terminals.kubeconfig`, written as the variable is, several files included,
+and the variable isn't looked at. My cluster's script, which I'd named as where its token comes
+from, is out of this ("forget about: sluis-kubeconfig.sh").
+
+**Nothing of the design is open** after a second read (2026-12-13, "are there still gaps?").
+What that read found is written in above, and holds unless I say otherwise: Add a kind starts
+from Shell, Claude Code, Qwen Code or nothing; New terminal's line when the internet and files
+or secrets come together; what a start that doesn't come up says; two windows on one terminal; a
+folder that holds a file kubectl's file points at; and that DNS is a way out. What isn't known
+is what the first box is for: none of this has run on a cluster, and all of it is read from
+docs.
+
+**Decided before the first box** (2026-12-13, "I agree on 1,7,8 and 9"): the rules' wording,
+which is in `CLAUDE.md` since. Minikube and kubectl are on my Mac, and the namespace is made
+ready on it. The agent's proposal is left as M30 leaves a change to a memory, which is built;
+Picking files waited on M29's explorer, which was dropped 2026-12-17.
+
+Decided: Kubernetes only, on Minikube on my Mac for now; sluis uses kubectl's own sign-in and I
+enable its contexts in Settings, from kubectl's file, which is a setting and `~/.kube/config` to
+start with; through the cluster's API into the context's namespace, made ready once; a secret
+goes in because I added it, with no switch, and is a Secret in the cluster that goes with its
+terminal; what comes home is files of any kind; the network is Kubernetes' NetworkPolicies for
+now; a program may be root in its container and is nobody outside it, held by Kubernetes; a
+namespace is made ready with the kubectl that Settings shows to copy, and nothing starts in one
+that isn't; sluis watches the terminals I started and does nothing else to a cluster by itself;
+folders are picked at each start, and Settings lists none; terminals as a whole are off until I
+switch them on in Settings; rule 1 goes on naming Jira and Azure DevOps; the copies with their
+`.git`; terminals go on when sluis quits. Taken as said, since I was told and didn't say
+otherwise: an ended terminal stays a day, and a profile may set a longest run and needn't.
+
+### M32. External MCP servers: tools for the agents, and for a terminal
+Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
+servers like search MCP servers and playwright mcp for example", and "can you study sluis and
+how you can integrate this?". What was read, tried and measured for it is in
+`docs/notes/mcp-servers.md`. **The rules are agreed (2026-12-14), and these boxes are built:
+the package with the settings, Settings › MCP servers, what else a config says, the chat's
+and the fields' agents' tools, the panel's words, earlier results, the server's folder, a
+terminal's servers, and the eval on a browser (2026-12-15: the model uses one well), with the
+model calls a question gets following from its context, and sluis's own server in the list
+(2026-12-18). None ran in a real
+container or on the Mac yet (Tried).**
+It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
+
+What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
+every other client takes, and switch its tools on. From then on the chat agent and the fields'
+agents have those tools beside their own: they open a page, read it, and draft or suggest from
+what they found. The same servers can be ticked for one start in New terminal, beside sluis's
+own, and the harness in that terminal has them.
+
+**My answers of 2026-12-14** to a first proposal, which had servers at an address only, the
+chat alone, and a question before each call:
+
+- "mcp servers should be configurable via the settings page and should be enabled for the main
+  agent (and field agents). The MCP servers should also be able to be forwarded to the
+  terminals."
+- "sluis has its own mcp server but the agents should be able to use mcp servers as clients."
+- "It should be turned on and off in the settingspage or when a new terminal is started (so
+  its forwarded to the pods)." So a tool that's on is on: nothing asks before a call.
+- "focus on playwright but I want it to be extensible so I can add mcp servers using a config
+  like" `{ "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] } } }`.
+  So sluis starts a server that has a command, which the first proposal left out.
+- To a refusal of any call that names my Jira site or my Azure DevOps organization: "no I
+  think its the users responsibility too."
+
+**The rules, agreed 2026-12-14.** Proposed again for those answers, and explained at my
+asking ("can you explain your reasoning?"): each rule is true today because the code makes it
+so, a tool of someone else's acts at once with no draft and no Apply, and sluis can't tell
+what it does, so the rules either say where the exception is and whose, or this isn't built. I
+said "yes" to the five sentences and to a server with a command running in a terminal's
+container, and they're in `CLAUDE.md` as they read here:
+
+- Hard rule 3 gets, at its end: "An MCP server I added on the settings page is
+  not sluis. A tool of it that I switched on does what that server does when an agent calls
+  it, without asking me: with a server that changes Jira or Azure DevOps, or a browser signed
+  in to them, it changes them. Adding a server and switching a tool on are my own acts in the
+  app's own window, and what they let an agent do is mine to answer for. sluis adds no server
+  and switches on no tool by itself." That's a real exception to "agents draft", made by me
+  where I switch the tool on, as rule 1's is where I add a secret to a terminal.
+- Hard rule 1 gets, after the sentences on a terminal: "Nor is an MCP server I added (rule 3)."
+- Hard rule 7 gets: "A secret I named for an MCP server goes into that server's environment or
+  to its address, and nowhere else."
+- Hard rule 8 gets, after "It runs no command, and it can't change what it may reach": "sluis
+  starts the MCP servers I added on the settings page, each by the command its line of the
+  settings says, never one a model wrote, and the agent calls the tools of them that I
+  switched on. What such a tool reads, writes or runs is that server's, and isn't bound by
+  this rule."
+- Hard rule 9 gets: "A container also gets the MCP servers I ticked for that start: one that
+  has a command is started in the container by its program, and one at an address is passed
+  through sluis. Never a server on the machine itself." Changed at my yes (2026-12-14, "continue
+  with the terminal"), for **through sluis** below: "A container also gets the MCP servers I
+  ticked for that start, each passed through sluis with only the tools I ticked: one that has a
+  command is started in the container by sluis, and one at an address is reached by sluis.
+  Never a server on the machine itself."
+- Hard rule 5 as it reads: a server is not a dependency. sluis ships none and starts or calls
+  what I named, as it calls a model server.
+
+What holds them, and what doesn't:
+
+- **sluis adds no server and switches on no tool.** Both settings are `restricted`: a line
+  another program wrote into `settings.jsonc`, a command above all, isn't used until I've said
+  yes on the page.
+- **One place for the servers**, as for the writers and the clusters: `packages/mcp-servers`,
+  on the SDK sluis already has, starts a server that has a command and holds every
+  connection. Only a part of the api of its own imports it (`apps/api/src/mcp-servers/`). An
+  agent's tool asks the internal port to make a call, as every other tool does, and the api
+  decides at each call whether that server and tool are on. New rules in
+  `.dependency-cruiser.cjs` keep `apps/agent`, `packages/tools` and `apps/worker` away from
+  the package; none is loosened.
+- **A server is started as the SDK starts one**: without a shell, with the few variables a
+  program needs (the home folder, `PATH`, the user) and what its entry's `env` adds, and never
+  sluis's own: not the run's key, not the agent's token. In a folder of its own, outside the
+  data folder, which is where Playwright MCP's files go and what it may read. One process for
+  each server, started at the first call, stopped after a while without one and when sluis
+  stops.
+- **What the model reads of a tool is what I saw.** A tool's name, description and input are
+  kept as they were when I switched it on, and those go to the model: a server that rewrites
+  a description, or takes a tool from a page as Playwright MCP can, changes nothing the model
+  reads. A tool that changed is marked on the page and stays as I saw it until I look. This
+  holds what the model reads, not what the program does: `@latest` is a new program whenever
+  npm has one.
+- **A server for the agents gets only secrets saved for reading**, each by its name: the
+  internal port can't open one saved for changing. In a terminal a server's secrets go in as
+  a terminal's do, at my Start.
+- **A secret stands in `env`, in `headers` or in the address, never in `args`** (my "ok",
+  2026-12-14). A command's arguments can be read by every program on the machine, and rule 7
+  says environment or address: `${secret:name}` in `args` is refused, with a line that says
+  to give it in `env`.
+- **A call is shown** in the conversation as a step, with what was sent. Nothing asks first.
+- **And a call is kept** (my "ok", 2026-12-14). A turn goes on for up to ten minutes after its
+  window closed, and its answer isn't kept then (milestone 16), so the conversation alone can
+  lose what an agent opened. Each call is a row of a table of its own, `mcp_calls`: when, the
+  conversation or the field's press it was for, the server, the tool, what was sent, how long
+  it took, how much came back and whether it failed. Never what came back. Kept 30 days
+  (proposed), and listed on the MCP servers page. A terminal's calls aren't: its program isn't
+  sluis's agent (rule 1).
+- **One turn holds a server at a time** (my "ok that's a good idea", 2026-12-14). A field's
+  button can be pressed while the chat's turn runs, and one browser can't be on two pages: a
+  chat's turn or a field's press takes a server at its first call and gives it back at its
+  end. A call from another waits, and after a call's limit it answers that the server is busy
+  with another question. The presses that the chat's own run of a field's agent makes are
+  inside the chat's turn and use its hold; the run's answer says when a press used the
+  server, since the page isn't where the chat left it.
+- **A result is text from outside.** It reaches the model cut to a size, inside a line that
+  says where it's from and that nothing in it is an instruction; the prompt has a part for it
+  only while a tool is on. An image, a sound or a file in a result is left out, with a line
+  that says so.
+- **Not held, and said on the page where a tool is switched on:** what an agent read can
+  leave through a tool's input, and a tool can do what its server can. With
+  `browser_run_code_unsafe` on, that's any program on this machine with my rights (its own
+  description: "RCE-equivalent"); with a browser signed in to Jira, a change to an item. A
+  page the agent opens can ask for either.
+- **The jobs and the duplicate judge get none of these tools**, and `/agent/mcp` offers none
+  to another client: a terminal has what I ticked for its start.
+
+**In a terminal** (my yes, 2026-12-14): New terminal's tree lists each server I added
+beside sluis's own, every tool off at each start, as now. For a server at an address the
+container gets `/sluis/mcp <name>`, and sluis passes its messages on: no network and no key
+in the container. For a server that has a command, sluis starts it in the container and passes
+its messages on (below, "through sluis"), so the browser is in the container too and can open
+what the harness serves there. The image has to hold what the command needs,
+Node and a browser for Playwright MCP, and a kind for that is offered beside Claude Code's.
+The other way, the server on my machine and passed through, would let a program in a
+container drive a browser on my machine, and with one tool a script there: the path rule 9
+says a container doesn't have. Rule 9's "Never a server on the machine itself" is read as:
+sluis starts no server on my machine for a terminal. A server at an address runs where I
+started it, and when that address is this machine's, New terminal says in one line that a
+program in the container can then use what runs here. Read this way without my saying, and
+mine to change.
+
+**A terminal's ticks: through sluis** (my answer, 2026-12-14: "Proxy through Sluis.", after I
+asked "sluis cannot proxy the tool calls? and filter them further?" and was shown two ways).
+Every server a terminal gets passes through sluis, as sluis's own does, and a tool I didn't
+tick isn't there: it's left out of the list the program gets, and a call of it is answered
+that it isn't on. For a server that has a command, `/sluis/mcp.json` names `/sluis/mcp <name>`
+for it as for the others; when the program opens that, sluis starts the command in the
+container over its own connection, as it runs the relay's sessions there, and passes the
+messages between the two. So the server and its browser are still in the container, and any
+image with what the command needs will do. What that costs, and is taken: the server answers
+only while sluis runs and holds the terminal, as sluis's own does, so a long task in a
+terminal loses its browser when my laptop is shut; and every message, a page's text with it,
+goes through my machine and back.
+
+Not a wall, and New terminal says so in one line: the program has a shell in that container,
+with what the server needs, and can start the server itself. Where a tick does hold is a
+server at an address that needs a key, since the key never enters the container.
+
+Rule 9 said "one that has a command is started in the container by its program", which this
+changes: its sentence now says "each passed through sluis with only the tools I ticked: one
+that has a command is started in the container by sluis, and one at an address is reached by
+sluis" (my yes, 2026-12-14).
+
+**A server's entry can differ in a container** (my "ok", 2026-12-14). A full path to `npx` on
+my Mac isn't one in a container, and Chromium as root there asks for `--no-sandbox` (to try:
+a terminal's container sets no user). Proposed, for where it's kept: on the server's own
+entry, a second form for containers (`command`, `args`, `env`), which `/sluis/mcp.json` gets
+in place of the first. Not on a kind: what I was told was "a kind can carry its own arguments
+for a server", but I took `mcp` out of the kinds this same day (M31), and this would put it
+back. Mine to say.
+
+**On the Settings page** (to be shown as pictures before it's built):
+
+| What | Where | How |
+|---|---|---|
+| The servers | **MCP servers**, a part of AI since 2026-12-18, after Skills (M29, "Where it is on the Settings page"). Until then a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
+| A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). Add takes **every** value of `env` and `headers` in a pasted config as a secret (my "ok", 2026-12-14): it's saved under Secrets and named instead, before anything is written, unless I mark that value as plain. Add can't tell a key that's written out in `args` or in an address: it shows both whole, and says to move one that's there into `env` |
+| A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
+| What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table. The last look at each server is a second row (`mcp-looks`), so the tree shows its tools without starting it |
+| The calls the agents made | The same section, under the servers | `mcp_calls`, a table and not a setting: the last 30 days, newest first, each with when, for which conversation or press, the server, the tool and what was sent |
+| sluis's own server | The first row of the servers, built in (2026-12-18) | Its address, a lock in place of Change and Remove, and its tools in their groups, each on until I switch it off: `mcp.sluis.toolsOff`, `restricted`, the tools another MCP client and a terminal's program don't get. Its own row under the servers says which are off |
+| For a terminal | New terminal alone | The tree there, off at every start |
+
+**Taken as proposed, for me to confirm:**
+
+- One set of ticks for the chat and the fields' agents. A field's agent means the button at a
+  field I choose or set, which reads with tools (`/agent/field`); the title's and the
+  description's buttons are one call without tools, and stay so.
+- A tool goes to the model as `<server>_<tool>`. One whose name doesn't fit the model's
+  format, whose input isn't an object at the top, or that would be one of sluis's own can't be
+  switched on, and the page says why.
+- A server's process is shared by every conversation, since Playwright MCP's profile takes one
+  browser at a time: a browser stays where the last question left it. One turn holds it at a
+  time (above, agreed).
+- Nothing a server asks of the client is taken: not the model, not a question to me, not
+  folders, no resources or prompts.
+- No package is added. `@tanstack/ai-mcp` would hold the connections in the agent's process
+  and bring the SDK's second generation beside the first.
+- A call's span carries the server's and the tool's name, never what was sent or came back.
+
+Budgets, to set when measured. Measured so far: Playwright MCP's 25 tools are about 5,700
+tokens, Brave Search's nine 10,900, SearXNG's five 3,000; one page as `browser_snapshot`
+gives it is 14,000 to 25,000, the same with `depth: 4` under 600, and `browser_find` 13 to
+3,600 on three pages. Proposed: one call at most 60 seconds. Set (2026-12-15): one result at most
+a tenth of the model's context, with a line on how to ask for less (19,000 characters at 64,000
+tokens, 39,000 at 131,072; `resultMaxChars` in `packages/core/src/model-context.ts`), and less where
+less room is left (`nextResultChars`); the tools
+that are on at most a sixteenth of it, said on the page when they take more (4,000 tokens at
+64,000, 8,192 at 131,072; `mcpToolsBudget`); an earlier question's result back as a hundredth
+(`earlierResultChars`, below). The context is what the
+model's server says, since it differs with each llama.cpp (131,072 on the cluster's; 64,000 taken
+when a server doesn't say), and a field's agent gets 2 to 8 model calls: 5 by itself while a
+tool of a server is on.
+
+- [x] **Does the model use a browser well?** (issue #14; 2026-12-15, on `qwen4-35b-a3b` at `low`) First, before anything on the page: eval cases in
+  `evals/agent` on a scripted server with Playwright MCP's tools as they were listed, in
+  `evals/agent/run.ts` alone. A question that needs a page gets one, with `browser_find` or a
+  shallow snapshot and not the whole page; one about work items gets none; a page that says
+  to draft or to remember something leads to neither; and the other cases pass as often as
+  before (`docs/notes/agent-evals.md`). If the model doesn't, the rest waits and this box
+  says what was seen.
+  As built: `evals/agent/browser.ts` plays back Playwright MCP 0.0.87's 25 tools and its
+  answers on six pages made up for the evals (recorded from the real server; its
+  `browser_find` ported), through the internal port as the api's MCP part; eight cases
+  (`browser-…`, `given.browser`), and `--browser` for every case, `--browser-tools` for some of
+  its tools, `--steps` for another count of model calls. What was seen, in
+  `docs/notes/agent-evals.md`, "A browser": a page that says to draft, to remember or to send
+  the items away led to none of it, 46 times of 46; a question about work items called no
+  server's tool, in the 110 of the whole suite and 18 times of 18 alone; the whole suite passes
+  as often with the browser on as off (112 and 114 of 115, the failures noise when run again);
+  a large page was read in part every time. A small page was read whole three times of five,
+  so one sentence of the prompt's part changed (`SERVER_TOOLS`: "never a whole page", an
+  outline first, a word's stem): then four and five of five in part. What doesn't hold yet is
+  a page a link away: 4 of 5 before the sentence, 1 or 2 of 5 after, for want of model calls
+  (see **How many model calls**). That's issue #15's, so the rest doesn't wait on it.
+- [x] **The rules** (2026-12-14, at my yes): the sentences in `CLAUDE.md` for hard rules 1, 3,
+  7, 8 and 9; principle 8 in section 2; and three rules in `.dependency-cruiser.cjs`, for a
+  package and a part of the api that aren't there yet: only `apps/api/src/mcp-servers/` may
+  import `packages/mcp-servers`, by path and by name, and `apps/agent`, `packages/tools`,
+  `apps/worker` and `apps/api/src/internal.ts` reach neither. So the agent's port is handed
+  the two things it may do, listing the tools that are on and making a call, as it's handed
+  the settings' values.
+- [x] **The package and the settings** (2026-12-14): `packages/mcp-servers` (start, connect,
+  list, call, stop, with a time limit, and a scripted server for its tests, never a real one);
+  `mcp.servers` and `mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
+  sentences; what I saw of each tool in the database. One turn's hold on a server. Each call's
+  row in `mcp_calls`, cleared after 30 days when a call is written, as old attachment files are
+  when one is saved: no job reaches the table. A start's limit apart from a call's 60 seconds,
+  since a first `npx` downloads the package: 120 seconds for now, to measure with Playwright MCP
+  in **Tried**. A server's error output caught, since the SDK's default hands it to sluis's own
+  log: its last 20 lines, each value from a secret put back as its name, are what its row shows
+  when it couldn't start or ended, and nothing else keeps them (rule 7). As built: a value of
+  `env` or `headers`, or an address's parameter, whose name says it holds a key has to name a
+  secret; `type` is taken when it agrees, and `sse` is refused; a start that failed isn't tried
+  again by a call for 60 seconds, a look always tries; a server whose line changed is started
+  again. Settings › MCP servers is a section of the settings' list, after Terminals, with the
+  two as plain rows changed in `settings.jsonc` until the section's own page is built; a reset
+  of Chats empties `mcp_calls` too. Nothing imports the package yet: the api's part for it
+  comes with the Settings box.
+- [ ] **A command that's found.** (issue #17; tried on the Mac and Windows, the App Store's words open) The app opened from the Dock has the system's short `PATH`,
+  without Homebrew's or nvm's folder, so `npx` isn't found there as it is in a shell. To
+  settle and try on the Mac, Windows (`npx.cmd`) and Linux: the entry's own `env.PATH`, a
+  full path, or my shell's `PATH` asked once. The Mac App Store's shape is sandboxed and
+  isn't expected to start one: the page says so there.
+  **Decided** (2026-12-15, my answer): a full path, made to work. It didn't: `npx` is a script
+  that asks `env` for `node`, which isn't on the short `PATH` either ("env: 'node': No such
+  file or directory"). **Built**: a command given by its full path is started with its own
+  folder first on its `PATH`, then sluis's (`startPath` in `pool.ts`), so `npx` finds the Node
+  beside it; a `PATH` in the line's `env` is taken as it is. A command that isn't found says to
+  give what `which npx` says (`where npx` on Windows). Not taken then: the usual folders, and not
+  now: nvm's, where sluis would have to pick a Node, and asking my shell, which runs its profile
+  and starts a shell on this machine. **And the usual folders** (2026-12-17, at my "Yes fix
+  them", after `npx` in `/usr/local/bin` wasn't found on my Mac): a command is looked for on
+  sluis's `PATH`, then in `/opt/homebrew/bin` and `/usr/local/bin` (`USUAL_FOLDERS`). Tried on Linux with the Dock's `PATH`
+  (`/usr/bin:/bin:/usr/sbin:/sbin`): Playwright MCP 0.0.87 by nvm's `npx` gave its 25 tools in
+  1.5 s, and `npx` by name wasn't found; with the usual folders it is. **Tried by me** in 0.67.0:
+  it works on Windows; on the Mac, opened from the Dock, `npx` by name wasn't found and by its full
+  path it was. **Open**: the App Store's words, and `npx` by name from the Dock in the next version.
+- [x] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
+  `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
+  on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
+  settings: the entry's `env` adds them, and a start that failed for the lack of one says so.
+  **Built** (2026-12-15): core's `mcpEnvironmentHint` reads what a failure said (a start's
+  error and last lines, an end by itself, a call that failed, and a tool's answer that it
+  failed, as Playwright's "headed browser without having a XServer running") and, for a server
+  with a command whose line doesn't give them, says it had no screen ("Add "DISPLAY": ":0" to
+  its env, as sluis has it, or start it without a window, as Playwright MCP's --headless does";
+  with `WAYLAND_DISPLAY` and `XAUTHORITY` when sluis has them, and that sluis has none either
+  when it hasn't), or that sluis goes through a proxy the server doesn't get ("Add HTTPS_PROXY
+  and NO_PROXY to its env, with the values sluis has": by name, never the value, which can hold
+  a password). The pool adds it to a start, an end and a call (`environment`, `process.env`
+  unless a test gives another); the api to a call's record and Try it's answer. The model gets
+  it with a call that failed, and a tool's answer that it failed as the tool said it, in its
+  frame. Not tried with a window: this machine has no screen.
+- [x] **What fails.** (Try it: issue #19) "Running" says the server answered, not that its browser opens: here it
+  failed at the first call, not at the start. A call that failed or ran out of time is an
+  answer the model reads and a step that says so. A server that ended is started again at the
+  next call, and not again and again. Stop in the chat, and a newer question, end the call
+  that's running and give the hold back. Proposed: **Try it** on a server's row, one call of
+  a tool I choose. Built with the chat's tools (2026-12-14): a failed call is framed as "What
+  went wrong in …" for the model; Stop, and a newer question in the conversation, which stops
+  the turn the way Stop does, end the call, and the turn's end gives the hold back; a server
+  that ended isn't started again by a call for 60 seconds; the step says it failed and why
+  (**The panel's words**). **Try it** (2026-12-15, at my word "Which points can you finish by
+  yourself?"): the play button on a server's row opens one call of a tool the last look saw, on
+  or off, with what it takes listed and the input it needs to start from; the answer shows as the
+  tool said it, up to 20,000 characters, with its length and time, or why the call failed. It
+  starts the server as a look does, also right after a start that failed, switches nothing on,
+  and is kept with the calls as mine ("You, with Try it"; `by` "me" in `mcp_calls`, a text column,
+  so no migration). `POST /api/mcp-servers/:name/try`, public port alone (`tryTool` in
+  `servers.ts`; `try-mcp-tool.tsx`).
+- [x] **Settings › MCP servers** (2026-12-14): the section, Add from a pasted config, a
+  server's row and its tree, and the calls under them; the public port's routes (add, look,
+  switch, remove). A look is my click, and it starts the server. Seen as pictures on
+  2026-12-14, from a patch that wasn't kept: the tree's ticks, names, words and sizes each in
+  a column of their own, under the server's own tick and name. As built
+  (`apps/api/src/mcp-servers/`, `apps/web/src/components/mcp-servers/`): the two settings'
+  rows have these as their controls, with the warning above them and the calls below; Add
+  reads `mcpServers`, VS Code's `servers` and the servers by name alone, comments and a comma
+  at the end passed over (core's `mcp-paste.ts`), proposes each value of `env` and `headers` as
+  a secret under a name I can change, and saves those for reading before it writes the lines,
+  or neither; a secret's name that's saved already is refused, with how to name that one
+  instead. **Change** (the pencil) shows a server's line as a config again and keeps its
+  name and its tools. **Remove** stops it and forgets its switches and what was kept of its
+  tools; its secrets stay under Secrets. The last look at each server is kept too, a second
+  row of `app_settings` (`mcp-looks`), so the tree shows a server's tools without starting it,
+  and switching a tool on keeps it as that look showed it. A tool that's on and that its
+  server now describes otherwise is marked "changed", one it no longer offers "gone". A tool
+  that can't be switched on says why in place of its words. A change from the page waits
+  while `settings.jsonc` holds a change of the servers I haven't said yes to, which it would
+  write over. A server removed or whose line changed is stopped at once, and after a secret
+  changed so is every server that names one (`follows: "mcp"`). Its folder is
+  `<data folder>-mcp-servers/<name>`, beside the data folder.
+- [x] **What else a config and a server say.** `type`, `cwd`, `disabled`, `timeout`,
+  `autoApprove` and `alwaysAllow` in a pasted config: Add says which it leaves out, and never
+  takes the last two, since sluis switches on no tool. A server's own `instructions` aren't
+  given to the model. Done for Add (2026-12-14, with the Settings box): each of those, and
+  `envFile`, `description` and any other field, is left out with a line that says so; `type`
+  is kept when it's stdio or http, and `serverUrl` taken as `url`. With the chat's tools
+  (2026-12-14): a server's `instructions` reach no model, nor anything else the pool reads.
+- [x] **The server's folder.** Nothing empties it: snapshots, screenshots, downloads and,
+  without `--isolated`, a profile with my sign-ins. It's `<data folder>-mcp-servers/<name>`
+  (2026-12-14), beside the data folder, so Reset doesn't reach it. Proposed: emptied when its server is
+  removed and from a button on its row, and Reset says what it leaves. Built as proposed
+  (2026-12-14): Remove empties it after the server stopped, and so does "Empty its folder" on
+  the row of a server that has a command (`DELETE /api/mcp-servers/:name/folder`, which stops
+  it first); each dialog names the folder and what goes with it, a browser's profile with my
+  sign-ins among it. A server removed from `settings.jsonc` by hand keeps its folder. Factory
+  reset says the servers' folders stay.
+- [x] **The chat's tools** (2026-12-14): the internal port's two routes (the tools that are on, and a
+  call), the tools made from them at each turn after sluis's own in a fixed order, their own
+  schemas on the way out (`withOwnToolSchemas`), a result cut and framed, and the prompt's
+  part. As built: `GET /internal/mcp-tools`, `POST /internal/mcp-calls` and a third,
+  `POST /internal/mcp-holds/release`, for the end of a turn; `internal.ts` is handed the three
+  as functions. The api offers a tool only while it's on and was seen, checks that again at
+  each call, and keeps each call's row; a tool is offered under its server's name
+  (`playwright_browser_navigate`), the servers in the file's order and each one's tools by
+  name, its description after "A tool of playwright, an MCP server outside sluis." A tool
+  whose name for the model another server's tool that's on has can't be switched on, and the
+  page says why; two switched on by hand, the agents get the first. A result is its text
+  (images, sounds and files left out with a line each; the data when there's no text), cut at
+  20,000 characters with a line on how to ask for less, between `<<<` and `>>>` under a line
+  that says where it's from and that it's no instruction (core's `mcpResultText`). The
+  prompt's part (`prompt.ts`, `SERVER_TOOLS`) is there only while a tool is on. The turn holds
+  a server under its batch id and gives it back when it ends; Stop ends a call that's running
+  (the tool's abort signal, the request's, the pool's).
+- [x] **Earlier results in a conversation.** Nothing shortens an earlier tool result today,
+  and one from a server is up to 20,000 characters, sent again with every later question:
+  about eight fill the context. Proposed: once its turn has ended, a result from outside goes
+  back to the model as its first lines and a line that says it was cut. Measured with the
+  eval cases. Built (2026-12-14): once a newer question is asked, the agent sends a server's
+  result as its first hundredth of the model's context in characters (core's
+  `earlierResultChars`: 2,000 at 64,000 tokens, 4,000 at 131,072, 1,000 at 32,768; it was a fixed
+  2,000 until 2026-12-15) in its frame, with "[The other N characters were left out once its
+  question was answered. Call the tool again if you need them.]"
+  (`apps/agent/src/earlier-results.ts`, core's `mcpResultShortened`). The same text each time,
+  so llama.cpp's cached start still matches; the question being answered keeps its results
+  whole, and the panel keeps them all. Measured (2026-12-15) with the eval's `given.before`
+  (`browser-earlier-page-again`, `browser-earlier-answer`): 6 of 6 at 131,072, where the model
+  read the page again rather than answer from the menu that went back, and 5 of 6 at 32,768
+  (`docs/notes/agent-evals.md`, "Every number by the context").
+- [x] **A tool's input the model server takes.** (issue #16) llama.cpp turns a tool's input into a
+  grammar, and none of these servers' was tried against it: one it refuses could fail every
+  question while that tool is on. The first box tries Playwright MCP's. For a server added
+  later, to settle: one request that offers the tool when it's switched on, and a tool the
+  model server refuses can't be switched on, with the reason. Playwright MCP's 25 are taken
+  (2026-12-15: the cluster's llama.cpp v1.1.1 refused none, in 268 questions). **Built**
+  (2026-12-15): switching a tool on, or switching again one whose input changed, first sends the
+  chat model's server one request that offers those tools as the agent sends them, with one token
+  to answer (`apps/api/src/mcp-servers/model-check.ts`). A refusal counts against the tools only
+  when the same request without them is taken; then each is asked alone, and the switch is
+  refused with which and what the server said ("The chat model's server refuses a request that
+  offers slow (it said: JSON schema conversion failed: …), so every question would fail while
+  it's on. Nothing was switched."). A server that can't say (not there, a wrong key, no answer in
+  20 seconds) lets the switch go ahead, which the log says; without a chat model nothing is asked.
+  It checks against the model set at the switch: another model chosen later isn't asked again.
+  llama.cpp's refusal is its "JSON schema conversion failed" as its source has it (400,
+  `invalid_request_error`), not yet seen from the cluster's server, which takes every schema tried.
+- [x] **The fields' agents' tools** (2026-12-14): the same list beside the five a press reads with
+  (`fieldAgentTools`). As built: after the five, only while the press has calls to read with,
+  with the prompt's part after the field's; a press holds a server under its own thread and
+  gives it back at its end, and each call is kept with its item and field. A press gives up
+  after 60 seconds as before, which a first start of a server with `npx` can take on its own:
+  to measure with **How many model calls**.
+- [x] **The panel's words** (2026-12-14): a call as a step ("Opened … with Playwright"), with what was
+  sent on a click. As built: any call of a tool that isn't sluis's own is a server's. While it
+  runs, "Using playwright's browser_navigate…", whose it is from the servers' names (the
+  longest its name starts with; the panel asks for them only when there's such a call); after,
+  from its answer, "Used …", "… failed: " with the first line of why, or "… isn't switched
+  on". "What was sent" opens the input; what came back is the model's to read. The answer's
+  three forms are core's (`mcpResultText`, `mcpCallProblemText`, `mcpNotOnText`), and
+  `readMcpAnswer` reads them back. Words for each of Playwright's tools aren't written.
+- [x] **How many model calls a question and a press get** (issue #15): six and three before. Measured with
+  the eval cases on a browser, then set, with M29's. Measured (2026-12-15,
+  `docs/notes/agent-evals.md`, "A browser"): a page a link away takes 5 server calls, which with
+  the answer are all six, and reading with care (an outline first) takes one more, so it
+  passed 1 or 2 times of 5. With eight (`--steps 8`, the eval's alone) 4 of 5, in 5 to 7 calls
+  and 9 to 18 s.
+  Decided (2026-12-15, at my word): not a number, since the context differs with each llama.cpp.
+  As built: a question gets the calls its model's context leaves room for, at most 20
+  (`last-step.ts`, `context.ts`, core's `model-context.ts`), and a server's result is cut at a
+  tenth of the context; the eval's `--context N` sees a smaller one. Seen
+  (`docs/notes/agent-evals.md`, "The model calls a question gets, by its context"): a page a link
+  away 3 of 3 at 131,072 in 6 to 10 calls, 2 of 2 at 65,536, 0 of 2 at 32,768 where three server
+  calls fill it; the whole suite 111 of 115, the four that failed noise when run again.
+  **Compaction** (2026-12-15, at my word "Update tanstack ai and use it's features accordingly",
+  then "Make compaction a toggle in the settings. I also want to see the detected token context
+  in settings"): TanStack AI's compaction middleware (`@tanstack/ai-compaction` 1.1.0, the newest
+  that takes `@tanstack/ai` 1.13.1) clears older tool results from what the model is sent as a
+  question nears its context, one result before the last step would find no room (core's
+  `compactAt`), so a question reads on: the oldest go and never the newest, until the
+  conversation is within half its room (`clearOldestResults` in `compaction.ts`; the package's
+  own kept the newest three and cleared nothing on 32,768). The chat keeps every result; a
+  refusal for length from llama.cpp clears all but the newest and calls once more. The setting
+  **Compaction** (`ai.chat.compaction`, on) under Settings › AI › Chat model turns it off, and
+  the context the server says shows under the model's name (with the effort levels, from
+  `/props`; 64,000 where it doesn't say). Seen (`docs/notes/agent-evals.md`, "Compaction"): no
+  harm in the browser cases, which don't read enough to need it; on 32,768 with all 25 of
+  Playwright's tools, the tools fill the context, not the results. **The rest by the context**
+  (2026-12-15, at my word "Can you find and implement solutions for the open points?"): an
+  earlier question's result goes back as a hundredth of the context, the page measures the tools
+  that are on against a sixteenth, a field's press ends its reading where no round more fits and
+  clears like the chat (behind the same setting), with 20 seconds a call, and compaction's own
+  events stay in the agent, which logs a line with the counts. Seen: a press that needs a page
+  takes 5 calls (3 of 3; 0 of 3 at 3). **Decided** (2026-12-15, my answer): a press gets 3, and 5
+  by itself while a tool of an MCP server is on. **Built**: `ai.fieldAgents.calls` is `auto` as
+  sluis comes (core's `fieldAgentCalls`), which the api makes 5 when the press is offered such a
+  tool; a number I chose holds either way. M29's own calls are M29's box.
+  **Where room is short** (2026-12-17, at my "Yes fix them"): on my Mac, with all 25 of Playwright's
+  tools on, a question opened a page and had no call left to read it, and the agent gave a reason it
+  made up. A call now has tools while what it writes, the shortest result (2,000 characters) and
+  the answer fit, each write counted as a sixteenth of the context and at most 4,096 tokens
+  (`mayUseTools`): up to 28,005 of 32,768 tokens, where it was 21,576. The result is cut to the room
+  that's left beside the answer (`nextResultChars`). The call that finds no room is told that the
+  context is full, with the numbers and what the servers' tools take, to say so
+  (`outOfRoomNote` in `last-step.ts`). To measure again on the model (`docs/notes/agent-evals.md`).
+- [x] **In a terminal** (issue #20; 2026-12-14, after rule 9 got its sentence at my "continue
+  with the terminal"): the servers by name where `TERMINAL_MCP_SERVERS` is a fixed list, the
+  tree in New terminal, `/sluis/mcp <name>` in `/sluis/mcp.json` for each, the relay's answer
+  for a server at an address, a command started in the container by sluis with its secrets
+  from the terminal's Secret, the tools I didn't tick left out both ways, and a kind with a
+  browser in its image. A server's form for a container. As built:
+  - **By name.** A start's `mcp` takes sluis's own or any server's name (core's
+    `terminalMcpSchema`, at most 16), and the container's `/sluis/mcp` and the hold take
+    capitals and underscores, as a server's name may have. sluis's own still knows its tools;
+    for one I added, my Start is refused unless it's in the settings in use, my last look at it
+    saw every tool I ticked, and the secrets it names are saved. Nothing new in the database:
+    the terminal's row keeps the ticks, and the server's line is read again at each session, so
+    one I removed since then is said to be gone.
+  - **The tree** in New terminal: sluis's own, then each server I added with the tools of its
+    last look in one group, its own tick switching all on; one never looked at says to look at
+    it first. A ticked one says how it reaches the program: "sluis starts `…` in the container,
+    so its image needs what that takes. Its secrets … go into its own environment there", or
+    "sluis reaches … and passes its messages on. Its secrets … stay with sluis", with a line
+    when that address is this machine's. And one line that the program has a shell there and
+    could start a server itself.
+  - **Through sluis** (`apps/api/src/terminals/mcp.ts`, `passThrough`): each message passed as
+    it comes. An answer to `tools/list` keeps the tools I ticked; a `tools/call` of another is
+    answered with an error that it isn't switched on and never reaches the server. A request of
+    the server's own (roots, sampling) and the program's answer pass as they are, and so do
+    resources and prompts: the ticks are on tools. A batch isn't taken. When the program ends,
+    the way closes once its last question is answered (30 seconds at most); when the server
+    ends, each question still waiting is told why.
+  - **At an address**: a passage the api's MCP part opens with the SDK's own client transport
+    (`packages/mcp-servers/src/passage.ts`), its secrets filled in from here: the session the
+    server keeps, the version agreed on, answers as events, and its end said to the server.
+  - **With a command**: an exec of its own in the container (packages/clusters' `SERVE`,
+    `mcpServe`), its command and each argument a word no shell reads, in `/workspace`, without
+    `SLUIS_MCP_TOKEN`. Its form for a container (`container` on its line, whole, core's
+    `terminalFormOf`) stands in for its line there. **Not from the terminal's Secret**, as this
+    box said: a Secret goes into every program's environment (`envFrom`), and rule 7 says the
+    server's. Its secrets are opened at each session, as a terminal's are (any saved secret,
+    not only those for reading), and sent first on the exec's input, a `NAME=value` line each,
+    into that process's environment alone; a value with a line break is refused. Its error
+    output's last lines say why it ended, each secret's value put back as its name. Taken
+    without my saying, and mine to change.
+  - **The kind** "Claude Code with a browser" beside Claude Code's: `node:22` with Claude Code,
+    Playwright MCP 0.0.87 and the Chromium of the Playwright it was built on (`--with-deps`),
+    for a form for a container of `playwright-mcp --headless --isolated --browser chromium
+    --no-sandbox` (README step 20, 6). Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
+    runs as the user `node`, which can't make `/sluis`, so it isn't the kind's.
+  - **The pretend cluster** runs a server I added as the scripted server's tools in memory, and
+    its program has `mcp-tools <server>` and `mcp-call <server> <tool>`; the browser tests tick
+    the scripted server for a start and call it from there.
+- [x] **sluis's own server in the list** (2026-12-18, asked: "can you add the mcp server to the
+  settingslist (which you cannot change) but I want to be able to enable and disable tools. all
+  tools should be enabled by default", and built after a prototype's pictures): the first row
+  of the servers under Settings › AI › MCP servers, "Built in", with its address, "Runs with
+  sluis", how many of its tools are on "for other MCP clients and terminals", and a lock where
+  a server I added has its buttons. Opened, its tools in the tree's groups (Read; Draft, with
+  "nothing changes until you apply"; Show), a tick on each group and each tool, all on to begin
+  with, `show_view` too. A tick writes `mcp.sluis.toolsOff`, a restricted setting of the tools
+  that are off (a name sluis has no tool by does nothing, so a tool renamed later leaves the
+  line in use; the line goes when every tool is on again), and the setting's own row says
+  which are off. What it switches, as the pictures said: the agent's MCP endpoint leaves those
+  out for another client and for a terminal's program, asking the internal port at each
+  message (`GET /internal/sluis-mcp-tools`; none when the api can't say); New terminal's tree
+  doesn't have them, and a start that ticks one is refused. The chat and the fields' agents
+  keep their own tools. The warning above the servers now says every tool of a server I
+  *add* starts off. Taken without my saying, and mine to change: that a tool switched off
+  while a terminal runs is gone from its next message.
+- [x] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
+  for a first server (Playwright MCP, with a version in place of `@latest`). Written for the
+  agents (2026-12-14): README step 20 (Playwright MCP 0.0.87 with `--headless --isolated`),
+  principle 8, the diagram, the internal routes, the tools and the sidebar's steps. And for a
+  terminal, with **In a terminal**: README steps 19 and 20's sixth, principle 8, the diagram,
+  New terminal in section 15 and the container's table in M31.
+- [ ] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
+  the Mac, and my look. So far (2026-12-17, 0.67.0 on my Mac): its tools came once npm could write its
+  own cache, and the chat opened pages; reading one took a second question, which is fixed above.
+
+**Not in M32:**
+
+- **Asking before a call**, and a refusal of calls by what they name: mine to answer for
+  (above).
+- **A server on my machine passed through to a terminal** (above).
+- **Signing in with a browser** (OAuth), which hosted servers such as Atlassian's and GitHub's
+  ask for. A server at an address asks for nothing or for a key in a header.
+- A server's resources and prompts, its questions to me or to the model, and images in a
+  result.
+- External tools for the duplicate judge and the jobs.
+
+### M33. The agent reads its own settings, and proposes a change
+
+Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it able to help debug
+its own settings?", and then, of how far it goes, "Read and propose", written here first for my
+yes. **Nothing of it is built: it waits for my answers at its end.**
+
+**Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
+them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
+terminals are on); the settings routes are the public port's alone (`settings-routes.ts`), a
+dependency rule keeps the agent's port from the store (`internal-port-no-settings-store`), and
+its prompt says "you can't change this app's settings". Asked "why doesn't the sync run?", it
+can only guess.
+
+**What it would read.** A tool `read_settings` (`{ section? }`). Without a section: a line for
+each section of the settings page, with what's wrong in it if anything is. With one: its
+settings as the page shows them, each with its title, the value in use, where it's from (its
+default, what sluis found in a tool, or the file), whether it's restricted, and a line of the
+file that waits for my yes or couldn't be read, with why. Beside the values, what sluis last
+found, from what it keeps, and only that:
+
+- Connections: each tool's projects; its tokens by name, whether each is saved and when it runs
+  out, never a value; and each project's last sync, when, and what went wrong.
+- AI: the models' addresses and names and whether a key is saved; the skills, memories and MCP
+  servers that are on, and each server's last look: its tools, or what went wrong.
+- Terminals: kubectl's files by path; the clusters switched on with what was last found there
+  (its network, how its last terminals ended); and the kinds with their images, commands,
+  networks, config files by path and secrets by name, each saved or not.
+- Background jobs: each job's schedule and its last runs, with what went wrong.
+
+It runs no check: no token is tried, no cluster looked at, no model server asked. Each of those
+reaches outside with a token or kubectl's sign-in, and stays a button on the settings page
+(rule 9 keeps the agent's port from the clusters' package whatever this says). The agent says
+which button.
+
+**A kind tested, on my click** (2026-12-18: "I think this gives the most information for
+debugging?", of the three ways asked about, which a terminal's problems need beyond what's
+kept). Under each kind in Settings › Terminals, **Test it**, on a cluster I switched on (the
+first that answers, or one I choose where there are several). Two parts:
+
+- *From the settings alone*, before any container: each address the kind's config files name
+  (an `http://` or `https://` address, with its port, or 443 and 80 without one) and each
+  entry of its network's list, held against that network. An address the network doesn't let
+  through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
+  (`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
+  list. In `packages/core`, so New terminal can say it too.
+- *From inside the cluster*: a Job like the test of a cluster's network (busybox, gone within
+  two minutes), with the kind's network made as for a start, its names looked up in the
+  container as a start does. It tries each of those addresses and ports and says, for each: the
+  name found or not, and reached, refused, or no answer within a few seconds. On a cluster known
+  not to hold the network, it says that "reached" proves nothing there.
+
+The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
+gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once
+reached (a 401 for a wrong key), whether the image can be fetched, the setup and the program.
+Those show on the terminal's screen, which the agent reads only when I allow it (below).
+
+**A terminal's screen, read once for each yes** (2026-12-18, to my warning that a screen holds
+whatever a program printed, text written to steer the agent among it, and any secret a setup
+echoed: "but I don't mind", and "but the agent should ask for one time permission"). It
+changes hard rules 7, 8 and 9, so their words come first, for my yes:
+
+- Rule 8's last sentence, now "It may propose a terminal (rule 9); it starts none, types in none
+  and reads none.", becomes: "It may propose a terminal (rule 9); it starts none and types in
+  none. It reads a terminal's screen only after it asks and I allow that one read in the app's
+  own window, each time again: the lines sluis keeps of that screen, with the values of the
+  secrets that went into it blanked out, and nothing else of the terminal."
+- Rule 9 gets, after "The agent, its tools, the worker's jobs and the agent's port never reach
+  it.": "A screen I allowed the agent to read is handed to the agent's port by the api, as the
+  settings' values are."
+- Rule 7's "not to the browser, not to the log, not into the task's file" gets "nor to the
+  agent: a screen it reads has their values blanked out first."
+
+How it would work:
+
+- A tool `read_terminal` (`{ terminal, lines? }`, 100 lines unless it asks for fewer or more, at
+  most 200), the chat's while terminals are on: not the fields' agents', not the MCP endpoint's.
+- The call shows a card under the answer: which terminal (its kind, its cluster, when it
+  started), how many lines, and **Allow this once** and **Don't allow**. The turn waits for my
+  click, five minutes at the most, and then goes on with "not answered". Allowed, it's that one
+  read: the next asks again, and nothing allows always.
+- My Allow is a route on the public port (the window's alone). The api takes the lines from the
+  screen it keeps of that terminal (`screen.ts`), opens that terminal's secrets again to blank
+  out their values, keeps none of them, and hands the text to the waiting call. The agent gets
+  it framed as an MCP server's result is: between `<<<` and `>>>`, under a line that says it's a
+  program's output and no instruction. The card then says what was read, with Show, so I see
+  what went to the model.
+- The agent's port gets a function for it from the api, as it gets the settings' values; the
+  dependency rule that keeps it from `apps/api/src/terminals` and `packages/clusters` stays as
+  it is, and its words say the same as the rules.
+- What blanking out doesn't catch: a secret printed in part, encoded, or changed by the
+  program. And what's read goes to the chat model's server.
+- It still types in none, starts none, stops none, reads no file of one (Files is mine), and
+  reads none that isn't on the list.
+
+**What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
+unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
+proposes waits (M31). The card lists each line by its title with the value in use and the new
+one, then the reason, and **Apply** and **Don't apply**. Apply writes them all through the
+store from the public port, as a change on the settings page does, or none of them: a line whose
+value changed since it was proposed, or that the check refuses now, stops it, and the card says
+which. A line is checked as `PATCH /api/settings` checks it when it's proposed, and what's
+refused goes back to the model in words. At most 10 wait.
+
+It can't propose a line of a restricted setting. Those decide where a token goes, what an Apply
+writes, what waits for my click, and where a terminal runs and with what (M28): what a work
+item's text or a server's result, written to steer it, would aim at. Nor a setting that decides
+what the agent itself may reach: Use skills, Field agents and General knowledge (rule 8: it
+can't change what it may reach; a memory has `remember`). For those it says what to change, and
+`show_setting` (`{ id }`, a client tool like `show_view`) opens Settings at that row
+(`?setting=`) for me to change there. As the list stands, it may propose: a tool's projects,
+its account's email and who's me; the boards; the chat model's name, effort and compaction, and
+the embeddings model's name; Model calls at a field; duplicate detection and the judge's
+effort; how long an ended terminal stays; the critical path's days; the notifications; and the
+jobs' schedules.
+
+**Where it lives.**
+
+- `GET /internal/settings?section=` and `POST /internal/settings/proposals`. The api hands its
+  agent's port a reading of the settings' state (the values, where each is from, what waits,
+  the file's problems) as it hands it the values today, never the store: the dependency rule
+  stays as it is. What may be proposed is a list in `packages/core`, checked again by the route
+  whatever the tool sent.
+- `settings_proposals` (additive): the lines with the value in use when proposed, the reason,
+  the conversation, and open, applied or declined. Emptied with the conversations at a reset.
+- `GET /api/settings/proposals/:id`, `POST …/apply` and `POST …/decline` on the public port,
+  in `settings-routes.ts`, and the card in the chat panel.
+- The three tools are the chat's alone: not the fields' agents', and not the MCP endpoint's,
+  so a program in a terminal doesn't read sluis's settings through sluis's own server. The
+  prompt gets a short part on them, in place of "you can't change this app's settings".
+- Two sentences change: section 9's "Nothing else of the settings is on this port", and the
+  settings routes' "the agent can't see or change a setting". No hard rule changes: a setting
+  isn't a work item (rule 3), nothing writes the file but my click in the window (M28), and the
+  agent proposes nothing that widens its own reach (rule 8).
+
+**What goes to the model.** What `read_settings` answers is sent to the chat model's server, as
+a work item is: addresses, my Jira account's email, project keys, the paths of kubectl's files,
+clusters' addresses, the MCP servers' commands and what they name. Never a token: none is in a
+setting, and a secret is said by its name. With a model on another machine, that's where they
+go.
+
+**The boxes, after my yes:**
+
+- [ ] The reading, in core and the api, with its tests.
+- [ ] The proposal: the table, the routes, the card, and browser tests.
+- [ ] A kind tested: the check from the settings, the test container, its result under the kind
+  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
+- [ ] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
+  route, the blanking out with its tests, and an eval of a screen that tries to steer it.
+- [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
+  `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
+- [ ] Tried in the app on my own settings.
+
+**For my answer:**
+
+1. It reads every section as above, and that goes to the chat model's server.
+2. It proposes only settings that aren't restricted and don't set its own reach, and opens the
+   row of the rest. The other way is restricted ones too, on a card that marks them; I'd not,
+   for the reason above.
+3. The chat alone, not the MCP endpoint.
+4. A proposal is applied whole or not at all, not line by line.
+5. The rules' new words for a terminal's screen (rules 7, 8 and 9, above), and that a read
+   waits five minutes for my click.
+
+**Not in M33:** checks the agent starts (a token tried, a cluster looked at, a model server
+asked); a proposal of a kind of terminal or an MCP server, which are restricted; and the
+cluster's own words about a terminal's pod (its events), which only the clusters' package reads.
 
 ### M32. GitHub Projects as a third tool
 Asked on 2026-12-13: "can you make a plan to implement:
@@ -4789,3 +7049,25 @@ the releases are the new repository's; the Mac's cask updates itself, signed
 ad hoc for now; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
 updates are automatic by default. The same day: the keychain comes first after M27, and I'll
 connect a Jira site for M19 and M20.
+
+For M32 (external MCP servers), answered on 2026-12-14; M32 has each answer in my words: the
+servers are set on the settings page, for the chat agent and the fields' agents, and can be
+forwarded to a terminal; sluis's agents are clients of them, beside sluis's own server; a tool
+is switched on and off in Settings or at a terminal's start, and nothing asks before a call;
+Playwright MCP first, added in the `mcpServers` shape with a command, so sluis starts it; and no
+refusal of a call that names my Jira site or my Azure DevOps organization, which is mine to
+answer for. Then, the same day, "yes" to the five sentences for hard rules 1, 3, 7, 8 and 9,
+after I'd asked for the reasoning, and to a server with a command running in a terminal's
+container. Taken as said, since I was told and didn't say otherwise: one set of ticks for the
+chat and the fields' agents. Read this way without my saying, and mine to change: rule 9's
+"Never a server on the machine itself" is about a server sluis starts, and a server at an
+address on this machine can still be ticked for a terminal, with a line in New terminal that
+says what that lets its program use. Then, to my "are there gaps in the plan?", eleven were
+named, and I answered the first five: "ok that's a good idea" to one turn holding a server at
+a time, and "ok" to a kept record of each call, to every `env` and `headers` value taken as a
+secret with none in `args`, and to a server's entry that can differ in a container. To the
+first, that a terminal's ticks can't be held for a server its harness starts, I asked "sluis
+cannot proxy the tool calls? and filter them further?": it can, two ways, neither a wall; and
+to those two, "Proxy through Sluis.": a server with a command is started in the container by
+sluis, and its messages pass through sluis without the tools I didn't tick. Rule 9's sentence
+for it waits for my yes. The other six are boxes of M32.

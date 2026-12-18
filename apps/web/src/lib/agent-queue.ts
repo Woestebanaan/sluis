@@ -9,9 +9,10 @@
  * shows it above the message box (components/agent-queue.tsx).
  *
  * messageContent is a message as the chat sends it: its words, and what it carries for the
- * agent's notes (what's on screen, the memory or the field's question its conversation is about).
+ * agent's notes (what's on screen, the memory or the field's question its conversation is about, the
+ * skill I named in it).
  */
-import type { FieldQuestion, MemoryTalk, ScreenContext } from "@planner/core";
+import type { FieldQuestion, MemoryTalk, NamedSkill, ScreenContext } from "@planner/core";
 
 export interface QueuedMessage {
   id: string;
@@ -23,11 +24,12 @@ export interface QueuedMessage {
 /**
  * A message as the chat sends it: the words, with what was on screen when it carries that; in a
  * conversation about a field's memory, what that memory holds as it's sent; and in one a
- * field's agent started with a question, that question.
+ * field's agent started with a question, that question; and when I named a skill in it with
+ * /name, that skill's instructions as they are now (PLAN.md M29).
  */
-export function messageContent(text: string, screen?: ScreenContext | null, memory?: MemoryTalk | null, fieldQuestion?: FieldQuestion | null) {
-  if (!screen && !memory && !fieldQuestion) return text;
-  return { content: text, metadata: { ...(screen ? { screen } : {}), ...(memory ? { memory } : {}), ...(fieldQuestion ? { fieldQuestion } : {}) } };
+export function messageContent(text: string, screen?: ScreenContext | null, memory?: MemoryTalk | null, fieldQuestion?: FieldQuestion | null, skill?: NamedSkill | null) {
+  if (!screen && !memory && !fieldQuestion && !skill) return text;
+  return { content: text, metadata: { ...(screen ? { screen } : {}), ...(memory ? { memory } : {}), ...(fieldQuestion ? { fieldQuestion } : {}), ...(skill ? { skill } : {}) } };
 }
 
 export const without = (queue: readonly QueuedMessage[], id: string): QueuedMessage[] => queue.filter((message) => message.id !== id);

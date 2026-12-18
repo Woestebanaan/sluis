@@ -78,6 +78,76 @@ efforts are xhigh, high, low and off.").
   reasoning/thinking is disabled. Otherwise, the value is made available to the jinja
   template"), which would work on both kinds of server. Not tried.
 
+## The context a model has, 2026-12-15
+
+For the model calls a question gets and how much of a tool's result the model reads, which follow
+from the context (PLAN.md M32, "How many model calls a question and a press get"). It differs
+with each llama.cpp: `--ctx-size`, or `ctx-size` in a preset of `models.ini`. Asked on the
+cluster's server (llama.cpp b12977, router mode, `qwen4-35b-a3b` started with
+`--ctx-size 131072` and one slot):
+
+- **`GET /props?model=<id>&autoload=false`** has `default_generation_settings.n_ctx`: 131072.
+  That's a slot's context, the most one request can fill: llama.cpp divides `--ctx-size` among
+  `--parallel` slots, and `total_slots` says how many (1 here). As for the effort levels, it
+  answers only while the model is loaded: otherwise 400 "model is not loaded". The README
+  documents `/props` (https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md,
+  "GET `/props`").
+- **Not `context_length` in `GET /v1/models`**: that's what the model was trained on, 1,048,576
+  for Qwen4 and 40,960 for the embedding model, whatever the server was started with. A loaded
+  model's entry also has `meta.n_ctx` (131072, the whole context, not a slot's), and every entry
+  has the arguments it starts with in `status.args`, `--ctx-size` among them; neither is read.
+- **A request over the context** is refused before anything runs: 400, `"type":
+  "exceed_context_size_error"`, "request (140023 tokens) exceeds the available context size
+  (131072 tokens), try increasing it", with `n_prompt_tokens` and `n_ctx` beside it.
+- **The count of a request** comes at the end of a streamed answer when it's asked for
+  (`stream_options: { include_usage: true }`, which TanStack AI's OpenAI-compatible adapter
+  sends): `usage` with `prompt_tokens`, `completion_tokens` and `prompt_tokens_details.cached_tokens`.
+  `prompt_tokens` is the whole prompt, the cached part included: the same request twice counted
+  934 both times, with `cached_tokens` 0 and then 930. TanStack AI hands it to a middleware's
+  `onUsage` once per model call.
+- **OpenAI's API says neither** a model's context nor anything like `/props`, so of a server that
+  isn't llama.cpp sluis takes 64,000 (`CONTEXT_WHEN_UNSAID`).
+
+## Clearing older results with TanStack AI's compaction, 2026-12-15
+
+What `apps/agent/src/compaction.ts` rests on, read in the packages' own code and types
+(`@tanstack/ai-compaction`, https://www.npmjs.com/package/@tanstack/ai-compaction, MIT, no
+dependencies of its own):
+
+- **The version.** 1.1.1 asks for `@tanstack/ai` ^1.14.0, which isn't published (the latest is
+  1.13.1, its only tag); 1.1.0 asks for ^1.5.0 and has the same middleware, strategies and
+  options. The same holds `@tanstack/openai-base` at 1.2.1: its 1.3.0 asks for ^1.14.0 too. Every
+  other TanStack AI package is at its latest (ai 1.13.1, ai-openai 1.3.0, ai-react 1.4.0,
+  ai-client 1.5.0, ai-event-client 1.2.0, ai-utils 1.1.0).
+- **What it changes.** `withCompaction` is a chat middleware; its config hook returns
+  `providerMessages`, what the model is sent, and leaves `messages`, the conversation the chat
+  keeps, as they were. Its `clearToolResults` keeps every message and replaces the content of each
+  tool result but the newest few (`keepRecentToolResults`, 3 by default) with a stub. Not used:
+  on a 32,768-token context the agent's prompt with Playwright's 25 tools takes about half, the
+  room is full after two or three results, and keeping three cleared nothing (0 questions of 24 in
+  the eval). sluis's own strategy (`clearOldestResults`) clears the oldest until the conversation
+  is within half its room, never the newest; a strategy gets the messages, `maxTokens` and the
+  estimate, not the count, so what every call takes besides the conversation is learned from
+  the server's count of the first call.
+- **How it counts.** `countTokens: "usage"`: the server's `prompt_tokens + completion_tokens` of
+  the call before, plus the estimate of each message after its reply; the estimate alone where
+  no count fits (none yet, or the list changed since). With `"usage"` and no store of the host's,
+  it keeps its count and the view it cleared in memory of its own, by thread: the view grows with
+  each result and is cleared again when over, so the prompt the server cached still matches
+  between clearings. Made for each turn, that memory goes with it.
+- **A refusal.** On a model error whose code is `context_overflow` it clears and calls the
+  model again, once a call (`onModelError` and `ctx.retry()`). The OpenAI-compatible adapter
+  gives that code for OpenAI's `context_length_exceeded` alone; llama.cpp's refusal (400,
+  `exceed_context_size_error`, "exceeds the available context size", above) reaches it as code
+  "400". `llamaAdapter` adds llama.cpp's words to the adapter's `isContextOverflow`.
+- **What it sends the window.** At each clearing, `compaction:started`, `compaction:state` (with
+  up to 24 messages, 4,000 characters each, before and after) and `compaction:ended` as custom
+  events in the chat's stream. The panel took only its own (`takeFieldRunProgress`) and read
+  none of them, so since 2026-12-15 the chat route drops them before the stream leaves the agent
+  (`withoutCompactionEvents` in `compaction.ts`, exported names `COMPACTION_*_EVENT`) and logs
+  one line with the counts instead (`clearedLine`: about how many tokens before, of the
+  context, and after; nothing that was said).
+
 ## Reasoning effort
 
 The model's chat template reads `reasoning_effort` from `chat_template_kwargs`:

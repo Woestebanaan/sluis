@@ -15,14 +15,16 @@
  * at every window size, collapsing in place to a strip and resized from its left edge.
  *
  * "/clear" in the message box starts a new conversation, as the button does; the model never
- * sees it (lib/agent-commands.ts).
+ * sees it (lib/agent-commands.ts). "/name" of a skill that's on sends the message with that
+ * skill's instructions, as they are when it goes (PLAN.md M29). Both are offered over the box
+ * while I type the first word (command-offers.tsx).
  *
  * A message sent while the agent still answers waits in a queue above the message box
  * (lib/agent-queue.ts, agent-queue.tsx), where I can change or discard it; the agent gets them
  * one at a time. A message I sent has a pencil: changed there and sent, the conversation starts
  * again from it, and what came after it goes.
  *
- * The agent drafts and never writes: its drafts wait in each item's details for me.
+ * The agent drafts and never changes a work item: its drafts wait in each item's details for me.
  *
  * A conversation about a field's memory (PLAN.md M30) is one of its own: the + or the balloon at
  * a field, or Talk about it on the Memories page, starts a new conversation that opens with the
@@ -40,17 +42,19 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type FieldName, type MemoryTalk, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUp, Book, Bot, Check, Loader2, Square, SquarePen, Trash2, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AssistantMessage, ShareScreenButton, UserMessage } from "@/components/agent-messages";
 import { QueuedMessages } from "@/components/agent-queue";
+import { CommandOffers, offerId } from "@/components/command-offers";
 import { FieldQuestionLine, FieldQuestionOpening } from "@/components/field-question";
+import { LookBackMessage } from "@/components/look-back";
 import { MemoryOpeningMessage, MemoryTalkLine } from "@/components/memory-talk";
 import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
@@ -58,11 +62,11 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarContent, SidebarFooter, SidebarHeader } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
-import { agentCommand } from "@/lib/agent-commands";
+import { agentCommand, isCommand, offersFor, skillNamedIn, type Offer } from "@/lib/agent-commands";
 import { agentExamples } from "@/lib/agent-examples";
 import { errorText, fresh, fromStored, startingConversation, THREAD_KEY, useSavedConversation, type Conversation } from "@/lib/agent-conversations";
 import { messageContent, nextToSend, withText, without, type QueuedMessage } from "@/lib/agent-queue";
-import { stopAgentTurn } from "@/lib/agent-writing";
+import { lookBackAt, stopAgentTurn } from "@/lib/agent-writing";
 import { api, ApiError } from "@/lib/api";
 import { useAskAgent, useHandToField } from "@/lib/ask-agent";
 import { useChanges } from "@/lib/changes";
@@ -70,8 +74,9 @@ import { timeAgo } from "@/lib/format";
 import { useFocusId } from "@/lib/details";
 import { fieldQuestionIn, handedIn, questionOpening } from "@/lib/field-question";
 import { takeFieldRunProgress } from "@/lib/field-run-progress";
-import { openingMessage, talkOf } from "@/lib/memory-talk";
-import { queryKeys, useItem, useMemories, useMeta } from "@/lib/queries";
+import { lookBackMessage } from "@/lib/look-back";
+import { knowledgeOpening, openingMessage, talkOf } from "@/lib/memory-talk";
+import { queryKeys, useItem, useMemories, useMeta, useSetting, useSkills } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
 import { remember, remembered } from "@/lib/remembered";
 import { useScreenContext } from "@/lib/screen";
@@ -193,13 +198,15 @@ function useAgentConversation() {
     }
   };
 
-  /** A new conversation about a field's memory: it opens with the page's words, from the memory as the api has it now. */
-  const startTalk = async (field: FieldName) => {
+  /** A new conversation about a memory, a field's or what the agent knows: it opens with the page's words, from the memory as the api has it now. */
+  const startTalk = async (field: MemoryName) => {
     try {
-      const agent = (await queryClient.fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories })).fields.find((one) => one.field === field);
-      if (!agent) return;
+      const view = await queryClient.fetchQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+      const agent = view.fields.find((one) => one.field === field);
+      if (field !== KNOWLEDGE && !agent) return;
       const next = fresh();
-      choose({ ...next, messages: [openingMessage(agent, `opening-${next.threadId}`)], focus: true });
+      const id = `opening-${next.threadId}`;
+      choose({ ...next, messages: [agent ? openingMessage(agent, id) : knowledgeOpening(view.knowledge, view.knowledgeOn, id)], focus: true });
     } catch (error) {
       setProblem(`Couldn't open the conversation about that memory. ${errorText(error)}`);
     }
@@ -215,7 +222,7 @@ function useAgentConversation() {
     conversation,
     problem,
     startNew: (focus = false) => choose({ ...fresh(), focus }),
-    startTalk: (field: FieldName) => void startTalk(field),
+    startTalk: (field: MemoryName) => void startTalk(field),
     startQuestion,
     openStored: (id: string) => void openStored(id),
     onHold: setHolding,
@@ -235,10 +242,11 @@ export function AgentSidebar() {
   // A question from elsewhere on the page (the command menu) expands it; the conversation sends it.
   // So does a conversation about a memory, asked for at a field or on the Memories page.
   // And a question of a field's agent, whose button was pressed in the details.
-  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken } = useAskAgent();
+  // Or an earlier conversation, the one a proposal is from.
+  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken, earlier, earlierTaken } = useAskAgent();
   useEffect(() => {
-    if (question || talk || fieldQuestion) setOpen(true);
-  }, [question, talk, fieldQuestion, setOpen]);
+    if (question || talk || fieldQuestion || earlier) setOpen(true);
+  }, [question, talk, fieldQuestion, earlier, setOpen]);
   // It starts once the last conversation has loaded and the agent is free, as /clear does: an answer
   // that's still coming would be lost with the conversation it's in.
   const free = conversation !== null && !busy;
@@ -254,6 +262,13 @@ export function AgentSidebar() {
     startQuestion(fieldQuestion.asked);
     // `startQuestion` is this render's, as `startTalk` is.
   }, [fieldQuestion, free, fieldQuestionTaken]);
+  const shownThread = conversation?.threadId;
+  useEffect(() => {
+    if (!earlier || !free) return;
+    earlierTaken(earlier.id);
+    if (earlier.threadId !== shownThread) openStored(earlier.threadId);
+    // `openStored` is this render's too.
+  }, [earlier, free, earlierTaken, shownThread]);
   const showView = useCallback((spec: ViewSpec) => void navigate({ to: "/views/$type", params: { type: spec.view }, search: toSearch(spec) }), [navigate]);
 
   return (
@@ -454,6 +469,10 @@ function ChatConversation({
   const [stopped, setStopped] = useState(false);
   const [sentPast, setSentPast] = useState<Error>();
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
+  const [skillProblem, setSkillProblem] = useState<string | null>(null);
+  // /learn: the agent is looking back at this conversation (PLAN.md M29).
+  const [learning, setLearning] = useState(false);
+  const [learnProblem, setLearnProblem] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   // The names a view's conditions may use, as the query line knows them. Kept in a ref: the tools are made once.
@@ -506,6 +525,7 @@ function ChatConversation({
   const { data: memories } = useMemories();
   const memory = useMemo((): MemoryTalk | null => {
     if (!talk) return null;
+    if (talk.field === KNOWLEDGE) return memories ? knowledgeTalkOf(memories.knowledge, memories.knowledgeOn) : talk;
     const agent = memories?.fields.find((one) => one.field === talk.field);
     return agent ? memoryTalkOf(agent) : talk;
   }, [talk, memories]);
@@ -532,26 +552,54 @@ function ChatConversation({
       handToField(suggestion);
     }
   }, [messages, handToField]);
-  /** To the agent now. A message of mine that was open to change is closed: the conversation goes on from here. */
+  // The skills a message can name (PLAN.md M29): those in the folder that can be used, while the agent uses skills at all.
+  const useOfSkills = useSetting("skills.enabled").value;
+  const skillsOn = useSetting("skills.on").value;
+  const { data: skills } = useSkills();
+  const usable = useMemo(() => (useOfSkills ? (skills?.skills ?? []).filter((skill) => !skill.problem) : []), [useOfSkills, skills]);
+  const offered = useMemo((): Offer[] => usable.filter((skill) => skillsOn.includes(skill.name)).map((skill) => ({ name: skill.name, words: skill.description })), [usable, skillsOn]);
+  const skillNames = useRef<string[]>([]);
+  skillNames.current = usable.map((skill) => skill.name);
+  // A message that names a skill is on its way to get its instructions.
+  const [fetching, setFetching] = useState(false);
+  /**
+   * To the agent now. A message of mine that was open to change is closed: the conversation goes
+   * on from here. One that names a skill gets its instructions first; when it can't have them
+   * (it's off), it isn't sent, says why, and its words are back in the box. `before` runs as it goes.
+   */
   const start = useCallback(
-    (text: string, screen?: ScreenContext | null) => {
-      setEditingId((id) => (id?.startsWith(QUEUED) ? id : null));
-      void sendMessage(messageContent(text, screen, memoryNow.current, askedNow.current));
+    (text: string, screen?: ScreenContext | null, before?: () => void) => {
+      const send = (skill?: NamedSkill) => {
+        before?.();
+        setEditingId((id) => (id?.startsWith(QUEUED) ? id : null));
+        void sendMessage(messageContent(text, screen, memoryNow.current, askedNow.current, skill));
+      };
+      setSkillProblem(null);
+      const named = skillNamedIn(text, skillNames.current);
+      if (!named) return send();
+      setFetching(true);
+      void api
+        .useSkill(named)
+        .then(send, (error: unknown) => {
+          setSkillProblem(`Your message wasn't sent. ${errorText(error)}`);
+          setInput((now) => now || text);
+        })
+        .finally(() => setFetching(false));
     },
     [sendMessage],
   );
 
   const editingQueued = queue.some((message) => message.id === editingId) ? editingId : null;
   const held = stopped || (error !== undefined && error !== sentPast);
-  const next = nextToSend(queue, { answering: isLoading, held, editing: editingQueued });
+  const next = nextToSend(queue, { answering: isLoading || fetching || learning, held, editing: editingQueued });
   // The queue goes on by itself: its first message, once the answer before it is done.
   useEffect(() => {
     if (!next) return;
     setQueue((queue) => without(queue, next.id));
     start(next.text, next.screen);
   }, [next, start]);
-  /** Answering, or about to: a queued message is on its way. */
-  const busy = isLoading || next !== null;
+  /** Answering, or about to: a queued message is on its way. Or looking back. */
+  const busy = isLoading || fetching || learning || next !== null;
   // A message I sent is open to change only while the agent is free.
   const editingSent = !busy && messages.some((message) => message.id === editingId) ? editingId : null;
   // The stored copy this conversation matches, by the api's clock: loaded, saved here, or taken from another device.
@@ -559,7 +607,7 @@ function ChatConversation({
   const onSaved = useCallback((updatedAt: string) => {
     if (!known.current || updatedAt > known.current) known.current = updatedAt;
   }, []);
-  const { problem: saveProblem, adopted, pending } = useSavedConversation(threadId, messages, isLoading, onSaved, onSaving);
+  const { problem: saveProblem, adopted, pending, settled } = useSavedConversation(threadId, messages, isLoading, onSaved, onSaving);
   useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   const holding = busy || input.trim() !== "" || queue.length > 0 || editingSent !== null;
   useEffect(() => onHold(holding), [holding, onHold]);
@@ -587,7 +635,7 @@ function ChatConversation({
   // The queue too: it takes its height from the conversation's.
   useEffect(() => {
     void bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, isLoading, queue.length]);
+  }, [messages, isLoading, learning, queue.length]);
 
   const setSharing = (next: boolean) => {
     setSharingState(next);
@@ -604,10 +652,35 @@ function ChatConversation({
   const deliver = (text: string) => {
     goOn();
     const now = shared ? screen : null;
-    if (!isLoading && queue.length === 0) return start(text, now);
+    setLearnProblem(null);
+    if (!isLoading && !fetching && !learning && queue.length === 0) return start(text, now);
     queued.current += 1;
     const message: QueuedMessage = { id: `${QUEUED}${queued.current}`, text, ...(now ? { screen: now } : {}) };
     setQueue((queue) => [...queue, message]);
+  };
+
+  const messagesNow = useRef(messages);
+  messagesNow.current = messages;
+  /**
+   * The agent looks back at this conversation and proposes what to keep. It reads the stored copy, so the
+   * last answer's save goes first. What it came to stays in the conversation, as words of the page's own.
+   */
+  const learn = async () => {
+    setLearnProblem(null);
+    if (!messages.some((message) => message.role === "user")) {
+      setLearnProblem("There's nothing to look back at yet: ask something first.");
+      return;
+    }
+    setLearning(true);
+    try {
+      await settled();
+      const result = await lookBackAt(threadId);
+      if (!result.stopped || result.proposals.length > 0) setMessages([...messagesNow.current, lookBackMessage(result, `learned-${Date.now().toString(36)}`)]);
+    } catch (error) {
+      setLearnProblem(`Couldn't look back at this conversation. ${errorText(error)}`);
+    } finally {
+      setLearning(false);
+    }
   };
 
   /** From the message box, or an example. */
@@ -622,19 +695,26 @@ function ChatConversation({
       if (messages.length > 0) onNew(true);
       return;
     }
+    if (agentCommand(trimmed) === "learn") {
+      if (busy) return;
+      setInput("");
+      void learn();
+      return;
+    }
     setInput("");
     deliver(trimmed);
   };
 
   // A question from elsewhere on the page (the command menu): sent, or queued while the agent answers.
-  // Only /clear waits for the agent to be free, as it does in the message box.
+  // Only /clear and /learn wait for the agent to be free, as they do in the message box.
   const { question, taken } = useAskAgent();
   useEffect(() => {
     if (!question) return;
-    const clear = agentCommand(question.text) === "clear";
-    if (clear && busy) return;
+    const command = agentCommand(question.text);
+    if (command && busy) return;
     taken(question.id);
-    if (!clear) deliver(question.text);
+    if (!command) deliver(question.text);
+    else if (command === "learn") void learn();
     else if (messages.length > 0) onNew();
     // `deliver` is this render's: it reads the queue and the screen as they are now.
   }, [question, busy, taken, messages.length, onNew]);
@@ -646,8 +726,8 @@ function ChatConversation({
     // What it said was on screen stays with it: the words changed, not what "this" was.
     const then = screenContextSchema.safeParse(messages[index]?.metadata?.screen);
     goOn();
-    setMessages(messages.slice(0, index));
-    start(text, then.success ? then.data : null);
+    // What came after it goes as it's sent, not before: one that names a skill that's off isn't.
+    start(text, then.success ? then.data : null, () => setMessages(messages.slice(0, index)));
   };
 
   const deleteOne = async (id: string) => {
@@ -680,7 +760,7 @@ function ChatConversation({
   const last = messages.at(-1);
   // Reasoning shows as "Thinking…": while waiting for the first words, and while the last part is thinking.
   const thinking = isLoading && (!last || last.role === "user" || last.parts.at(-1)?.type === "thinking" || last.parts.every((part) => part.type !== "text" || !part.content));
-  const notice = deleteProblem ?? saveProblem ?? problem;
+  const notice = skillProblem ?? learnProblem ?? deleteProblem ?? saveProblem ?? problem;
 
   return (
     <>
@@ -731,10 +811,11 @@ function ChatConversation({
               <AssistantMessage key={message.id} message={message} thinking={thinking && index === messages.length - 1} />
             ) : message.role === "activity" ? (
               // The page's own words, which the model never gets: what a conversation about a memory opens with,
-              // or one a field's agent started with a question. Each draws nothing for the other's.
+              // or one a field's agent started with a question, and what /learn came to. Each draws nothing for the others'.
               <Fragment key={message.id}>
                 <MemoryOpeningMessage message={message} />
                 <FieldQuestionOpening message={message} />
+                <LookBackMessage message={message} />
               </Fragment>
             ) : null,
           )
@@ -743,6 +824,12 @@ function ChatConversation({
           <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
             Thinking…
+          </p>
+        )}
+        {learning && (
+          <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+            Looking back at this conversation…
           </p>
         )}
         {/* The sidebar is there only while AI is on, with a chat model (Settings, under AI): turned off meanwhile, the agent says so here. */}
@@ -780,11 +867,12 @@ function ChatConversation({
           }}
         >
           {/* One box: the message, and under it, inside, the eye and Send or Stop. */}
-          <FieldPill className="min-w-0 flex-1 flex-col rounded-xl pr-0">
+          <FieldPill className="relative min-w-0 flex-1 flex-col rounded-xl pr-0">
             <MessageBox
               value={input}
               onChange={setInput}
               onSend={() => send(input)}
+              skills={offered}
               autoFocus={conversation.focus}
               placeholder={busy ? "Queue a message for when it's done" : talk ? "Say what should change" : asked ? "Answer its question" : "Ask, or have something drafted"}
               rows={2}
@@ -817,11 +905,16 @@ function ChatConversation({
   );
 }
 
-/** What I write to the agent. Enter sends it, or queues it while the agent answers, and Shift+Enter starts a new line. */
+/**
+ * What I write to the agent. Enter sends it, or queues it while the agent answers, and Shift+Enter
+ * starts a new line. While it's a / and the start of a word, what that can become is offered over
+ * the box: there the arrows pick, Enter and Tab take the one that's picked, and Escape closes it.
+ */
 function MessageBox({
   value,
   onChange,
   onSend,
+  skills,
   autoFocus,
   placeholder,
   rows,
@@ -830,27 +923,62 @@ function MessageBox({
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  /** The skills a message can name. */
+  skills: readonly Offer[];
   autoFocus?: boolean;
   placeholder: string;
   rows: number;
   className: string;
 }) {
+  const list = useId();
+  // Closed for the words it was closed at: typing on opens it again.
+  const [closedAt, setClosedAt] = useState<string | null>(null);
+  const [pickedName, setPickedName] = useState<string | null>(null);
+  const offers = value === closedAt ? [] : offersFor(value, skills);
+  const picked = offers.find((offer) => offer.name === pickedName) ?? offers[0];
+  const take = (name: string) => onChange(isCommand(name) ? `/${name}` : `/${name} `);
+  const move = (by: number) => {
+    const at = offers.findIndex((offer) => offer.name === picked?.name);
+    setPickedName(offers[(at + by + offers.length) % offers.length]?.name ?? null);
+  };
   return (
-    <Textarea
-      aria-label="Message the agent"
-      placeholder={placeholder}
-      value={value}
-      rows={rows}
-      autoFocus={autoFocus}
-      enterKeyHint="send"
-      className={cn("resize-none", className)}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault();
-          onSend();
-        }
-      }}
-    />
+    <>
+      {picked && (
+        <div className="absolute inset-x-0 bottom-full z-10 mb-1">
+          <CommandOffers id={list} offers={offers} picked={picked.name} onPick={take} />
+        </div>
+      )}
+      <Textarea
+        aria-label="Message the agent"
+        aria-autocomplete="list"
+        {...(picked ? { "aria-controls": list, "aria-activedescendant": offerId(list, picked.name) } : {})}
+        placeholder={placeholder}
+        value={value}
+        rows={rows}
+        autoFocus={autoFocus}
+        enterKeyHint="send"
+        className={cn("resize-none", className)}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (picked) {
+            const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+            // A whole name that's the start of another too is meant as it is: Enter sends it.
+            const whole = value.toLowerCase() === `/${picked.name}`;
+            if (by !== 0) move(by);
+            else if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !whole)) take(picked.name);
+            // Handled here: the sidebars leave a press alone that something else used (CollapseOnEscape).
+            else if (event.key === "Escape") setClosedAt(value);
+            if (by !== 0 || event.key === "Tab" || event.key === "Escape" || (event.key === "Enter" && !event.shiftKey && !whole)) {
+              event.preventDefault();
+              return;
+            }
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            onSend();
+          }
+        }}
+      />
+    </>
   );
 }

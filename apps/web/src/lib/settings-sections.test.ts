@@ -1,19 +1,29 @@
 import { SETTINGS } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
+import { isListSection, LIST_SECTIONS, partAnchor, partSearch, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
 import { SETTING_IDS } from "./setting-rows";
 
 describe("the Settings page's sections", () => {
   it("has the settings' sections first, in the menu's order, and then what isn't a setting", () => {
     expect(SETTINGS_SECTIONS.slice(0, LIST_SECTIONS.length)).toEqual([...LIST_SECTIONS]);
-    expect(SETTINGS_SECTIONS.filter((key) => !isListSection(key))).toEqual(["secrets", "memories", "about", "reset"]);
+    expect(SETTINGS_SECTIONS.filter((key) => !isListSection(key))).toEqual(["secrets", "about", "reset"]);
   });
 
   it("has every setting in a section of the list, so its row is on the page that scrolls", () => {
     for (const id of SETTING_IDS) expect(isListSection(sectionOf(id)), id).toBe(true);
     // And each section of the list has a setting: none is an empty heading.
-    const used = new Set(Object.values(SETTINGS).map((setting) => setting.section));
+    const used = new Set<string>(Object.values(SETTINGS).map((setting) => setting.section));
     expect(LIST_SECTIONS.filter((key) => !used.has(key))).toEqual([]);
+  });
+
+  it("has the skills' and the MCP servers' settings in AI, which they're under on the page", () => {
+    for (const id of SETTING_IDS.filter((one) => one.startsWith("skills.") || one.startsWith("mcp."))) expect(sectionOf(id), id).toBe("ai");
+    expect(settingsSearch(sectionOf("skills.askBeforeSaving"), "skills.askBeforeSaving")).toEqual({ section: "ai", setting: "skills.askBeforeSaving" });
+  });
+
+  it("names a part of a section in the address, after its section", () => {
+    expect(partSearch("ai", "skills")).toEqual({ section: "ai", part: "skills" });
+    expect(partSearch("connections", "jira")).toEqual({ part: "jira" });
   });
 
   it("names a section and a setting's row in the address, and nothing for the first section", () => {

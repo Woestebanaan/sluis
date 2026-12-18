@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type Meta, type SecretsView, type SettingsView } from "@planner/core";
+import { FIELD_AGENTS, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -570,6 +570,60 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       expect(secrets.canSave).toEqual({ read: true, write: true });
       expect(secrets.secrets.filter((secret) => secret.saved)).toEqual([]);
       expect((await saveSecret(desktop, "azure-devops.write", "write")).status).toBe(200);
+    } finally {
+      await desktop.stop();
+    }
+  }, 60_000);
+
+  it("takes memories.jsonc away with the part Memories: every memory is as sluis comes with it, and the settings stay", async () => {
+    const desktop = await startDesktop(options("reset-memories"));
+    const folder = options("reset-memories").folder;
+    const memoriesFile = path.join(folder, "memories.jsonc");
+    try {
+      expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
+      expect((await ask(desktop, "/api/memories/title", patch({ entries: [{ text: "Titles are in Dutch." }] }))).status).toBe(200);
+      expect((await change(desktop, { set: { "planning.days": "working" } })).status).toBe(200);
+      // The window's changes are in the folder's file, beside the settings, with the schema an editor reads.
+      expect(readFileSync(memoriesFile, "utf8")).toContain('"Sprints run two weeks."');
+      expect(existsSync(path.join(folder, "memories.schema.json"))).toBe(true);
+      const view = await json<MemoriesView>(desktop, "/api/memories");
+      expect(view.file).toMatchObject({ path: memoriesFile, canOpen: true, problems: [] });
+
+      await reset(desktop, { kind: "parts", parts: ["memories"] });
+      expect(existsSync(memoriesFile)).toBe(false);
+      const after = await json<MemoriesView>(desktop, "/api/memories");
+      expect(after.knowledge).toEqual({ entries: [] });
+      expect(after.knowledgeOn).toBe(true);
+      // The Title keeps the rules it comes with in mind again.
+      expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: FIELD_AGENTS.title.rules.map((text) => ({ text, by: "sluis", at: null })), asCame: true });
+      expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
+    } finally {
+      await desktop.stop();
+    }
+  }, 60_000);
+
+  it("takes the skills folder away with the part Skills, and which were on; the memories and the settings stay", async () => {
+    const desktop = await startDesktop(options("reset-skills"));
+    const folder = options("reset-skills").folder;
+    const skill = path.join(folder, "skills", "web", "SKILL.md");
+    try {
+      mkdirSync(path.dirname(skill), { recursive: true });
+      writeFileSync(skill, "---\nname: web\ndescription: Web pages.\n---\n\nRead it.\n");
+      expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", description: "Web pages." }]);
+      expect((await change(desktop, { set: { "skills.on": ["web"], "skills.askBeforeSaving": false, "planning.days": "working" } })).status).toBe(200);
+      expect((await ask(desktop, "/api/skills/web/use", { method: "POST" })).status).toBe(200);
+      expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
+
+      await reset(desktop, { kind: "parts", parts: ["skills"] });
+      expect(existsSync(path.join(folder, "skills"))).toBe(false);
+      expect(await json<SkillsView>(desktop, "/api/skills")).toMatchObject({ folder: path.join(folder, "skills"), canOpen: true, skills: [], fromAgent: [] });
+      expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
+      expect(Object.keys(linesIn(folder)).filter((id) => id.startsWith("skills."))).toEqual([]);
+      expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);
+      // Put back, it's off, and as if it was never used.
+      mkdirSync(path.dirname(skill), { recursive: true });
+      writeFileSync(skill, "---\ndescription: Web pages.\n---\nRead it.");
+      expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", loads: 0, loadedAt: null }]);
     } finally {
       await desktop.stop();
     }

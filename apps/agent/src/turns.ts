@@ -1,8 +1,9 @@
 /**
  * Turns that outlive their page (PLAN.md milestone 16). A question shouldn't stop being
  * answered because its window reloaded or closed: when the page goes away (or its connection
- * drops), the turn goes on to its end, still at most MAX_ITERATIONS model calls,
- * and the api hears that it ended unseen, so it can tell me about the drafts it left.
+ * drops), the turn goes on to its end, with the model calls its context leaves room for and
+ * at most MAX_ITERATIONS (last-step.ts), and the api hears that it ended unseen, so it can tell
+ * me about the drafts it left.
  *
  * Stop is a request of its own (POST /agent/chat/stop), because to the agent a page that stops
  * reading looks the same as one that's gone. A new question in the same conversation stops the

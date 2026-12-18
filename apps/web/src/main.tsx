@@ -52,7 +52,7 @@ declare module "@tanstack/react-router" {
 }
 
 // A click on one of sluis's notifications, in the desktop app's window: the shell says where to go (PLAN.md M27, step 8).
-listenForOpen(window, (search) => void router.navigate({ to: "/", search }));
+listenForOpen(window, (where) => void ("terminal" in where ? router.navigate({ to: "/terminals", search: { terminal: where.terminal } }) : router.navigate({ to: "/", search: where })));
 
 // Follow the system's light or dark setting.
 const scheme = window.matchMedia("(prefers-color-scheme: dark)");

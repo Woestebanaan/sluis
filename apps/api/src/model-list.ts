@@ -5,15 +5,15 @@
  *
  * - which models it has: GET <address>/models, which OpenAI's API and the servers that speak it
  *   answer;
- * - which effort levels a model has: GET /props beside that address, which only llama.cpp's
- *   server answers (docs/notes/llama-settings.md). OpenAI's API has no such question, so of any
- *   other server the answer is that it doesn't say.
+ * - which effort levels a model has, and its context: GET /props beside that address, which only
+ *   llama.cpp's server answers (docs/notes/llama-settings.md). OpenAI's API has no such question,
+ *   so of any other server the answer is that it doesn't say.
  *
  * It only reads, except that asking for a model's levels can have the server load that model,
  * when I asked for that with the page's button. What goes back to the page is names, or a
  * sentence about what went wrong: never the key, and never what the server wrote.
  */
-import { effortSchema, llamaPropsSchema, openAiModelsSchema, type ModelEfforts, type ModelList } from "@planner/core";
+import { contextOfProps, effortSchema, llamaPropsSchema, llamaPropsAddress, openAiModelsSchema, type ModelEfforts, type ModelList } from "@planner/core";
 
 const TIMEOUT_MS = 5000;
 /** How long a server gets to load a model I asked it to load. A big one from a cold disk takes a minute. */
@@ -61,16 +61,13 @@ export async function modelEfforts(options: {
   const notSaid: ModelEfforts = { unknown: "not-said" };
   let url: URL;
   try {
-    // /props is beside llama.cpp's OpenAI API, not under its /v1.
-    url = new URL(`${options.baseUrl.replace(/\/v1$/, "")}/props`);
+    // /props is beside llama.cpp's OpenAI API, not under its /v1, and answers for the model named; `autoload` says whether it may load it for this.
+    url = new URL(llamaPropsAddress(options.baseUrl, options.model, options.load === true));
   } catch {
     return notSaid;
   }
   if (url.username || url.password) return notSaid;
   const at = url.host;
-  // A server with several models answers for the one named. `autoload` says whether it may load it for this.
-  url.searchParams.set("model", options.model);
-  url.searchParams.set("autoload", options.load ? "true" : "false");
 
   /** Loading was asked for and didn't happen: the page says why. Asked without loading, the page needs no reason. */
   const notLoaded = (problem: string): ModelEfforts => (options.load ? { unknown: "not-loaded", problem } : notSaid);
@@ -108,12 +105,15 @@ export async function modelEfforts(options: {
   }
 
   const props = llamaPropsSchema.safeParse(json);
+  // The model's context comes with its levels, for the page to show what the agent counts with (PLAN.md M32).
+  const context = contextOfProps(json);
+  const withContext = <T extends ModelEfforts>(said: T): T => (context ? { ...said, context } : said);
   const caps = props.success ? props.data.chat_template_caps : undefined;
-  if (!caps) return notSaid;
+  if (!caps) return withContext(notSaid);
   const names = (caps.reasoning_effort_levels ?? []).map((level) => level.trim()).filter((level) => effortSchema.safeParse(level).success);
-  if (names.length > 0) return { efforts: [...new Set(names)].slice(0, MOST_EFFORTS) };
+  if (names.length > 0) return withContext({ efforts: [...new Set(names)].slice(0, MOST_EFFORTS) });
   // A template that takes no effort at all says so; one that only gives no names hasn't said.
-  return caps.supports_reasoning_effort === false ? { efforts: [] } : notSaid;
+  return withContext(caps.supports_reasoning_effort === false ? { efforts: [] } : notSaid);
 }
 
 /** The message in a server's error, for telling one refusal from another. It never goes to the page. */

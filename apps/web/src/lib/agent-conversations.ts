@@ -5,11 +5,13 @@
  */
 import { chatIdSchema, chatTitle, fieldQuestionTitle, memoryTalkTitle, type ChatMessage, type ChatThread } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { api, ApiError } from "./api";
 import { fieldQuestionIn } from "./field-question";
 import { talkOf } from "./memory-talk";
+import { queryKeys } from "./queries";
 import { remembered } from "./remembered";
 
 export const THREAD_KEY = "planner.chat.thread";
@@ -95,13 +97,21 @@ export function conversationTitle(messages: readonly UIMessage[]): string {
  * Saves the conversation once the agent is done answering, one save at a time, in order.
  * What it started with isn't saved again, so opening a conversation doesn't move it up the
  * history; nor is what came from another device (`adopted`). `onSaved` gets the stored copy's
- * time, `onSaving` each save as it starts, and `pending` says whether one is still on its way.
+ * time, `onSaving` each save as it starts, and `pending` says whether one is still on its way;
+ * `settled` waits for those that are.
+ *
+ * A save is also the stored copy as this window reads it (the sidebar's query of it) from then
+ * on. A new conversation's first read answers that it isn't stored, and that answer stayed
+ * until the api's announcement of the save had it read again: when the save's own answer came
+ * in first, the sidebar took "not stored" for "deleted elsewhere" and started a new conversation
+ * over the one just saved.
  */
 export function useSavedConversation(threadId: string, messages: readonly UIMessage[], busy: boolean, onSaved: (updatedAt: string) => void, onSaving: (save: Promise<string | null>) => void) {
   const [problem, setProblem] = useState<string | null>(null);
   const saved = useRef<string | null>(null);
   const queue = useRef<Promise<string | null>>(Promise.resolve(null));
   const inFlight = useRef(0);
+  const client = useQueryClient();
 
   useEffect(() => {
     if (busy) return;
@@ -117,10 +127,11 @@ export function useSavedConversation(threadId: string, messages: readonly UIMess
     queue.current = queue.current.then(async () => {
       try {
         // The api tells every open page (chats.changed), this one too, so the history refreshes.
-        const { updatedAt } = await api.saveChat(threadId, body);
-        onSaved(updatedAt);
+        const stored = await api.saveChat(threadId, body);
+        client.setQueryData<ChatThread>([...queryKeys.chats, threadId], { ...stored, messages: body.messages });
+        onSaved(stored.updatedAt);
         setProblem(null);
-        return updatedAt;
+        return stored.updatedAt;
       } catch (error) {
         setProblem(`This conversation isn't saved. ${errorText(error)}`);
         return null;
@@ -129,12 +140,14 @@ export function useSavedConversation(threadId: string, messages: readonly UIMess
       }
     });
     onSaving(queue.current);
-  }, [messages, busy, threadId, onSaved, onSaving]);
+  }, [messages, busy, threadId, onSaved, onSaving, client]);
 
   /** Messages from another device's save: they're stored already. */
   const adopted = useCallback((next: readonly UIMessage[]) => {
     saved.current = JSON.stringify(next);
   }, []);
   const pending = useCallback(() => inFlight.current > 0 || (saved.current !== null && saved.current !== JSON.stringify(messages)), [messages]);
-  return { problem, adopted, pending };
+  /** Once every save that's on its way is done. */
+  const settled = useCallback(() => queue.current, []);
+  return { problem, adopted, pending, settled };
 }

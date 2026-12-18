@@ -33,7 +33,18 @@ describe("controlOf", () => {
   });
 
   it("leaves only the lists of their own kind to a control their section hands in", () => {
-    expect(SETTING_IDS.filter((id) => kindOf(id) === "other")).toEqual(["mapping.jira.kinds", "mapping.jira.priorities", "mapping.jira.boards", "mapping.azureDevOps.kinds", "mapping.azureDevOps.boards"]);
+    expect(SETTING_IDS.filter((id) => kindOf(id) === "other")).toEqual([
+      "mapping.jira.kinds",
+      "mapping.jira.priorities",
+      "mapping.jira.boards",
+      "mapping.azureDevOps.kinds",
+      "mapping.azureDevOps.boards",
+      "mcp.servers",
+      "mcp.tools",
+      "terminals.contexts",
+      "terminals.profiles",
+      "terminals.removeAfterHours",
+    ]);
   });
 
   it("says which use a secret's setting needs", () => {

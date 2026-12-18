@@ -71,16 +71,30 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.timeZone": "Europe/Amsterdam",
       "mapping.azureDevOps.boards": [],
       "ai.chat.effort": "low",
+      "ai.chat.compaction": true,
+      "ai.memories.knowledge": true,
       "ai.memories.enabled": true,
       "ai.memories.askBeforeSaving": true,
-      "ai.fieldAgents.calls": 3,
+      "ai.fieldAgents.calls": "auto",
       "duplicates.enabled": false,
       "duplicates.judgeEffort": "off",
+      "terminals.enabled": false,
+      "terminals.kubeconfig": ["~/.kube/config"],
+      "terminals.contexts": [],
+      "terminals.profiles": [],
+      "terminals.removeAfterHours": 24,
+      "mcp.servers": {},
+      "mcp.tools": {},
+      "mcp.sluis.toolsOff": [],
+      "skills.enabled": true,
+      "skills.on": [],
+      "skills.askBeforeSaving": true,
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,
       "notifications.agent": true,
       "notifications.sync": true,
+      "notifications.terminal": true,
       "notifications.commentPreview": false,
       "sync.changes.enabled": true,
       "sync.changes.everyMinutes": 2,
@@ -114,7 +128,7 @@ describe("the list of settings", () => {
     for (const [id, setting] of all) for (const value of Object.keys(setting.choices ?? {})) expect(setting.schema.safeParse(value).success, `${id}: ${value}`).toBe(true);
   });
 
-  it("holds back what decides where a token is sent, which fields an Apply writes, and whether the agent's change to a memory waits for my click", () => {
+  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, which MCP servers' tools and skills the agents have, and which of sluis's own MCP server's tools another client gets", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
@@ -140,6 +154,15 @@ describe("the list of settings", () => {
       "ai.embeddings.address",
       "ai.embeddings.key",
       "ai.memories.askBeforeSaving",
+      "skills.on",
+      "skills.askBeforeSaving",
+      "mcp.servers",
+      "mcp.tools",
+      "mcp.sluis.toolsOff",
+      "terminals.enabled",
+      "terminals.kubeconfig",
+      "terminals.contexts",
+      "terminals.profiles",
     ]);
   });
 

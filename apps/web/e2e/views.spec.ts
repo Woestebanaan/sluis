@@ -443,6 +443,7 @@ test.describe("opening views from their URLs", () => {
     for (const [name, url] of [
       ["Board", /\/views\/board\?focus=jira(%3A|:)SHOP-14$/],
       ["Activity", /\/activity\?focus=jira(%3A|:)SHOP-14$/],
+      ["Memories", /\/memories\?focus=jira(%3A|:)SHOP-14$/],
       ["Graph", /\/views\/graph\?focus=jira(%3A|:)SHOP-14$/],
     ] as const) {
       await menu.getByRole("link", { name, exact: true }).click();
@@ -1253,6 +1254,50 @@ test.describe("back and forward", () => {
     await expect(draftsOnly).toHaveCount(0);
   });
 
+  test("Possible duplicates is the row under Drafts: only the items a scan found them for, or the items without", async ({ page }) => {
+    await page.goto("/views/list");
+    const count = page.getByRole("status").filter({ hasText: /^\d+ items/ });
+    const number = async () => Number(/^(\d+)/.exec((await count.textContent()) ?? "")?.[1]);
+    await expect(count).toBeVisible();
+    const all = await number();
+    await filters(page).getByRole("button", { name: "Filter", exact: true }).click();
+    const modes = filterMenu(page).getByRole("radiogroup", { name: "Possible duplicates in this view" });
+    await expect(modes.getByRole("radio", { name: "Show" })).toHaveAttribute("aria-checked", "true");
+
+    // Only: the items whose details suggest a duplicate, and a chip that says so while the query line is closed.
+    await modes.getByRole("radio", { name: "Only" }).click();
+    await expect(page).toHaveURL(/duplicates%22%3Atrue/);
+    await page.keyboard.press("Escape");
+    const only = filters(page).getByRole("button", { name: "Only items with possible duplicates are shown: show everything again" });
+    await expect(only).toBeVisible();
+    await expect.poll(number).toBeLessThan(all);
+    const some = await number();
+    expect(some).toBeGreaterThan(0);
+
+    // In the query line it's the text: duplicates = yes, and = no is Hide.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(queryLine(page)).toHaveValue("duplicates = yes");
+    await expect(only).toHaveCount(0);
+    await queryLine(page).fill("duplicates = no");
+    await queryLine(page).press("Enter");
+    await expect(page).toHaveURL(/duplicates%22%3Afalse/);
+    await expect.poll(number).toBe(all - some);
+    // Closing the line clears it, as it clears the rest.
+    await filters(page).getByRole("button", { name: "Query", exact: true }).click();
+    await expect(page).not.toHaveURL(/duplicates/);
+
+    // Hide from the keyboard: typed, then Enter. Its chip's × shows everything again.
+    await page.keyboard.press("f");
+    await filterMenu(page).getByPlaceholder("Filter by…").fill("hide possible");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/duplicates%22%3Afalse/);
+    await page.keyboard.press("Escape");
+    const hidden = filters(page).getByRole("button", { name: "Items with possible duplicates are hidden: show them again" });
+    await hidden.click();
+    await expect(page).not.toHaveURL(/duplicates/);
+    await expect.poll(number).toBe(all);
+  });
+
   test("a view's own tools are at the end of the filter bar's line, and on a line of their own when they don't fit", async ({ page }) => {
     const filter = filters(page).getByRole("button", { name: "Filter", exact: true });
     const middle = async (locator: Locator) => {
@@ -1406,7 +1451,7 @@ test.describe("the command menu", () => {
     await page.goto("/views/list");
     await expect(rows(page).first()).toBeVisible();
     const menu = await openCommandMenu(page);
-    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Settings/, /^New item/]);
+    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^New item/]);
     await expect(menu.locator("[cmdk-group-heading]")).toHaveText(["Go to", "Create"]);
     await expect(menu).toContainText("Type for every other command");
 
@@ -1420,15 +1465,32 @@ test.describe("the command menu", () => {
       ["what's", /^What's new$/],
       ["secrets", /^Settings: Secrets$/],
       ["settings jobs", /^Settings: Background jobs$/],
+      ["settings ai", /^Settings: AI$/],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
       await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();
     }
     await expect(menu).not.toContainText("Type for every other command");
 
+    // A section has a command, and what's under one has none: Skills and MCP servers are under AI,
+    // where their settings are found by their words.
+    for (const [typed, title] of [
+      ["skills", "Use skills"],
+      ["mcp", "MCP servers"],
+    ] as const) {
+      await menu.getByRole("combobox").fill(typed);
+      const found = menu.getByRole("option").filter({ has: page.getByText(title, { exact: true }) });
+      await expect(found, typed).toContainText("AI");
+      await expect(menu.getByRole("option", { name: /^Settings: / }), typed).toHaveCount(0);
+    }
+    await menu.getByRole("option").filter({ has: page.getByText("MCP servers", { exact: true }) }).click();
+    await expect(page).toHaveURL(/\/settings\?section=ai&setting=mcp\.servers$/);
+    await expect(page.locator('[data-setting="mcp.servers"]')).toBeInViewport();
+    await openCommandMenu(page);
+
     // Emptied again, it's the short list again.
     await menu.getByRole("combobox").fill("");
-    await expect(menu.getByRole("option")).toHaveCount(7);
+    await expect(menu.getByRole("option")).toHaveCount(8);
 
     await menu.getByRole("combobox").fill("settings secrets");
     await page.keyboard.press("Enter");

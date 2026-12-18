@@ -1,7 +1,7 @@
 import { DEFAULT_JOB_SCHEDULES, JOB_QUEUES, jobSchedulesOf } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Connection } from "./client";
-import { finishJobRun, interruptJobRuns, readJobRuns, scheduleJobs, startJobRun } from "./jobs";
+import { finishJobRun, interruptJobRuns, isJobRunOpen, noteJobRun, readJobRuns, scheduleJobs, startJobRun } from "./jobs";
 import { jobRuns } from "./schema";
 import { createTestDb, testSettings } from "./test-support";
 
@@ -81,5 +81,17 @@ describe("the jobs' runs", () => {
 
     await finishJobRun(db(), left, { outcome: "succeeded", now: at(6) });
     expect((await readJobRuns(db(), [JOB_QUEUES.full])).get(JOB_QUEUES.full)).toMatchObject({ last: { outcome: "succeeded", finishedAt: at(6).toISOString() } });
+  });
+
+  it("say how far one that's still going got, and keep what an ended one did", async () => {
+    const run = await startJobRun(db(), JOB_QUEUES.scanAll, at(0));
+    expect(await isJobRunOpen(db(), run)).toBe(true);
+    await noteJobRun(db(), run, "3 of 40 open items scanned.");
+    expect((await readJobRuns(db(), [JOB_QUEUES.scanAll])).get(JOB_QUEUES.scanAll)?.running).toEqual({ since: at(0).toISOString(), progress: "3 of 40 open items scanned." });
+    await finishJobRun(db(), run, { outcome: "succeeded", summary: "Scanned 40 open items.", now: at(9) });
+    expect(await isJobRunOpen(db(), run)).toBe(false);
+    // A step that comes late writes nothing over what the run did.
+    await noteJobRun(db(), run, "4 of 40 open items scanned.");
+    expect((await readJobRuns(db(), [JOB_QUEUES.scanAll])).get(JOB_QUEUES.scanAll)).toEqual({ last: { startedAt: at(0).toISOString(), finishedAt: at(9).toISOString(), outcome: "succeeded", summary: "Scanned 40 open items." } });
   });
 });

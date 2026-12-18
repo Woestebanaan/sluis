@@ -4,12 +4,13 @@
  * run went and when it runs next, and Run now for the ones I can start. When the three on a
  * clock run is changed in place: how often the sync reads what changed, and the times of the
  * nightly full sync and the daily check, in the time zone the worker uses. Each of those is a
- * setting (sync.changes.*, sync.full.*, dailyCheck.*), saved by itself as it's changed. Every
- * job only reads from the tools.
+ * setting (sync.changes.*, sync.full.*, dailyCheck.*), saved by itself as it's changed. The scan
+ * of every open item says how far it got while it runs, and has Stop. Every job only reads from
+ * the tools.
  */
-import { SYNC_EVERY_MINUTES, isRunnableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId } from "@planner/core";
+import { SYNC_EVERY_MINUTES, isRunnableJob, isStoppableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId, type StoppableJob } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Play } from "lucide-react";
+import { Loader2, Play, Square } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { JobIcon } from "@/components/job-icon";
 import { Problem } from "@/components/item-actions";
@@ -28,7 +29,9 @@ import { queryKeys, useChangeSettings, useJobs, useSetting } from "@/lib/queries
 import { CHOICE_LABELS } from "@/lib/setting-rows";
 
 const AFTER_A_SYNC: JobKey[] = ["placements", "reconcile", "embeddings"];
-const WHEN_ASKED: JobKey[] = ["scanItem", "notify"];
+const WHEN_ASKED: JobKey[] = ["scanItem", "scanAll", "notify"];
+/** The jobs that have nothing to do while duplicate detection is off. */
+const DUPLICATE_JOBS: readonly JobKey[] = ["embeddings", "scanItem", "scanAll"];
 
 /** Keeps "3 min ago" honest: every second while something runs, so its time counts up, and every half minute otherwise. */
 function useNow(busy: boolean): number {
@@ -74,6 +77,7 @@ function JobState({ status, now }: { status: JobStatus | undefined; now: number 
       <span key="running" className="flex items-center gap-1.5 text-foreground">
         <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
         Running since {timeOfDay(running.since)}, for {durationWords(now - Date.parse(running.since))}
+        {running.progress ? `: ${running.progress}` : ""}
       </span>,
     );
   } else if (queued > 0) {
@@ -120,6 +124,25 @@ function RunNow({ job, disabled, note }: { job: JobKey; disabled: boolean; note?
   );
 }
 
+/** Stop, while a job that can be stopped runs or waits: it ends after the item it's on. */
+function StopNow({ job }: { job: StoppableJob }) {
+  const client = useQueryClient();
+  const stop = useMutation({
+    mutationFn: () => api.stopJob(job),
+    onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.jobs }),
+  });
+  const stopping = stop.isPending || stop.data?.status === "stopping";
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button size="sm" variant="outline" disabled={stopping} title="It stops after the item it's on. Items scanned keep what the scan found." onClick={() => stop.mutate()} aria-label={`Stop ${JOB_WORDS[job].name}`}>
+        {stopping ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Square />}
+        {stopping ? "Stopping" : "Stop"}
+      </Button>
+      {stop.isError && <Problem text={errorMessage(stop.error)} />}
+    </div>
+  );
+}
+
 /** One job. `blocked` says why Run now can't be used here, such as no connection to the job queue. */
 function JobRow({ job, status, now, schedule, runnable, blocked }: { job: JobKey; status: JobStatus | undefined; now: number; schedule: ReactNode; runnable: boolean; blocked?: string | undefined }) {
   const words = JOB_WORDS[job];
@@ -140,7 +163,7 @@ function JobRow({ job, status, now, schedule, runnable, blocked }: { job: JobKey
       </ItemContent>
       {runnable && (
         <ItemActions>
-          <RunNow job={job} disabled={busy || blocked !== undefined} note={blocked} />
+          {busy && isStoppableJob(job) && blocked === undefined ? <StopNow job={job} /> : <RunNow job={job} disabled={busy || blocked !== undefined} note={blocked} />}
         </ItemActions>
       )}
     </Item>
@@ -261,7 +284,7 @@ function Group({ title, jobs, overview, now }: { title: string; jobs: JobKey[]; 
       <h3 className="text-sm font-medium">{title}</h3>
       <ItemGroup role="list" className="gap-2">
         {jobs.map((job) => {
-          const off = (job === "embeddings" || job === "scanItem") && !overview.duplicates ? "Duplicate detection is off. It's turned on under AI." : undefined;
+          const off = DUPLICATE_JOBS.includes(job) && !overview.duplicates ? "Duplicate detection is off. It's turned on under AI." : undefined;
           return (
             <JobRow
               key={job}

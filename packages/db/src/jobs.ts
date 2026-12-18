@@ -1,6 +1,6 @@
 /**
  * The worker's jobs as the settings page shows them (PLAN.md section 12): each run's start, end
- * and outcome (job_runs), and the pg-boss schedules that follow from when the scheduled ones
+ * and outcome (job_runs), how far a long one got while it runs, and the pg-boss schedules that follow from when the scheduled ones
  * run. Those times are settings, lines of settings.jsonc (milestone 28; core's jobSchedulesOf
  * puts them together): the worker records the runs and puts the schedules in pg-boss with
  * scheduleJobs when it starts, and whoever follows the settings does when one changes.
@@ -39,6 +39,20 @@ export async function startJobRun(db: Db, queue: string, now: Date): Promise<str
   return id;
 }
 
+/**
+ * How far a run that's still going got, in a few words, for the settings page while it runs:
+ * the scan of every open item says it after each item. Only a run that hasn't ended.
+ */
+export async function noteJobRun(db: Db, id: string, progress: string): Promise<void> {
+  await db.update(jobRuns).set({ summary: progress }).where(and(eq(jobRuns.id, id), isNull(jobRuns.finishedAt)));
+}
+
+/** Whether a run hasn't ended: a worker that stopped ended it (interruptJobRuns), and so did its own end. */
+export async function isJobRunOpen(db: Db, id: string): Promise<boolean> {
+  const [row] = await db.select({ id: jobRuns.id }).from(jobRuns).where(and(eq(jobRuns.id, id), isNull(jobRuns.finishedAt)));
+  return row !== undefined;
+}
+
 /** A run ends, and the job's oldest runs past the last RUNS_KEPT go. */
 export async function finishJobRun(db: Db, id: string, end: { outcome: JobOutcome; summary?: string | undefined; problem?: string | undefined; now: Date }): Promise<void> {
   const [row] = await db
@@ -68,8 +82,8 @@ export async function interruptJobRuns(db: Db, now: Date): Promise<number> {
 }
 
 export interface JobRunState {
-  /** Since when the newest unfinished run runs. */
-  running?: { since: string };
+  /** Since when the newest unfinished run runs, and how far it got if it says (noteJobRun). */
+  running?: { since: string; progress?: string };
   last?: JobRun;
 }
 
@@ -78,7 +92,7 @@ export async function readJobRuns(db: Db, queues: readonly string[]): Promise<Ma
   const states = new Map<string, JobRunState>();
   if (queues.length === 0) return states;
   const running = await db
-    .selectDistinctOn([jobRuns.queue], { queue: jobRuns.queue, startedAt: jobRuns.startedAt })
+    .selectDistinctOn([jobRuns.queue], { queue: jobRuns.queue, startedAt: jobRuns.startedAt, summary: jobRuns.summary })
     .from(jobRuns)
     .where(and(inArray(jobRuns.queue, [...queues]), isNull(jobRuns.finishedAt)))
     .orderBy(jobRuns.queue, desc(jobRuns.startedAt));
@@ -87,7 +101,7 @@ export async function readJobRuns(db: Db, queues: readonly string[]): Promise<Ma
     .from(jobRuns)
     .where(and(inArray(jobRuns.queue, [...queues]), sql`${jobRuns.finishedAt} IS NOT NULL`))
     .orderBy(jobRuns.queue, desc(jobRuns.finishedAt));
-  for (const row of running) states.set(row.queue, { running: { since: row.startedAt.toISOString() } });
+  for (const row of running) states.set(row.queue, { running: { since: row.startedAt.toISOString(), ...(row.summary ? { progress: row.summary } : {}) } });
   for (const row of finished) {
     if (!row.finishedAt || !row.outcome) continue;
     const last: JobRun = {

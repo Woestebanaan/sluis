@@ -9,12 +9,19 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@planner/clusters": "workspace:*",
     "@planner/connectors": "workspace:*",
     "@planner/core": "workspace:*",
     "@planner/db": "workspace:*",
+    "@planner/mcp-servers": "workspace:*",
+    "@planner/memories": "workspace:*",
     "@planner/settings": "workspace:*",
+    "@planner/skills": "workspace:*",
     "@planner/telemetry": "workspace:*",
+    "@xterm/addon-serialize": "catalog:",
+    "@xterm/headless": "catalog:",
     "hono": "catalog:",
+    "ignore": "catalog:",
     "pg-boss": "catalog:",
     "zod": "catalog:"
   },

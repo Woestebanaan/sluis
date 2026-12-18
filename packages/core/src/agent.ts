@@ -249,7 +249,7 @@ export type AgentMeta = z.infer<typeof agentMetaSchema>;
 
 /** The fields `where` knows, for the tools' descriptions. */
 const WHERE_HELP =
-  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked and blocking take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. Join with and, or, not. People and sprints by id or name; a value with spaces in quotes. It counts together with the other fields.';
+  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking, duplicates. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked, blocking and duplicates take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. duplicates = yes: a duplicate scan found possible duplicates for it that nobody has decided on yet. Join with and, or, not. People and sprints by id or name; a value with spaces in quotes. It counts together with the other fields.';
 
 /**
  * A query the way the agent's tools take it (PLAN.md M22, part 4): the flat fields, exceptions
@@ -398,6 +398,40 @@ export type CountResponse = z.infer<typeof countResponseSchema>;
 
 /** The header the agent sends the api's internal port. */
 export const AGENT_TOKEN_HEADER = "x-agent-token";
+
+/** The header sluis sends the agent's MCP endpoint with a terminal's message (PLAN.md M31): the terminal's name, which its drafts say. */
+export const MCP_TERMINAL_HEADER = "x-sluis-terminal";
+
+/**
+ * The header sluis sends the agent's MCP endpoint with a terminal's message: the tools that are
+ * on for that terminal, by name with a comma between them (PLAN.md M31). The endpoint offers
+ * those alone; without the header, every tool, as for an MCP client sluis didn't start. Only
+ * sluis's own relay sets it: a program in the container writes the message, never its headers.
+ */
+export const MCP_TOOLS_HEADER = "x-sluis-mcp-tools";
+
+/** The tools a message may reach, from that header: every tool when there's none. */
+export function mcpToolsAllowed(header: string | null | undefined): ReadonlySet<string> | undefined {
+  if (header === null || header === undefined) return undefined;
+  return new Set(
+    header
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean),
+  );
+}
+
+/** What the drafts made over MCP say they are: from a terminal by its name, as the header carries it percent-encoded, or from another MCP client. */
+export function mcpDraftsSummary(header: string | null | undefined): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(header ?? "");
+  } catch {
+    decoded = "";
+  }
+  const name = Array.from(decoded, (character) => (character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? " " : character)).join("").trim().slice(0, 120);
+  return name ? `Drafted in the terminal ${name}` : "Drafted through MCP";
+}
 
 /**
  * show_view's input: one object with every view's fields. A view is a union of three

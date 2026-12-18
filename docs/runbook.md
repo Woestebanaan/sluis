@@ -13,7 +13,7 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
 `settings.jsonc`, every setting that differs from its default (no token is in it), with
 `settings.schema.json` beside it for an editor to check it by; `settings.key`, which seals the
-read tokens and the models' keys; `write.key`, which seals the write tokens; `version.json`, the
+read tokens and the models' keys; `memories.jsonc` and `skills/`, what the agent knows and the skills; `write.key`, which seals the write tokens; `version.json`, the
 version of sluis that last opened it; and a lock while sluis has it open. Beside the folder, after a version changed its database: the copy from before, named
 after the folder and that version (`data-before-0.57.0`; `sluis-before-0.57.0` for
 `pnpm desktop`, `.sluis-dev-before-0.57.0` for `pnpm dev`). One process has a folder at a time: the tools
@@ -95,7 +95,7 @@ when sluis next starts.
 - **A line I changed in the file isn't used.** Settings that decide where a token is sent,
   what a change of yours writes, or what the agent may save without asking (a tool's address,
   the projects, which secret is a token, the mapping, the models' addresses, whether the agent
-  asks before it saves a field's memory) count only as you said yes to them in the app. Changed
+  asks before it saves a memory or a skill, which skills are on) count only as you said yes to them in the app. Changed
   anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
   it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
@@ -139,7 +139,8 @@ first, with the word typed, since nothing of it comes back.
 | Drafts and changes | Drafts that wait, the files waiting to go with them, the history of applied changes, and links kept only in sluis |
 | Duplicates | The pairs found, the judge's verdicts and your decisions |
 | Chats | Your conversations with the agent |
-| Memories | What each field's agent does and keeps in mind, and the changes to them the agent proposed; the title's and the description's go back to how sluis came with them |
+| Memories | `memories.jsonc` in the data folder: the general knowledge, and what each field's agent does and keeps in mind. Also the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
+| Skills | `skills/` in the data folder with every skill in it, which were on, how often each was used, and what the agent proposed |
 | Background jobs | Their times, back to the usual ones (their lines go out of `settings.jsonc`), and how their runs went |
 | New keys | New `settings.key` and `write.key`; takes Connections and AI along, and the copy kept before the last update, which holds the old keys |
 
@@ -206,9 +207,80 @@ A second notification about the same item doesn't replace the first, and on Wind
 the Action Center only opens sluis, not the item: what Tauri's plugin can do on a desktop
 (`docs/notes/notifications.md`, "The system's own").
 
+## A skill isn't used
+
+**Settings**, **AI**, **Skills** lists every folder in `skills/`, in the data folder.
+
+- **It says what's wrong and has no switch.** Its `SKILL.md` can't be read: there's none, its first lines aren't
+  the description between two lines of `---`, or the folder's name isn't small letters, digits and
+  single hyphens. Mend it with the pencil, and come back to the page.
+- **It's off.** A new one is, whoever put it there.
+- **It's on, and the agent doesn't load it** (its count under **Used** stays the same). The agent picks by the
+  description alone, so say in it when to use the skill, in the words you ask with. Or name it
+  yourself: `/` and its name at the start of a message.
+- **The last ones are left out.** The skills that are on may take a thirty-second of the model's context
+  together; the page says when they take more. Switch some off, or shorten their descriptions.
+
+## A look back proposes nothing
+
+`/learn` in the message box (PLAN.md M29). Nothing looks back by itself: that was taken out on 2026-12-18.
+
+- **"Nothing to keep" every time.** It's the usual answer, and it's given what you said and what the agent did,
+  never what a page or a work item answered. Say the lesson in a message of yours ("next time, open it
+  with ?format=3"), and `/learn` again.
+- **"There's nothing to look back at yet."** The conversation has no message of yours.
+- **It proposes the same again.** It's told what it proposed from that conversation before, what still waits,
+  and the last ten you didn't save from any conversation; an older one you dropped may come back. Say in the
+  conversation that it isn't wanted.
+
+## Terminals
+
+A terminal is a container on a Kubernetes cluster I switched on (PLAN.md M31, README step 19).
+The cluster keeps it; sluis keeps only its row, its task and what went in.
+
+- **sluis restarted while terminals ran.** It looks at each terminal's cluster when it starts,
+  and takes hold of the running ones again, to type in; what a screen showed before the restart
+  isn't kept. One that ended meanwhile shows as ended, and one whose container went as gone.
+- **A cluster says "Doesn't answer" on a Mac, while kubectl reaches it.** macOS keeps sluis off
+  the local network (Minikube's address among it) until sluis is switched on under System
+  Settings › Privacy & Security › Local Network; the link under the cluster in Settings ›
+  Terminals opens it. Then switch the context on again. The system log doesn't always say so.
+- **A cluster "doesn't hold a terminal to its network".** A test container that sluis starts
+  when the cluster is switched on, or a terminal's own check, reached the cluster's API, so the
+  cluster takes NetworkPolicies and enforces none: None and a list can't be chosen there. Give it
+  a network plugin that does (Minikube: `--cni=calico`, which makes it again), then **Test
+  again** under it in Settings › Terminals. "Couldn't test its network" is the test container
+  not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
+  events); what was known before stays.
+- **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
+  **Take it off the list alone** when the cluster can't take the removal; the container is then
+  the cluster's to remove (it does, the hours set under Terminals after its program ended).
+- **Terminals switched off with some still there.** Settings, Terminals says how many and where,
+  and **Remove them** takes them away. Left alone they run on, and each goes the hours set after
+  its program ends. While off, a removal is the one thing sluis asks a cluster.
+- **What a container holds.** Its secrets stay in it until it's removed: Remove takes them away
+  sooner. `kubectl --context sluis-minikube get jobs,pods,secrets` lists what sluis made there,
+  each named `sluis-<id>`; `kubectl --context sluis-minikube delete job sluis-<id>` removes one
+  by hand, with its secret and network policy.
+- **sluis's MCP server in a terminal doesn't answer.** In the container, `ls /sluis/.mcp` should
+  show `relay` and a pipe `new.<n>` while sluis runs: if they're missing, sluis has let go of it
+  (Stop, an end, or sluis isn't running) and takes hold again at its next look, within a few
+  seconds of starting. `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' |
+  /sluis/mcp sluis` asks it by hand. It needs `sh`, `cat`, `mkfifo` and `mktemp`; an image
+  without one says so above its screen, and its program runs without the server. A changed
+  `SLUIS_MCP_TOKEN` is refused: start the terminal again. A tool that "isn't found" isn't ticked
+  for it: the first lines on its screen say how many are, and the kind's tree in Settings which.
+- **A reset** of Terminals, or a factory reset, says which terminals are still on their
+  clusters and removes them first when I say so. kubectl's files are never touched.
+- **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and
+  only the public port has its routes: `pnpm lint` fails on anything else
+  (`.dependency-cruiser.cjs`), and `apps/api/src/internal.test.ts` holds the agent's port to
+  proposing one.
+
 ## Check that the agent is shut in
 
-The agent drafts and never writes. It holds no Jira or Azure DevOps token and no key, and reaches
+The agent drafts and never changes a work item. What it wants to keep, a memory or a skill, waits for
+your Save unless you switched asking off. It holds no Jira or Azure DevOps token and no key, and reaches
 the api only through the internal port, which reads and drafts.
 
 1. **What it may do is read and draft.** `apps/api/src/internal.test.ts` lists the internal port's

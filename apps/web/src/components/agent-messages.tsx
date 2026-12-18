@@ -1,16 +1,20 @@
 /**
  * One message in the agent's conversation: its answer with the steps it took, each change it
- * proposed to a field's memory with Save and Don't save (M30), and "Thinking…"
+ * proposed to a field's memory with Save and Don't save (M30), each skill it wrote the same way
+ * (M29), each terminal it proposed with
+ * Start… and Don't start (M31), and "Thinking…"
  * while it reasons, my question with what it was told was on screen and the pencil that opens
  * it to change (MessageEditor, which a queued message uses too), and the round eye that
  * decides whether a question carries what's on screen (PLAN.md section 15).
  */
-import { screenContextSchema, type ScreenContext } from "@planner/core";
+import { namedSkillSchema, screenContextSchema, type ScreenContext } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
-import { Eye, EyeOff, Loader2, Pencil } from "lucide-react";
+import { BookMarked, Eye, EyeOff, Loader2, Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { memoryChangeIdsOf, StepLine, stepOf, type Part, type ToolCall } from "@/components/agent-steps";
+import { isServerCall, memoryChangeIdsOf, skillChangeIdsOf, StepLine, stepOf, terminalProposalIdsOf, type Part, type ToolCall } from "@/components/agent-steps";
 import { MemoryChangeCard } from "@/components/memory-change";
+import { SkillChangeCard } from "@/components/skills/skill-change";
+import { TerminalProposalCard } from "@/components/terminals/terminal-proposal";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { questionText } from "@/lib/agent-conversations";
 import { useFieldRunProgress } from "@/lib/field-run-progress";
 import { itemRefContext } from "@/lib/item-refs";
-import { useMeta } from "@/lib/queries";
+import { useMcpServers, useMeta } from "@/lib/queries";
 import { useQueryNames } from "@/lib/query-names";
 import { screenLabel } from "@/lib/screen";
 
@@ -32,13 +36,16 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
   // How far a run of a field's agent at many items has got, while it runs.
   const runs = useFieldRunProgress();
   const steps = message.parts.filter((part): part is ToolCall => part.type === "tool-call");
+  // Whose a call of an MCP server's tool is, while it runs: the servers' names, asked for only when there's such a call (M32).
+  const { data: mcp } = useMcpServers({ enabled: steps.some(isServerCall) });
+  const servers = useMemo(() => mcp?.servers.map((server) => server.name), [mcp]);
   const texts = message.parts.filter((part): part is Extract<Part, { type: "text" }> => part.type === "text" && part.content.trim() !== "");
   return (
     <div className="flex flex-col gap-1.5" data-role="assistant">
       {steps.length > 0 && (
         <ul aria-label="What the agent did" className="flex flex-col gap-1">
           {steps.map((call) => (
-            <StepLine key={call.id} step={stepOf(call, names, runs.get(call.id))} />
+            <StepLine key={call.id} step={stepOf(call, names, runs.get(call.id), servers)} />
           ))}
         </ul>
       )}
@@ -50,6 +57,14 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
       {/* Under the answer, where my click belongs: what it proposed for a field's memory, whole. */}
       {memoryChangeIdsOf(steps).map((id) => (
         <MemoryChangeCard key={id} id={id} />
+      ))}
+      {/* And a skill it wrote or changed, whole, with the same click and the one that switches it on. */}
+      {skillChangeIdsOf(steps).map((id) => (
+        <SkillChangeCard key={id} id={id} />
+      ))}
+      {/* And a terminal it proposed, whole, with the way to start it: New terminal, where my Start is. */}
+      {terminalProposalIdsOf(steps).map((id) => (
+        <TerminalProposalCard key={id} id={id} />
       ))}
       {thinking && (
         <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -80,6 +95,7 @@ export function UserMessage({
   onResend: (text: string) => void;
 }) {
   const screen = screenContextSchema.safeParse(message.metadata?.screen);
+  const skill = namedSkillSchema.safeParse(message.metadata?.skill);
   if (editing) {
     return (
       <div data-role="user" className="w-full">
@@ -117,6 +133,12 @@ export function UserMessage({
           <p className="flex max-w-full items-center gap-1 text-[11px] text-muted-foreground" title="What the agent was told you had on screen">
             <Eye className="size-3 shrink-0" />
             <span className="truncate">{screenLabel(screen.data)}</span>
+          </p>
+        )}
+        {skill.success && (
+          <p className="flex max-w-full items-center gap-1 text-[11px] text-muted-foreground" title="The agent got this skill's instructions with your message">
+            <BookMarked className="size-3 shrink-0" />
+            <span className="truncate">With the skill {skill.data.name}</span>
           </p>
         )}
       </div>

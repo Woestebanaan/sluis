@@ -17,15 +17,16 @@ function compact<T extends object>(value: T): Partial<T> {
 }
 
 /**
- * A filter with nothing picked is no filter, so it stays out of the URL. `includeDrafts:
- * false` is the exception: the web app's views show drafts unless that turns them off.
+ * A filter with nothing picked is no filter, so it stays out of the URL. Two falses are the
+ * exceptions: `includeDrafts: false`, as the web app's views show drafts unless that turns them
+ * off, and `duplicates: false`, which keeps only the items without possible duplicates.
  */
 export function cleanQuery(query: Query): Query {
   const { also, ...rest } = query;
   // Exceptions with nothing named are none.
   const exceptions = also ? compact(also) : {};
   const cleaned: Query = { ...compact(rest), ...(Object.keys(exceptions).length > 0 ? { also: exceptions } : {}) };
-  return query.includeDrafts === false ? { ...cleaned, includeDrafts: false } : cleaned;
+  return { ...cleaned, ...(query.includeDrafts === false ? { includeDrafts: false } : {}), ...(query.duplicates === false ? { duplicates: false } : {}) };
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * The agent: chat and MCP on :8090 (PLAN.md section 14), as a process the desktop app starts
  * (apps/desktop/src/agent-process.ts), and Playwright too.
- * It drafts and never writes. Its only way to the planner is the api's internal port, which also
+ * It drafts and never changes a work item. Its only way to the planner is the api's internal port, which also
  * tells it which chat model the settings page names (PLAN.md milestone 24).
  */
 import { serve } from "@hono/node-server";

@@ -9,6 +9,8 @@
  *   again with the new mapping (a full sync). A tool that got another address or organization
  *   first loses what was found in the old one: other field ids, other people.
  * - "schedules": the jobs on a clock get their new times.
+ * - "mcp": an MCP server that was removed, or whose line changed, is stopped (PLAN.md M32); after
+ *   a secret changed, so is every one that names a secret, to start with the new value.
  * - "ai": nothing is built here. The model clients are built again where they're used, by the
  *   settings' count (packages/db's fromSettings), and so are the readers. But a change of the
  *   embeddings model (its address, name or key), or duplicate detection turned on, is tried at
@@ -38,6 +40,8 @@ export interface SettingsFollowDeps {
   writers?: () => Promise<void>;
   /** The job queue: a read after a new connection or mapping, and the schedules. */
   jobs?: Pick<JobControl, "runJob" | "schedule">;
+  /** Stops the MCP servers that no longer run as their line says (mcp-servers/servers.ts). */
+  mcpServers?: (how: { secretsChanged: boolean }) => Promise<void>;
   /** The time zone the schedules' times are in: this machine's. */
   timeZone: string;
   now?: () => Date;
@@ -76,7 +80,8 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
     }
   };
 
-  const follow = async (effects: readonly SettingEffect[], options: { read: boolean; embeddings: boolean }): Promise<void> => {
+  const follow = async (effects: readonly SettingEffect[], options: { read: boolean; embeddings: boolean; secret?: boolean }): Promise<void> => {
+    if (effects.includes("mcp")) await deps.mcpServers?.({ secretsChanged: options.secret === true }).catch(warn("Couldn't stop the MCP servers whose settings changed"));
     if (effects.includes("connections") || effects.includes("mapping")) await deps.writers?.().catch(warn("Couldn't build the writers for the new settings"));
     if (options.read) {
       // A changed mapping has everything read again with it; a new connection is read at once.
@@ -109,7 +114,7 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
 
   return {
     // A secret under AI is a model's key: the embeddings job tries it, and finds nothing to do when it's the chat model's.
-    changed: (effects) => inTurn(() => follow(effects, { read: true, embeddings: true })),
+    changed: (effects) => inTurn(() => follow(effects, { read: true, embeddings: true, secret: true })),
     refound: () => inTurn(refound),
     followed: async () => {
       // What follows can have something follow in its turn (a tool at another address is looked at anew): until nothing is left.

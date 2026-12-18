@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIELD_AGENTS } from "./field-agents";
+import { FIELD_NAMES } from "./drafts/field-edit";
 import {
   alreadyHas,
   fieldPressMessage,
@@ -92,7 +92,7 @@ const values = (field: SuggestedField, of?: WorkItem) => {
 
 describe("the fields whose agent suggests a value", () => {
   it("are every field but the two its agent writes", () => {
-    expect(Object.keys(FIELD_AGENTS).filter((field) => !isSuggestedField(field as SuggestedField))).toEqual(["title", "description"]);
+    expect(FIELD_NAMES.filter((field) => !isSuggestedField(field))).toEqual(["title", "description"]);
   });
 });
 

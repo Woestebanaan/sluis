@@ -1,8 +1,9 @@
 /**
  * Filters for any view, on one line. They're the query in the URL, so a filtered view can be
- * linked to. "Filter" opens the fields and their choices, and Drafts at their end: Show, Only or
- * Hide (components/filter-fields.tsx); a field that's filtering is a chip that says what's picked,
- * and so are the words from the command menu and Drafts at Only or Hide. Beside them, "Also showing":
+ * linked to. "Filter" opens the fields and their choices, and Drafts and Possible duplicates at
+ * their end: Show, Only or Hide (components/filter-fields.tsx); a field that's filtering is a chip
+ * that says what's picked, and so are the words from the command menu and those two rows at Only
+ * or Hide. Beside them, "Also showing":
  * the view's exceptions (PLAN.md M21, components/also-showing.tsx). "Query", beside Filter, opens
  * the same filters as one field of text to read and type in the chips' place (PLAN.md M22,
  * components/query-line.tsx); what the fields can't show of it is a chip among theirs. There's no
@@ -21,10 +22,10 @@ import { AlsoShowing } from "@/components/also-showing";
 import { FieldChip, FilterMenu, useFilterFields, type FieldId } from "@/components/filter-fields";
 import { QueryLine, WhereChip } from "@/components/query-line";
 import { isTyping } from "@/lib/keys";
-import { useDrafts } from "@/lib/queries";
+import { useDrafts, useMeta } from "@/lib/queries";
 import { remember, remembered } from "@/lib/remembered";
 import { cn } from "@/lib/utils";
-import { cleanQuery, draftsModeOf, draftsPatch } from "@/lib/view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch } from "@/lib/view-spec";
 
 /** Whether the query line shows, remembered in this browser. It doesn't unless I turned it on. */
 const LINE_KEY = "planner.queryLine";
@@ -63,13 +64,16 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
   };
   const waiting = useDrafts().data?.drafts.filter((draft) => draft.state === "open").length ?? 0;
   const drafts = draftsModeOf(query);
+  const duplicates = duplicatesModeOf(query);
+  // Possible duplicates is a row while duplicate detection is on, or while the view filters by it, so it can be taken off.
+  const detecting = useMeta().data?.duplicates === true;
 
   return (
     <div className="@container flex flex-wrap items-start gap-x-4 gap-y-2">
       {/* As wide as what's in it asks for, so the view's tools share the line only while everything fits on it. The query
           line takes what the tools leave, down to its least, so they stay on the line beside it. */}
       <div className={cn("flex max-w-full items-center gap-2", line.open ? "flex-1 flex-nowrap" : "flex-auto flex-wrap")} role="group" aria-label="Filters">
-        <FilterMenu fields={fields} drafts={{ mode: drafts, waiting }} onPick={set} open={menu} onOpenChange={setMenu} />
+        <FilterMenu fields={fields} drafts={{ mode: drafts, waiting }} duplicates={detecting || duplicates !== "show" ? { mode: duplicates } : undefined} onPick={set} open={menu} onOpenChange={setMenu} />
         {line.open ? (
           <QueryLine
             query={query}
@@ -106,6 +110,21 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
               <Button variant="secondary" size="sm" className="gap-1.5 pr-1.5" aria-label="Only drafts are shown: show everything again" title="Only what open drafts touch shows in this view. Click to show everything again." onClick={() => set(draftsPatch("show"))}>
                 <span className="font-normal text-muted-foreground">Drafts</span>
                 only
+                <X className="text-muted-foreground" />
+              </Button>
+            )}
+            {duplicates !== "show" && (
+              // In the query line's text as duplicates = yes or = no, so it's a chip only while the line is closed.
+              <Button
+                variant="secondary"
+                size="sm"
+                className="gap-1.5 pr-1.5"
+                aria-label={duplicates === "only" ? "Only items with possible duplicates are shown: show everything again" : "Items with possible duplicates are hidden: show them again"}
+                title={duplicates === "only" ? "Only items a duplicate scan found possible duplicates for show in this view. Click to show everything again." : "Items with possible duplicates don't show in this view. Click to show them again."}
+                onClick={() => set(duplicatesPatch("show"))}
+              >
+                <span className="font-normal text-muted-foreground">Possible duplicates</span>
+                {duplicates === "only" ? "only" : "hidden"}
                 <X className="text-muted-foreground" />
               </Button>
             )}

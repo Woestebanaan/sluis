@@ -7,8 +7,9 @@
  *   The item is named by its id, or sent as it stands in the New item dialog while it isn't
  *   saved; either way this process passes it on to the api and keeps nothing of it. What an
  *   earlier press asked and the person answered under the field is said with it.
- * - It may read what the chat reads of items and tags (fieldAgentTools) and nothing else: it has
- *   no tool that drafts, proposes or remembers.
+ * - It may read what the chat reads of items and tags (fieldAgentTools), and call the tools of
+ *   the MCP servers I switched on, after those (M32): it has no tool that drafts, proposes or
+ *   remembers. The press holds a server from its first call to its end, then gives it back.
  * - Its answer is one of three in a form the model's server holds it to (TanStack AI's
  *   `outputSchema`, as the duplicate judge's): a value, a question, or nothing to suggest.
  * - A value is checked by the api with the check a draft gets. One the field doesn't take goes
@@ -18,7 +19,11 @@
  *
  * It suggests and never drafts: the value goes back to the page, where it becomes a draft at my
  * click on Use. One press makes at most as many model calls as the setting says: its reading
- * gets two fewer, so the answer and one more for a value sent back always fit.
+ * gets two fewer, so the answer and one more for a value sent back always fit. Its reading also
+ * ends where the model's context leaves no room for another round, as a question's does
+ * (last-step.ts, PLAN.md M32), with older results cleared first while the setting
+ * `ai.chat.compaction` is on (compaction.ts). It gets 20 seconds a call: 60 at the 3 calls it
+ * has by itself, 100 at the 5 it has while a tool of an MCP server is on (core's `fieldAgentCalls`).
  */
 import { randomUUID } from "node:crypto";
 import { chat, maxIterations, type AnyTextAdapter, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
@@ -41,16 +46,25 @@ import {
   type SuggestedField,
 } from "@planner/core";
 import type { Meter, Tracer } from "@planner/telemetry";
-import { fieldAgentTools, type InternalApi } from "@planner/tools";
-import { chatModelOptions } from "./model";
+import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
+import { compactingResults } from "./compaction";
+import type { ContextSource } from "./context";
+import { answerOnLastStep, roomOf } from "./last-step";
+import { chatModelOptions, keepServerToolSchemas } from "./model";
+import { SERVER_TOOLS } from "./prompt";
 import { refusedInputInWords } from "./refused-input";
 import { toolCallTracing, type ToolCallRecord } from "./tracing";
 
 /**
- * When a press gives up. A model that has to load first takes about 12 s before its first word;
- * a press on a model that's ready was measured at a few seconds (docs/notes/memories.md).
+ * When a press gives up, for each model call it may make. A model that has to load first takes
+ * about 12 s before its first word; a press on a model that's ready was measured at a few seconds
+ * (docs/notes/memories.md), and a page a browser reads takes a few more. 60 s at 3 calls, as
+ * when it was one number.
  */
-const FIELD_TIMEOUT_MS = 60_000;
+const FIELD_MS_PER_CALL = 20_000;
+
+/** How long a press of `calls` model calls has before it gives up. */
+export const pressTimeoutMs = (calls: number): number => calls * FIELD_MS_PER_CALL;
 
 /** The calls a press keeps for after its reading: the answer in its form, and one for a value sent back. */
 const CALLS_AFTER_READING = 2;
@@ -78,6 +92,10 @@ export interface FieldPressOptions {
   asked?: FieldAsked;
   /** Stops the press, as the chat's Stop does a run of a field's agent at many items. */
   signal?: AbortSignal;
+  /** The model's context, which sets how much of a server's result it reads and how far it reads (context.ts). */
+  context?: ContextSource;
+  /** Whether older results are cleared as the reading nears the context (`ai.chat.compaction`). Left out: on. */
+  compaction?: boolean;
 }
 
 /** `form`: the answer left out what its kind needs. Without it, the value isn't one the field takes. */
@@ -100,7 +118,7 @@ export async function pressField(
   const couldnt = (first: string, then: string) =>
     new FieldPressError(`${label}'s agent couldn't come up with a value the field takes. Try again, or choose one yourself.`, 502, `first: ${first} Then: ${then}`);
   const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? FIELD_TIMEOUT_MS);
+  const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? pressTimeoutMs(press.calls));
   const stop = () => abortController.abort();
   if (options.signal?.aborted) stop();
   options.signal?.addEventListener("abort", stop, { once: true });
@@ -116,8 +134,19 @@ export async function pressField(
       if (ctx.phase === "structuredOutput") conversation = [...config.messages];
     },
   };
+  const reading = press.calls - CALLS_AFTER_READING;
+  // Its own thread each time: a press isn't part of a conversation.
+  const threadId = `field-${randomUUID()}`;
+  // The MCP servers' tools that are on, after its reads, only while it has calls to read with. The press holds a server under its thread.
+  const onServers = reading > 0 ? await api.mcpTools().catch(() => []) : [];
+  keepServerToolSchemas(onServers);
+  const room = roomOf(options.context);
   const middleware = [
     counting,
+    // Older results cleared first, so the room the reading has is counted after (compaction.ts).
+    ...(options.compaction === false ? [] : [compactingResults(options.context)]),
+    // The reading ends where the context leaves no room for another round. A ceiling past its calls: maxIterations ends it there, and the answer in its form reads all it found.
+    answerOnLastStep({ calls: reading + 1, room, serverTools: onServers }),
     refusedInputInWords(),
     toolCallTracing((call) => {
       reads.push(call.tool);
@@ -126,11 +155,9 @@ export async function pressField(
     ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
   ];
 
-  const system = fieldPressPrompt(field, memory);
+  const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) }, { resultChars: room.resultChars });
+  const system = `${fieldPressPrompt(field, memory)}${external.length > 0 ? `\n\n${SERVER_TOOLS.trim()}` : ""}`;
   const question: ModelMessage = { role: "user", content: fieldPressMessage(field, press, options.today, options.asked) };
-  const reading = press.calls - CALLS_AFTER_READING;
-  // Its own thread each time: a press isn't part of a conversation.
-  const threadId = `field-${randomUUID()}`;
   const form = modelFieldAnswerSchema(press.takes);
   const ask = async (messages: ModelMessage[], read: boolean): Promise<ModelFieldAnswer> =>
     // Read here once more by the same form: what a model wrote is checked where it comes in.
@@ -142,7 +169,7 @@ export async function pressField(
         systemPrompts: [system],
         outputSchema: form,
         // Only the reads, and only while there are calls for them. With none, the answer is the one call.
-        ...(read && reading > 0 ? { tools: [...fieldAgentTools(api)], agentLoopStrategy: maxIterations(reading) } : {}),
+        ...(read && reading > 0 ? { tools: [...fieldAgentTools(api), ...external], agentLoopStrategy: maxIterations(reading) } : {}),
         // A suggestion needs little thought, as the writing buttons do: the least the model has.
         modelOptions: chatModelOptions("low"),
         middleware,
@@ -190,5 +217,6 @@ export async function pressField(
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", stop);
+    if (external.length > 0) await api.mcpRelease(threadId).catch(() => undefined);
   }
 }

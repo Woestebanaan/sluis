@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { FIELD_AGENTS, FIELD_NAMES, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type FieldAgent, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -16,10 +16,21 @@ export const queryKeys = {
   memories: ["memories"] as const,
   // Under "memories": one change the chat agent proposed, read again whenever a memory changes.
   memoryChange: (id: string) => ["memories", "change", id] as const,
+  // Under "settings": which skills are on is a setting.
+  skills: ["settings", "skills"] as const,
+  // Under "skills": one change the chat agent proposed, read again whenever a skill changes.
+  skillChange: (id: string) => ["settings", "skills", "change", id] as const,
+  // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
+  terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: the MCP servers and their tools that are on are settings.
+  mcpServers: ["settings", "mcp-servers"] as const,
+  // Under "settings" too: which contexts are switched on and which files are read are settings.
+  terminalClusters: ["settings", "terminal-clusters"] as const,
+  terminals: ["terminals"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -46,16 +57,31 @@ export function useAiOn(): boolean {
 
 /** The fields that have their agent's button, as the api said last in this window. */
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
-const FIELDS_WITH_A_MEMORY = FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
+const FIELDS_WITH_A_MEMORY = AGENT_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
-/** Every field with its agent and its memory, for Settings › Memories. Read again when one changes, here or in another window (live-updates.ts). */
+/** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
   return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+}
+
+/** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
+export function useTerminalProposal(id: string | undefined) {
+  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
 }
 
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */
 export function useMemoryChange(id: string) {
   return useQuery({ queryKey: queryKeys.memoryChange(id), queryFn: () => api.memoryChange(id), retry: false });
+}
+
+/** The skills folder with every skill in it, and what the chat agent wrote that wants looking at (PLAN.md M29). Read again when one changes (live-updates.ts); the folder isn't watched, so what I put in it shows at the next look. */
+export function useSkills(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: options.enabled ?? true });
+}
+
+/** One skill the chat agent wrote or changed, as it is now (the card in its conversation). Not asked again when it's gone. */
+export function useSkillChange(id: string) {
+  return useQuery({ queryKey: queryKeys.skillChange(id), queryFn: () => api.skillChange(id), retry: false });
 }
 
 /**
@@ -65,7 +91,7 @@ export function useMemoryChange(id: string) {
  * said last in this window, so a button I switched off doesn't show for a moment; when it never
  * said, the fields sluis comes with a memory for.
  */
-export function useFieldAgentOn(field: FieldName): boolean {
+export function useFieldAgentOn(field: AgentName): boolean {
   const ai = useAiOn();
   const said = useQuery({
     queryKey: queryKeys.memories,
@@ -86,7 +112,7 @@ export function useFieldAgentOn(field: FieldName): boolean {
  * while AI is off or fields have no agents (the setting "Field agents"), and until the api said.
  * `memory` is null for a field that has none yet.
  */
-export function useFieldAgent(field: FieldName): FieldAgent | null {
+export function useFieldAgent(field: AgentName): FieldAgent | null {
   const ai = useAiOn();
   const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
   if (!ai || !view?.agentsOn) return null;
@@ -158,12 +184,44 @@ export function useChangeSettings() {
   return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
 }
 
+/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `skills.on`, whose line goes once none is on. */
+export function useSwitchSkill() {
+  const on = useSetting("skills.on").value;
+  const switching = useChangeSettings();
+  const switchSkill = (name: string, to: boolean) => {
+    const names = [...on.filter((one) => one !== name), ...(to ? [name] : [])].sort();
+    switching.mutate(names.length > 0 ? { set: { "skills.on": names } } : { reset: ["skills.on"] });
+  };
+  return { on, switchSkill, switching };
+}
+
+/**
+ * Which tools of sluis's own MCP server are on, and a way to switch them: the setting
+ * `mcp.sluis.toolsOff`, whose line goes once every tool is on again. `on` is what a switch on
+ * its way asked for, until the api answers.
+ */
+export function useSwitchSluisTools() {
+  const off = useSetting("mcp.sluis.toolsOff").value;
+  const switching = useChangeSettings();
+  // A reset asks for every tool on: no line, none off.
+  const sent = switching.isPending ? switching.variables.set?.["mcp.sluis.toolsOff"] : undefined;
+  const offNow = switching.isPending ? (Array.isArray(sent) ? (sent as string[]) : []) : off;
+  const switchTools = (on: readonly string[]) => {
+    const next = mcpToolsOf("sluis")
+      .map((tool) => tool.name)
+      .filter((name) => !on.includes(name));
+    switching.mutate(next.length > 0 ? { set: { "mcp.sluis.toolsOff": next } } : { reset: ["mcp.sluis.toolsOff"] });
+  };
+  return { on: sluisToolsOn(offNow), switchTools, switching };
+}
+
 /** The page shows the settings the api answered with, and what goes by them is read again. */
 function showSettings(client: QueryClient, view: SettingsView): void {
   client.setQueryData(queryKeys.settings, view);
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  void client.invalidateQueries({ queryKey: queryKeys.terminalClusters });
   // Whether fields have their agents is a setting.
   void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
@@ -182,9 +240,42 @@ export function useConfirmSettings() {
   });
 }
 
+/** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
+const WAITING_FOR_A_CONTEXT_MS = 3000;
+
+/**
+ * Settings, Terminals: the contexts of kubectl's files, each with where it is, how it signs in
+ * and whether I switched it on, and for those whether its cluster answers. Never a sign-in.
+ * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
+ * until they do, since I add it in a terminal of my own and nothing tells sluis.
+ */
+export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
+  return useQuery({
+    queryKey: queryKeys.terminalClusters,
+    queryFn: api.terminalClusters,
+    refetchInterval: (query) => (waitingFor !== undefined && !query.state.data?.contexts.some((one) => one.name === waitingFor) ? WAITING_FOR_A_CONTEXT_MS : false),
+  });
+}
+
+/**
+ * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
+ * terminals are switched on; live updates read it again when one changes.
+ */
+export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } = {}) {
+  const on = useSetting("terminals.enabled");
+  // Settings asks while terminals are off too: it says which are still on their clusters.
+  return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && (on.value || evenWhenOff) });
+}
+
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
 export function useSecrets() {
   return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
+}
+
+/** Settings › AI › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
+/** The MCP servers I added (M32). `enabled`: the chat's panel asks only when a step is a server's call. */
+export function useMcpServers(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: options.enabled ?? true });
 }
 
 /**

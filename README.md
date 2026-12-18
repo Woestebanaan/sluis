@@ -28,7 +28,9 @@ notifications through Web Push; those are gone from this repository.
 | M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
 | M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
-| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind (step 12). Still to come: a memory for the chat itself, for you, and for the duplicate judge |
+| M29: skills for the agent | In v0.68.0: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask; and `/learn`, which looks back at a conversation for what to keep (step 12). Measured on one model (`docs/notes/agent-evals.md`, "Skills, and a look back at a conversation") |
+| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
+| M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
 
@@ -481,7 +483,12 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    field says why and you type the name. A server that asks for a key (such as a `llama-server` started with
    `--api-key`) gets it under **Secrets**: select **Add** beside `chat.key`. **Agent effort** is one of the levels
    the server names for that model (llama.cpp's server tells; for another server the page offers the usual ones).
-   It stays on Low unless you've measured better. There's no switch for AI: it's on once the chat model has its
+   It stays on Low unless you've measured better. Under the model's name is its **context**, the tokens a question's
+   conversation may hold, as llama.cpp's server says it (its `--ctx-size`, shared by its `--parallel` slots): how many model calls a question
+   gets follows from it, and so does how much of an MCP server's result it reads (a tenth) and gets back with a
+   later question (a hundredth). A server that doesn't say is counted as 64,000. **Compaction**, on unless you
+   turn it off, clears older tool results from what the model is sent when a question or a field's press nears
+   that context, so it can read on; the sidebar keeps them either way. There's no switch for AI: it's on once the chat model has its
    address and its name, which **Chat model** says beside its heading (**AI is on**), and off without them, when
    the app shows no agent at all. Each row saves by itself. No restart: the agent asks which chat model before each
    answer, and its sidebar appears on the right of every page.
@@ -500,31 +507,102 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    - When it has nothing to go on, it asks. The question opens as a conversation of its own in the agent's sidebar:
      answer there in your own words, and the value comes back under the field with **Use**.
    - The title's agent writes a title from the description, into the title's own field: Enter keeps it, Esc keeps
-     yours. The description's improves the wording of what's there, in the description's editor. Both are in the
-     **New item** dialog too, at the right end of the field, and so is Parent's.
+     yours. The description's improves the wording of what's there, in the description's editor.
+   - The **New item** dialog has agents of its own for these two, at the right end of each field, and Parent's.
+     Its title's writes a title from the description; its description's writes a first description from the title
+     and whatever notes you typed, with **put mine back** under it. They keep to the item's Title and Description
+     rules as well as their own: see **Follows** below.
    - To run a field's agent at many items at once, ask in the agent's sidebar: "run the title agent for each item
      in this list", with the eye on so it sees the list. It runs that field's agent at each item in turn, at most
      50 at a time (10 for the description), and its step says how far it got. What each gives becomes a draft of
      the agent's, which you review and apply as any draft: **See the drafts** under its step. What it asked, and
      where it had nothing to suggest, is in its answer.
 4. **Change what a field's agent remembers.** Three ways, and all three end in the same memory:
-   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "in Dutch",
-     "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
-   - In any conversation, say how a field should be written from now on ("from now on, titles are in Dutch"). The
+   - The speech balloon at the field opens a conversation about that field's agent. Say it short: "at most eight
+     words", "drop the second one", "switch it off". The agent shows the change whole; it's kept once you select **Save**.
+   - In any conversation, say how a field should be written from now on ("from now on, titles name the component first"). The
      agent proposes the rule, and it waits for your **Save** the same way.
-   - **Settings**, **Memories** has a row for each field with a memory. Open one to change its task, add, change or
-     remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or the
-     description's to how sluis came with it, or **Remove** another field's. **New memory** gives a field one
-     without the sidebar. **May ask first**, for the title and the description, lets their agent ask one question
-     in place of writing when the description gives it too little.
+   - **Memories**, in the menu on the left, lists every memory: select a field there to change its task, add, change
+     or remove what it keeps in mind, switch it off (its button goes, the memory stays), **Reset** the title's or
+     the description's to how sluis came with it, or **Remove** another field's. A field under **No agent yet**
+     shows the task proposed for it: **Add its agent** gives it one without the sidebar. **May ask first**, for the
+     title and the description, lets their agent ask one question in place of writing when the description gives
+     it too little. The menu groups the field agents by where their button is: **Details side panel** for an item's
+     fields, **New item dialog** for that dialog's own two.
+   - The title's and the description's agents, in both places, come with a few rules to start with, shown as
+     **sluis**'s: change or remove them as you like, and **Reset** brings them back.
+   - **Follows**, under what a memory keeps in mind, lists other memories whose rules it keeps to as well, with
+     those rules: **Follow…** adds one, the × stops following it. New item's Title follows Title and its
+     Description follows Description to start with, so a rule you give the one holds for the other.
 
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
-   agent may propose a change to a memory and can never change a setting. Three settings under **Settings**, **AI**
-   go with it: **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
+   agent may propose a change to a memory and can never change a setting. The settings that go with it are under
+   **Settings**, **AI**, **Memories**: **General knowledge** (section 5), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
-   it off in the file wants your yes in the app first, as step 5 says), and **Model calls at a field** (how often
-   a press may call the model, 3 to start with; fewer is quicker, more lets it read more items first).
+   it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
+   a press may call the model: by itself 3, or 5 while a tool of an MCP server is on; fewer is quicker, more lets it
+   read more items first).
+
+5. **Tell the agent what it should know.** The agent in the sidebar has a memory of its own: short sentences about
+   you and your work ("Sprints run two weeks, from Thursday to Wednesday", "When I say the release, I mean the epic
+   Checkout redesign"). It reads them with every question.
+   - Just say it in a conversation. When you tell the agent something that will matter later, it proposes to keep
+     it, and the sentence shows under its answer with **Save** and **Don't save**. Correct it the same way: "no,
+     sprints start on Monday".
+   - **Memories**, **General knowledge** has the list. Add a sentence, change one in place with the pencil, or
+     remove one. **Talk about it** opens a conversation about it.
+   - To have the agent ignore the list for a while, switch **General knowledge** off in **Settings**, **AI**,
+     **Memories**. The list stays as it is.
+   - At most 3,000 characters together and 300 a sentence: it's said to the model every time.
+6. **Give it a skill.** Where a memory is a sentence, a skill is how a kind of task is done: the agent sees its name
+   and description with every question, and reads the rest only when a question fits.
+   - Ask for one in a conversation: "Make a skill of how I want a bug report: count the open bugs first, then
+     name each with who has it, and end with the ones nobody has." It shows under the answer, whole. Select **Save and
+     switch on**.
+   - Or make a folder in `skills`, in the data folder (**Settings**, **AI**, **Skills**, **Open the folder**), with a file
+     `SKILL.md`, and switch it on in **Settings**, **AI**, **Skills**. The folder's name is the skill's: small letters, digits
+     and hyphens. Say in the description when to use it:
+
+     ```markdown
+     ---
+     name: bug-report
+     description: How a report on bugs is made. Use it when asked how the bugs stand.
+     ---
+
+     1. Count the bugs that aren't done, in both tools.
+     2. Name each one with who has it, and last the ones nobody has.
+     ```
+
+   - Use it: ask "How do the bugs stand?", and the agent says it read the skill. Or name it yourself: type `/` in
+     the message box and pick it.
+   - A skill from elsewhere is a folder you copy in. Read it before you switch it on: the agent does what it
+     says. Nothing in one is run, so a script in it is only text.
+   - Change one by saying so ("from now on a bug report also says how old each bug is"), or with the pencil on its
+     row. With **Ask before saving a skill** off, the agent's changes are saved at once, and **Skills** says
+     what it wrote. A new one stays off until you switch it on.
+   - **Have it learn from a conversation.** Type `/learn` in the message box when a conversation went the long
+     way, or you corrected the agent: it reads what you said and what it did, and proposes at most three things
+     to keep, a sentence it should know or a skill, each with **Save** and **Don't save**. "Nothing to keep" is a
+     fine answer. It never reads what a page or a work item said, only what you and the agent said. What it
+     proposes also waits at **Memories** and in **Settings**, **AI**, **Skills**, with the conversation it's from, unless
+     you switched asking off; a skill stays off either way. It only looks back when you type `/learn`.
+7. **Edit the memories as text.** Everything on the Memories page is kept in `memories.jsonc` in the data folder.
+   Press ⌘K (Ctrl+K) and type **Open memories.jsonc**, or select the button with that name in **Settings**, **AI**,
+   **Memories**:
+   the file opens in your editor, with comments that say what each part takes. sluis follows the file while it
+   runs, and keeps your comments when it writes in it. A sentence is a text between double quotes:
+
+   ```jsonc
+   {
+     "knowledge": { "knows": ["Sprints run two weeks, from Thursday to Wednesday."] },
+     "fields": { "title": { "keepsInMind": ["Titles are at most eight words."] } }
+   }
+   ```
+
+   When the file has a mistake, the Memories page says which line. Until it's fixed, sluis goes on with what it
+   read before and writes nothing in that part of the file. No token or key belongs in it: sluis refuses a sentence
+   that reads like one.
 
 `pnpm eval:agent` asks the agent the questions in `evals/agent/cases.yaml` against the sample data and prints a pass
 rate. It runs on its own in-memory database and names its own model, so it takes `LLM_BASE_URL` and `LLM_MODEL` (and
@@ -548,7 +626,9 @@ what was measured.
 **The MCP endpoint** has the same tools for another MCP client, through sluis's own port. Point the client at
 `http://127.0.0.1:8780/agent/mcp` with the header `Cookie: sluis_key=<the run's key>`: the key in the address
 `pnpm desktop` printed (step 14), which changes at every start, or one of your own that stays, given with
-`SLUIS_KEY=<32 or more letters and digits> pnpm desktop`.
+`SLUIS_KEY=<32 or more letters and digits> pnpm desktop`. Every tool is on until you switch it off: **Settings**,
+**AI**, **MCP servers**, where sluis is the first row, built in. Open it and untick a tool or a group (Read, Draft,
+Show); another client and a terminal's program no longer get it from their next message, and the chat keeps its own.
 
 ### 13. Duplicates and tracing
 
@@ -895,8 +975,151 @@ finds the new version within six hours, or at once with **Check for updates** (P
    **apt and dnf repositories**, which puts the `.deb` and `.rpm` in them (step 17); `apt update` sees it a few
    minutes later.
 
+**A beta**, such as 0.67.0-beta.1, goes the same way from the branch it's on, with that version in `package.json`,
+`CHANGELOG.md` and the tag. Its draft is a pre-release, and has to stay one when you publish it
+(`gh release edit v<version> --draft=false --prerelease`): then no copy of sluis updates to it and apt and dnf don't
+get it, so you download it by hand from **Releases**. It gets no `latest.json`. A copy that runs a beta updates to the
+version itself once that's out (0.67.0 after 0.67.0-beta.1), and not to a next beta. The `.deb` is the exception:
+apt takes 0.67.0-beta.1 for newer than 0.67.0, so there you install 0.67.0's `.deb` by hand.
+
 A published release's files don't change: a fix is a new version. `pnpm release` needs GitHub's command line
 signed in (`gh auth login`) with the right to write the repository's releases.
+
+### 19. Terminals: a first cluster, a kind and a terminal
+
+A terminal is a shell in a short-lived container on a Kubernetes cluster you switched on, for a task: an item's
+text, or what the agent proposed (PLAN.md M31, `CLAUDE.md` hard rule 9). Copies of the folders you pick go in;
+nothing of yours is mounted, and files come out only as downloads when you ask. sluis signs in to a cluster as
+`kubectl` does, from kubectl's own files, and keeps none of it. Terminals are off until you switch them on.
+
+1. **A cluster on this machine.** On a Mac, Minikube with its VFkit driver needs nothing else:
+   `brew install minikube kubectl vfkit`, then `minikube start --driver=vfkit --cni=calico`. Calico is what makes
+   a kind's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
+   started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
+2. **Switch terminals on**: **Settings**, **Terminals**, the switch at the top. **kubectl's files** is
+   `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them
+   (`;` on Windows, where `~` is your user folder, `C:\Users\<you>`). The
+   clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
+3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two commands of kubectl: copy
+   them with the button in their corner and run them in a terminal on this computer (PowerShell on Windows). The
+   first makes the namespace `sluis`, from the YAML written inside it, with a limit on what its terminals use
+   together, root that stays inside a container, and no network but what a kind lists; the second adds a
+   context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
+   then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
+   first and says whether the namespace is ready.
+4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code, Claude Code with a
+   browser (for a browser's MCP server in the container, step 20) or Qwen Code: an
+   image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
+   or the addresses and names you list, such as `model.example.com:443`). A kind's network is where New
+   terminal starts, and you can choose another there for one start. A secret is one of **Settings**, **Secrets**, under the name the program looks
+   for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+   Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
+   Secrets with that secret's Add ready for the token.
+   **Config files** are the program's own settings, written in at their paths before the setup: Claude Code's
+   start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off. Change
+   them here as text, or **Add a file**; New terminal shows them and changes nothing. A `.json` file has to be
+   strict JSON, without comments. No key goes in one: the file is kept in `settings.jsonc` as it is, and sluis
+   refuses one that holds a saved secret. Add the key under the kind's secrets instead, and name its variable
+   where the program reads one (`"$OPENAI_API_KEY"` in Qwen Code's file). A Qwen Code kind added before 0.68.2
+   copies `/sluis/mcp.json` over its settings in its setup, and the kind says so: add it again from its start,
+   or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
+   command.
+   **Qwen Code** starts from the Qwen team's own image, `ghcr.io/qwenlm/qwen-code` with a version, so nothing is
+   installed at each start. In its settings file, set `OPENAI_BASE_URL` under `env` to your model server's
+   address, ending in `/v1`: without one, Qwen Code sends the key to Alibaba's own server, which says
+   `401 Incorrect API key provided`. Its secret is that server's key, as `OPENAI_API_KEY`; to use the chat
+   model's, choose `chat.key`. The setup asks the server for its models and uses the first one, unless
+   `OPENAI_MODEL` under `env` names one. It starts in yolo mode: it asks you about nothing, so what it does in
+   the container, it does at once. Its network has to reach that server: the internet, or the server's name or
+   addresses on port 443.
+5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
+   before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
+   the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a
+   cluster that doesn't hold a terminal to its network, only the internet can be chosen. A name
+   in its list is looked up inside the container once it's up, as its programs would, and its first lines say
+   which addresses that found. **Task** searches for a work item, whose text with what's around it goes in as
+   `/sluis/task.md`; **Context** is your own words, at the top of that file, or the task alone without an item.
+   With neither, the file says there's no task. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
+   this start's program may use, and the line says about how many tokens of its context they take. Ticking the
+   server gives every tool but `show_view`. A tool you switched off under **Settings**, **AI**, **MCP servers** isn't
+   in the tree. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
+   `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
+   no network and works while sluis runs. The MCP servers you added (step 20) are listed under it.
+   **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
+   opens New terminal with that item as its task. Its files: the folder button in its bar, each file marked new or
+   changed, with **What changed** and **All** as a `.tar`.
+6. **When it's done**: **Stop** ends its program; **Remove** takes its container and every file in it from the
+   cluster. Left alone, the cluster removes an ended one after the hours set under Terminals (24 to start with).
+
+Ask the agent "start Claude Code on SHOP-14" and it proposes one: a card under its answer with **Start…**, which
+opens New terminal filled in, and **Don't start**. It starts nothing itself.
+
+### 20. MCP servers: a first server for the agents
+
+An MCP server you add gives the chat and the fields' agents its tools beside their own (PLAN.md M32, `CLAUDE.md`
+hard rules 3 and 8). It isn't sluis: a tool you switch on does what its server does, at once, when an agent calls
+it, with no draft and without asking you. With a browser signed in to Jira or Azure DevOps, that includes
+changing them. sluis adds no server and switches on no tool by itself. A terminal gets them too, at your tick
+(step 6 below).
+
+1. **Add it**: **Settings**, **AI**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
+   Playwright MCP, a browser, with a version in place of `@latest` so an update doesn't change its tools under
+   you:
+
+   ```json
+   { "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@0.0.87", "--headless", "--isolated"] } } }
+   ```
+
+   `--isolated` keeps no profile, so nothing stays signed in between questions; `--headless` opens no window.
+   sluis starts it with that command in a folder of its own, beside the data folder, so `npx` and Node have to be
+   on this computer: the Node inside sluis is for sluis itself and has no `npx`. An app opened from the Dock has a
+   short list of folders to look in, so sluis also looks in `/opt/homebrew/bin` and `/usr/local/bin`, where
+   Homebrew and Node's own installer put it. If the command still isn't found, as with nvm, give its full path as
+   `command`: what `which npx` says in a terminal (`where npx` on Windows).
+   sluis then looks for what the command needs in its folder first, so `npx` finds the Node beside it. After a
+   new Node from nvm the path is another one. If it says npm's "cache folder contains root-owned files", run
+   `sudo chown -R "$(id -u):$(id -g)" ~/.npm` in a terminal once. A value in `env` or `headers` that holds a key is kept under
+   **Secrets**, never in `settings.jsonc`: Add proposes each one as a secret.
+2. **Look at its tools**: the round arrow on its row starts it and lists them. The first start downloads the
+   package and can take a minute or two. Nothing is on yet. The play button beside it, **Try it**, makes one call
+   of a tool you choose, on or off, and shows what came back: a browser that won't open shows here first.
+   A server gets only the few variables a program needs, not sluis's own: on Linux a browser with a window needs
+   `"DISPLAY"` in its `env`, and behind a proxy a server needs `HTTPS_PROXY`. A start or a call that failed
+   for the lack of one says which.
+3. **Switch on a few**: tick the tools the agents may call. Each one costs tokens in every question, and the page
+   says how many against a sixteenth of the chat model's context (4,000 tokens at 64,000, 8,192 at 131,072); keep
+   them under it. For reading pages, `browser_navigate`, `browser_snapshot` and
+   `browser_find` are enough, and you need more than the first: it opens a page and the other two read it. Leave
+   `browser_run_code_unsafe` off: it runs a script in the server's own process.
+   With many tools on and a small context, a question has few calls: what it reads is cut shorter first, and when
+   no call fits any more the agent answers with what it has and says that the context is full.
+   A field's agent reads a page in two rounds or more (the page, then what's on it), so with a server's tool on
+   it gets 5 model calls a press in place of 3. If you chose a number yourself at **Model calls at a field**
+   under Settings › AI, that holds: choose **Automatic** or 5 there.
+4. **Ask**: "What does https://example.com/release say about the date?" The step under the answer says "Used
+   playwright's browser_navigate", with **What was sent** on a click. Under **MCP servers**, **The calls the
+   agents made** lists each call for 30 days, with what was sent and never what came back.
+5. **Remove** on its row stops it and empties its folder; the folder button empties the folder alone. Its
+   secrets stay under Secrets.
+6. **In a terminal** (step 19): New terminal lists each server you added under sluis's own, with the tools the
+   last look saw, off at every start. Tick it and the tools its program may use: it finds the server in
+   `/sluis/mcp.json`, and sluis passes every message on, so a tool you didn't tick is neither listed nor called.
+   A server at an address is reached by sluis, and its key never enters the container. A server that has a
+   command is started in the container by sluis, so the container's image needs what the command does: for
+   Playwright MCP, start from the kind **Claude Code with a browser**, and give the server a form for a
+   container with **Change** on its row, since `npx` and a path on this computer aren't there and Chromium as
+   root needs `--no-sandbox`:
+
+   ```json
+   { "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@0.0.87", "--headless", "--isolated"],
+     "container": { "command": "playwright-mcp", "args": ["--headless", "--isolated", "--browser", "chromium", "--no-sandbox"] } } } }
+   ```
+
+   Its secrets go into its own environment in the container, not the program's. It answers while sluis runs
+   with the terminal in its list, as sluis's own does; the program has a shell in the container, so it could
+   start a server there itself with every tool. Nothing of this was tried on a real cluster yet.
+
+How well the agent uses a browser was measured on one model (`docs/notes/agent-evals.md`, "A browser").
 
 ### Troubleshooting
 
@@ -931,6 +1154,11 @@ signed in (`gh auth login`) with the right to write the repository's releases.
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |
 | `the account behind ... has no permission for this` | The token is fine, but the account lacks a project permission. Step 11a shows how to see which |
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
+| Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
+| Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
+| A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no kind's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
+| Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
+| A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 
 **If scoped Jira tokens don't work out:** a classic token works everywhere. Select plain **Create API
