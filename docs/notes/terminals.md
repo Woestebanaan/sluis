@@ -972,3 +972,44 @@ Sources: <https://code.claude.com/docs/en/settings>,
 <https://code.claude.com/docs/en/settings-reference>, <https://code.claude.com/docs/en/env-vars>,
 <https://code.claude.com/docs/en/devcontainer>,
 <https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/>.
+
+## Qwen Code 0.30.6, read in its own code (2026-12-18)
+
+After my first start of the Qwen Code kind answered `401 Incorrect API key provided` with a link
+to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@0.30.6`, its
+`chunks/*.js`, nothing run. Its pages leave these out.
+
+- **The server and the model.** With `security.auth.selectedType` `openai`, the address comes
+  from a `modelProviders` entry whose `id` a model name matches, or else `OPENAI_BASE_URL`; with
+  neither, the request went to Model Studio (`DEFAULT_DASHSCOPE_BASE_URL`,
+  `https://dashscope.aliyuncs.com/compatible-mode/v1`; `DEFAULT_OPENAI_BASE_URL` is OpenAI's).
+  The model, first that's set: the matched entry's `id`, `--model`, `OPENAI_MODEL` or
+  `QWEN_MODEL`, `model.name`, and then its own, `qwen3.7-max` (`DEFAULT_MODELS.openai`). A
+  `modelProviders` entry counts only when a model name matches its `id`, so naming no model with
+  only an entry still sends `qwen3.7-max`. It never picks a model from the server: its one request
+  to `/models` is a probe of a private address's context window (`probeServerContextWindow`).
+  So the start's setup asks the server itself (`QWEN_CODE_MODEL_STEP` in
+  `packages/core/src/terminals.ts`).
+- **Variables.** `loadEnvironment` reads `~/.env` and `~/.qwen/.env`, and then the settings'
+  `env`, each only where a variable isn't set yet; `OPENAI_BASE_URL` and `OPENAI_MODEL` aren't
+  among the ones it refuses. So `OPENAI_BASE_URL` under `env` in `settings.json` and a line the
+  setup adds to `~/.qwen/.env` both count, and a secret of the kind's comes first.
+- **Approval.** `--approval-mode`, then `--yolo`, then `tools.approvalMode`, and `auto` (a
+  classifier of its own) when none is set. A folder that isn't trusted forces `default`, but
+  folder trust is off unless `security.folderTrust.enabled` says so. There's no check for root.
+  Reading, listing or searching outside the workspace's folders is `ask` (`getDefaultPermission`
+  of its read, glob, grep and ls tools), which is why it asked to read `/sluis/task.md`; in
+  `yolo` nothing asks but its own question to me (`needsConfirmation`).
+  `context.includeDirectories` would add `/sluis` to the workspace, and isn't used, so its file
+  search never walks into `/sluis/.mcp`'s pipes.
+- **Its image.** `package.json`'s `config.sandboxImageUri` is `ghcr.io/qwenlm/qwen-code:0.30.6`:
+  read from the registry without pulling it, it's for amd64 and arm64, labelled Apache-2.0 and
+  built from github.com/QwenLM/qwen-code (revision `7bb85f7`, 2026-12-17), 313 MB. Node 22.23 on
+  Debian bookworm, user root, Qwen Code in `/usr/local/share/npm-global/bin` on its `PATH`, with
+  git, ripgrep, curl, jq, python3, rsync and socat besides coreutils and tar, so what sluis runs
+  in a container is there. Its entrypoint and `qwen` as its command don't count: sluis's pod
+  runs `sh -c` with its own lines.
+- **The network.** A kind with no network can't start it from `node:22` (npm reaches its
+  registry) nor use it from this image (it asks its server for every answer). A kind's addresses
+  let DNS through to `kube-system`, so the server's addresses on 443 are enough; a server
+  behind Cloudflare, as mine is, has Cloudflare's, which can change.

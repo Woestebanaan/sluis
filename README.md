@@ -1023,6 +1023,14 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    copies `/sluis/mcp.json` over its settings in its setup, and the kind says so: add it again from its start,
    or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
    command.
+   **Qwen Code** starts from the Qwen team's own image, `ghcr.io/qwenlm/qwen-code` with a version, so nothing is
+   installed at each start. In its settings file, set `OPENAI_BASE_URL` under `env` to your model server's
+   address, ending in `/v1`: without one, Qwen Code sends the key to Alibaba's own server, which says
+   `401 Incorrect API key provided`. Its secret is that server's key, as `OPENAI_API_KEY`; to use the chat
+   model's, choose `chat.key`. The setup asks the server for its models and uses the first one, unless
+   `OPENAI_MODEL` under `env` names one. It starts in yolo mode: it asks you about nothing, so what it does in
+   the container, it does at once. Its network has to reach that server: the internet, or the server's
+   addresses on port 443.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **Task** searches for a work item, whose text with what's around it goes in as

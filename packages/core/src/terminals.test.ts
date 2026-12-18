@@ -4,7 +4,8 @@ import {
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
-  configFilesNamed,
+  configFilesOverwritten,
+  QWEN_CODE_MODEL_STEP,
   secretInConfigFiles,
   defaultMcpTools,
   EMPTY_TERMINAL_PROFILE,
@@ -232,10 +233,20 @@ describe("a kind of terminal", () => {
     const qwen = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Qwen Code");
     expect(JSON.parse(claude?.files?.[0]?.text ?? "")).toMatchObject({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" } });
     expect(claude?.files?.[0]?.path).toBe("~/.claude/settings.json");
-    expect(JSON.parse(qwen?.files?.[0]?.text ?? "")).toMatchObject({ privacy: { usageStatisticsEnabled: false }, telemetry: { enabled: false } });
+    const qwenSettings = JSON.parse(qwen?.files?.[0]?.text ?? "") as Record<string, unknown>;
+    // Yolo, and a server to change, without which it would send the key to Alibaba's: no model, which the setup asks the server for.
+    expect(qwenSettings).toEqual({
+      privacy: { usageStatisticsEnabled: false },
+      telemetry: { enabled: false },
+      security: { auth: { selectedType: "openai" } },
+      env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+      tools: { approvalMode: "yolo" },
+    });
     expect(qwen?.files?.[0]?.path).toBe("~/.qwen/settings.json");
-    // Its setup no longer copies sluis's file over its own.
-    expect(qwen?.setup).toBe("npm install -g @qwen-code/qwen-code");
+    // The Qwen team's image, with Qwen Code in it: nothing to install, and no copy over its own file.
+    expect(qwen?.image).toBe("ghcr.io/qwenlm/qwen-code:0.30.6");
+    expect(qwen?.setup).toBe(QWEN_CODE_MODEL_STEP);
+    expect(configFilesOverwritten(qwen ?? { setup: "", command: "" })).toEqual([]);
     expect(qwen?.command).toBe('QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json qwen -i "Read /sluis/task.md and start on it"');
     expect(CONFIG_FILE_TEMPLATES.map((template) => [template.label, template.file.path])).toEqual([
       ["Claude Code's settings", "~/.claude/settings.json"],
@@ -243,13 +254,22 @@ describe("a kind of terminal", () => {
     ]);
   });
 
-  it("says which config files its setup or command names, since what the setup does to one is what the program finds", () => {
-    const files = [{ path: "~/.qwen/settings.json", text: "{}" }];
+  it("says which config files its setup or command writes over, since the program then finds what the setup left there", () => {
+    const files = [{ path: "~/.qwen/settings.json", text: "{}" }, { path: "/etc/app.conf", text: "" }];
+    const over = (setup: string, command = "qwen") => configFilesOverwritten({ setup, command, files });
     // A Qwen Code kind as Add a kind made it until 2026-12-18.
-    expect(configFilesNamed({ setup: "npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json", command: "qwen", files })).toEqual(["~/.qwen/settings.json"]);
-    expect(configFilesNamed({ setup: 'cp /sluis/mcp.json "$HOME/.qwen/settings.json"', command: "qwen", files })).toEqual(["~/.qwen/settings.json"]);
-    expect(configFilesNamed({ setup: "npm install -g @qwen-code/qwen-code", command: "qwen", files })).toEqual([]);
-    expect(configFilesNamed({ setup: "", command: "bash" })).toEqual([]);
+    expect(over("npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json")).toEqual(["~/.qwen/settings.json"]);
+    expect(over('cp /sluis/mcp.json "$HOME/.qwen/settings.json"')).toEqual(["~/.qwen/settings.json"]);
+    expect(over("mv /tmp/s.json ${HOME}/.qwen/settings.json; echo done")).toEqual(["~/.qwen/settings.json"]);
+    expect(over("echo '{}' > /root/.qwen/settings.json")).toEqual(["~/.qwen/settings.json"]);
+    expect(over("printf 'a = 1' | tee /etc/app.conf")).toEqual(["/etc/app.conf"]);
+    expect(over("", "echo x >/etc/app.conf && bash")).toEqual(["/etc/app.conf"]);
+    // Reading one, adding to one, or copying it elsewhere, is no write over it.
+    expect(over("cat ~/.qwen/settings.json && cp ~/.qwen/settings.json /tmp/x")).toEqual([]);
+    expect(over("echo 'b = 2' >> /etc/app.conf; printf x | tee -a ~/.qwen/settings.json")).toEqual([]);
+    expect(over("cp /tmp/a ~/.qwen/settings.json.bak")).toEqual([]);
+    expect(over("npm install -g @qwen-code/qwen-code")).toEqual([]);
+    expect(configFilesOverwritten({ setup: "", command: "bash" })).toEqual([]);
   });
 
   it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {

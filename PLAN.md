@@ -5837,6 +5837,19 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   alone; a start with neither writes a file that says so, as `hasTask` stays false. Left to try
   on a real start: whether Claude Code takes the telemetry variables from its settings' `env`,
   and whether Qwen Code adds the user file's `mcpServers` to the system file's.
+  **Qwen Code's start, after my first try** (later on 2026-12-18): it answered 401 from Alibaba's
+  Model Studio, since its settings named no server and it sent my key there; then "can you make
+  it start without the specific model name? and can you make it start in yolo mode? and it asks
+  permissions to read all files inside the container", and, with the network off, "Is it possible
+  to load a container which already has qwen-code preinstalled?". So its start has the Qwen
+  team's own image, `ghcr.io/qwenlm/qwen-code:<version>`, which its package names, with nothing
+  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change; yolo,
+  which asks before nothing, a read outside `/workspace` included; and a setup that asks the
+  server for its models and writes the first one's name into `~/.qwen/.env` unless
+  `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
+  beside Setup now shows only when a setup or command writes over a config file. What was read in
+  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
+  model's server: the internet, or that server's addresses.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
   Windows and Linux.
 

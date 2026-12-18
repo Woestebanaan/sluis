@@ -253,8 +253,11 @@ test.describe("Settings, Terminals", () => {
     const settings = qwen.getByLabel("Qwen Code: ~/.qwen/settings.json");
     await expect(settings).toHaveValue(/"usageStatisticsEnabled": false/);
     await expect(settings).toHaveValue(/"telemetry": \{\n\s+"enabled": false/);
-    // Its setup no longer copies sluis's file over it.
-    await expect(qwen.getByLabel("Qwen Code: setup")).toHaveValue("npm install -g @qwen-code/qwen-code");
+    // The Qwen team's image, and a setup that asks the server for its model and copies nothing over the file.
+    await expect(qwen.getByLabel("Qwen Code: image")).toHaveValue("ghcr.io/qwenlm/qwen-code:0.30.6");
+    await expect(qwen.getByLabel("Qwen Code: setup")).toHaveValue(/^# The model: OPENAI_MODEL under env in ~\/\.qwen\/settings\.json, or else the first one the server lists\.\nnode /);
+    await expect(settings).toHaveValue(/"OPENAI_BASE_URL": "https:\/\/your-model-server\/v1"/);
+    await expect(settings).toHaveValue(/"approvalMode": "yolo"/);
     await expect(qwen).not.toContainText("which sluis writes before the setup runs");
 
     // Not strict JSON: refused, and said under the kinds; nothing of it is saved.
@@ -283,7 +286,7 @@ test.describe("Settings, Terminals", () => {
     await page.getByRole("menuitem", { name: "Qwen Code's settings" }).click();
     await qwen.getByLabel("Qwen Code: setup").fill("npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json");
     await qwen.getByLabel("Qwen Code: setup").blur();
-    await expect(qwen).toContainText("Its setup or command names ~/.qwen/settings.json, which sluis writes before the setup runs");
+    await expect(qwen).toContainText("Its setup or command writes over ~/.qwen/settings.json, which sluis writes before the setup runs");
   });
 
   test("adds a secret to a kind by its name, says when it isn't saved or is one for changing, and never has a value", async ({ page, request }) => {

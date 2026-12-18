@@ -150,13 +150,34 @@ const terminalConfigFilesSchema = z
   .max(MOST_CONFIG_FILES, { error: `That's more config files than a kind writes: keep at most ${MOST_CONFIG_FILES}.` })
   .refine((files) => new Set(files.map((file) => file.path)).size === files.length, { error: "Two config files have the same path. Keep one of them." });
 
+/** A path as a shell line can write it: as it is, and for one in the home folder by `$HOME` or root's. */
+function shellSpellings(path: string): string[] {
+  if (!path.startsWith("~/")) return [path];
+  const rest = path.slice(2);
+  return [path, `$HOME/${rest}`, `\${HOME}/${rest}`, `/root/${rest}`];
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
- * The config files a kind's setup or command names: what the setup does to one of them, such as a
- * copy over it, is what the program finds, since sluis writes them before the setup runs.
+ * The config files a kind's setup or command writes over, by a copy or a move to it, `>` or
+ * `tee` without `-a`: the program finds what the setup leaves there, not the kind's text, as a
+ * Qwen Code kind's setup did until 2026-12-18 (`cp /sluis/mcp.json ~/.qwen/settings.json`).
+ * Reading one, or adding to one with `>>`, is no write over it.
  */
-export function configFilesNamed(profile: Pick<TerminalProfile, "setup" | "command" | "files">): string[] {
+export function configFilesOverwritten(profile: Pick<TerminalProfile, "setup" | "command" | "files">): string[] {
   const lines = `${profile.setup}\n${profile.command}`;
-  return (profile.files ?? []).map((file) => file.path).filter((path) => lines.includes(path.startsWith("~/") ? path.slice(1) : path));
+  return (profile.files ?? [])
+    .map((file) => file.path)
+    .filter((path) => {
+      const at = `["']?(?:${shellSpellings(path).map(escaped).join("|")})["']?`;
+      const ends = String.raw`(?=\s*(?:$|[;&|)]))`;
+      return [
+        new RegExp(String.raw`(?:^|[^>])\d?>\|?\s*${at}${ends}`, "m"),
+        new RegExp(String.raw`\b(?:cp|mv|install|ln)\b[^;&|\n]*\s${at}${ends}`, "m"),
+        new RegExp(String.raw`\btee\b(?![^;&|\n]*\s(?:-a|--append)\b)[^;&|\n]*\s${at}${ends}`, "m"),
+      ].some((write) => write.test(lines));
+    });
 }
 
 /**
@@ -366,8 +387,14 @@ const CLAUDE_CODE_SETTINGS: TerminalConfigFile = {
 /**
  * Qwen Code's settings file (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/):
  * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key from its
- * environment, its model, and asking before it changes a file. Its MCP servers come from
- * /sluis/mcp.json, which its command names as its system settings file.
+ * environment, the server it asks as `OPENAI_BASE_URL` in its `env`, which it reads where the
+ * variable isn't set, and yolo: it asks before nothing, a read outside /workspace such as
+ * /sluis/task.md included (2026-12-18: "can you make it start in yolo mode? and it asks
+ * permissions to read all files inside the container"). Without an address it sends the key to
+ * Alibaba's Model Studio, so the start has one to change. No model: the setup asks the server for
+ * it (`QWEN_CODE_MODEL_STEP`), unless `OPENAI_MODEL` names one. Its MCP servers come from
+ * /sluis/mcp.json, which its command names as its system settings file. As read in Qwen Code
+ * 0.30.6's own code: docs/notes/terminals.md.
  */
 const QWEN_CODE_SETTINGS: TerminalConfigFile = {
   path: "~/.qwen/settings.json",
@@ -375,10 +402,45 @@ const QWEN_CODE_SETTINGS: TerminalConfigFile = {
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     security: { auth: { selectedType: "openai" } },
-    model: { name: "qwen3-coder-plus" },
-    tools: { approvalMode: "default" },
+    env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+    tools: { approvalMode: "yolo" },
   }),
 };
+
+/**
+ * The image Qwen Code's package names as its own (`config.sandboxImageUri`), built by the Qwen
+ * team from github.com/QwenLM/qwen-code for each release, for amd64 and arm64: Node 22 on Debian,
+ * root, with git, ripgrep and what sluis runs in a container (docs/notes/terminals.md).
+ */
+const QWEN_CODE_IMAGE = "ghcr.io/qwenlm/qwen-code:0.30.6";
+
+/**
+ * Qwen Code's setup: the model it uses, since it always sends one, and without one sends
+ * its own (2026-12-18: "can you make it start without the specific model name?"). Unless
+ * `OPENAI_MODEL` is set, in its environment or in its settings' `env`, the setup asks the server
+ * for its models and writes the first one's name into ~/.qwen/.env, which Qwen Code reads after
+ * its environment and before its settings' `env`. Node is the image's; a failure ends the setup,
+ * with what to change, so the program doesn't start without its model. No `'` in it: it goes to
+ * `node -e` inside one.
+ */
+export const QWEN_CODE_MODEL_STEP = [
+  "# The model: OPENAI_MODEL under env in ~/.qwen/settings.json, or else the first one the server lists.",
+  "node --input-type=module -e '",
+  'import { appendFileSync, existsSync, readFileSync } from "node:fs";',
+  "const home = process.env.HOME;",
+  "const { env = {} } = existsSync(`${home}/.qwen/settings.json`) ? JSON.parse(readFileSync(`${home}/.qwen/settings.json`, \"utf8\")) : {};",
+  "const server = (process.env.OPENAI_BASE_URL || env.OPENAI_BASE_URL || \"\").replace(/\\/+$/, \"\");",
+  "const stop = (why) => { console.error(`${why} Its address is OPENAI_BASE_URL under env in ~/.qwen/settings.json, in Settings, Terminals.`); process.exit(1); };",
+  "if (!process.env.OPENAI_MODEL && !env.OPENAI_MODEL) {",
+  '  if (!server) stop("Qwen Code has no server to ask for its model.");',
+  "  const answer = await fetch(`${server}/models`, { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? \"\"}` } }).catch((error) => stop(`${server} did not answer (${error.cause?.code ?? error.cause?.message ?? error.message}).`));",
+  "  if (!answer.ok) stop(`${server}/models answered ${answer.status}: check the address, and the key under the kind\u2019s secrets.`);",
+  "  const model = (await answer.json()).data?.[0]?.id;",
+  "  if (!model) stop(`${server} lists no models.`);",
+  "  appendFileSync(`${home}/.qwen/.env`, `\\nOPENAI_MODEL=${model}\\n`);",
+  "  console.log(`Qwen Code uses ${model}, the first model ${server} lists.`);",
+  "}'",
+].join("\n");
 
 /**
  * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
@@ -415,8 +477,11 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
   },
   {
     name: "Qwen Code",
-    image: "docker.io/library/node:22",
-    setup: "npm install -g @qwen-code/qwen-code",
+    // The Qwen team's own image, with Qwen Code in it: nothing to install at each start, so the
+    // network is only for its model's server (2026-12-18: "Is it possible to load a container
+    // which already has qwen-code preinstalled?"). A version's tag, changed here for another.
+    image: QWEN_CODE_IMAGE,
+    setup: QWEN_CODE_MODEL_STEP,
     // Its MCP servers from sluis's file, as its system settings, over its own file: -i, the prompt, and then on in the terminal.
     command: `QWEN_CODE_SYSTEM_SETTINGS_PATH=${MCP_CONFIG_PATH} qwen -i "Read /sluis/task.md and start on it"`,
     files: [QWEN_CODE_SETTINGS],

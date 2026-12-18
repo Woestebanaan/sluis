@@ -10,6 +10,15 @@ shown beside it.
 
 ## Unreleased
 
+- **Qwen Code's start runs the Qwen team's own image,** with Qwen Code in it, so nothing is installed when a
+  terminal starts. Its settings file has your model server's address to fill in, `OPENAI_BASE_URL`: without
+  one, Qwen Code sent your key to Alibaba's server, which refused it. The setup asks your server which model it
+  has, so you don't name one, unless you want another (`OPENAI_MODEL`). And it starts in yolo mode: it asks
+  you about nothing, the task's file included. A Qwen Code kind you added before keeps what it has; add one
+  again from its start, or copy those lines into yours.
+- **The line beside a kind's Setup shows only when the setup writes over a config file,** such as a copy over
+  it, and no longer when it only reads one.
+
 ## 0.68.2 — 2026-12-18
 
 - **A kind of terminal has config files: its program's own settings.** Under **Settings**, **Terminals**, a kind

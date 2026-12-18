@@ -23,7 +23,7 @@ import {
   type ClusterLook,
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
-  configFilesNamed,
+  configFilesOverwritten,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
   freeProfileName,
@@ -485,7 +485,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
       const next = change(before ?? []);
       return next.length > 0 ? { ...rest, files: next } : rest;
     });
-  const named = configFilesNamed(kind);
+  const overwritten = configFilesOverwritten(kind);
   /** Without the key at all when it's emptied: the file has no line that says nothing. */
   const without = (key: "memoryGb" | "processors" | "longestRunHours", value: number | undefined) =>
     onSave((latest) => {
@@ -512,9 +512,9 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field label="Setup" hint="Runs in the container before the command. One that fetches needs the internet.">
             <KindText label={`${kind.name}: setup`} value={kind.setup} mono lines onSave={(setup) => set({ setup })} />
-            {named.length > 0 && (
+            {overwritten.length > 0 && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
-                Its setup or command names {named.join(" and ")}, which sluis writes before the setup runs: what the setup does to {named.length > 1 ? "them" : "it"}, such as a copy over {named.length > 1 ? "them" : "it"}, is what the program finds.
+                Its setup or command writes over {overwritten.join(" and ")}, which sluis writes before the setup runs: the program finds what the setup leaves there, not the text under Config files.
               </p>
             )}
           </Field>
