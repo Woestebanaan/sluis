@@ -14,7 +14,9 @@
  *
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
- * goes in as a file. The folders I added go in as copies (folders.ts), read at my Start and
+ * goes in as a file, with my own words from New terminal's Context first, and a file that says
+ * so when there's no task, since a harness's command reads it. The kind's config files, its
+ * program's own settings, are written at their paths before the setup runs. The folders I added go in as copies (folders.ts), read at my Start and
  * refused when they hold what never reaches a container. The MCP servers I switched on for it,
  * each with the tools I ticked, are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
  * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
@@ -27,7 +29,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart } from "@planner/core";
+import { fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -492,7 +494,6 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
   };
 
-  /** The rest of a start, after the cluster took it: up, sluis's lines on the screen, the task's file in, and the word to go on. */
   /** What never goes into a container: sluis's own, and kubectl's files with what they point at. */
   const guardedNow = async (files: readonly string[], sensitive?: readonly string[]): Promise<Guarded[]> => {
     let kubectl = sensitive;
@@ -525,6 +526,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return read.map((folder, index) => ({ folder, name: names[index] ?? folder.name, withSignIns: wanted[index]?.withSignIns === true }));
   };
 
+  /** The rest of a start, after the cluster took it: up, sluis's lines on the screen, the copies, the config files and the task's file in, and the word to go on. */
   const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
@@ -545,7 +547,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await change(id, { manifest });
       }
       on();
-      if (task) await cluster.writeTask(pod, task.text);
+      // The kind's config files, as it was at the start: before the setup, which may read them.
+      for (const file of terminal.profile.files ?? []) await cluster.writeConfigFile(pod, file.path, file.text);
+      // A file with no task says so, since a harness's command reads it.
+      await cluster.writeTask(pod, (task ?? noTaskFile(now().toISOString())).text);
       // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
       await cluster.writeMcp(pod, mcpServersOn(terminal.mcp)).catch((error: unknown) => {
         if (mcpServersOn(terminal.mcp).length > 0) throw error;
@@ -645,14 +650,17 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
       let item: TerminalItem | undefined;
       let task: { text: string; cut: string[] } | undefined;
+      const words = request.words?.trim() ?? "";
       if (request.itemId) {
         const source = await readTaskSource(db, request.itemId);
         if (!source) throw new TerminalRefusal(404, `There's no synced item with the id ${request.itemId}, so there's no task to give the terminal. Check the id, or run a sync if it's new.`);
         item = terminalItemOf(source.item);
-        // With a proposal's text in front of it, the item's part has that much less room.
-        task = taskFile(source, { at: now().toISOString(), ...(proposal ? { limit: TASK_FILE_LIMIT - PROPOSED_TASK_MAX - 1_000 } : {}) });
+        // With a proposal's text or my own words in front of it, the item's part has that much less room.
+        const before = (proposal ? PROPOSED_TASK_MAX + 1_000 : 0) + (words ? START_WORDS_ROOM : 0);
+        task = taskFile(source, { at: now().toISOString(), ...(before > 0 ? { limit: TASK_FILE_LIMIT - before } : {}) });
       }
       if (proposal) task = proposedTaskFile(proposal.task, now().toISOString(), task);
+      if (words) task = wordsTaskFile(words, now().toISOString(), task);
 
       const files = values["terminals.kubeconfig"];
       let cluster: TerminalCluster;

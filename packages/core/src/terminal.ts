@@ -11,6 +11,7 @@ import { z } from "zod";
 import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
+import { START_WORDS_MAX } from "./task-file";
 import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
 
 /**
@@ -47,13 +48,19 @@ export const startFolderSchema = z.strictObject({
 
 /**
  * What a start asks for, all of it my own choice in New terminal: a kind by its name, a cluster
- * by its context's name, the item it's for, the folders to copy, and the secrets: the kind's
- * own, less the ones I left out of this start, and the ones I added to it alone.
+ * by its context's name, the item it's for, my own words for it, the folders to copy, and the
+ * secrets: the kind's own, less the ones I left out of this start, and the ones I added to it
+ * alone.
  */
 export const terminalStartSchema = z.strictObject({
   kind: z.string().trim().min(1, { error: "Choose what starts." }).max(60),
   context: z.string().trim().min(1, { error: "Choose where it runs." }).max(253),
   itemId: z.string().min(1).max(200).optional(),
+  /** My own words for it, from New terminal's Context: at the top of its task's file, or its task when there's nothing else. */
+  words: z
+    .string()
+    .max(START_WORDS_MAX, { error: `Context holds at most ${START_WORDS_MAX.toLocaleString("en-US")} characters. Say it shorter, or put the rest in a file you copy in.` })
+    .optional(),
   folders: z.array(startFolderSchema).max(MOST_FOLDERS, { error: `A terminal takes at most ${MOST_FOLDERS} folders.` }).default([]),
   /** The kind's secrets left out of this start, each by its name in the container. */
   without: z.array(z.string().max(200)).max(32).default([]),
@@ -180,10 +187,11 @@ export type HomeResult = z.infer<typeof homeResultSchema>;
 export const terminalSchema = z.object({
   id: z.string(),
   item: terminalItemSchema.optional(),
-  /** The kind it was started from, as it was then: its name, its image and its command. */
+  /** The kind it was started from, as it was then: its name, its image, its command and its config files' paths. */
   kind: z.string(),
   image: z.string(),
   command: z.string(),
+  configFiles: z.array(z.string()).default([]),
   network: z.enum(TERMINAL_NETWORKS),
   /** Where it runs: the context's name and its namespace. */
   context: z.string(),
@@ -257,10 +265,11 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
  * what it was given. The secrets by the names its programs see, and nothing of their values.
  * `cut` is what the task's file leaves out (task-file.ts).
  */
-export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp">, cut: readonly string[] = []): string[] {
+export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined }, cut: readonly string[] = []): string[] {
   const lines = [`Image    ${terminal.image}`];
-  // A task from a proposal of the agent's alone has no item to name: the file says whose it is.
-  if (terminal.hasTask) lines.push(`Task     /sluis/task.md${terminal.item ? `, from ${terminal.item.displayId}` : ""}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}`);
+  // A task from a proposal of the agent's or my own words alone has no item to name: the file says whose it is.
+  lines.push(terminal.hasTask ? `Task     /sluis/task.md${terminal.item ? `, from ${terminal.item.displayId}` : ""}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}` : "Task     none, which /sluis/task.md says");
+  for (const path of terminal.configFiles ?? []) lines.push(`Config   ${path}`);
   for (const folder of terminal.folders) lines.push(`Copy     /workspace/${folder.name} (${filesText(folder.files)}, ${sizeText(folder.bytes)})`);
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
   lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);

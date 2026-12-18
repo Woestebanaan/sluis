@@ -2,6 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   aboutTokens,
+  CONFIG_FILE_TEMPLATES,
+  configFilePathProblem,
+  configFilesNamed,
+  secretInConfigFiles,
   defaultMcpTools,
   EMPTY_TERMINAL_PROFILE,
   enabledContextsSchema,
@@ -198,6 +202,62 @@ describe("a kind of terminal", () => {
       { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
       { as: "OPENAI_API_KEY", secret: "qwen-code.key" },
     ]);
+  });
+
+  it("writes its program's own config files, each at a path sluis may write, and a .json one as strict JSON", () => {
+    const settings = { path: "~/.claude/settings.json", text: '{ "theme": "dark" }' };
+    expect(terminalProfileSchema.parse({ ...shell, files: [settings] }).files).toEqual([settings]);
+    // A kind saved before config files has none, and keeps no empty list.
+    expect(terminalProfileSchema.parse(shell)).not.toHaveProperty("files");
+    expect(configFilePathProblem("~/.qwen/settings.json")).toBeUndefined();
+    expect(configFilePathProblem("/etc/app/config.toml")).toBeUndefined();
+    expect(configFilePathProblem(".claude/settings.json")).toContain("from the container's home");
+    expect(configFilePathProblem("~/")).toContain("ends in the file's name");
+    expect(configFilePathProblem("~/../etc/passwd")).toContain("no . or .. folder");
+    expect(configFilePathProblem("/sluis/task.md")).toBe("/sluis is sluis's own in the container: a config file goes elsewhere, such as in the home folder.");
+    expect(configFilePathProblem("/workspace/shop/.env")).toContain("/workspace is sluis's own");
+    expect(configFilePathProblem("~/a\nb")).toBe("A config file's path is one line.");
+    // Strict JSON, as Claude Code's settings file is: no comment, no comma after the last entry.
+    const broken = terminalProfileSchema.safeParse({ ...shell, files: [{ path: "~/.claude/settings.json", text: '{ "theme": "dark", }' }] }).error?.issues[0];
+    expect(broken?.path).toEqual(["files", 0, "text"]);
+    expect(broken?.message).toMatch(/^~\/\.claude\/settings\.json isn't strict JSON: .+\. Strict JSON has no comments and no comma after the last entry\.$/);
+    // Another kind of file is text as it is.
+    expect(terminalProfileSchema.safeParse({ ...shell, files: [{ path: "~/.config/app.toml", text: "a = 1 # a comment" }] }).success).toBe(true);
+    expect(terminalProfileSchema.safeParse({ ...shell, files: [settings, { ...settings, text: "{}" }] }).error?.issues[0]?.message).toBe("Two config files have the same path. Keep one of them.");
+    expect(terminalProfileSchema.safeParse({ ...shell, files: Array.from({ length: 9 }, (_, at) => ({ path: `~/f${at}`, text: "" })) }).error?.issues[0]?.message).toBe("That's more config files than a kind writes: keep at most 8.");
+  });
+
+  it("has the harnesses' settings files with telemetry off, and Qwen Code's MCP servers from its system settings", () => {
+    const claude = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Claude Code");
+    const qwen = TERMINAL_PROFILE_TEMPLATES.find((one) => one.name === "Qwen Code");
+    expect(JSON.parse(claude?.files?.[0]?.text ?? "")).toMatchObject({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" } });
+    expect(claude?.files?.[0]?.path).toBe("~/.claude/settings.json");
+    expect(JSON.parse(qwen?.files?.[0]?.text ?? "")).toMatchObject({ privacy: { usageStatisticsEnabled: false }, telemetry: { enabled: false } });
+    expect(qwen?.files?.[0]?.path).toBe("~/.qwen/settings.json");
+    // Its setup no longer copies sluis's file over its own.
+    expect(qwen?.setup).toBe("npm install -g @qwen-code/qwen-code");
+    expect(qwen?.command).toBe('QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json qwen -i "Read /sluis/task.md and start on it"');
+    expect(CONFIG_FILE_TEMPLATES.map((template) => [template.label, template.file.path])).toEqual([
+      ["Claude Code's settings", "~/.claude/settings.json"],
+      ["Qwen Code's settings", "~/.qwen/settings.json"],
+    ]);
+  });
+
+  it("says which config files its setup or command names, since what the setup does to one is what the program finds", () => {
+    const files = [{ path: "~/.qwen/settings.json", text: "{}" }];
+    // A Qwen Code kind as Add a kind made it until 2026-12-18.
+    expect(configFilesNamed({ setup: "npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json", command: "qwen", files })).toEqual(["~/.qwen/settings.json"]);
+    expect(configFilesNamed({ setup: 'cp /sluis/mcp.json "$HOME/.qwen/settings.json"', command: "qwen", files })).toEqual(["~/.qwen/settings.json"]);
+    expect(configFilesNamed({ setup: "npm install -g @qwen-code/qwen-code", command: "qwen", files })).toEqual([]);
+    expect(configFilesNamed({ setup: "", command: "bash" })).toEqual([]);
+  });
+
+  it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {
+    const kinds = [{ name: "Shell" }, { name: "Qwen Code", files: [{ path: "~/.qwen/settings.json", text: '{ "security": { "auth": { "apiKey": "sk-made-up-key-1234" } } }' }] }];
+    expect(secretInConfigFiles(kinds, ["other-value-123", "sk-made-up-key-1234"])).toEqual({ kind: "Qwen Code", path: "~/.qwen/settings.json" });
+    expect(secretInConfigFiles(kinds, ["other-value-123"])).toBeUndefined();
+    // A short value is in many a file by chance, and no key.
+    expect(secretInConfigFiles([{ name: "Qwen Code", files: [{ path: "~/a.json", text: '{ "on": true }' }] }], ["true"])).toBeUndefined();
   });
 
   it("says which secrets the kinds use, each kind's once, for Settings › Secrets", () => {

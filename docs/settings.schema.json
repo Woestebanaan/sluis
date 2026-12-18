@@ -775,6 +775,29 @@
             "minLength": 1,
             "maxLength": 4000
           },
+          "files": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 64000
+                }
+              },
+              "required": [
+                "path",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
           "secrets": {
             "default": [],
             "maxItems": 32,

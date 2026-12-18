@@ -3,8 +3,8 @@
  * may run and what starts in it. Pure. kubectl's files as the setting writes them, a context I
  * enabled, a cluster's row on the settings page, which says how a context signs in and never
  * with what (CLAUDE.md, hard rules 7 and 9), and a kind of terminal: the image it starts from,
- * its setup and command, the secrets I added to it by name, the network it gets, and the MCP
- * servers sluis passes through to it.
+ * its setup and command, its program's own config files, the secrets I added to it by name, the
+ * network it gets, and the MCP servers sluis passes through to it.
  */
 import { z } from "zod";
 import { serverNameProblem } from "./mcp-servers";
@@ -96,6 +96,79 @@ export type TerminalSecret = z.infer<typeof terminalSecretSchema>;
 
 const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((secret) => secret.as)).size === secrets.length;
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
+
+/**
+ * A kind's config file (2026-12-18): its program's own settings, such as Claude Code's
+ * `~/.claude/settings.json` or Qwen Code's `~/.qwen/settings.json`, as text. sluis writes it into
+ * the container at its path before the setup runs, `~` being the container's home. It's kept as
+ * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7): a secret goes in
+ * from Secrets as a variable, which the program reads, or which its file names.
+ */
+/** The most config files a kind writes, and the most characters one holds. */
+const MOST_CONFIG_FILES = 8;
+const CONFIG_FILE_LONGEST = 64_000;
+
+/** What's wrong with a config file's path, in words; nothing when it's one sluis writes. */
+export function configFilePathProblem(path: string): string | undefined {
+  if (!path.startsWith("~/") && !path.startsWith("/")) return "Give a config file's path from the container's home, as ~/.claude/settings.json, or from its root, as /etc/app.conf.";
+  if (/[\0\n\r]/.test(path)) return "A config file's path is one line.";
+  const parts = path.split("/").slice(1);
+  if (parts.some((part) => part === "." || part === "..")) return "A config file's path names no . or .. folder: write it out.";
+  if (parts.length === 0 || parts.at(-1) === "") return "A config file's path ends in the file's name, as ~/.claude/settings.json.";
+  if (/^\/(sluis|workspace)(\/|$)/.test(path)) return `${path.split("/").slice(0, 2).join("/")} is sluis's own in the container: a config file goes elsewhere, such as in the home folder.`;
+  return undefined;
+}
+
+/** A file whose name says JSON: it's checked as strict JSON, which Claude Code's settings file is. */
+export const isJsonFile = (path: string): boolean => /\.json$/i.test(path);
+
+const terminalConfigFileSchema = z
+  .strictObject({
+    path: z
+      .string()
+      .trim()
+      .min(1, { error: "Give the config file's path, such as ~/.claude/settings.json." })
+      .max(500, { error: "That's too long for a config file's path." })
+      .superRefine((path, ctx) => {
+        const problem = configFilePathProblem(path);
+        if (problem) ctx.addIssue({ code: "custom", message: problem });
+      }),
+    text: z.string().max(CONFIG_FILE_LONGEST, { error: `A config file holds at most ${CONFIG_FILE_LONGEST.toLocaleString("en-US")} characters.` }),
+  })
+  .superRefine((file, ctx) => {
+    if (!isJsonFile(file.path)) return;
+    try {
+      JSON.parse(file.text);
+    } catch (error) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: `${file.path} isn't strict JSON: ${error instanceof Error ? error.message : String(error)}. Strict JSON has no comments and no comma after the last entry.` });
+    }
+  });
+export type TerminalConfigFile = z.infer<typeof terminalConfigFileSchema>;
+
+const terminalConfigFilesSchema = z
+  .array(terminalConfigFileSchema)
+  .max(MOST_CONFIG_FILES, { error: `That's more config files than a kind writes: keep at most ${MOST_CONFIG_FILES}.` })
+  .refine((files) => new Set(files.map((file) => file.path)).size === files.length, { error: "Two config files have the same path. Keep one of them." });
+
+/**
+ * The config files a kind's setup or command names: what the setup does to one of them, such as a
+ * copy over it, is what the program finds, since sluis writes them before the setup runs.
+ */
+export function configFilesNamed(profile: Pick<TerminalProfile, "setup" | "command" | "files">): string[] {
+  const lines = `${profile.setup}\n${profile.command}`;
+  return (profile.files ?? []).map((file) => file.path).filter((path) => lines.includes(path.startsWith("~/") ? path.slice(1) : path));
+}
+
+/**
+ * The first kind and config file that holds the value of a saved secret, which would then be
+ * plain text in settings.jsonc (CLAUDE.md, hard rule 7). A value shorter than eight characters is
+ * passed over: it's no key, and it's in many a file by chance.
+ */
+export function secretInConfigFiles(profiles: readonly Pick<TerminalProfile, "name" | "files">[], values: Iterable<string>): { kind: string; path: string } | undefined {
+  const secrets = [...values].filter((value) => value.length >= 8);
+  for (const profile of profiles) for (const file of profile.files ?? []) if (secrets.some((value) => file.text.includes(value))) return { kind: profile.name, path: file.path };
+  return undefined;
+}
 
 /**
  * The MCP servers sluis passes through to a terminal, each a tree of its tools ticked for one
@@ -229,9 +302,10 @@ export function withMcpTools(mcp: TerminalMcp, server: string, tools: readonly s
 
 /**
  * A kind of terminal, which the plan calls a profile: what New terminal offers under Start. The
- * image it starts from, the lines that set it up, the command that runs, the secrets I added
- * to it, the network it gets, and its limits. Not the MCP servers sluis passes through: those
- * are chosen at each start, in New terminal alone (2026-12-14).
+ * image it starts from, the lines that set it up, the command that runs, its program's own
+ * config files, the secrets I added to it, the network it gets, and its limits. Not the MCP
+ * servers sluis passes through: those are chosen at each start, in New terminal alone
+ * (2026-12-14). Its config files are set here alone, and not for one start (2026-12-18).
  */
 export const terminalProfileSchema = z
   .strictObject({
@@ -244,6 +318,8 @@ export const terminalProfileSchema = z
       .regex(/^\S+$/, { error: "An image's name has no spaces: docker.io/library/debian:13." }),
     setup: z.string().max(8000, { error: "The setup is at most 8,000 characters. Put a longer one into the image." }).default(""),
     command: z.string().trim().min(1, { error: "Give the command that runs, such as bash." }).max(4000),
+    /** Its program's own settings, written in before the setup. Left out of a kind that has none, as kinds saved before 2026-12-18 are. */
+    files: terminalConfigFilesSchema.optional(),
     secrets: terminalSecretsSchema.default([]),
     network: z.enum(TERMINAL_NETWORKS).default("none"),
     addresses: z
@@ -269,11 +345,47 @@ export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses"
   return { kind: "addresses", to: profile.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
 }
 
+/** A config file's text as a template writes it: JSON, two spaces in, and a line's end at the end. */
+const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+/**
+ * Claude Code's settings file (https://code.claude.com/docs/en/settings): telemetry, error
+ * reporting and the rest of what isn't needed switched off through its `env`, the dark theme the
+ * terminal has, and asking before it changes a file. Its MCP servers aren't in it: Claude Code
+ * reads those from --mcp-config.
+ */
+const CLAUDE_CODE_SETTINGS: TerminalConfigFile = {
+  path: "~/.claude/settings.json",
+  text: jsonText({
+    env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" },
+    theme: "dark",
+    permissions: { defaultMode: "default" },
+  }),
+};
+
+/**
+ * Qwen Code's settings file (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/):
+ * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key from its
+ * environment, its model, and asking before it changes a file. Its MCP servers come from
+ * /sluis/mcp.json, which its command names as its system settings file.
+ */
+const QWEN_CODE_SETTINGS: TerminalConfigFile = {
+  path: "~/.qwen/settings.json",
+  text: jsonText({
+    privacy: { usageStatisticsEnabled: false },
+    telemetry: { enabled: false },
+    security: { auth: { selectedType: "openai" } },
+    model: { name: "qwen3-coder-plus" },
+    tools: { approvalMode: "default" },
+  }),
+};
+
 /**
  * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
  * and a command to know by heart. A harness's kind names the secret its program looks for; the
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there. Its name
- * there is as the connections' are, what it's for and then what it is: `claude-code.token`.
+ * there is as the connections' are, what it's for and then what it is: `claude-code.token`. A
+ * harness's settings are its own config file, with its telemetry off (2026-12-18).
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
   { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
@@ -283,6 +395,7 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     setup: "npm install -g @anthropic-ai/claude-code",
     // --mcp-config takes several files, so the prompt goes after --, or it's read as a second one.
     command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
+    files: [CLAUDE_CODE_SETTINGS],
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
     network: "internet",
     addresses: [],
@@ -295,6 +408,7 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     image: "docker.io/library/node:22",
     setup: 'npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium',
     command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
+    files: [CLAUDE_CODE_SETTINGS],
     secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
     network: "internet",
     addresses: [],
@@ -302,14 +416,20 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
   {
     name: "Qwen Code",
     image: "docker.io/library/node:22",
-    // Qwen Code reads its MCP servers from its settings file, in the same shape.
-    setup: `npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp ${MCP_CONFIG_PATH} ~/.qwen/settings.json`,
-    // -i: the prompt, and then on in the terminal; a prompt alone runs once where there's no terminal.
-    command: 'qwen -i "Read /sluis/task.md and start on it"',
+    setup: "npm install -g @qwen-code/qwen-code",
+    // Its MCP servers from sluis's file, as its system settings, over its own file: -i, the prompt, and then on in the terminal.
+    command: `QWEN_CODE_SYSTEM_SETTINGS_PATH=${MCP_CONFIG_PATH} qwen -i "Read /sluis/task.md and start on it"`,
+    files: [QWEN_CODE_SETTINGS],
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code.key" }],
     network: "internet",
     addresses: [],
   },
+];
+
+/** What Add a file starts from in a kind: each harness's own config file, as its template has it. */
+export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConfigFile }[] = [
+  { label: "Claude Code's settings", file: CLAUDE_CODE_SETTINGS },
+  { label: "Qwen Code's settings", file: QWEN_CODE_SETTINGS },
 ];
 
 /** The secrets the kinds name, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */

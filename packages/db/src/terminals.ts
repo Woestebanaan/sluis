@@ -147,6 +147,8 @@ export function terminalView(terminal: StoredTerminal): Terminal {
     kind: terminal.profile.name,
     image: terminal.profile.image,
     command: terminal.profile.command,
+    // A kind saved before 2026-12-18 has no config files.
+    configFiles: (terminal.profile.files ?? []).map((file) => file.path),
     network: terminal.profile.network,
     context: terminal.context,
     namespace: terminal.namespace,

@@ -101,7 +101,8 @@ test.describe("Terminals", () => {
 
     await list(page).getByRole("button", { name: "New terminal" }).click();
     // All it gets, before it starts: no task, the kind's command and image, the cluster, no secret, no network.
-    await expect(dialog(page)).toContainText("None. Open a terminal from an item to give it that item as its task.");
+    await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
+    await expect(dialog(page)).toContainText("Shell has no config files.");
     await expect(dialog(page)).toContainText("bash");
     await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
@@ -155,6 +156,64 @@ test.describe("Terminals", () => {
     // The file as it was given, from the bar.
     await page.getByRole("button", { name: "Show the task it was given" }).click();
     await expect(page.getByRole("dialog", { name: "The task it was given" }).getByLabel("The task's file")).toContainText("# The task: SHOP-14");
+  });
+
+  test("its task is chosen in New terminal, with my own words, and the kind's config files are shown and written in", async ({ page, request }) => {
+    const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
+    await switchOn(request, [{ ...SHELL, name: "Configured", files: [settingsFile] }, SHELL]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    // The kind's config file, as Settings has it, read only.
+    await expect(dialog(page)).toContainText("Written in before the setup. Configured's own settings, its telemetry among them, are changed in Settings, under Terminals.");
+    await dialog(page).getByRole("button", { name: "Show ~/.claude/settings.json" }).click();
+    await expect(dialog(page).getByLabel("~/.claude/settings.json", { exact: true })).toContainText('"DISABLE_TELEMETRY": "1"');
+
+    // A task chosen here, by searching, and taken back again.
+    await dialog(page).getByRole("combobox", { name: "Task" }).click();
+    await page.getByRole("combobox", { name: "Search for a work item" }).fill("delivery date on the cart");
+    await page.getByRole("option", { name: /SHOP-14/ }).click();
+    await expect(dialog(page).getByRole("combobox", { name: "Task" })).toContainText("SHOP-14");
+    await dialog(page).getByRole("combobox", { name: "Task" }).click();
+    await page.getByRole("option", { name: "No work item" }).click();
+    await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
+    await dialog(page).getByRole("combobox", { name: "Task" }).click();
+    await page.getByRole("combobox", { name: "Search for a work item" }).fill("delivery date on the cart");
+    await page.getByRole("option", { name: /SHOP-14/ }).click();
+    await dialog(page).getByRole("textbox", { name: "Context" }).fill("Start with the cart page. Leave the checkout as it is.");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Task     /sluis/task.md, from SHOP-14");
+    await expect(screen(page)).toContainText("[sluis] Config   ~/.claude/settings.json");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "cat ~/.claude/settings.json");
+    await expect(screen(page)).toContainText('"env": { "DISABLE_TELEMETRY": "1" }');
+
+    const [started] = await terminals(request);
+    const task = (await (await request.get(`${API}/api/terminals/${started?.id}/task`)).json()) as { text: string };
+    expect(task.text).toContain("## In their words\n\nStart with the cart page. Leave the checkout as it is.");
+    expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("In their words"));
+  });
+
+  test("with my own words alone they're its task, and with nothing its file says so", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("With no work item, this is its task, as /sluis/task.md. Left empty too, the file says it has none.");
+    await dialog(page).getByRole("textbox", { name: "Context" }).fill("List the places that format a date by hand.");
+    await expect(dialog(page)).toContainText("Your own words, as /sluis/task.md: with no work item, this is its task.");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "cat /sluis/task.md");
+    await expect(screen(page)).toContainText("List the places that format a date by hand.");
+
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Task     none, which /sluis/task.md says");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "cat /sluis/task.md");
+    await expect(screen(page)).toContainText("Ask them in the terminal what to do.");
   });
 
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {

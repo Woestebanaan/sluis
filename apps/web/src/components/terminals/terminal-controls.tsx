@@ -15,11 +15,15 @@
  *
  * A kind of terminal names a secret as it's saved under Secrets and as its program looks for
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
- * each start, in New terminal alone (2026-12-14).
+ * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
+ * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
+ * them as they are (2026-12-18).
  */
 import {
   type ClusterLook,
   type ClusterRow,
+  CONFIG_FILE_TEMPLATES,
+  configFilesNamed,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
   freeProfileName,
@@ -31,6 +35,7 @@ import {
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
+  type TerminalConfigFile,
   type TerminalNetworkKind,
   type TerminalProfile,
   withContext,
@@ -387,6 +392,80 @@ function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets
   );
 }
 
+/** A config file's text: saved when I leave it, put back by Escape. As many lines as it has, up to a screenful. */
+function ConfigText({ label, value, onSave }: { label: string; value: string; onSave: (text: string) => void }) {
+  const draft = useDraftText(value);
+  const commit = () => {
+    if (draft.dirty && draft.text !== value) onSave(draft.text);
+    else draft.settle(value);
+  };
+  return (
+    <Textarea
+      aria-label={label}
+      value={draft.text}
+      autoComplete="off"
+      spellCheck={false}
+      rows={Math.min(18, Math.max(3, draft.text.split("\n").length))}
+      className="min-h-0 font-mono md:text-xs"
+      onChange={(event) => draft.type(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => event.key === "Escape" && draft.settle(value)}
+    />
+  );
+}
+
+/** A path for a new config file that none of the kind's others has: `~/.config/file`, then `~/.config/file-2`. */
+function freeConfigPath(wanted: string, files: readonly TerminalConfigFile[]): string {
+  const taken = new Set(files.map((file) => file.path));
+  if (!taken.has(wanted)) return wanted;
+  for (let number = 2; ; number++) if (!taken.has(`${wanted}-${number}`)) return `${wanted}-${number}`;
+}
+
+/**
+ * A kind's config files: each a path and its text, and Add a file, which starts from a harness's
+ * own settings file or from nothing. A change is to the kind as it's last been saved.
+ */
+function KindFiles({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (files: TerminalConfigFile[]) => TerminalConfigFile[]) => void }) {
+  const files = kind.files ?? [];
+  const at = (index: number, change: Partial<TerminalConfigFile>) => onSave((latest) => latest.map((one, where) => (where === index ? { ...one, ...change } : one)));
+  return (
+    <>
+      {files.length === 0 && <p className="pt-1.5 text-xs text-muted-foreground">None.</p>}
+      {files.map((file, index) => (
+        // By its place and path: a file whose path changed is drawn again, with what's saved.
+        <div key={`${index}:${file.path}`} data-config-file={file.path} className="flex flex-col gap-1.5 rounded-md border p-2">
+          <div className="flex items-center gap-2">
+            <KindText label={`${kind.name}: a config file's path`} value={file.path} mono onSave={(path) => at(index, { path: path.trim() })} />
+            <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`Take ${file.path} out of ${kind.name}`} onClick={() => onSave((latest) => latest.filter((_one, where) => where !== index))}>
+              <X />
+            </Button>
+          </div>
+          <ConfigText label={`${kind.name}: ${file.path}`} value={file.text} onSave={(text) => at(index, { text })} />
+          {/\.json$/i.test(file.path) && <p className="text-xs text-muted-foreground">Checked as strict JSON when it&apos;s saved.</p>}
+        </div>
+      ))}
+      <div className="pt-1">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="xs" variant="outline">
+              <Plus />
+              Add a file
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {CONFIG_FILE_TEMPLATES.map((template) => (
+              <DropdownMenuItem key={template.label} disabled={files.some((file) => file.path === template.file.path)} onSelect={() => onSave((latest) => [...latest, template.file])}>
+                {template.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={() => onSave((latest) => [...latest, { path: freeConfigPath("~/.config/file", latest), text: "" }])}>An empty one</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </>
+  );
+}
+
 /** One kind of terminal. Closed, it's a line. */
 /** A kind's change, made to the kind as it's last been saved or is being saved. */
 type KindChange = (latest: TerminalProfile) => TerminalProfile;
@@ -399,6 +478,14 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   const network = listing ? "addresses" : kind.network;
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
+  /** Without the key at all once the last is taken out, as a kind that never had one. */
+  const setFiles = (change: (files: TerminalConfigFile[]) => TerminalConfigFile[]) =>
+    onSave((latest) => {
+      const { files: before, ...rest } = latest;
+      const next = change(before ?? []);
+      return next.length > 0 ? { ...rest, files: next } : rest;
+    });
+  const named = configFilesNamed(kind);
   /** Without the key at all when it's emptied: the file has no line that says nothing. */
   const without = (key: "memoryGb" | "processors" | "longestRunHours", value: number | undefined) =>
     onSave((latest) => {
@@ -410,7 +497,8 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
       <button type="button" aria-expanded={open} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => setOpen(!open)}>
         <span className="text-sm font-medium">{kind.name}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {kind.image}, {secrets}, {TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}
+          {kind.image}, {(kind.files?.length ?? 0) > 0 ? `${kind.files?.length === 1 ? "1 config file" : `${kind.files?.length} config files`}, ` : ""}
+          {secrets}, {TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}
         </span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
@@ -424,9 +512,20 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field label="Setup" hint="Runs in the container before the command. One that fetches needs the internet.">
             <KindText label={`${kind.name}: setup`} value={kind.setup} mono lines onSave={(setup) => set({ setup })} />
+            {named.length > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Its setup or command names {named.join(" and ")}, which sluis writes before the setup runs: what the setup does to {named.length > 1 ? "them" : "it"}, such as a copy over {named.length > 1 ? "them" : "it"}, is what the program finds.
+              </p>
+            )}
           </Field>
           <Field label="Command">
             <KindText label={`${kind.name}: command`} value={kind.command} mono onSave={(command) => set({ command })} />
+          </Field>
+          <Field
+            label="Config files"
+            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below, as a variable the program reads."
+          >
+            <KindFiles kind={kind} onSave={setFiles} />
           </Field>
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">

@@ -5,6 +5,11 @@
  * other: listed is added) and the network. Start is my click, and nothing starts before it
  * (CLAUDE.md, hard rule 9).
  *
+ * The task is a work item, searched for here, or the one it was opened on, which I can change
+ * or clear; and Context, my own words, at the top of its task's file, or its task when there's
+ * no item (2026-12-18). The kind's config files, its program's own settings, are shown as they
+ * are: they're set in Settings › Terminals alone.
+ *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
  * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
  * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
@@ -21,18 +26,20 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, isThisMachine, MCP_CONFIG_PATH, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { type FolderLook, isJsonFile, isThisMachine, MCP_CONFIG_PATH, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileText, Folder, Loader2, X } from "lucide-react";
+import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
+import { ItemSearch, PICKER_BUTTON } from "@/components/parent-search";
 import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { addedTree, McpTree, sluisTree } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
@@ -189,10 +196,42 @@ function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Pick
 const signInWords = ({ addresses, headers }: NonNullable<FolderLook["signIns"]>) =>
   [addresses > 0 ? `${addresses} ${addresses === 1 ? "address" : "addresses"} with a sign-in` : "", headers > 0 ? `${headers} sign-in ${headers === 1 ? "header" : "headers"}` : ""].filter(Boolean).join(" and ");
 
+/** The kind's config files, as Settings has them: each by its path, with Show. Changed in Settings alone. */
+function ConfigFiles({ kind }: { kind: { name: string; files?: readonly { path: string; text: string }[] | undefined } }) {
+  const files = kind.files ?? [];
+  const [shown, setShown] = useState<string>();
+  return (
+    <div className="flex flex-col gap-1 pt-1">
+      {files.map((file) => (
+        <div key={file.path} className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5 text-sm">
+            <FileCog className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 truncate font-mono text-xs" title={file.path}>
+              {file.path}
+            </span>
+            <Button type="button" variant="ghost" size="xs" className="ml-auto shrink-0 text-muted-foreground" aria-label={`${shown === file.path ? "Hide" : "Show"} ${file.path}`} aria-expanded={shown === file.path} onClick={() => setShown(shown === file.path ? undefined : file.path)}>
+              <FileText />
+              {shown === file.path ? "Hide" : "Show"}
+            </Button>
+          </div>
+          {shown === file.path && <Code code={file.text} language={isJsonFile(file.path) ? "json" : "text"} label={file.path} className="max-h-56" />}
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        {files.length > 0 ? `Written in before the setup. ${kind.name}'s own settings, its telemetry among them, are changed in ` : `${kind.name} has no config files. Add one in `}
+        <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+          Settings, under Terminals
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The item the terminal is for: its task. Without one, the terminal has no task's file. */
+  /** The item it was opened on: its task, until I choose another or none. */
   item?: TerminalItem;
   /** An item was asked for and is still being read: nothing starts without it meanwhile. */
   itemPending?: boolean;
@@ -232,7 +271,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
   );
 }
 
-export function NewTerminalDialog({ open, onOpenChange, item, itemPending = false, proposal, onStarted }: Props) {
+export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPending = false, proposal, onStarted }: Props) {
   const kinds = useSetting("terminals.profiles").value;
   /** The MCP servers I added, each with the tools sluis's last look at it saw: listed, never started, by asking. */
   const added = useMcpServers({ enabled: open }).data?.servers ?? [];
@@ -248,6 +287,11 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   const [as, setAs] = useState("");
   const [secret, setSecret] = useState("");
   const [showTask, setShowTask] = useState(false);
+  /** The item chosen here: none chosen yet is the one it was opened on, and null is no item. */
+  const [pickedItem, setPickedItem] = useState<TerminalItem | null>();
+  /** My own words, from Context. */
+  const [words, setWords] = useState("");
+  const item = pickedItem === undefined ? openedOn : (pickedItem ?? undefined);
   const [folders, setFolders] = useState<Picked[]>([]);
   /** The MCP servers for this start with their tools, once one was ticked: none until then. */
   const [mcp, setMcp] = useState<TerminalMcp>();
@@ -271,6 +315,8 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
     setAs("");
     setSecret("");
     setShowTask(false);
+    setPickedItem(undefined);
+    setWords("");
     setFolders([]);
     setMcp(undefined);
     if (proposedKind) setKindName(proposedKind);
@@ -315,7 +361,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
         </DialogHeader>
         {/* The margins give the focus rings room inside the box that scrolls. */}
         <div className="-mx-6 -my-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-6 py-1">
-          <Row label="Task">
+          <Row label="Task" htmlFor="terminal-task">
             {proposal && (
               <div className="flex flex-col gap-0.5">
                 <span className="text-[11px] font-medium text-muted-foreground">What the agent proposed it for</span>
@@ -323,22 +369,57 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
                 <p className="max-h-32 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 text-sm whitespace-pre-wrap wrap-anywhere">{proposal.task}</p>
               </div>
             )}
-            {item ? (
-              <>
-                <div className="flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm">
-                  <TypeIcon system={item.system} type={item.type} kind={item.kind} className="shrink-0" />
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.displayId}</span>
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                  <Button type="button" variant="ghost" size="xs" className="shrink-0 text-muted-foreground" aria-expanded={showTask} onClick={() => setShowTask((shown) => !shown)}>
-                    <FileText />
-                    {showTask ? "Hide" : "Show"}
+            <div className="flex items-center gap-1.5">
+              <ItemSearch
+                label="Search for a work item"
+                chosenId={item?.id}
+                empty="No work item matches."
+                none={item ? { label: "No work item", onPick: () => (setPickedItem(null), setShowTask(false)) } : undefined}
+                onPick={(picked) => setPickedItem(terminalItemOf(picked))}
+                trigger={
+                  <Button id="terminal-task" type="button" variant="outline" role="combobox" disabled={itemPending && pickedItem === undefined} className={`${PICKER_BUTTON} min-w-0 flex-1`}>
+                    {item ? (
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <TypeIcon system={item.system} type={item.type} kind={item.kind} className="shrink-0" />
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.displayId}</span>
+                        <span className="min-w-0 truncate">{item.title}</span>
+                      </span>
+                    ) : (
+                      <span className="truncate text-muted-foreground">{itemPending && pickedItem === undefined ? "Reading the item…" : "No work item. Choose one…"}</span>
+                    )}
+                    <ChevronsUpDown className="opacity-50" />
                   </Button>
-                </div>
-                {showTask ? <TaskText itemId={item.id} /> : <p className="text-xs text-muted-foreground">As /sluis/task.md{proposal ? ", after what the agent proposed it for" : ""}: the item, its parents, children, links and last comments.</p>}
-              </>
+                }
+              />
+              {item && (
+                <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" aria-expanded={showTask} onClick={() => setShowTask((shown) => !shown)}>
+                  <FileText />
+                  {showTask ? "Hide" : "Show"}
+                </Button>
+              )}
+            </div>
+            {item && showTask ? (
+              <TaskText itemId={item.id} />
             ) : (
-              !proposal && <p className="pt-2 text-sm text-muted-foreground">{itemPending ? "Reading the item…" : "None. Open a terminal from an item to give it that item as its task."}</p>
+              <p className="text-xs text-muted-foreground">
+                {item ? `As /sluis/task.md${proposal ? ", after what the agent proposed it for" : ""}: the item, its parents, children, links and last comments.` : "A work item gives the terminal its task: the item with what's around it, as /sluis/task.md."}
+              </p>
             )}
+          </Row>
+          <Row label="Context" htmlFor="terminal-words">
+            <Textarea
+              id="terminal-words"
+              rows={3}
+              value={words}
+              maxLength={START_WORDS_MAX}
+              placeholder={item || proposal ? "Anything to add: where to start, what to leave alone." : "What it's to do, in your words: the work, what done looks like, what to leave alone."}
+              className="min-h-0 md:text-sm"
+              onChange={(event) => setWords(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              {item || proposal ? "Your own words, at the top of /sluis/task.md." : words.trim() ? "Your own words, as /sluis/task.md: with no work item, this is its task." : "With no work item, this is its task, as /sluis/task.md. Left empty too, the file says it has none."}
+              {words.length > START_WORDS_MAX * 0.8 && ` ${words.length.toLocaleString()} of ${START_WORDS_MAX.toLocaleString()} characters.`}
+            </p>
           </Row>
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
@@ -359,6 +440,7 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
                   {kind.command}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">in {kind.image}</p>
+                <ConfigFiles key={kind.name} kind={kind} />
               </>
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
@@ -490,8 +572,8 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           </Button>
           <Button
             type="button"
-            disabled={!kind || !place || itemPending || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen })}
+            disabled={!kind || !place || (itemPending && pickedItem === undefined) || start.isPending}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

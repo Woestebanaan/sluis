@@ -1014,16 +1014,27 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
    Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
    Secrets with that secret's Add ready for the token.
+   **Config files** are the program's own settings, written in at their paths before the setup: Claude Code's
+   start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off. Change
+   them here as text, or **Add a file**; New terminal shows them and changes nothing. A `.json` file has to be
+   strict JSON, without comments. No key goes in one: the file is kept in `settings.jsonc` as it is, and sluis
+   refuses one that holds a saved secret. Add the key under the kind's secrets instead, and name its variable
+   where the program reads one (`"$OPENAI_API_KEY"` in Qwen Code's file). A Qwen Code kind added before 0.68.2
+   copies `/sluis/mcp.json` over its settings in its setup, and the kind says so: add it again from its start,
+   or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
+   command.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
-   the MCP servers. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
+   the MCP servers. **Task** searches for a work item, whose text with what's around it goes in as
+   `/sluis/task.md`; **Context** is your own words, at the top of that file, or the task alone without an item.
+   With neither, the file says there's no task. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
    this start's program may use, and the line says about how many tokens of its context they take. Ticking the
    server gives every tool but `show_view`. A tool you switched off under **Settings**, **AI**, **MCP servers** isn't
    in the tree. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
    `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
    no network and works while sluis runs. The MCP servers you added (step 20) are listed under it.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
-   gives it the item as `/sluis/task.md`. Its files: the folder button in its bar, each file marked new or
+   opens New terminal with that item as its task. Its files: the folder button in its bar, each file marked new or
    changed, with **What changed** and **All** as a `.tar`.
 6. **When it's done**: **Stop** ends its program; **Remove** takes its container and every file in it from the
    cluster. Left alone, the cluster removes an ended one after the hours set under Terminals (24 to start with).

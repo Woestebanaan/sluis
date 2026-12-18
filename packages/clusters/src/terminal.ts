@@ -324,6 +324,8 @@ export interface TerminalCluster {
   writtenBefore(pod: string, bytes: number): Promise<string>;
   /** Writes the task's file into the container, where its programs find it (core's TASK_FILE_PATH). */
   writeTask(pod: string, text: string): Promise<void>;
+  /** Writes a kind's config file at its path, `~/` being the container's home, with the folders it's in. */
+  writeConfigFile(pod: string, path: string, text: string): Promise<void>;
   /** Writes /sluis/mcp.json, which names the MCP servers sluis passes through (none, when none is on), and /sluis/mcp, which a program runs to reach one. */
   writeMcp(pod: string, servers: readonly string[]): Promise<void>;
   /** Holds the container's side of its MCP servers, saying each session a program opens, until it's stopped or the container is gone. */
@@ -376,6 +378,12 @@ const STUCK = new Set(["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "
 const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined);
 
 /** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
+/**
+ * Writes a config file from what comes in: its path is the script's first word, so nothing of it
+ * is read as a command. `~/` is the home of the container's user, and the folders it's in are made.
+ */
+const WRITE_CONFIG_FILE = `p="$0"; case "$p" in "~/"*) p="\${HOME:-/root}/\${p#??}";; esac; d="\${p%/*}"; { [ -z "$d" ] || mkdir -p "$d"; } && cat > "$p"`;
+
 const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long; true`;
 /** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
 const WATCH = `trap '' TERM HUP
@@ -526,6 +534,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       // The path is the script's own first word, so nothing of it is read as a command.
       const wrote = await run(pod, ["sh", "-c", 'cat > "$0"', TASK_FILE_PATH], { input: text });
       if (wrote.code !== 0) throw new ClusterError("failed", `The task's file couldn't be written into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
+    },
+
+    writeConfigFile: async (pod, path, text) => {
+      const wrote = await run(pod, ["sh", "-c", WRITE_CONFIG_FILE, path], { input: text });
+      if (wrote.code !== 0) throw new ClusterError("failed", `sluis couldn't write ${path} into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
     },
 
     copyIn: async (pod, archive) => {

@@ -93,6 +93,8 @@ describe("the terminals I started", () => {
       namespace: "sluis",
       secrets: [{ as: "TOKEN", secret: "my.token" }],
       mcp: {},
+      // Kept before config files, the kind as it was then has none.
+      configFiles: [],
       folders: [],
       hasTask: false,
       state: "starting",

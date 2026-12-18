@@ -10,6 +10,22 @@ shown beside it.
 
 ## Unreleased
 
+## 0.68.2 — 2026-12-18
+
+- **A kind of terminal has config files: its program's own settings.** Under **Settings**, **Terminals**, a kind
+  opens to **Config files**, each a path and its text, written into the container before the setup runs. Claude
+  Code's start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off, so
+  every option those programs have is yours to set. A `.json` file has to be strict JSON. No key goes in one: a
+  key goes in from the kind's secrets. A kind you added before has no config files; add one with **Add a file**.
+  A Qwen Code kind from before copies sluis's MCP file over its settings in its setup, and says so: add it again
+  from its start.
+- **New terminal: choose the task, or say it yourself.** **Task** searches for a work item, whatever New terminal
+  was opened on, and **No work item** clears it. **Context** takes your own words, which go first in the task's
+  file, or are the task when there's no item. With neither, the file says there's no task, so a program that reads
+  it asks you. The kind's config files are shown there as they are, each with **Show**.
+- **Open a terminal is a button of its own** in an item's details, at the left, apart from Apply, Discard and
+  Delete.
+
 ## 0.68.1 — 2026-12-18
 
 - **sluis's own MCP server is listed under Settings, AI, MCP servers,** first, built in: its address, and its

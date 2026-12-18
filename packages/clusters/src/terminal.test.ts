@@ -2,6 +2,10 @@
  * A terminal on a cluster (terminal.ts): what's sent for a start and in which order, what every
  * pod is made with, and what a look at Minikube's recorded answers says (replay.ts).
  */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path_ from "node:path";
 import { describe, expect, it } from "vitest";
 import { ClusterError } from "./client";
 import { replay, type ScriptedStream } from "./replay";
@@ -252,6 +256,32 @@ describe("in a terminal's container", () => {
     expect(stream.inputEnded).toBe(true);
     const failed = withStreams((one) => later(() => (one.says(2, "sh: can't create /sluis/task.md: No space left on device\n"), one.ends({ code: 1 }))));
     await expect(failed.terminals.writeTask("the-pod", "x")).rejects.toThrow("The task's file couldn't be written into the container: sh: can't create /sluis/task.md: No space left on device");
+  });
+
+  it("writes a kind's config file at its path in the home folder, with the folders it's in, and never reads the path as a command", async () => {
+    const wrote = withStreams((stream) => later(() => stream.ends({ code: 0 })));
+    await wrote.terminals.writeConfigFile("the-pod", "~/.claude/settings.json", '{ "theme": "dark" }\n');
+    const stream = wrote.streams[0] as ScriptedStream;
+    const [sh, dashC, script, path] = commandOf(stream);
+    expect([sh, dashC, path]).toEqual(["sh", "-c", "~/.claude/settings.json"]);
+    expect(Buffer.concat(stream.sent).toString()).toBe('{ "theme": "dark" }\n');
+    expect(stream.inputEnded).toBe(true);
+    // The script itself, run by this machine's sh in a folder of the test's own as home.
+    const home = mkdtempSync(path_.join(tmpdir(), "sluis-config-"));
+    try {
+      for (const [at, text] of [["~/.claude/settings.json", "one"], ["~/$(touch pwned).json", "two"], [`${home}/abs/x.toml`, "three"]] as const) {
+        const ran = spawnSync("sh", ["-c", script ?? "", at], { input: text, env: { PATH: process.env.PATH ?? "", HOME: home } });
+        expect(ran.status, ran.stderr.toString()).toBe(0);
+      }
+      expect(readFileSync(path_.join(home, ".claude/settings.json"), "utf8")).toBe("one");
+      expect(readFileSync(path_.join(home, "$(touch pwned).json"), "utf8")).toBe("two");
+      expect(readFileSync(path_.join(home, "abs/x.toml"), "utf8")).toBe("three");
+      expect(existsSync("pwned")).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+    const failed = withStreams((one) => later(() => (one.says(2, "sh: can't create /root/.claude/settings.json: Read-only file system\n"), one.ends({ code: 1 }))));
+    await expect(failed.terminals.writeConfigFile("the-pod", "~/.claude/settings.json", "x")).rejects.toThrow("sluis couldn't write ~/.claude/settings.json into the container: sh: can't create /root/.claude/settings.json: Read-only file system");
   });
 
   it("unpacks the copies with the container's own tar, as the archive comes, and says why when it can't", async () => {

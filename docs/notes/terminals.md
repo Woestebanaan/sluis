@@ -932,3 +932,43 @@ Sources: <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources
 <https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/> ("Get log of
 the specified Pod", its parameters); the quotes as Minikube's own OpenAPI gives them
 (`kubectl get --raw /openapi/v3/api/v1` and `/openapi/v3/apis/batch/v1`).
+
+## A harness's own settings file (2026-12-18)
+
+A kind of terminal carries its program's own settings as files (`PLAN.md` M31, "One New terminal
+for every kind"), and its start turns telemetry off in them. Read in the docs on 2026-12-18,
+nothing tried on a real start yet.
+
+**Claude Code.** The user's settings are `~/.claude/settings.json`, and they are strict JSON: "a
+`//` comment or a trailing comma is a syntax error", so sluis checks a `.json` file as strict
+JSON when the kind is saved. Its keys include `env` (variables for every session), `model`,
+`permissions.defaultMode`, `effortLevel` and `theme`. Telemetry: `DISABLE_TELEMETRY`,
+`DISABLE_ERROR_REPORTING`, and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, which turns off both
+and the rest of what isn't needed. The start puts all three in `env`. **To try:** the pages say
+`env` sets variables for a session, and don't say in so many words that these three are read
+from there rather than from the process's own environment; a start with a proxy that logs, or
+the network set to Anthropic's address alone, would show it. `mcpServers` is no key of
+settings.json: MCP servers come from `--mcp-config`, which the kind's command keeps
+(`/sluis/mcp.json`), or `~/.claude.json`. `--dangerously-skip-permissions` is refused as root,
+which a container's shell is; `permissions.defaultMode` is `default` in the start. The theme
+picker and the trust question at the first run have no documented setting to skip them; `theme`
+in the file skips the first.
+
+**Qwen Code.** The user's settings are `~/.qwen/settings.json`. The layers, last wins: defaults,
+system defaults, user, project, the system file (`QWEN_CODE_SYSTEM_SETTINGS_PATH`, or the
+system's own place), the environment, and the command line. Telemetry:
+`privacy.usageStatisticsEnabled` (true unless set) and `telemetry.enabled`, both false in the
+start; `QWEN_USAGE_STATISTICS_ENABLED` and `QWEN_TELEMETRY_ENABLED` do the same from the
+environment. Its keys include `model.name`, `tools.approvalMode` (`plan`, `default`,
+`auto-edit`, `auto`, `yolo`) and `security.auth.selectedType` (`openai` for a key of an
+OpenAI-compatible server). A string may name a variable as `$VAR` or `${VAR}`, so a key goes
+in from the kind's Secrets and the file names it. Until 0.68.2 the kind's setup copied
+`/sluis/mcp.json` over `~/.qwen/settings.json`, which would now overwrite the kind's own file;
+the command names sluis's file as the system file instead, so both are read. **To try:** whether
+`mcpServers` in the user file and in the system file add up, or the system file's replaces the
+user's: the pages don't say how an object is merged across layers.
+
+Sources: <https://code.claude.com/docs/en/settings>,
+<https://code.claude.com/docs/en/settings-reference>, <https://code.claude.com/docs/en/env-vars>,
+<https://code.claude.com/docs/en/devcontainer>,
+<https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/>.

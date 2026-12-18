@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ItemComment, Relation, WorkItem } from "./schemas";
-import { TASK_FILE_LIMIT, TASK_FILE_PATH, taskFile, type TaskSource } from "./task-file";
+import { noTaskFile, TASK_FILE_LIMIT, TASK_FILE_PATH, taskFile, wordsTaskFile, type TaskSource } from "./task-file";
 
 const AT = "2026-12-13T14:02:00.000Z";
 
@@ -230,5 +230,38 @@ describe("the task's file", () => {
     expect(text.length).toBeLessThanOrEqual(TASK_FILE_LIMIT);
     expect(cut).toHaveLength(2);
     expect(cut[1]).toBe("10 comments are left out: the file has no room for them.");
+  });
+});
+
+describe("the task's file with my own words", () => {
+  it("is my words alone when there's nothing else", () => {
+    expect(wordsTaskFile("  List the places that format a date by hand.\n\nChange nothing yet.  ", AT)).toEqual({
+      text: [
+        "# The task",
+        "",
+        "sluis wrote this file on 13 Dec 2026. The person who started this terminal wrote the text below.",
+        "",
+        "---",
+        "",
+        "## In their words",
+        "",
+        "List the places that format a date by hand.\n\nChange nothing yet.",
+        "",
+      ].join("\n"),
+      cut: [],
+    });
+  });
+
+  it("has my words first, then what it was started on, with what that left out", () => {
+    const item = { ...taskFile(source(), { at: AT }), cut: ["3 comments are left out."] };
+    const file = wordsTaskFile("Start with the cart page.", AT, item);
+    expect(file.text).toContain("wrote the text below, and what they started it on follows it.");
+    expect(file.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(file.text.indexOf("Start with the cart page."));
+    expect(file.text.endsWith("\n")).toBe(true);
+    expect(file.cut).toEqual(["3 comments are left out."]);
+  });
+
+  it("says so when there's no task at all", () => {
+    expect(noTaskFile(AT).text).toBe("# No task\n\nsluis wrote this file on 13 Dec 2026. This terminal was started without a task: no work item, and no words of the person who started it.\nAsk them in the terminal what to do.\n");
   });
 });

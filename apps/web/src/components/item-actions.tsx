@@ -6,7 +6,8 @@
  * Reverting, and each draft on its own, are in the activity (activity-feed.tsx).
  *
  * Open a terminal, while terminals are switched on (PLAN.md M31): it goes to the Terminals page
- * with New terminal open on this item as its task. Nothing starts before my Start there.
+ * with New terminal open on this item as its task. Nothing starts before my Start there. A button
+ * of its own at the left, apart from the group that changes the item (2026-12-18).
  */
 import { closeStates, displayId, SOURCE_LABELS, type WorkItem } from "@planner/core";
 import { Link } from "@tanstack/react-router";
@@ -78,8 +79,8 @@ export function ItemActions({
   const jira = system === "jira";
   return (
     <div className="flex flex-col gap-2">
-      {/* Apply and Discard, then Delete, as one group. */}
-      <ButtonGroup aria-label="Actions" className="self-end">
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Apart from what changes the item: it changes nothing. */}
         {terminals && (
           <Button size="xs" variant="outline" asChild>
             <Link to="/terminals" search={{ for: item.id }}>
@@ -88,14 +89,19 @@ export function ItemActions({
             </Link>
           </Button>
         )}
-        {apply}
-        {writable && (
-          <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
-            <Trash2 />
-            Delete…
-          </Button>
+        {/* Apply and Discard, then Delete, as one group. */}
+        {(apply || writable) && (
+          <ButtonGroup aria-label="Actions" className="ml-auto">
+            {apply}
+            {writable && (
+              <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
+                <Trash2 />
+                Delete…
+              </Button>
+            )}
+          </ButtonGroup>
         )}
-      </ButtonGroup>
+      </div>
 
       {confirming && (
         <section role="alertdialog" aria-labelledby="delete-title" className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">

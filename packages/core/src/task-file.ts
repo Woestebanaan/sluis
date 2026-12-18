@@ -7,6 +7,10 @@
  * Capped (`TASK_FILE_LIMIT`): what doesn't fit is cut, the oldest comments first and then the
  * description's end, and each cut is a line in the file and a sentence for the page.
  *
+ * The words I wrote in New terminal's Context go first, above the rest (`wordsTaskFile`), and a
+ * terminal started with no task gets a file that says so (`noTaskFile`), since a harness's
+ * command reads it.
+ *
  * Pure: the item, the items around it and the moment are given. Nothing here reads a database
  * or reaches a cluster; the start of a terminal (apps/api/src/terminals) gathers what's given.
  */
@@ -194,4 +198,46 @@ export function taskFile(source: TaskSource, options: { at: string; limit?: numb
   }
 
   return { text: `${parts.join("\n")}\n`, cut };
+}
+
+/** The most characters of my own words a start takes (New terminal's Context, 2026-12-18). */
+export const START_WORDS_MAX = 8_000;
+/** The room my words and the line above them take of the file: the item's own part has that much less. */
+export const START_WORDS_ROOM = START_WORDS_MAX + 1_000;
+
+/**
+ * The task's file with my own words first, as I wrote them in New terminal's Context, and after
+ * them the rest of it, when there is any: what the agent proposed, and the item's own file. With
+ * nothing else, my words are the task. `at` is the moment it's written, as an ISO timestamp.
+ */
+export function wordsTaskFile(words: string, at: string, rest?: TaskFile): TaskFile {
+  const head = [
+    "# The task",
+    "",
+    `sluis wrote this file on ${dayText(at.slice(0, 10))}. The person who started this terminal wrote the text below${rest ? ", and what they started it on follows it" : ""}.`,
+    "",
+    "---",
+    "",
+    "## In their words",
+    "",
+    words.trim(),
+  ];
+  return { text: `${[...head, ...(rest ? ["", "---", "", rest.text.trimEnd()] : [])].join("\n")}\n`, cut: rest?.cut ?? [] };
+}
+
+/**
+ * The task's file of a terminal started with no task: no item, no proposal and no words of
+ * mine. It's there all the same, since a harness's command reads it, and it says so.
+ */
+export function noTaskFile(at: string): TaskFile {
+  return {
+    text: [
+      "# No task",
+      "",
+      `sluis wrote this file on ${dayText(at.slice(0, 10))}. This terminal was started without a task: no work item, and no words of the person who started it.`,
+      "Ask them in the terminal what to do.",
+      "",
+    ].join("\n"),
+    cut: [],
+  };
 }

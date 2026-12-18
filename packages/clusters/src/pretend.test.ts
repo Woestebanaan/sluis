@@ -111,6 +111,10 @@ describe("the pretend cluster", () => {
     await cluster.writeTask("sluis-one-pod", "# The task: SHOP-14\nline two");
     await stream.write("cat /sluis/task.md\r");
     expect(screen).toContain("# The task: SHOP-14\r\nline two\r\n/workspace # ");
+    // A kind's config file, by its path.
+    await cluster.writeConfigFile("sluis-one-pod", "~/.qwen/settings.json", '{\n  "telemetry": { "enabled": false }\n}');
+    await stream.write("cat ~/.qwen/settings.json\r");
+    expect(screen).toContain('{\r\n  "telemetry": { "enabled": false }\r\n}\r\n/workspace # ');
   });
 
   it("refuses a second terminal under a name, and one whose image isn't there stays stuck", async () => {

@@ -271,6 +271,50 @@ describe("a start", () => {
     expect((await json("GET", `/api/terminals/${without.id}/task`)).status).toBe(404);
   });
 
+  it("has my own words first in the task's file, and with nothing else they're its task", async () => {
+    await seedSampleData(db);
+    const { started, until, type, screenUntil, json } = world();
+    const onItem = await started({ itemId: "jira:SHOP-14", words: "  Start with the cart page.  " });
+    const both = ((await (await json("GET", `/api/terminals/${onItem.id}/task`)).json()) as { text: string }).text;
+    expect(both.indexOf("## In their words\n\nStart with the cart page.")).toBeGreaterThan(0);
+    expect(both.indexOf("# The task: SHOP-14")).toBeGreaterThan(both.indexOf("Start with the cart page."));
+
+    const alone = await started({ words: "List the places that format a date by hand." });
+    expect(alone.hasTask).toBe(true);
+    expect(alone).not.toHaveProperty("item");
+    await until(alone.id, (now) => now.state === "running");
+    await type(alone.id, "cat /sluis/task.md\r");
+    const { text } = await screenUntil(alone.id, (screen) => screen.includes("format a date by hand.\r\n"));
+    expect(text).toContain("[sluis] Task     /sluis/task.md\r\n");
+  });
+
+  it("writes a file that says so when it has no task at all, since a harness's command reads it", async () => {
+    const { started, until, type, screenUntil, json } = world();
+    const terminal = await started({ words: "   " });
+    expect(terminal.hasTask).toBe(false);
+    expect((await json("GET", `/api/terminals/${terminal.id}/task`)).status).toBe(404);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "cat /sluis/task.md\r");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes("Ask them in the terminal what to do."));
+    expect(text).toContain("[sluis] Task     none, which /sluis/task.md says");
+    expect(text).toContain("# No task");
+  });
+
+  it("writes the kind's config files at their paths before the setup, and names them on its screen", async () => {
+    const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
+    settings = { ...ON, "terminals.profiles": [SHELL, { ...SHELL, name: "Configured", files: [settingsFile, { path: "/etc/app.conf", text: "a = 1\n" }] }] };
+    const { started, until, type, screenUntil } = world();
+    const terminal = await started({ kind: "Configured" });
+    expect(terminal.configFiles).toEqual(["~/.claude/settings.json", "/etc/app.conf"]);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "cat ~/.claude/settings.json\r");
+    const { text } = await screenUntil(terminal.id, (screen) => screen.includes('"DISABLE_TELEMETRY": "1"'));
+    expect(text).toContain("[sluis] Config   ~/.claude/settings.json\r\n[sluis] Config   /etc/app.conf");
+    // One started before config files has none.
+    const plain = await started();
+    expect(plain.configFiles).toEqual([]);
+  });
+
   it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
     await seedSampleData(db);
     const { started, start, until, type, screenUntil, json } = world();

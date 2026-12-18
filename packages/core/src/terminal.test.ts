@@ -41,6 +41,13 @@ describe("a start", () => {
   });
 });
 
+describe("my own words for a start", () => {
+  it("are New terminal's Context, at most 8,000 characters", () => {
+    expect(terminalStartSchema.parse({ kind: "Shell", context: "minikube", words: "Look at the cart." })).toMatchObject({ words: "Look at the cart." });
+    expect(terminalStartSchema.safeParse({ kind: "Shell", context: "minikube", words: "x".repeat(8_001) }).error?.issues[0]?.message).toBe("Context holds at most 8,000 characters. Say it shorter, or put the rest in a file you copy in.");
+  });
+});
+
 describe("the list", () => {
   it("has the ones that still run first, and the newest first within each", () => {
     const listed = inListOrder([
@@ -79,11 +86,13 @@ describe("sluis's first lines on a terminal's screen", () => {
           { as: "GH_TOKEN", secret: "github.read" },
         ],
         folders: [{ name: "shop", path: "/Users/me/repos/shop", files: 1214, bytes: 3_100_000 }],
+        configFiles: ["~/.claude/settings.json"],
       }),
     );
     expect(lines).toEqual([
       "[sluis] Image    docker.io/library/debian:13",
       "[sluis] Task     /sluis/task.md, from SHOP-14",
+      "[sluis] Config   ~/.claude/settings.json",
       "[sluis] Copy     /workspace/shop (1,214 files, 3.1 MB)",
       "[sluis] Secrets  CLAUDE_CODE_OAUTH_TOKEN, GH_TOKEN",
       "[sluis] Network  the internet",
@@ -93,11 +102,12 @@ describe("sluis's first lines on a terminal's screen", () => {
   });
 
   it("say so when nothing went in, and what the task's file left out", () => {
-    expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  none"]);
+    // With no task, its file says so, since a harness's command reads it.
+    expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Task     none, which /sluis/task.md says", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  none"]);
     expect(firstLines(terminal({ item: shop14, hasTask: true }), ["3 comments are left out."])[1]).toBe("[sluis] Task     /sluis/task.md, from SHOP-14. 3 comments are left out.");
     // From a proposal of the agent's that names no item.
     expect(firstLines(terminal({ hasTask: true }))[1]).toBe("[sluis] Task     /sluis/task.md");
-    expect(firstLines(terminal({ folders: [{ name: "one", path: "/one", files: 1, bytes: 12 }] }))[1]).toBe("[sluis] Copy     /workspace/one (1 file, 12 B)");
+    expect(firstLines(terminal({ folders: [{ name: "one", path: "/one", files: 1, bytes: 12 }] }))[2]).toBe("[sluis] Copy     /workspace/one (1 file, 12 B)");
     // sluis's MCP server, where its program finds it; nothing when it's off.
     expect(firstLines(terminal({ mcp: { sluis: ["search_work_items", "get_work_item"] } })).at(-1)).toBe("[sluis] MCP      sluis's MCP server (2 of 11 tools), in /sluis/mcp.json");
     expect(firstLines(terminal({ mcp: { playwright: ["browser_navigate"], sluis: ["get_work_item"], search: ["a", "b"] } })).at(-1)).toBe(

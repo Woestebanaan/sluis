@@ -245,6 +245,47 @@ test.describe("Settings, Terminals", () => {
     expect(((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[])[0]).not.toHaveProperty("mcp");
   });
 
+  test("a kind's config files: the harness's own settings file with telemetry off, changed as text, held to strict JSON, and Add a file", async ({ page, request }) => {
+    await open(page);
+    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Qwen Code", exact: true }).click();
+    const qwen = kind(page, "Qwen Code");
+    const settings = qwen.getByLabel("Qwen Code: ~/.qwen/settings.json");
+    await expect(settings).toHaveValue(/"usageStatisticsEnabled": false/);
+    await expect(settings).toHaveValue(/"telemetry": \{\n\s+"enabled": false/);
+    // Its setup no longer copies sluis's file over it.
+    await expect(qwen.getByLabel("Qwen Code: setup")).toHaveValue("npm install -g @qwen-code/qwen-code");
+    await expect(qwen).not.toContainText("which sluis writes before the setup runs");
+
+    // Not strict JSON: refused, and said under the kinds; nothing of it is saved.
+    await settings.fill('{ "telemetry": { "enabled": false }, }');
+    await settings.blur();
+    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("~/.qwen/settings.json isn't strict JSON");
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: { text: string }[] }[])[0]?.files[0]?.text).toContain("usageStatisticsEnabled");
+    await settings.fill('{ "telemetry": { "enabled": false } }');
+    await settings.blur();
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: unknown[] }[])[0]?.files).toEqual([{ path: "~/.qwen/settings.json", text: '{ "telemetry": { "enabled": false } }' }]);
+
+    // Add a file: a harness's own, once each, or an empty one.
+    await qwen.getByRole("button", { name: "Add a file" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Claude Code's settings", "Qwen Code's settings", "An empty one"]);
+    await expect(page.getByRole("menuitem", { name: "Qwen Code's settings" })).toBeDisabled();
+    await page.getByRole("menuitem", { name: "An empty one" }).click();
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: { path: string }[] }[])[0]?.files.map((file) => file.path)).toEqual(["~/.qwen/settings.json", "~/.config/file"]);
+    await qwen.getByRole("button", { name: "Take ~/.config/file out of Qwen Code" }).click();
+    await qwen.getByRole("button", { name: "Take ~/.qwen/settings.json out of Qwen Code" }).click();
+    // The last one taken out, the kind has none, as one that never had any.
+    await expect.poll(async () => (await fileLines(request))["terminals.profiles"] as Record<string, unknown>[]).toEqual([expect.not.objectContaining({ files: expect.anything() })]);
+    await expect(qwen).toContainText("None.");
+
+    // A setup that copies over one of them, as Qwen Code's did until 0.68.2, says what that does.
+    await qwen.getByRole("button", { name: "Add a file" }).click();
+    await page.getByRole("menuitem", { name: "Qwen Code's settings" }).click();
+    await qwen.getByLabel("Qwen Code: setup").fill("npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json");
+    await qwen.getByLabel("Qwen Code: setup").blur();
+    await expect(qwen).toContainText("Its setup or command names ~/.qwen/settings.json, which sluis writes before the setup runs");
+  });
+
   test("adds a secret to a kind by its name, says when it isn't saved or is one for changing, and never has a value", async ({ page, request }) => {
     await open(page);
     await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();

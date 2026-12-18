@@ -40,6 +40,8 @@ interface Pretended {
   size: { columns: number; rows: number };
   /** The task's file, once it was written. */
   task?: string;
+  /** The kind's config files, by their paths as the kind writes them. */
+  configFiles: Map<string, string>;
   /** What's in its /workspace: each file's bytes, each folder, and each link with where it points, by its path there. */
   files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
@@ -142,7 +144,8 @@ export function pretendClusters(): Clusters {
         answer.error ? `${label} said: ${answer.error.message ?? "an error"}` : `${label}${answer.result?.isError ? " failed" : ""}: ${(answer.result?.content ?? []).map((part) => part.text ?? "").join(" ")}`,
       );
       return;
-    } else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
+    } else if (command === "cat" && terminal.configFiles.has(rest[0] ?? "")) write(terminal, `${(terminal.configFiles.get(rest[0] ?? "") ?? "").replace(/\n/g, "\r\n")}\r\n`);
+    else if (command === "cat" && rest[0] === TASK_FILE_PATH) write(terminal, terminal.task === undefined ? `cat: can't open '${TASK_FILE_PATH}': No such file or directory\r\n` : `${terminal.task.replace(/\n/g, "\r\n")}\r\n`);
     // Its /workspace: what's in it, a file's text, and a file written or removed, as a program in it would.
     else if (command === "ls") write(terminal, [...terminal.files.keys()].sort().map((at) => `${at}\r\n`).join(""));
     else if (command === "cat") {
@@ -212,7 +215,7 @@ export function pretendClusters(): Clusters {
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
-      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set(), files: new Map() });
+      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set(), files: new Map(), configFiles: new Map() });
     },
     lookAt: async (name): Promise<PodLook> => {
       const terminal = terminals.get(name);
@@ -259,6 +262,7 @@ export function pretendClusters(): Clusters {
     },
     writtenBefore: async (pod, bytes) => byPod(pod).written.replace(/\r/g, "").slice(-bytes),
     writeTask: async (pod, text) => void (byPod(pod).task = text),
+    writeConfigFile: async (pod, path, text) => void byPod(pod).configFiles.set(path, text),
     writeMcp: async (pod, servers) => void (byPod(pod).mcp = { servers: [...servers], config: mcpConfig(servers) }),
     holdMcp: (pod, onOpening): McpHold => {
       const terminal = byPod(pod);

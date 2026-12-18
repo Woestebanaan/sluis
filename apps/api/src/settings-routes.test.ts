@@ -216,6 +216,22 @@ describe("PATCH /api/settings", () => {
     expect(lines()).toEqual({ "jira.readToken": "${secret:work.jira}" });
   });
 
+  it("refuses a kind of terminal's config file that holds a saved secret's value, and doesn't repeat it", async () => {
+    await saveNamedSecret(db, keys, { name: "qwen-code.key", use: "read", value: "sk-made-up-qwen-key-0123" }, new Date());
+    const kind = (text: string) => ({ name: "Qwen Code", image: "docker.io/library/node:22", command: "qwen", files: [{ path: "~/.qwen/settings.json", text }] });
+    const response = await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
+    expect(response.status).toBe(400);
+    const text = await response.text();
+    expect(text).not.toContain("sk-made-up-qwen-key-0123");
+    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.profiles"]).toBe(
+      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to Qwen Code under Secrets, as a variable its program reads.",
+    );
+    expect(existsSync(store.file)).toBe(false);
+    // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
+    await viewOf(await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
+    expect(lines()["terminals.profiles"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+  });
+
   it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
     // Nothing has to be turned on first, or off before the model is taken away.
     expect((await change({ set: { "ai.chat.address": chat.baseUrl } })).status).toBe(200);

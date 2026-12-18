@@ -14,7 +14,8 @@
  * setting, only the levels a server named, for when it can't say.
  *
  * No token passes here in either direction: none is in the file, and a setting that needs one
- * holds a secret's name (secrets-routes.ts; CLAUDE.md, hard rule 7). Changing a setting changes
+ * holds a secret's name (secrets-routes.ts; CLAUDE.md, hard rule 7). A kind of terminal's config
+ * file is text in the file, so one that holds a saved secret's value is refused. Changing a setting changes
  * nothing in Jira or Azure DevOps, and starts nothing but a read. The public port only: the
  * internal port has none of these routes, so the agent can't see or change a setting, and the
  * file is written for nobody but the app's own window (hard rule 1).
@@ -22,6 +23,7 @@
 import {
   checkSetting,
   isSettingId,
+  secretInConfigFiles,
   modelEffortsInputSchema,
   modelListInputSchema,
   SETTINGS,
@@ -32,7 +34,7 @@ import {
   type SettingsValues,
   type SettingsView,
 } from "@planner/core";
-import { isKnownPerson, readMappingFound, readModelEfforts, readModelKeyFor, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
+import { isKnownPerson, listSecrets, readMappingFound, readModelEfforts, readModelKeyFor, readTerminalSecrets, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
 import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -152,6 +154,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       if (typeof person === "string" && !(await isKnownPerson(db, person))) {
         fields[id] = "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read.";
       }
+    }
+    // A kind of terminal's config file would hold a secret as plain text in settings.jsonc: compared here, and never sent back.
+    if (Object.hasOwn(set, "terminals.profiles")) {
+      const saved = await readTerminalSecrets(db, keys, (await listSecrets(db)).map((secret) => secret.name));
+      const found = secretInConfigFiles(candidate["terminals.profiles"], saved.values.values());
+      if (found) fields["terminals.profiles"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
     }
     if (Object.keys(fields).length > 0) return refused(c, fields, 400);
     // What's refused although every value passes its own check.
