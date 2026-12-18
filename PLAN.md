@@ -2196,8 +2196,8 @@ Still open:
       sluis's twelve, each filled from a field of each tool, and each tool's own fields from its
       catalog, which show, filter, change through a draft and get an agent the same way. A
       field's agent belongs to an entry by its key, and its kind follows from the entry's type.
-      A prototype of the Memories page was shown in pictures. First box: my yes to the design
-      and its five choices.
+      The Memories page gets simpler: one list of field agents and Add a field agent, shown in a
+      prototype's pictures. First box: my yes to the design and its seven choices.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -6932,9 +6932,10 @@ Asked on 2026-12-18: "can you make a plan that every field of an work item is so
 dictionary? so its not fixed. would this help integrate GitHub?", then, after my answer that a
 dictionary for the tools' own fields beside sluis's would be the smaller step, "update the plan
 and make the fields a dictionary and make the field agents follow this same design. can you make
-a prototype and show me the memory page". **Planned; nothing is built.** The prototype was a
-patch of the Memories page behind a flag, with made-up fields, shown in five pictures and not
-committed.
+a prototype and show me the memory page", and on its pictures "actually I thought the memory
+page could be simplified when the fields are in a dictionary". **Planned; nothing is built.**
+Both prototypes were a patch of the Memories page behind a flag, with made-up fields, shown in
+pictures and not committed.
 
 What it's for: a work item has twelve fields sluis knows (`FIELD_NAMES`), each a column of
 `work_items` and a field of `workItemSchema`. A tool's other fields are read with the item and
@@ -6973,20 +6974,25 @@ way, and a fourth tool's fields come with its catalog, not with code.
   draft. Each writer writes a tool's field by its type. Hard rules 1 to 4 don't change: only the
   sync writes the snapshot, and only my click applies.
 - **The field agents follow the dictionary.** A field's agent belongs to an entry by its key, not
-  to a fixed list: `AgentName` becomes today's twelve, the New item dialog's two, and any
-  `<tool>:<id>` in the catalog. Its kind follows from the entry's type: text and long text
+  to a fixed list: `AgentName` becomes sluis's twelve and any `<tool>:<id>` in the catalog. One
+  field has one agent, wherever the field is: the New item dialog's title and description use
+  the Title's and the Description's (choice 6). Its kind follows from the entry's type: text and long text
   write; one of a list, a person, a work item and a sprint choose; several of a list, a number,
   a day and tags set. The task proposed for a tool's field is made from its name and type ("Say
   which Risk fits the item, from its options and the Risk of items like it."), and a press offers
   only the field's options and is checked as a draft of it would be. `memories.jsonc` keeps its
   keys, so every memory in it reads as before; the memory of a field that's gone stays, marked,
   until I remove it.
-- **The Memories page**, as the prototype showed it. The menu keeps its places (Details side
-  panel, New item dialog, No agent yet); a tool's field carries its tool's dot, and No agent yet
-  lists sluis's fields first, then "Jira's own", "Azure DevOps's own" and "GitHub's own". A
-  field's side has "The field" above its memory: for sluis's, what fills it in each tool and
-  project; for a tool's own, its key, where it's read from and its options. The line under its
-  name says whose field it is and its type.
+- **The Memories page is simpler**, as the second prototype showed it. The menu has General
+  knowledge, then Field agents: one list of the fields that have an agent, whoever's field it
+  is, a tool's own with its tool's dot. There are no headings by where a button is, and no list
+  of the fields without one: **Add a field agent** under the list finds any field of the
+  dictionary by its name (sluis's first, then each tool's own, each with its type), and picking
+  one shows its proposed task with Add its agent, as a field without one does now. A field's
+  side has one line under its name: whose field it is, its type, what its agent does and where
+  its button is. What fills sluis's fields in each tool is Mapping's, in Settings, not this
+  page's. Follows goes (choice 7). The first prototype, with the places kept, "No agent yet"
+  grouped by tool and a box on each field, was longer, not simpler.
 
 **Whether it helps GitHub (M34).** Some. A GitHub Project's own fields (Size, Team, any
 single-select, number, date or iteration) show, filter, change and get agents without Mapping
@@ -7003,13 +7009,22 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
    its memory and its drafts. By name would join a Team in two tools, and break on a rename.
 3. **A field with one name in two tools** (Jira's Team, GitHub's Team) is two entries. Joining
    them as one field is later, if at all.
-4. **Which of a tool's fields show**: those with a value on at least one item read, since a Jira
-   site has hundreds of custom fields; the rest under Show all on the Memories page and in the
-   details.
+4. **Which of a tool's fields show** in the details: those with a value on at least one item
+   read, since a Jira site has hundreds of custom fields; the rest under Show all. Add a field
+   agent finds all of them by name.
 5. **The memory of a field that's gone** is kept and marked until I remove it, rather than
    removed with the field.
+6. **One agent per field, the New item dialog's included.** Its title uses the Title's agent,
+   whose task is the same today. Its description uses the Description's, whose task gets a
+   sentence for a new item (write a first one from the title and my notes), said only in the
+   dialog, as May ask first's is said only when it's on. What `newTitle` and `newDescription`
+   keep in mind that the Title's and the Description's don't is added to theirs, once. Measured
+   again with `field-memories.yaml` before it replaces them.
+7. **Follows goes.** It was there so the New item dialog's two kept the rules of the Title's
+   and the Description's; with one agent per field nothing else writes a field. A `follows` in
+   `memories.jsonc` is read and left unused, and the page says so once.
 
-- [ ] **My yes** to the design and the five choices.
+- [ ] **My yes** to the design and the seven choices.
 - [ ] **The catalog**: each reader lists each project's fields (Jira's fields with the create
   screens' options, each Azure DevOps type's fields with their allowed values; GitHub's in M34),
   the table `tool_fields` (migration, additive), and `discover()` says what it found. Which calls
@@ -7025,7 +7040,8 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   for any field; the agent's tools read them and draft them, with eval cases.
 - [ ] **The field agents**: `AgentName` from the dictionary, the kind from the type, the proposed
   task, a press at a tool's field (its options, the check), `memories.jsonc` with the new keys,
-  and the Memories page as the prototype showed it. Browser tests, and cases in
+  the New item dialog on the Title's and the Description's agents, Follows taken out, and the
+  simpler Memories page. Browser tests, and cases in
   `field-memories.yaml`.
 - [ ] **The words**: this plan's sections 6, 7, 8, 14 and 15, the code map, the README and the
   changelog.
