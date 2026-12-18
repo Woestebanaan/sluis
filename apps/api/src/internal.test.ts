@@ -517,6 +517,18 @@ describe("the skills (PLAN.md M29)", () => {
     expect([refused, why.error]).toEqual([409, expect.stringContaining("theirs to fix")]);
   });
 
+  it("are never changed while they're off: the agent can't read one, so it would write over words it never saw", async () => {
+    const [refused, why] = await ask("POST", "/internal/skills/quiet/proposals", { action: "change", instructions: "For the agent after all." });
+    expect([refused, why.error]).toEqual([409, expect.stringContaining("The skill quiet is off")]);
+    expect((await ask("POST", "/internal/skills/quiet/proposals", NEW))[1].error).toContain("already, and it's off");
+    expect(await store.read("quiet")).toEqual({ text: "Not for the agent." });
+    // The one it wrote itself while asking is off is off too, until I switch it on.
+    settings.set({ "skills.askBeforeSaving": false });
+    expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[1]).toMatchObject({ waits: false, on: false });
+    expect((await ask("POST", "/internal/skills/pages/proposals", { action: "change", instructions: "More." }))[0]).toBe(409);
+    expect(await store.read("pages")).toEqual({ text: "1. Open it." });
+  });
+
   it("are written at once only while I've switched asking off, and stay off then too", async () => {
     settings.set({ "skills.askBeforeSaving": false });
     expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[1]).toMatchObject({ waits: false, on: false });

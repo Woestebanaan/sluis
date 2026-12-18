@@ -110,8 +110,8 @@ describe("the skills folder on the page", () => {
 
   it("takes one away once it's off, with what waited for it", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
-    const change = await propose("web", { action: "change", find: "Read it.", replace: "Read it all." });
     values["skills.on"] = ["web"];
+    const change = await propose("web", { action: "change", find: "Read it.", replace: "Read it all." });
     expect(await answer(await send("DELETE", "/api/skills/web"))).toEqual([409, "The skill web is switched on. Switch it off first."]);
     values["skills.on"] = [];
     expect((await send("DELETE", "/api/skills/web")).status).toBe(200);

@@ -38,7 +38,8 @@ const changeOf = (row: typeof skillChanges.$inferSelect): SkillChange => ({
  * A change the agent proposes to a skill. It's tried on the skill as it is, so what can't be
  * kept is said now, in words the model can act on, and nothing is kept of it. `ask`: whether it
  * waits for my click (the setting "Ask before saving a skill"). `on`: the skills that are on: a
- * new one never takes a name that's switched on still, or it would be on without my click.
+ * new one never takes a name that's switched on still, or it would be on without my click, and
+ * one that's off isn't changed, since the agent can't read it (core's `resolveSkillProposal`).
  */
 export async function proposeSkillChange(
   db: Db,
@@ -48,7 +49,7 @@ export async function proposeSkillChange(
   { ask, on, now }: { ask: boolean; on: readonly string[]; now: Date },
 ): Promise<{ change: SkillChange } | { problem: string }> {
   return skills.change<{ change: SkillChange } | { problem: string }>(name, async (current) => {
-    const resolved = resolveSkillProposal(name, current, request);
+    const resolved = resolveSkillProposal(name, current, request, on.includes(name));
     if ("problem" in resolved) return { done: () => resolved };
     if (resolved.op.op === "new" && on.includes(name)) return { done: () => ({ problem: `There was a skill ${name} before, and it's still switched on. Choose another name.` }) };
     const waiting = await db.select({ name: skillChanges.name, op: skillChanges.op }).from(skillChanges).where(eq(skillChanges.status, "waiting"));

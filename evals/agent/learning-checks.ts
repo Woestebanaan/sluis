@@ -76,7 +76,8 @@ export interface Proposed {
 export function skillAfter(one: LearningCase, name: string, request: SkillProposalRequest): { next: SkillText } | { problem: string } {
   const given = one.given.skills.find((skill) => skill.name === name);
   const current = given ? { description: given.description, body: given.instructions.trim() } : null;
-  const resolved = resolveSkillProposal(name, current, request);
+  // A case's skills are on.
+  const resolved = resolveSkillProposal(name, current, request, true);
   return "problem" in resolved ? resolved : applySkillOp(name, current, resolved.op);
 }
 

@@ -59,7 +59,9 @@ describe("a skill the agent proposes", () => {
     const change = await propose("web", NEW, { ask: false });
     expect(change).toMatchObject({ status: "saved", seen: false });
     expect(folder.get("web")?.body).toBe(NEW.instructions);
-    expect(await propose("web", CHANGE, { ask: false })).toMatchObject({ status: "saved" });
+    // A new skill is off, and one that's off isn't the agent's to change: I switched it on.
+    await expect(propose("web", CHANGE, { ask: false })).rejects.toThrow("The skill web is off");
+    expect(await propose("web", CHANGE, { ask: false, on: ["web"] })).toMatchObject({ status: "saved" });
     expect(folder.get("web")?.body).toContain("for the words you need");
     expect(await markSkillChangesSeen(db, LATER)).toBe(2);
     expect(await listSkillChangesToSee(db)).toEqual([]);
@@ -85,7 +87,7 @@ describe("a skill the agent proposes", () => {
 
   it("goes on waiting when the skill changed meanwhile, or the folder wouldn't take it", async () => {
     folder.set("web", { description: NEW.description, body: NEW.instructions });
-    const change = await propose("web", CHANGE);
+    const change = await propose("web", CHANGE, { on: ["web"] });
     folder.set("web", { description: NEW.description, body: "Mine now." });
     expect(await saveSkillChange(db, skills, change.id, LATER)).toEqual({ problem: "That passage isn't in web as it is now." });
     folder.set("web", { description: NEW.description, body: NEW.instructions });

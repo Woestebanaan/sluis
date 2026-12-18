@@ -2128,9 +2128,9 @@ Still open:
       back is at `/learn` alone, since looking back by itself was taken out again on 2026-12-18.
       **Measured on the real model 2026-12-18** (`docs/notes/agent-evals.md`): it loads the
       skill that fits and does better with it, a look back keeps the right things and nothing
-      where there's nothing, and a sentence it kept changes the next answer. Still open: a
-      skill that's off, whether a step a look back added to a skill shows in the next
-      conversation, and my own look at the page.
+      where there's nothing, and a sentence it kept changes the next answer. A skill that's
+      off isn't the agent's to change (2026-12-18). Still open: whether a step a look back
+      added to a skill shows in the next conversation.
 - [ ] M30: an agent for every field, and its memory (below), asked and planned 2026-12-12.
       A field of a work item whose memory I defined gets the agent's button, which does that
       field's task, and beside it a chat balloon that starts a conversation about its memory
@@ -4319,11 +4319,16 @@ four where it does, on at most half the context.
   with a dot is neither listed nor read: a skill that came by `git clone` has a `.git/config`,
   which can hold the token it was cloned with (rule 7). And `find` without `replace` is asked for
   again by the api, where the tool used to fill in an empty one and so took the passage out.
-- [ ] **A skill that's off** (from the same review, open): the agent can propose a change to
-  one, all of its instructions too, and can't read it, since `load_skill` gives only skills
-  that are on; and two of its prompts tell it to load a skill before changing it. Either a
-  change to a skill that's off is refused in words, or a skill that's off can be read for a
-  change without standing in the catalog. Mine to choose.
+- [x] **A skill that's off isn't the agent's to change** (from the same review; decided
+  2026-12-18, "Yes refuse it"). The agent could propose a change to one, all of its
+  instructions too, and couldn't read it, since `load_skill` gives only skills that are on;
+  and two of its prompts tell it to load a skill before changing it. Now a change to a skill
+  that's off is refused in words the model can pass on: it's off, only I switch it on, and
+  it writes no other skill in its place. A new skill under the name of one that's off is told
+  to choose another name. That holds for the skill it wrote itself while asking is off, which
+  is off until I switch it on. A change that waited when I switched its skill off is still
+  mine to save or drop: the refusal is at proposing, not at my click
+  (`resolveSkillProposal` in core, with `on`; the api hands it the setting).
 
 **Step 2: learning from a conversation**
 
@@ -4370,7 +4375,9 @@ four where it does, on at most half the context.
   agent never writes, where it's about work items (`docs/runbook.md`, `apps/agent/src/app.ts` and
   `index.ts`, `agent-sidebar.tsx`); sections 9, 14 and 15 here, `docs/code-map.md`, and README's
   steps for a first skill and for `/learn`.
-- [ ] **Tried**: the browser tests on a folder of skills made for them, and my look at the page.
+- [x] **Tried**: the browser tests on a folder of skills made for them, and my look at the page
+  (2026-12-18: "The settings page looks good", of the pictures of Settings with Skills and MCP
+  servers under AI; the browser tests pass, 431 in Chromium).
 
 **Not in M29:**
 

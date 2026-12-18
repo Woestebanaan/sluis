@@ -16,7 +16,8 @@ shown beside it.
   until you switch it on.
 - **The agent writes a skill when you ask.** "Make a skill of this", or "from now on, do it like that". It
   shows what it wrote under its answer, with **Save**, **Save and switch on** and **Don't save**. To have it save
-  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI.
+  without asking, switch off **Ask before saving a skill**; memories have the same switch under AI. It changes
+  only a skill that's on: of one that's off it says so, since it can't read it until you switch it on.
 - **`/learn` has the agent look back at a conversation** and propose what to keep for later ones: a sentence it
   should know, a new skill or a change to one, at most three, each with **Save**. "Nothing to keep" is a fine
   answer. It reads what you said and what it did, never what a page or a work item said. A skill it writes
