@@ -7034,7 +7034,8 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
    ("Where the values are", above). Asked "Why would this slow down the pages? In JavaScript
    (Almost) everything is a dictionary right?": answered that the database sorts and filters,
    not the page, and that jsonb can be indexed, so it's the rewrite and the casts that cost, not
-   speed as such. Waits for my answer.
+   speed as such. Then shown the twelve columns of `work_items`. **Decided** ("Keep these
+   columns").
 2. **A tool's field is known by its own id** (`<tool>:<id>`), so a field renamed in its tool keeps
    its memory and its drafts. By name would join a Team in two tools, and break on a rename.
    **Decided** ("Use the id").
@@ -7057,9 +7058,9 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
 7. **Follows stays as it is**, in a place's section: the New item dialog's Title still follows
    the Details side panel's Title as sluis comes, and any agent can follow another.
 
-- [ ] **My yes** to the design and the seven choices. The design of the Memories page and an
-  agent per place, with choices 6 and 7: "implement this" (2026-12-18), built in the box below.
-  Choices 2 to 5 decided on 2026-12-18; choice 1 waits.
+- [x] **My yes** to the design and the seven choices (2026-12-18). The design of the Memories
+  page and an agent per place, with choices 6 and 7: "implement this", built in the box below;
+  choices 2 to 5 and then 1 answered the same day.
 - [x] **The agents per place and the Memories page, for sluis's own fields** (2026-12-18): the New
   item dialog's Parent has its own agent, `newParent`, used once it has a memory and the item's
   Parent's before that (`agentAt`, `placesOf`, `agentServing`, and the press route by the
