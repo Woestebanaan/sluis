@@ -112,6 +112,9 @@ import {
   terminalProposalSchema,
   settingsProposalSchema,
   type SettingsProposal,
+  kindTestSchema,
+  kindTestsSchema,
+  type KindTest,
   type TerminalProposal,
   type TerminalsView,
   type StoppableJob,
@@ -288,6 +291,9 @@ export const api = {
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
   /** On my click: a test container on the cluster says whether it holds a terminal to its network. It can take a minute, for its image. */
   testClusterNetwork: (context: EnabledContext): Promise<ClusterNetwork> => request("/api/terminals/clusters/network", clusterNetworkSchema, postJson(context)),
+  /** A kind tested on an enabled cluster, on my click (PLAN.md M33), and each kind's last tests. */
+  testKind: ({ kind, context }: { kind: string; context: EnabledContext }): Promise<KindTest> => request("/api/terminals/kinds/test", kindTestSchema, postJson({ kind, context })),
+  kindTests: (): Promise<KindTest[]> => request("/api/terminals/kinds/tests", kindTestsSchema).then((answer) => answer.tests),
   // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
   terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
   startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),

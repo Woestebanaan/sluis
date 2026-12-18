@@ -17,6 +17,7 @@ import {
   boards,
   chatThreads,
   clusterNetworks,
+  kindTests,
   draftBatches,
   drafts,
   duplicateCandidates,
@@ -63,7 +64,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   // The same for skills, and how often each was used. The skills are a folder, which goes the same way.
   skills: [skillChanges, skillLoads],
   // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them, and what was found of each cluster's network.
-  terminals: [terminals, terminalProposals, clusterNetworks],
+  terminals: [terminals, terminalProposals, clusterNetworks, kindTests],
   jobs: [jobRuns],
 };
 

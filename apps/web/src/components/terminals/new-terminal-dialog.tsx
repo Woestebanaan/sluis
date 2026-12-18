@@ -11,7 +11,8 @@
  * are: they're set in Settings › Terminals alone. The network is the kind's to start with, and
  * mine to choose for this start, with names in its list as well as addresses, and a warning
  * when it's none (2026-12-18). On a cluster that doesn't hold a terminal to its network, None
- * and a list can't be chosen, and Start waits for another (2026-12-18).
+ * and a list can't be chosen, and Start waits for another (2026-12-18). What the kind needs that the
+ * chosen network won't let through, from its config files and the list, is said under it (PLAN.md M33).
  *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
  * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
@@ -29,7 +30,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, isJsonFile, isThisMachine, MCP_CONFIG_PATH, networkChoosable, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -338,6 +339,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   // None and a list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
   const networkHeld = !place || networkChoosable(network, place.network);
   const networkReady = networkHeld && (network !== "addresses" || (entries.length > 0 && entryProblems.length === 0));
+  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33). None says it of everything already.
+  const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("mcp.sluis.toolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
@@ -566,6 +569,11 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
               {entryProblems.map((problem) => (
                 <p key={problem} className="text-xs text-destructive">
                   {problem}
+                </p>
+              ))}
+              {unreached.map((check) => (
+                <p key={kindAddressLabel(check)} className={amber}>
+                  {kindAddressLabel(check)}, from {check.from.join(" and ")}: {check.words}
                 </p>
               ))}
               {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}

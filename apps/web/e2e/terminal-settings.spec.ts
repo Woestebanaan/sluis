@@ -466,6 +466,31 @@ test.describe("Settings, Terminals", () => {
     await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { network: string }[])[0]?.network).toBe("internet");
   });
 
+  test("tests a kind: what its network won't let through, from the settings alone, and each address tried from the cluster (PLAN.md M33)", async ({ page, request }) => {
+    const qwen = { name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [], network: "internet", addresses: [], files: [{ path: "~/.qwen/settings.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] };
+    const set = async (values: Record<string, unknown>) => expect((await request.patch(`${API}/api/settings`, { data: { set: values } })).ok()).toBe(true);
+    await set({ "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.profiles": [qwen] });
+    await open(page);
+    const qwenKind = kind(page, "Qwen Code");
+    await qwenKind.getByRole("button", { expanded: false }).click();
+    // Before any container: the address its settings name is private, which the internet leaves out.
+    await expect(qwenKind).toContainText("192.168.64.1:9931 from ~/.qwen/settings.json: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
+    await qwenKind.getByRole("button", { name: "Test it on sluis-pretend" }).click();
+    const found = qwenKind.getByRole("list", { name: "What the test of Qwen Code found" });
+    await expect(found).toHaveText("192.168.64.1:9931 from ~/.qwen/settings.json: no answer within 3 seconds: the network doesn't let it through, or nothing is there.");
+    await expect(qwenKind).toContainText(/Tested on sluis-pretend, /);
+
+    // Listed, the settings have nothing to say, the last test is said to be older than the kind, and the next reaches it.
+    await set({ "terminals.profiles": [{ ...qwen, network: "addresses", addresses: ["192.168.64.1:9931", "gone.invalid:443"] }] });
+    await expect(qwenKind).not.toContainText("A private address");
+    await expect(qwenKind).toContainText("Its network or addresses changed since: test it again.");
+    await qwenKind.getByRole("button", { name: "Test again on sluis-pretend" }).click();
+    await expect(found).toContainText("192.168.64.1:9931 from ~/.qwen/settings.json and the network's list: reached.");
+    await expect(found).toContainText("gone.invalid:443 from the network's list: not found by the cluster's name server.");
+    await expect(qwenKind).not.toContainText("changed since");
+    await set({ "terminals.contexts": [], "terminals.profiles": [] });
+  });
+
   test("keeps an ended terminal a day unless I say otherwise, in hours", async ({ page, request }) => {
     await open(page);
     const hours = row(page, "terminals.removeAfterHours").getByRole("textbox");

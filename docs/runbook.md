@@ -252,6 +252,14 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   again** under it in Settings › Terminals. "Couldn't test its network" is the test container
   not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
   events); what was known before stays.
+- **A terminal's program can't reach its model server, or anything else it needs.** Open its kind
+  in Settings › Terminals: under **Test**, what its config files and network list name that its
+  network won't let through is said in amber (a private address with the internet; localhost,
+  which is the container itself). **Test it** tries each address from a small container on the
+  cluster with the kind's network: reached, refused at once (nothing listens on that port),
+  no answer (the network doesn't let it through, or nothing is there), or a name not found. A
+  test that doesn't come up is `kubectl -n sluis get jobs -l sluis/kind-test`. It tests no key:
+  a 401 is on the terminal's screen.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).

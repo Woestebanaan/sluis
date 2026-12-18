@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+- **Test a kind of terminal.** Under each kind in Settings › Terminals, sluis says which addresses its config files
+  and network list name that its network won't let through: a server on your own network with the internet, or
+  localhost, which in a container is the container itself. New terminal says it too for the network you choose.
+  **Test it** starts a small container on a cluster you switched on, with the kind's network, and tries each
+  address: reached, refused, no answer, or a name not found. No secret goes in. The last test is kept under the kind,
+  and the agent reads it with the settings.
+
 - **The agent knows sluis's own settings.** Ask it why a sync, a model or a terminal doesn't work, or what a
   setting is set to: it reads the settings as the settings page shows them, with what sluis last found (each
   project's last sync, which secrets are saved and when they run out, the background jobs' last runs, the

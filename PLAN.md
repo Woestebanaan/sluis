@@ -598,6 +598,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `DELETE /api/chats/:id` | Delete a conversation |
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
 | `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
+| `POST /api/terminals/kinds/test`, `GET /api/terminals/kinds/tests` | A kind tested on an enabled cluster, on my click under the kind (M33): `{ kind, context: { name, server } }`. A test container with the kind's network, made as for a start, looks the names up and tries each address the kind needs; the answer is what it found for each (reached, refused, no answer within 3 seconds, not found, not tried), kept for the kind and the cluster with whether that cluster held the network as known then; a test that couldn't run is kept with why. No secret and nothing of the kind's but its network goes to the cluster. The list is each kind's last test on each cluster |
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
@@ -6576,7 +6577,7 @@ Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it ab
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
 yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
 are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`; the proposal,
-with `propose_settings` and its card.**
+with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
 them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
@@ -6730,8 +6731,22 @@ go.
   (`apps/web/src/components/settings-proposal.tsx`). A line whose value changed since keeps
   Apply from being clicked, and the card says its value now. In the reading, a setting the agent
   can't propose is marked `onlyThePerson` (restricted, or of its own reach).
-- [ ] A kind tested: the check from the settings, the test container, its result under the kind
-  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
+- [x] A kind tested: the check from the settings, the test container, its result under the kind
+  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server
+  (2026-12-18). The check: `kindAddressChecks` in `packages/core/src/kind-test.ts`, said under
+  the kind (blocked or the container itself, in amber) and in New terminal for the network
+  chosen there. The container: `testKind` in `packages/clusters/src/terminal.ts`, busybox with
+  `sleep`, its network a NetworkPolicy of its Job's made as a start's (`egressOf`, now shared)
+  for its own label `sluis/kind-test`, its names looked up with the start's script and what the
+  list's names were found as let through; then `nc -z -w 3` for each address, refused when it
+  fails at once and no answer when it fails after waiting (measured in busybox 1.37 on
+  Minikube: `docs/notes/terminals.md`). At most 20 addresses; one without a port, a range, and
+  the container itself aren't tried. Kept in `kind_tests` (migration 0039, a new table), emptied
+  with the terminals at a reset. `read_settings` gives each kind's network problems and its last
+  tests on the clusters switched on, and the overview what's wrong in them. On Minikube on
+  2026-12-18, in 5 seconds: 192.168.64.1:9931 (the Mac's model server, through the relay)
+  reached, `host.minikube.internal:9931` found as 192.168.64.1 and reached, port 1 refused,
+  10.255.255.1:80 no answer, `gone.invalid` not found; its Job and policies went after.
 - [ ] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
   route, the blanking out with its tests, and an eval of a screen that tries to steer it.
 - [ ] The tools and the prompt's part, their size measured as the others' was, and evals in

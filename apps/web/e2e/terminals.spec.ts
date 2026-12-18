@@ -279,6 +279,20 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("[sluis] Network  none");
   });
 
+  test("says what the kind needs that the chosen network won't let through, from its config files and the list (PLAN.md M33)", async ({ page, request }) => {
+    await switchOn(request, [{ ...SHELL, name: "Qwen Code", network: "internet", files: [{ path: "~/.qwen/settings.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
+    await dialog(page).getByRole("combobox", { name: "Network" }).click();
+    await page.getByRole("option", { name: "The addresses listed" }).click();
+    const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
+    await addresses.fill("192.168.64.1:443");
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: It's in the list for port 443 only. Add 192.168.64.1:9931.");
+    await addresses.fill("192.168.64.1:9931");
+    await expect(dialog(page)).not.toContainText("from ~/.qwen/settings.json");
+  });
+
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {
     expect((await request.put(`${API}/api/secrets/claude-code`, { data: { value: "the-secret-itself", use: "read" } })).ok()).toBe(true);
     await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }], network: "internet" }]);

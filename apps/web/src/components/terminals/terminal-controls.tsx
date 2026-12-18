@@ -22,7 +22,8 @@
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
  * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
  * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
- * them as they are (2026-12-18).
+ * them as they are (2026-12-18). Under a kind, what its network won't let through of what it needs,
+ * and Test it, which tries that from the cluster (kind-test.tsx; PLAN.md M33).
  */
 import {
   type ClusterLook,
@@ -55,6 +56,7 @@ import { cn } from "cn";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
+import { KindTestPart } from "@/components/terminals/kind-test";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -673,6 +675,9 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
               />
             )}
             {network === "none" && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
+          </Field>
+          <Field label="Test" hint="Tries each address it needs from a small container with its network, on a cluster you switched on. No secret goes in.">
+            <KindTestPart kind={kind} />
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
