@@ -231,6 +231,32 @@ describe("a start", () => {
     for (const value of ["the-harness-value", "the-write-value", "never-asked-for"]) expect(everything).not.toContain(value);
   });
 
+  it("has the network I chose for it, or its kind's, and its names looked up in its container before the setup runs", async () => {
+    await saveNamedSecret(db, keys, { name: "harness", use: "read", value: "the-harness-value" }, new Date());
+    const { clusters, specs } = keeping();
+    const { started, until, type, screenUntil, start } = world(clusters);
+    // Harness's own is the internet; this start reaches a name and a range alone.
+    const chosen = await started({ kind: "Harness", network: "addresses", addresses: ["model.example.com:443", "192.0.2.128/25", "gone.example.com"] });
+    expect(chosen).toMatchObject({ network: "addresses", addresses: ["model.example.com:443", "192.0.2.128/25", "gone.example.com"] });
+    // The cluster is asked for the range at the start, and the name's addresses once its container found them.
+    expect(specs[0]?.network).toEqual({ kind: "addresses", to: [{ cidr: "192.0.2.128/25" }] });
+    await until(chosen.id, (now) => now.state === "running");
+    await type(chosen.id, "network\r");
+    const { text } = await screenUntil(chosen.id, (screen) => screen.includes("192.0.2.11/32:443"));
+    expect(text).toContain("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443\r\n");
+    expect(text).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25, gone.example.com (not found in the container)");
+    // None for one start of a kind whose own is the internet; the list goes with "addresses" alone.
+    const closed = await started({ kind: "Harness", network: "none", addresses: ["model.example.com"] });
+    expect(closed).toMatchObject({ network: "none", addresses: [] });
+    expect(specs[1]?.network).toEqual({ kind: "none" });
+    // Not said: the kind's.
+    expect(await started({ kind: "Harness" })).toMatchObject({ network: "internet", addresses: [] });
+    expect(specs[2]?.network).toEqual({ kind: "internet" });
+    // A list that's empty, or that has what's neither an address nor a name, starts nothing.
+    for (const body of [{ network: "addresses" }, { network: "addresses", addresses: ["*.example.com"] }]) expect((await start({ kind: "Harness", ...body })).status).toBe(400);
+    expect(specs).toHaveLength(3);
+  });
+
   it("leaves a kind's secret out of one start when I say so, and refuses two under one name", async () => {
     await saveNamedSecret(db, keys, { name: "harness", use: "read", value: "the-harness-value" }, new Date());
     const { clusters, specs } = keeping();

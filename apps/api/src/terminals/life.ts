@@ -16,7 +16,10 @@
  * rule 7). The command and the setup are the kind's own lines, never an item's text: the task
  * goes in as a file, with my own words from New terminal's Context first, and a file that says
  * so when there's no task, since a harness's command reads it. The kind's config files, its
- * program's own settings, are written at their paths before the setup runs. The folders I added go in as copies (folders.ts), read at my Start and
+ * program's own settings, are written at their paths before the setup runs. Its network is the
+ * one I chose in New terminal, or the kind's; a name in its list is looked up in its container
+ * once it's up, as its programs would, and the addresses it finds are let through before its
+ * setup runs (2026-12-18). The folders I added go in as copies (folders.ts), read at my Start and
  * refused when they hold what never reaches a container. The MCP servers I switched on for it,
  * each with the tools I ticked, are held while sluis holds it (mcp.ts), with one token for every terminal, made from the
  * settings' key and kept nowhere: it goes into the terminal's Secret like the secrets I added.
@@ -29,7 +32,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
+import { fillSecrets, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkNames, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -527,6 +530,26 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
 
   /** The rest of a start, after the cluster took it: up, sluis's lines on the screen, the copies, the config files and the task's file in, and the word to go on. */
+  /**
+   * The names in a terminal's network, looked up as it sees them: in its container, by the
+   * cluster's name server (2026-12-18: "the network settings should be from the perspective of
+   * the terminal"). Their addresses are let through before its setup runs. A name it can't find
+   * reaches nothing, and its first lines say so; nothing else of it is held up by that.
+   */
+  const letNamesThrough = async (terminal: StoredTerminal, cluster: TerminalCluster, pod: string): Promise<{ found: Map<string, string[]>; said?: string }> => {
+    const choice = { network: terminal.profile.network, addresses: terminal.profile.addresses ?? [] };
+    const names = networkNames(choice);
+    if (names.length === 0) return { found: new Map() };
+    let found: Map<string, string[]>;
+    try {
+      found = await cluster.lookUp(pod, names);
+    } catch (error) {
+      return { found: new Map(), said: `Its names weren't looked up, so it reaches none of them: ${wordsOf(error)}` };
+    }
+    await cluster.allow(jobName(terminal.id), namesReach(choice, found));
+    return { found };
+  };
+
   const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
@@ -538,7 +561,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       on();
       const session = hold(id, cluster, pod);
       await session.opened;
-      session.say(firstLines(terminalView(terminal), task?.cut));
+      const names = await letNamesThrough(terminal, cluster, pod);
+      on();
+      session.say([...firstLines(terminalView(terminal), task?.cut, names.found), ...(names.said ? [`[sluis]          ${names.said}`] : [])]);
       await change(id, { stage: "copying" });
       if (copies.length > 0) {
         on();
@@ -624,6 +649,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
       if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
 
+      // The network: the one chosen for this start, or the kind's (2026-12-18). A name in its list is looked up in the container, once it's up (bringUp).
+      const network = request.network ? { network: request.network, addresses: request.network === "addresses" ? (request.addresses ?? []) : [] } : { network: profile.network, addresses: profile.addresses };
+
       // The MCP servers sluis passes through, each with its tools that are on: what I ticked for this start, and none unless I did.
       const mcp = mcpInUse(request.mcp ?? {});
       const mcpOn = mcpServersOn(mcp).length > 0;
@@ -698,7 +726,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       try {
         row = await insertTerminal(db, {
           id,
-          profile,
+          // The kind as it was, with this start's network.
+          profile: { ...profile, ...network },
           secrets,
           mcp,
           context: context.name,
@@ -722,7 +751,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         command: profile.command,
         keepSeconds,
         secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcpOn && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
-        network: networkOf(profile),
+        network: networkOf(network),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
         ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),
         ...(profile.processors ? { processors: profile.processors } : {}),

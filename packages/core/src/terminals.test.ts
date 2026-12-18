@@ -22,6 +22,11 @@ import {
   mcpToolsOf,
   mcpToolsOn,
   networkAddressOf,
+  networkEntriesOf,
+  networkEntryProblem,
+  networkNameOf,
+  networkNames,
+  namesReach,
   networkOf,
   secretsOfKinds,
   signInSentence,
@@ -106,6 +111,24 @@ describe("an address a terminal may reach", () => {
   it("is never a name, and never out of range", () => {
     for (const text of ["api.example.com", "api.example.com:443", "256.1.1.1", "10.0.0.0/33", "10.0.0.1:0", "10.0.0.1:70000", "::1", ""]) expect(networkAddressOf(text), text).toBeUndefined();
   });
+
+  it("is a name with a dot in it as well, and a port, looked up when the terminal starts", () => {
+    expect(networkNameOf("Model.Example.com")).toEqual({ name: "model.example.com" });
+    expect(networkNameOf(" model.example.com:443 ")).toEqual({ name: "model.example.com", port: 443 });
+    expect(networkNameOf("registry.npmjs.org.")).toEqual({ name: "registry.npmjs.org" });
+    expect(networkNameOf("xn--bcher-kva.example")).toEqual({ name: "xn--bcher-kva.example" });
+    // An address is never read as a name, and a word without a dot, a wildcard or a bad port is no name.
+    for (const text of ["192.0.2.10", "192.0.2.10:443", "localhost", "*.example.com", "model.example.com:0", "model.example.com:70000", "-a.example.com", "a_b.example.com", "example.123", "https://model.example.com", ""]) expect(networkNameOf(text), text).toBeUndefined();
+    expect(networkNameOf(`${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.com`)).toBeUndefined();
+  });
+
+  it("says what's wrong with an entry that's neither, and reads a list as it's typed", () => {
+    expect(networkEntryProblem("192.0.2.0/24")).toBeUndefined();
+    expect(networkEntryProblem("model.example.com:443")).toBeUndefined();
+    expect(networkEntryProblem("*.example.com")).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
+    expect(networkEntryProblem("https://model.example.com")).toBe("https://model.example.com is no address or name. Give an address as 192.0.2.10, a range as 192.0.2.0/24 or a name as model.example.com, and a port after a colon: model.example.com:443.");
+    expect(networkEntriesOf(" model.example.com:443,192.0.2.0/24  10.0.0.1 ,")).toEqual(["model.example.com:443", "192.0.2.0/24", "10.0.0.1"]);
+  });
 });
 
 describe("a kind of terminal", () => {
@@ -176,9 +199,17 @@ describe("a kind of terminal", () => {
     expect(aboutTokens(10)).toBe(50);
   });
 
-  it("lists addresses only as addresses, and at least one when that's its network", () => {
+  it("lists addresses and names, at least one when that's its network, and a name reaches the addresses it had at the start", () => {
     expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses" }).error?.issues[0]).toMatchObject({ path: ["addresses"], message: "List at least one address, or choose another network." });
-    expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses", addresses: ["api.example.com"] }).success).toBe(false);
+    expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses", addresses: ["*.example.com"] }).error?.issues[0]?.message).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
+    const named = terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24", "Model.example.com", "other.example.org"] });
+    expect(networkNames(named)).toEqual(["model.example.com", "other.example.org"]);
+    expect(networkNames({ network: "internet", addresses: ["model.example.com"] })).toEqual([]);
+    // At the start only its addresses; then each address its container found for a name, with the name's port, and nothing for one it didn't find.
+    expect(networkOf(named)).toEqual({ kind: "addresses", to: [{ cidr: "192.0.2.0/24" }] });
+    expect(namesReach(named, new Map([["model.example.com", ["192.0.2.10", "192.0.2.11"]], ["other.example.org", []]]))).toEqual([{ cidr: "192.0.2.10/32", port: 443 }, { cidr: "192.0.2.11/32", port: 443 }, { cidr: "192.0.2.10/32" }, { cidr: "192.0.2.11/32" }]);
+    expect(namesReach(named, new Map([["model.example.com", ["192.0.2.0/24", "not an address"]]]))).toEqual([]);
+    expect(namesReach({ network: "internet", addresses: ["model.example.com"] }, new Map([["model.example.com", ["192.0.2.10"]]]))).toEqual([]);
     expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["192.168.1.20:9931"] }))).toEqual({ kind: "addresses", to: [{ cidr: "192.168.1.20/32", port: 9931 }] });
     expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "internet", addresses: ["192.168.1.20"] }))).toEqual({ kind: "internet" });
     expect(networkOf(terminalProfileSchema.parse(shell))).toEqual({ kind: "none" });

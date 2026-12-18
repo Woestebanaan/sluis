@@ -13,7 +13,8 @@
  * PowerShell on Windows. While it's open, kubectl's files are read again until they have the
  * context the second command adds, which is then listed to switch on.
  *
- * A kind of terminal names a secret as it's saved under Secrets and as its program looks for
+ * A kind's network is what New terminal starts with, and a start can choose another
+ * (2026-12-18). A kind of terminal names a secret as it's saved under Secrets and as its program looks for
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
  * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
  * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
@@ -30,6 +31,8 @@ import {
   kubeconfigFiles,
   kubeconfigText,
   makeReadyCommands,
+  networkEntriesOf,
+  NO_NETWORK_WARNING,
   sameValue,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
@@ -531,7 +534,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
           </Field>
-          <Field label="Network" hint={TERMINAL_NETWORK_WORDS[network].description}>
+          <Field label="Network" hint={`${TERMINAL_NETWORK_WORDS[network].description} New terminal starts with it, and can choose another for one start.`}>
             <Select
               value={network}
               onValueChange={(chosen) => {
@@ -559,18 +562,16 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
                 label={`${kind.name}: addresses`}
                 value={kind.addresses.join(", ")}
                 mono
-                placeholder="192.0.2.10:443, 192.0.2.0/24"
+                placeholder="model.example.com:443, 192.0.2.0/24"
                 onSave={(text) => {
-                  const addresses = text
-                    .split(/[,\s]+/)
-                    .map((part) => part.trim())
-                    .filter(Boolean);
+                  const addresses = networkEntriesOf(text);
                   if (addresses.length === 0) return;
                   // Still listing until it's saved: a refused address is there to be put right.
                   onSave((latest) => ({ ...latest, network: "addresses", addresses }), () => setListing(false));
                 }}
               />
             )}
+            {network === "none" && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />

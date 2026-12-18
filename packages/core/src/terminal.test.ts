@@ -41,6 +41,18 @@ describe("a start", () => {
   });
 });
 
+describe("a start's network", () => {
+  it("is the kind's unless chosen, and a list of addresses and names for the addresses listed", () => {
+    const base = { kind: "Shell", context: "sluis-minikube" };
+    expect(terminalStartSchema.parse(base)).not.toHaveProperty("network");
+    expect(terminalStartSchema.parse({ ...base, network: "none" }).network).toBe("none");
+    expect(terminalStartSchema.parse({ ...base, network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24"] }).addresses).toEqual(["model.example.com:443", "192.0.2.0/24"]);
+    expect(terminalStartSchema.safeParse({ ...base, network: "addresses" }).error?.issues[0]).toMatchObject({ path: ["addresses"], message: "List at least one address or name for this start, or choose another network." });
+    expect(terminalStartSchema.safeParse({ ...base, network: "addresses", addresses: ["*.example.com"] }).error?.issues[0]?.message).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
+    expect(terminalStartSchema.safeParse({ ...base, network: "everything" }).success).toBe(false);
+  });
+});
+
 describe("my own words for a start", () => {
   it("are New terminal's Context, at most 8,000 characters", () => {
     expect(terminalStartSchema.parse({ kind: "Shell", context: "minikube", words: "Look at the cart." })).toMatchObject({ words: "Look at the cart." });
@@ -114,6 +126,11 @@ describe("sluis's first lines on a terminal's screen", () => {
       "[sluis] MCP      sluis's MCP server (1 of 11 tools), playwright (1 tool), search (2 tools), in /sluis/mcp.json",
     );
     expect(firstLines(terminal()).join("\n")).not.toContain("MCP");
+    // The addresses listed, each name with the addresses it had when it started.
+    const listed = terminal({ network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24"] });
+    expect(firstLines(listed, [], new Map([["model.example.com", ["192.0.2.10", "192.0.2.11"]]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.0/24");
+    expect(firstLines(listed, [], new Map([["model.example.com", []]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (not found in the container), 192.0.2.0/24");
+    expect(firstLines(terminal({ network: "internet" }))).toContain("[sluis] Network  the internet");
   });
 });
 

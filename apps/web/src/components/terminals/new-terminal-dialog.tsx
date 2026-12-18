@@ -8,7 +8,9 @@
  * The task is a work item, searched for here, or the one it was opened on, which I can change
  * or clear; and Context, my own words, at the top of its task's file, or its task when there's
  * no item (2026-12-18). The kind's config files, its program's own settings, are shown as they
- * are: they're set in Settings › Terminals alone.
+ * are: they're set in Settings › Terminals alone. The network is the kind's to start with, and
+ * mine to choose for this start, with names in its list as well as addresses, and a warning
+ * when it's none (2026-12-18).
  *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
  * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
@@ -26,7 +28,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, isJsonFile, isThisMachine, MCP_CONFIG_PATH, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, type TerminalItem, type TerminalMcp, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { type FolderLook, isJsonFile, isThisMachine, MCP_CONFIG_PATH, networkEntriesOf, networkEntryProblem, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -295,6 +297,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   const [folders, setFolders] = useState<Picked[]>([]);
   /** The MCP servers for this start with their tools, once one was ticked: none until then. */
   const [mcp, setMcp] = useState<TerminalMcp>();
+  /** The network chosen for this start, its list as typed: the kind's until I choose. */
+  const [networkChoice, setNetworkChoice] = useState<{ network: TerminalNetworkKind; addresses: string }>();
 
   const kind = kinds.find((one) => one.name === kindName) ?? kinds[0];
   const place = places.find((row) => row.name === context) ?? places.find((row) => row.state === "ready") ?? places[0];
@@ -319,11 +323,18 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
     setWords("");
     setFolders([]);
     setMcp(undefined);
+    setNetworkChoice(undefined);
     if (proposedKind) setKindName(proposedKind);
     reset();
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
+  // The network: the kind's, until I choose another for this start.
+  const network = networkChoice?.network ?? kind?.network ?? "none";
+  const addressesText = networkChoice?.addresses ?? kind?.addresses.join(", ") ?? "";
+  const entries = network === "addresses" ? networkEntriesOf(addressesText) : [];
+  const entryProblems = entries.flatMap((entry) => networkEntryProblem(entry) ?? []);
+  const networkReady = network !== "addresses" || (entries.length > 0 && entryProblems.length === 0);
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("mcp.sluis.toolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
@@ -424,7 +435,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
               <>
-                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]))}>
+                <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setNetworkChoice(undefined))}>
                   <SelectTrigger id="terminal-kind" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -519,10 +530,41 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             </div>
           </Row>
           {kind && (
-            <Row label="Network">
-              <p className="pt-2 text-sm">{TERMINAL_NETWORK_WORDS[kind.network].label}</p>
-              <p className="text-xs text-muted-foreground">{TERMINAL_NETWORK_WORDS[kind.network].description}</p>
-              {kind.network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}
+            <Row label="Network" htmlFor="terminal-network">
+              <Select value={network} onValueChange={(chosen) => setNetworkChoice({ network: chosen as TerminalNetworkKind, addresses: addressesText })}>
+                <SelectTrigger id="terminal-network" size="sm" className="w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TERMINAL_NETWORKS.map((one) => (
+                    <SelectItem key={one} value={one}>
+                      {TERMINAL_NETWORK_WORDS[one].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {network === "addresses" && (
+                <Input
+                  aria-label="Addresses and names for this start"
+                  value={addressesText}
+                  placeholder="model.example.com:443, 192.0.2.0/24"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="h-8 font-mono md:text-xs"
+                  onChange={(event) => setNetworkChoice({ network: "addresses", addresses: event.target.value })}
+                />
+              )}
+              <p className="text-xs text-muted-foreground">
+                {TERMINAL_NETWORK_WORDS[network].description} {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
+              </p>
+              {network === "none" && <p className={amber}>{NO_NETWORK_WARNING}</p>}
+              {network === "addresses" && entries.length === 0 && <p className={amber}>List at least one address or name, or choose another network.</p>}
+              {entryProblems.map((problem) => (
+                <p key={problem} className="text-xs text-destructive">
+                  {problem}
+                </p>
+              ))}
+              {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}
             </Row>
           )}
           {kind && (
@@ -572,8 +614,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Button>
           <Button
             type="button"
-            disabled={!kind || !place || (itemPending && pickedItem === undefined) || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen })}
+            disabled={!kind || !place || !networkReady || (itemPending && pickedItem === undefined) || start.isPending}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen, network, ...(network === "addresses" ? { addresses: entries } : {}) })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

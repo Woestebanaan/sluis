@@ -10,8 +10,12 @@
  * and prints its answer. sluis's own is answered by the api, as in a real container. A server I
  * added that has a command is one here, whatever its command (`pretendServer`): the scripted
  * server's tools, answered in memory, and never a value of its environment.
+ *
+ * A name in a terminal's network is looked up in memory, as its container would: the cluster's
+ * name server knows `model.example.com`, with two addresses of the documentation range, and no
+ * other. `network` prints what the terminal may reach, its policies added up.
  */
-import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, TASK_FILE_PATH } from "@planner/core";
+import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
@@ -42,6 +46,8 @@ interface Pretended {
   task?: string;
   /** The kind's config files, by their paths as the kind writes them. */
   configFiles: Map<string, string>;
+  /** What its names reached, added to its network after it came up. */
+  allowed: NetworkAddress[];
   /** What's in its /workspace: each file's bytes, each folder, and each link with where it points, by its path there. */
   files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
@@ -118,12 +124,16 @@ export function pretendClusters(): Clusters {
 
   /** A path as the program is given it, as one under /workspace. */
   const inWorkspace = (given: string) => given.replace(/^\/workspace\/?/, "").replace(/^\.\//, "");
-  /** The program: echo, env, size, bell, ask, where (which asks its terminal for the cursor's place), ls, cat, write, rm, exit, and "not found" for the rest. */
+  /** The program: echo, env, network, size, bell, ask, where (which asks its terminal for the cursor's place), ls, cat, write, rm, exit, and "not found" for the rest. */
   const enter = (terminal: Pretended, line: string) => {
     const [command = "", ...rest] = line.trim().split(/\s+/);
     if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
     else if (command === "env") write(terminal, `${Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`).join("\r\n")}\r\n`);
-    else if (command === "size") write(terminal, `${terminal.size.rows} ${terminal.size.columns}\r\n`);
+    else if (command === "network") {
+      const { network } = terminal.spec;
+      const to = network.kind === "addresses" ? [...network.to, ...terminal.allowed] : [];
+      write(terminal, `${network.kind === "addresses" ? to.map((one) => (one.port ? `${one.cidr}:${one.port}` : one.cidr)).join(" ") || "the name server alone" : network.kind}\r\n`);
+    } else if (command === "size") write(terminal, `${terminal.size.rows} ${terminal.size.columns}\r\n`);
     else if (command === "bell") write(terminal, "\u0007");
     else if (command === "ask") write(terminal, "Do you want to go on? (y/n) \u0007");
     else if (command === "where") {
@@ -215,7 +225,7 @@ export function pretendClusters(): Clusters {
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
-      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set(), files: new Map(), configFiles: new Map() });
+      terminals.set(spec.name, { spec, pod: `${spec.name}-pod`, looks: 0, progress: { running: false, tooLong: false }, written: "", listeners: new Set(), line: "", size: { columns: 80, rows: 24 }, closers: new Set(), files: new Map(), configFiles: new Map(), allowed: [] });
     },
     lookAt: async (name): Promise<PodLook> => {
       const terminal = terminals.get(name);
@@ -468,6 +478,12 @@ export function pretendClusters(): Clusters {
       for (const close of [...(terminal?.closers ?? [])]) close();
     },
     holdsNetwork: async () => true,
+    lookUp: async (_pod, names) => new Map(names.map((name) => [name, name === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : []])),
+    allow: async (name, to) => {
+      const terminal = terminals.get(name);
+      if (!terminal) throw new ClusterError("missing", `The cluster said: jobs.batch "${name}" not found`, 404);
+      terminal.allowed.push(...to);
+    },
   });
 
   return {

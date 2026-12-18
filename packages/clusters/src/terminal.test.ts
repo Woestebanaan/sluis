@@ -3,7 +3,7 @@
  * pod is made with, and what a look at Minikube's recorded answers says (replay.ts).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path_ from "node:path";
 import { describe, expect, it } from "vitest";
@@ -365,6 +365,58 @@ describe("in a terminal's container", () => {
     expect(await tried("open")).toBe(false);
     expect(await tried("closed")).toBe(true);
     expect(await tried("unknown")).toBeUndefined();
+  });
+
+  it("looks a terminal's names up in its container, as getent or nslookup says them, and only IPv4 addresses", async () => {
+    const asked: string[][] = [];
+    const lookedUp = (said: string) =>
+      withStreams((stream) => (asked.push(commandOf(stream)), later(() => (stream.says(1, said), stream.ends())))).terminals.lookUp("the-pod", ["model.example.com", "gone.example.com"]);
+    const found = await lookedUp("model.example.com 192.0.2.10\nmodel.example.com 192.0.2.10\nmodel.example.com 192.0.2.11\nmodel.example.com 2001:db8::1\nmodel.example.com 1:\nmodel.example.com host\nelse.example.com 192.0.2.99\n");
+    expect(found).toEqual(new Map([["model.example.com", ["192.0.2.10", "192.0.2.11"]], ["gone.example.com", []]]));
+    // The names go in as arguments of the script, never into its text.
+    expect(asked[0]?.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(asked[0]?.slice(3)).toEqual(["sluis-look-up", "model.example.com", "gone.example.com"]);
+    expect(asked[0]?.[2]).not.toContain("model.example.com");
+    await expect(lookedUp("no-lookup\n")).rejects.toThrow("The image can't look a name up: it has neither getent nor nslookup. List model.example.com and gone.example.com by their addresses instead, or start it from another image.");
+  });
+
+  it("looks names up with the container's getent, else its nslookup, and says when it has neither", async () => {
+    let script = "";
+    await withStreams((stream) => ((script = commandOf(stream)[2] ?? ""), later(() => (stream.says(1, ""), stream.ends())))).terminals.lookUp("the-pod", ["a.example.com"]);
+    const bin = mkdtempSync(path_.join(tmpdir(), "sluis-look-up-"));
+    const awk = spawnSync("sh", ["-c", "command -v awk"]).stdout.toString().trim();
+    const program = (name: string, text: string) => writeFileSync(path_.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    const run = (...names: string[]) => {
+      const ran = spawnSync("/bin/sh", ["-c", script, "sluis-look-up", ...names], { env: { PATH: bin } });
+      expect(ran.status, ran.stderr.toString()).toBe(0);
+      return ran.stdout.toString();
+    };
+    try {
+      expect(run("a.example.com")).toBe("no-lookup\n");
+      symlinkSync(awk, path_.join(bin, "awk"));
+      // busybox's nslookup: its name server's address first, then each of the name's.
+      program("nslookup", '[ "$1" = a.example.com ] || exit 1\nprintf "Server:\\t\\t10.96.0.10\\nAddress:\\t10.96.0.10:53\\n\\nNon-authoritative answer:\\nName:\\ta.example.com\\nAddress: 192.0.2.10\\nName:\\ta.example.com\\nAddress: 192.0.2.11\\n"');
+      expect(run("a.example.com", "b.example.com")).toBe("a.example.com 192.0.2.10\na.example.com 192.0.2.11\n");
+      // glibc's getent: each address three times, once for each kind of socket.
+      program("getent", '[ "$1" = ahostsv4 ] && [ "$2" = a.example.com ] || exit 2\nprintf "192.0.2.20      STREAM a.example.com\\n192.0.2.20      DGRAM\\n192.0.2.20      RAW\\n"');
+      expect(run("a.example.com", "b.example.com")).toBe("a.example.com 192.0.2.20\na.example.com 192.0.2.20\na.example.com 192.0.2.20\n");
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("lets a terminal reach what its names found with a second NetworkPolicy of its Job's", async () => {
+    const { cluster, calls } = replay([[/^GET .*\/jobs\//, "jobMade"], [/^POST /, { status: 201, body: {} }]]);
+    await terminalsOn(cluster).allow("sluis-fixture", [{ cidr: "192.0.2.10/32", port: 443 }, { cidr: "192.0.2.11/32" }]);
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${JOBS}/sluis-fixture`, "POST /apis/networking.k8s.io/v1/namespaces/sluis/networkpolicies"]);
+    expect(calls[1]?.body).toMatchObject({
+      metadata: { name: "sluis-fixture-names", ownerReferences: [{ kind: "Job", name: "sluis-fixture" }] },
+      spec: { podSelector: { matchLabels: { "sluis/terminal": "sluis-fixture" } }, policyTypes: ["Egress"], egress: [{ to: [{ ipBlock: { cidr: "192.0.2.10/32" } }], ports: [{ protocol: "TCP", port: 443 }] }, { to: [{ ipBlock: { cidr: "192.0.2.11/32" } }] }] },
+    });
+    // Nothing found, nothing asked.
+    const none = replay([]);
+    await terminalsOn(none.cluster).allow("sluis-fixture", []);
+    expect(none.calls).toEqual([]);
   });
 
   it("removes a terminal by its Job, and takes one that's gone as removed", async () => {

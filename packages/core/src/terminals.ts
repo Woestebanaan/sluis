@@ -60,8 +60,16 @@ export interface NetworkAddress {
 /** What a terminal's container may reach: nothing; the addresses listed; or every address but the private ranges. */
 export type TerminalNetwork = { kind: "none" } | { kind: "internet" } | { kind: "addresses"; to: readonly NetworkAddress[] };
 
+/** A name a terminal may reach, such as `model.example.com`, and a TCP port when only one is meant. */
+export interface NetworkName {
+  name: string;
+  port?: number;
+}
+
 const ADDRESS = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?(?::(\d{1,5}))?$/;
-const NOT_AN_ADDRESS = "Give an address as 192.0.2.10, a range as 192.0.2.0/24, and a port after a colon: 192.0.2.10:443. A cluster's network rule knows addresses, not names.";
+/** A name with a dot in it, ending in a word that starts with a letter, so an address is never read as one. */
+const NAME = /^((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)\.?(?::(\d{1,5}))?$/i;
+const NOT_AN_ADDRESS = "Give an address as 192.0.2.10, a range as 192.0.2.0/24 or a name as model.example.com, and a port after a colon: model.example.com:443.";
 
 /** An address as a kind of terminal lists it: `192.0.2.10`, `192.0.2.0/24`, and either with `:443`. Nothing for a text that isn't one. */
 export function networkAddressOf(text: string): NetworkAddress | undefined {
@@ -74,12 +82,60 @@ export function networkAddressOf(text: string): NetworkAddress | undefined {
   return { cidr: `${Number(a)}.${Number(b)}.${Number(c)}.${Number(d)}/${prefix === undefined ? 32 : Number(prefix)}`, ...(port !== undefined ? { port: Number(port) } : {}) };
 }
 
+/**
+ * A name as a kind of terminal or a start lists it: `model.example.com`, and with `:443`. A
+ * cluster's network rule knows addresses alone, so the terminal's container looks a name up once
+ * it's up, as its programs would, by the cluster's name server, and the addresses it finds then
+ * are what it reaches (2026-12-18: "Can you also add support for FQDN's in the listed address?",
+ * and "the network settings should be from the perspective of the terminal"). A cluster's own
+ * names, such as a service's `name.namespace.svc.cluster.local`, are names like any other.
+ * Nothing for an address or a text that isn't a name.
+ */
+export function networkNameOf(text: string): NetworkName | undefined {
+  const match = NAME.exec(text.trim());
+  if (!match) return undefined;
+  const [, name = "", port] = match;
+  if (name.length > 253) return undefined;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65_535)) return undefined;
+  return { name: name.toLowerCase(), ...(port !== undefined ? { port: Number(port) } : {}) };
+}
+
+/** What's wrong with an entry of a network's list, in words for the page; nothing for an address or a name. */
+export function networkEntryProblem(text: string): string | undefined {
+  if (networkAddressOf(text) || networkNameOf(text)) return undefined;
+  if (text.includes("*")) return `${text.trim()}: a name with * in it can't be looked up. List each name.`;
+  return `${text.trim()} is no address or name. ${NOT_AN_ADDRESS}`;
+}
+
+/** A network's list as a kind or a start has it: addresses, ranges and names, at least one when that's the network. */
+export const networkEntriesSchema = z
+  .array(
+    z
+      .string()
+      .trim()
+      .superRefine((text, context) => {
+        const problem = networkEntryProblem(text);
+        if (problem) context.addIssue({ code: "custom", message: problem });
+      }),
+  )
+  .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." });
+
+/** Words for a network's list, from text as the page takes it: commas or spaces between. */
+export const networkEntriesOf = (text: string): string[] =>
+  text
+    .split(/[,\s]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** Said wherever a terminal's network is None: in Settings for a kind, and in New terminal for a start (2026-12-18). */
+export const NO_NETWORK_WARNING = "Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.";
+
 /** The three networks a kind of terminal chooses from, and what each means. */
 export const TERMINAL_NETWORKS = ["none", "addresses", "internet"] as const;
 export type TerminalNetworkKind = (typeof TERMINAL_NETWORKS)[number];
 export const TERMINAL_NETWORK_WORDS: Record<TerminalNetworkKind, { label: string; description: string }> = {
   none: { label: "None", description: "It reaches nothing, and no name is looked up." },
-  addresses: { label: "The addresses listed", description: "It reaches only these, and the cluster's name server." },
+  addresses: { label: "The addresses listed", description: "It reaches only these, and the cluster's name server. A name is looked up in the terminal when it starts, as its programs would, and reaches the addresses found then." },
   internet: { label: "The internet", description: "It reaches every address but the private ranges, where the cluster's machines and your own network are." },
 };
 
@@ -342,11 +398,9 @@ export const terminalProfileSchema = z
     /** Its program's own settings, written in before the setup. Left out of a kind that has none, as kinds saved before 2026-12-18 are. */
     files: terminalConfigFilesSchema.optional(),
     secrets: terminalSecretsSchema.default([]),
+    /** What New terminal starts with; a start can choose another (2026-12-18). */
     network: z.enum(TERMINAL_NETWORKS).default("none"),
-    addresses: z
-      .array(z.string().trim().refine((text) => networkAddressOf(text) !== undefined, { error: NOT_AN_ADDRESS }))
-      .max(64, { error: "That's more addresses than a terminal's network takes: list at most 64." })
-      .default([]),
+    addresses: networkEntriesSchema.default([]),
     memoryGb: z.number().positive({ error: "Give its memory in GB, such as 4." }).max(1024).optional(),
     processors: z.number().positive({ error: "Give its processors as a number, such as 2." }).max(256).optional(),
     longestRunHours: z.number().positive({ error: "Give its longest run in hours, such as 4." }).max(720, { error: "The longest run is at most 720 hours." }).optional(),
@@ -359,11 +413,32 @@ export const terminalProfilesSchema = z
   .max(64, { error: "That's more kinds than sluis takes: keep at most 64." })
   .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two kinds have the same name. Give each its own." });
 
-/** A kind's network as the cluster is asked for it. */
-export function networkOf(profile: Pick<TerminalProfile, "network" | "addresses">): TerminalNetwork {
-  if (profile.network === "none") return { kind: "none" };
-  if (profile.network === "internet") return { kind: "internet" };
-  return { kind: "addresses", to: profile.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
+/** A terminal's network: the kind's, or the one its start chose. */
+export type TerminalNetworkChoice = Pick<TerminalProfile, "network" | "addresses">;
+
+/** The names a network lists, each once, to be looked up before the cluster is asked. */
+export function networkNames(choice: TerminalNetworkChoice): string[] {
+  if (choice.network !== "addresses") return [];
+  return [...new Set(choice.addresses.flatMap((text) => networkNameOf(text)?.name ?? []))];
+}
+
+/** A network as the cluster is asked for it at the start: its addresses and ranges. A name reaches nothing until it's looked up (`namesReach`). */
+export function networkOf(choice: TerminalNetworkChoice): TerminalNetwork {
+  if (choice.network === "none") return { kind: "none" };
+  if (choice.network === "internet") return { kind: "internet" };
+  return { kind: "addresses", to: choice.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
+}
+
+/** What a network's names reach once its container looked them up: each IPv4 address `found` has for a name, with the name's port. */
+export function namesReach(choice: TerminalNetworkChoice, found: ReadonlyMap<string, readonly string[]>): NetworkAddress[] {
+  if (choice.network !== "addresses") return [];
+  return choice.addresses.flatMap((text) => {
+    const named = networkNameOf(text);
+    return (named ? (found.get(named.name) ?? []) : []).flatMap((one): NetworkAddress[] => {
+      const address = networkAddressOf(one);
+      return address && !one.includes("/") ? [{ ...address, ...(named?.port ? { port: named.port } : {}) }] : [];
+    });
+  });
 }
 
 /** A config file's text as a template writes it: JSON, two spaces in, and a line's end at the end. */

@@ -354,23 +354,25 @@ test.describe("Settings, Terminals", () => {
     await expect(dialog.getByLabel("Value")).toBeFocused();
   });
 
-  test("gives a kind the addresses it lists as its network, and refuses a name where an address goes", async ({ page, request }) => {
+  test("gives a kind the addresses and names it lists as its network, New terminal's to start with, and refuses what's neither", async ({ page, request }) => {
     await open(page);
     await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     const shell = kind(page, "Shell");
-    await expect(shell).toContainText("It reaches nothing, and no name is looked up.");
+    await expect(shell).toContainText("It reaches nothing, and no name is looked up. New terminal starts with it, and can choose another for one start.");
+    await expect(shell).toContainText("Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
     await shell.getByRole("combobox", { name: "Shell: network" }).click();
     await page.getByRole("option", { name: "The addresses listed" }).click();
-    // Nothing is saved until there's an address: a kind can't list none.
-    await shell.getByLabel("Shell: addresses").fill("api.example.com:443");
+    await expect(shell).not.toContainText("Nothing in it reaches the network");
+    // Nothing is saved until there's an address or a name: a kind can't list none, nor a name with * in it.
+    await shell.getByLabel("Shell: addresses").fill("*.example.com:443");
     await shell.getByLabel("Shell: addresses").press("Enter");
-    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("A cluster's network rule knows addresses, not names.");
+    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("*.example.com:443: a name with * in it can't be looked up. List each name.");
     expect(((await fileLines(request))["terminals.profiles"] as { network: string }[])[0]?.network).toBe("none");
 
-    await shell.getByLabel("Shell: addresses").fill("192.168.1.20:9931, 203.0.113.0/24");
+    await shell.getByLabel("Shell: addresses").fill("model.example.com:443, 192.168.1.20:9931, 203.0.113.0/24");
     await shell.getByLabel("Shell: addresses").press("Enter");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { network: string; addresses: string[] }[])[0]).toMatchObject({ network: "addresses", addresses: ["192.168.1.20:9931", "203.0.113.0/24"] });
+    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { network: string; addresses: string[] }[])[0]).toMatchObject({ network: "addresses", addresses: ["model.example.com:443", "192.168.1.20:9931", "203.0.113.0/24"] });
 
     await shell.getByRole("combobox", { name: "Shell: network" }).click();
     await page.getByRole("option", { name: "The internet" }).click();

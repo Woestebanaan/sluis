@@ -564,6 +564,30 @@ knowledge: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 and 100.64.
 
 Source: <https://kubernetes.io/docs/concepts/services-networking/network-policies/>.
 
+## Names in a terminal's network, looked up in its container (2026-12-18)
+
+A NetworkPolicy still can't name a host, so a name in the list is looked up and its addresses
+listed. First on this computer; then, on "the network settings should be from the perspective
+of the terminal", in the container, with what the image has: `getent ahostsv4 <name>` (glibc:
+each address once for each kind of socket, `192.0.2.20      STREAM name`, then `DGRAM` and
+`RAW`), else busybox's `nslookup <name>`, whose name server comes first, `Server:` and
+`Address:`, before `Name:` and the name's own `Address: 192.0.2.10` lines. sluis reads every
+field after an `Address` line past the first `Name:` and keeps the IPv4 ones, so the older
+busybox form, `Address 1: 192.0.2.10 name`, reads too. Both forms are stand-ins in
+`packages/clusters/src/terminal.test.ts`, run under `sh`. Not yet tried on a real cluster.
+
+From Kubernetes' page, read 2026-12-18 through a fetcher that gave its words, not a copy: "Network
+policies do not conflict; they are additive. If any policy or policies apply to a given pod for a
+given direction, the connections allowed in that direction from that pod is the union of what the
+applicable policies allow." So the names' addresses go into a second policy of the Job's, and the
+first is left as it was made. On timing: "When a new NetworkPolicy object is created, it may take
+some time for a network plugin to handle the new object", and "there is no way to tell from the
+Kubernetes API when exactly that happens". The names' policy is made before the copies, the config
+files and the task go in, so that time is usually past by the setup's first call, with no promise
+that it is.
+
+Source: <https://kubernetes.io/docs/concepts/services-networking/network-policies/>.
+
 ## A namespace made ready, and `KUBECONFIG` from the Dock (2026-12-13)
 
 - **The second context** that Settings › Terminals prints the line for:

@@ -18,7 +18,7 @@
  * `terminalsOn` is all of it for one cluster, as the api's terminals part uses it. The pretend
  * cluster (pretend.ts) is the same thing without a cluster.
  */
-import { MCP_CONFIG_PATH, NOTHING_BY_ITSELF, privateRanges, TASK_FILE_PATH, type ClusterState, type TerminalNetwork } from "@planner/core";
+import { MCP_CONFIG_PATH, NOTHING_BY_ITSELF, networkAddressOf, privateRanges, TASK_FILE_PATH, type ClusterState, type NetworkAddress, type TerminalNetwork } from "@planner/core";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
 import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, type McpOpening } from "./mcp";
@@ -190,6 +190,35 @@ export function networkPolicyOf(spec: TerminalSpec, jobUid: string): Record<stri
     spec: { podSelector: { matchLabels: { [LABEL]: spec.name } }, policyTypes: ["Ingress", "Egress"], egress },
   };
 }
+
+/**
+ * What a terminal reaches besides its first NetworkPolicy: the addresses its network's names had
+ * when the container looked them up, as a second NetworkPolicy of its Job's. NetworkPolicies add
+ * up, and the namespace's file lets sluis make one but change none; it goes with the Job.
+ */
+function namesPolicyOf(name: string, jobUid: string, to: readonly NetworkAddress[]): Record<string, unknown> {
+  return {
+    apiVersion: "networking.k8s.io/v1",
+    kind: "NetworkPolicy",
+    metadata: { name: `${name}-names`, labels: { ...MANAGED, [LABEL]: name }, ownerReferences: ownedBy(name, jobUid) },
+    spec: {
+      podSelector: { matchLabels: { [LABEL]: name } },
+      policyTypes: ["Egress"],
+      egress: to.map((address) => ({ to: [{ ipBlock: { cidr: address.cidr } }], ...(address.port ? { ports: [{ protocol: "TCP", port: address.port }] } : {}) })),
+    },
+  };
+}
+
+/**
+ * Looks names up in the container, as its programs would: `getent`, which asks the cluster's name
+ * server through the container's own resolver, or `nslookup` where that's all the image has. A
+ * line `name address` for each IPv4 address; `no-lookup` when the image has neither.
+ */
+const LOOK_UP = `if command -v getent >/dev/null 2>&1; then
+  for n in "$@"; do getent ahostsv4 "$n" | while read -r a rest; do echo "$n $a"; done; done
+elif command -v nslookup >/dev/null 2>&1; then
+  for n in "$@"; do nslookup "$n" 2>/dev/null | awk -v n="$n" '/^Name:/ { f = 1; next } f && /^Address/ { for (i = 2; i <= NF; i++) print n, $i }'; done
+else echo no-lookup; fi`;
 
 const q = encodeURIComponent;
 const jobs = (namespace: string) => `/apis/batch/v1/namespaces/${q(namespace)}/jobs`;
@@ -372,6 +401,14 @@ export interface TerminalCluster {
    * opened; nothing when the image has no program to try with.
    */
   holdsNetwork(pod: string): Promise<boolean | undefined>;
+  /**
+   * Looks names up inside the container, by its own resolver and so the cluster's name server
+   * (2026-12-18: "the network settings should be from the perspective of the terminal"): each
+   * name's IPv4 addresses, and none for one that isn't found. Throws when the image can't look up.
+   */
+  lookUp(pod: string, names: readonly string[]): Promise<Map<string, string[]>>;
+  /** Lets a terminal reach these addresses too: a second NetworkPolicy of its Job's (`namesPolicyOf`). */
+  allow(name: string, to: readonly NetworkAddress[]): Promise<void>;
 }
 
 const STUCK = new Set(["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CreateContainerError", "RunContainerError"]);
@@ -720,6 +757,25 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     holdsNetwork: async (pod) => {
       const word = (await run(pod, ["sh", "-c", TRY_NETWORK], { maxOutput: 4096 })).out.toString("utf8").trim();
       return word === "open" ? false : word === "closed" ? true : undefined;
+    },
+
+    lookUp: async (pod, names) => {
+      const said = (await run(pod, ["sh", "-c", LOOK_UP, "sluis-look-up", ...names], { maxOutput: 64 * 1024 })).out.toString("utf8");
+      if (said.trim() === "no-lookup") throw new ClusterError("failed", `The image can't look a name up: it has neither getent nor nslookup. List ${names.join(" and ")} by ${names.length > 1 ? "their addresses" : "its address"} instead, or start it from another image.`);
+      const found = new Map<string, string[]>(names.map((name) => [name, []]));
+      for (const line of said.split("\n")) {
+        const [name = "", address = ""] = line.trim().split(/\s+/);
+        const addresses = found.get(name);
+        if (addresses && /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && networkAddressOf(address) && !addresses.includes(address)) addresses.push(address);
+      }
+      return found;
+    },
+
+    allow: async (name, to) => {
+      if (to.length === 0) return;
+      const namespace = await cluster.namespace();
+      const job = await cluster.call("GET", `${jobs(namespace)}/${q(name)}`, made);
+      await cluster.call("POST", policies(namespace), anything, { body: namesPolicyOf(name, job.metadata.uid, to) });
     },
   };
 }

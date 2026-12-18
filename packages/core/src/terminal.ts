@@ -12,7 +12,7 @@ import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
 import { START_WORDS_MAX } from "./task-file";
-import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
+import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, networkEntriesSchema, networkNameOf, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
 
 /**
  * Where a terminal is in its life:
@@ -70,7 +70,10 @@ export const terminalStartSchema = z.strictObject({
   proposal: z.string().min(1).max(40).optional(),
   /** The MCP servers sluis passes through to this start, each with its tools that are on: sluis's own and the ones I added. None when not said. */
   mcp: terminalMcpSchema.optional(),
-});
+  /** This start's network, chosen in New terminal: the kind's when not said (2026-12-18). The list is for "addresses" alone. */
+  network: z.enum(TERMINAL_NETWORKS).optional(),
+  addresses: networkEntriesSchema.optional(),
+}).refine((start) => start.network !== "addresses" || (start.addresses?.length ?? 0) > 0, { path: ["addresses"], error: "List at least one address or name for this start, or choose another network." });
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
 const moment = z.iso.datetime({ offset: true });
@@ -192,7 +195,9 @@ export const terminalSchema = z.object({
   image: z.string(),
   command: z.string(),
   configFiles: z.array(z.string()).default([]),
+  /** Its network, the kind's or the one its start chose, with the list for "addresses" as it was given: names as names. */
   network: z.enum(TERMINAL_NETWORKS),
+  addresses: z.array(z.string()).default([]),
   /** Where it runs: the context's name and its namespace. */
   context: z.string(),
   namespace: z.string(),
@@ -263,9 +268,14 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
 /**
  * The first lines on a terminal's screen, which sluis writes before the container writes any:
  * what it was given. The secrets by the names its programs see, and nothing of their values.
- * `cut` is what the task's file leaves out (task-file.ts).
+ * `cut` is what the task's file leaves out (task-file.ts); `found`, the addresses each name in
+ * its network's list had in its container when it started.
  */
-export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined }, cut: readonly string[] = []): string[] {
+export function firstLines(
+  terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined; addresses?: readonly string[] | undefined },
+  cut: readonly string[] = [],
+  found: ReadonlyMap<string, readonly string[]> = new Map(),
+): string[] {
   const lines = [`Image    ${terminal.image}`];
   // A task from a proposal of the agent's or my own words alone has no item to name: the file says whose it is.
   lines.push(terminal.hasTask ? `Task     /sluis/task.md${terminal.item ? `, from ${terminal.item.displayId}` : ""}${cut.length > 0 ? `. ${cut.join(" ")}` : ""}` : "Task     none, which /sluis/task.md says");
@@ -273,7 +283,14 @@ export function firstLines(terminal: Pick<Terminal, "item" | "image" | "network"
   for (const folder of terminal.folders) lines.push(`Copy     /workspace/${folder.name} (${filesText(folder.files)}, ${sizeText(folder.bytes)})`);
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
   lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);
-  lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}`);
+  const entryText = (text: string) => {
+    const name = networkNameOf(text)?.name;
+    const addresses = name ? found.get(name) : undefined;
+    if (!addresses) return text;
+    return `${text} (${addresses.length > 0 ? addresses.join(", ") : "not found in the container"})`;
+  };
+  const listed = terminal.network === "addresses" && (terminal.addresses?.length ?? 0) > 0 ? `: ${(terminal.addresses ?? []).map(entryText).join(", ")}` : "";
+  lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}${listed}`);
   const servers = mcpServersOn(terminal.mcp);
   const toolsText = (count: number) => `${count} ${count === 1 ? "tool" : "tools"}`;
   const serverText = (server: string) =>

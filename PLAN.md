@@ -5515,15 +5515,19 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | The kind's config files | Each at its path, `~` the container's home | The kind's own, as Settings has it at the start: its program's own settings, Claude Code's `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json` with telemetry off to start with, written before the setup (2026-12-18, below) |
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
-| A network | | What the profile lists, as a NetworkPolicy (below) |
+| A network | | The one chosen in New terminal for this start, the kind's to start with, as a NetworkPolicy, and a second one for the names in its list once its container looked them up (below) |
 | sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
 | The first lines on screen | | Written by the page: the task's file or that there's none, the config files by path, the copies, the secrets by name, the network, the MCP servers, the image |
 
 **The network** is the cluster's to enforce:
 
-- A profile's network is one of three: none; the addresses and ports it lists; or the internet,
-  which is every address but the private ranges, where the cluster's own machines and my own
-  network are. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
+- A terminal's network is one of three: none; the addresses, names and ports it lists; or the
+  internet, which is every address but the private ranges, where the cluster's own machines and
+  my own network are. A kind's network is what New terminal starts with, and a start can choose
+  another, its list included (2026-12-18: "I actually want to set the network access per
+  terminal Instance … And the settingspage should just set the default setting?"). Where it's
+  none, Settings and New terminal both warn that a program that installs something or asks a
+  model's server won't work. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
   in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
   created using the k8s-cluster network policies"). DNS is itself a way out, a few bytes at a
   time, which a NetworkPolicy can't close while names are looked up. The name server is what
@@ -5540,8 +5544,20 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   The page says so. My Minikube, started without Calico, doesn't enforce one (seen 2026-12-13,
   with `nc` in one image and bash in another).
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
-  addresses, labels and namespaces. A list of names takes a proxy the container must go through,
-  which is a later box.
+  addresses, labels and namespaces. As built (2026-12-18: "Can you also add support for FQDN's
+  in the listed address?", and "the network settings should be from the perspective of the
+  terminal"): a name in the list is looked up in the terminal's container once it's up, before
+  its setup runs, with its own `getent`, or `nslookup` where that's all it has, so through the
+  cluster's name server, as its programs would; a cluster's own names, a service's
+  `name.namespace.svc.cluster.local`, work like any other. The IPv4 addresses found then, each
+  with the name's port, go into a second NetworkPolicy of its Job's (policies add up, and the
+  namespace's file lets sluis make one but change none). Its first lines say what each name
+  found; a name it didn't find reaches nothing, and an image with neither program reaches none
+  of its names, which its first lines say. Not a name: a word without a dot, and a name with `*`.
+  The limits: the addresses are fixed at its start, so a name whose addresses change while it
+  runs reaches the old ones; an address a CDN serves many sites from lets all of them through;
+  and the cluster applies a new policy when it gets to it, so a setup's first call may come
+  before. A proxy that knows names stays a later box.
 
 **A dev container, and Kubernetes.** A dev container, as the term is used, is a recipe in a
 repository (`devcontainer.json`): an image to start from, tools to add to it, and commands to

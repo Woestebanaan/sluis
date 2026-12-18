@@ -107,6 +107,8 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
     await expect(dialog(page)).toContainText("It reaches nothing, and no name is looked up.");
+    await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("None");
+    await expect(dialog(page)).toContainText("Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
 
@@ -214,6 +216,43 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("/workspace #");
     await type(page, "cat /sluis/task.md");
     await expect(screen(page)).toContainText("Ask them in the terminal what to do.");
+  });
+
+  test("chooses a network for one start, with names it looks up in its container, and starts the next from the kind's again", async ({ page, request }) => {
+    await switchOn(request, [{ ...SHELL, name: "Harness", network: "internet" }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    const network = dialog(page).getByRole("combobox", { name: "Network" });
+    await expect(network).toHaveText("The internet");
+    await expect(dialog(page)).toContainText("Harness's own, from Settings.");
+    await network.click();
+    await page.getByRole("option", { name: "The addresses listed" }).click();
+    await expect(dialog(page)).toContainText("Harness's own is the internet.");
+    // An empty list, or one with what isn't an address or a name, starts nothing.
+    const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
+    await expect(dialog(page)).toContainText("List at least one address or name, or choose another network.");
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
+    await addresses.fill("model.example.com:443, *.example.com");
+    await expect(dialog(page)).toContainText("*.example.com: a name with * in it can't be looked up. List each name.");
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
+    await addresses.fill("model.example.com:443, 192.0.2.128/25");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    // The name's addresses, as its container found them, and what the cluster lets it reach.
+    await expect(screen(page)).toContainText("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "network");
+    await expect(screen(page)).toContainText("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443");
+
+    // The next start is the kind's again, and its warning for none is there when I choose none.
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(network).toHaveText("The internet");
+    await network.click();
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await expect(dialog(page)).toContainText("Nothing in it reaches the network");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Network  none");
   });
 
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {

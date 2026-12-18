@@ -1010,7 +1010,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code, Claude Code with a
    browser (for a browser's MCP server in the container, step 20) or Qwen Code: an
    image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
-   or the addresses you list). A secret is one of **Settings**, **Secrets**, under the name the program looks
+   or the addresses and names you list, such as `model.example.com:443`). A kind's network is where New
+   terminal starts, and you can choose another there for one start. A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
    Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
    Secrets with that secret's Add ready for the token.
@@ -1029,11 +1030,13 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    `401 Incorrect API key provided`. Its secret is that server's key, as `OPENAI_API_KEY`; to use the chat
    model's, choose `chat.key`. The setup asks the server for its models and uses the first one, unless
    `OPENAI_MODEL` under `env` names one. It starts in yolo mode: it asks you about nothing, so what it does in
-   the container, it does at once. Its network has to reach that server: the internet, or the server's
+   the container, it does at once. Its network has to reach that server: the internet, or the server's name or
    addresses on port 443.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
-   the MCP servers. **Task** searches for a work item, whose text with what's around it goes in as
+   the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone. A name
+   in its list is looked up inside the container once it's up, as its programs would, and its first lines say
+   which addresses that found. **Task** searches for a work item, whose text with what's around it goes in as
    `/sluis/task.md`; **Context** is your own words, at the top of that file, or the task alone without an item.
    With neither, the file says there's no task. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
    this start's program may use, and the line says about how many tokens of its context they take. Ticking the

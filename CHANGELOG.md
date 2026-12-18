@@ -10,6 +10,15 @@ shown beside it.
 
 ## Unreleased
 
+- **Each terminal has a network of its own.** New terminal starts at the kind's, and you can choose another
+  for that start: none, the addresses you list, or the internet. The kind's network in Settings is what New
+  terminal starts with. Where it's none, both say that a program that installs something or asks a model's
+  server won't work.
+- **A terminal's list of addresses takes names,** such as `model.example.com:443`, besides addresses and
+  ranges. A name is looked up inside the terminal once it's up, through the cluster's name server, so a
+  cluster's own names work too, and its first lines say which addresses each name found. They're the ones it
+  reaches until it ends.
+
 - **Qwen Code's start runs the Qwen team's own image,** with Qwen Code in it, so nothing is installed when a
   terminal starts. Its settings file has your model server's address to fill in, `OPENAI_BASE_URL`: without
   one, Qwen Code sent your key to Alibaba's server, which refused it. The setup asks your server which model it

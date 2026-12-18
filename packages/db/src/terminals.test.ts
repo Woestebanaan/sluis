@@ -89,6 +89,7 @@ describe("the terminals I started", () => {
       image: "docker.io/library/debian:13",
       command: "bash",
       network: "none",
+      addresses: [],
       context: "sluis-minikube",
       namespace: "sluis",
       secrets: [{ as: "TOKEN", secret: "my.token" }],
