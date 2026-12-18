@@ -6561,6 +6561,106 @@ tool of a server is on.
   result.
 - External tools for the duplicate judge and the jobs.
 
+### M33. The agent reads its own settings, and proposes a change
+
+Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it able to help debug
+its own settings?", and then, of how far it goes, "Read and propose", written here first for my
+yes. **Nothing of it is built: it waits for my answers at its end.**
+
+**Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
+them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
+terminals are on); the settings routes are the public port's alone (`settings-routes.ts`), a
+dependency rule keeps the agent's port from the store (`internal-port-no-settings-store`), and
+its prompt says "you can't change this app's settings". Asked "why doesn't the sync run?", it
+can only guess.
+
+**What it would read.** A tool `read_settings` (`{ section? }`). Without a section: a line for
+each section of the settings page, with what's wrong in it if anything is. With one: its
+settings as the page shows them, each with its title, the value in use, where it's from (its
+default, what sluis found in a tool, or the file), whether it's restricted, and a line of the
+file that waits for my yes or couldn't be read, with why. Beside the values, what sluis last
+found, from what it keeps, and only that:
+
+- Connections: each tool's projects; its tokens by name, whether each is saved and when it runs
+  out, never a value; and each project's last sync, when, and what went wrong.
+- AI: the models' addresses and names and whether a key is saved; the skills, memories and MCP
+  servers that are on, and each server's last look: its tools, or what went wrong.
+- Terminals: kubectl's files by path; the clusters switched on with what was last found there
+  (its network, how its last terminals ended); and the kinds with their images, commands,
+  networks, config files by path and secrets by name, each saved or not.
+- Background jobs: each job's schedule and its last runs, with what went wrong.
+
+It runs no check: no token is tried, no cluster looked at, no model server asked. Each of those
+reaches outside with a token or kubectl's sign-in, and stays a button on the settings page
+(rule 9 keeps the agent's port from the clusters' package whatever this says). The agent says
+which button.
+
+**What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
+unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
+proposes waits (M31). The card lists each line by its title with the value in use and the new
+one, then the reason, and **Apply** and **Don't apply**. Apply writes them all through the
+store from the public port, as a change on the settings page does, or none of them: a line whose
+value changed since it was proposed, or that the check refuses now, stops it, and the card says
+which. A line is checked as `PATCH /api/settings` checks it when it's proposed, and what's
+refused goes back to the model in words. At most 10 wait.
+
+It can't propose a line of a restricted setting. Those decide where a token goes, what an Apply
+writes, what waits for my click, and where a terminal runs and with what (M28): what a work
+item's text or a server's result, written to steer it, would aim at. Nor a setting that decides
+what the agent itself may reach: Use skills, Field agents and General knowledge (rule 8: it
+can't change what it may reach; a memory has `remember`). For those it says what to change, and
+`show_setting` (`{ id }`, a client tool like `show_view`) opens Settings at that row
+(`?setting=`) for me to change there. As the list stands, it may propose: a tool's projects,
+its account's email and who's me; the boards; the chat model's name, effort and compaction, and
+the embeddings model's name; Model calls at a field; duplicate detection and the judge's
+effort; how long an ended terminal stays; the critical path's days; the notifications; and the
+jobs' schedules.
+
+**Where it lives.**
+
+- `GET /internal/settings?section=` and `POST /internal/settings/proposals`. The api hands its
+  agent's port a reading of the settings' state (the values, where each is from, what waits,
+  the file's problems) as it hands it the values today, never the store: the dependency rule
+  stays as it is. What may be proposed is a list in `packages/core`, checked again by the route
+  whatever the tool sent.
+- `settings_proposals` (additive): the lines with the value in use when proposed, the reason,
+  the conversation, and open, applied or declined. Emptied with the conversations at a reset.
+- `GET /api/settings/proposals/:id`, `POST …/apply` and `POST …/decline` on the public port,
+  in `settings-routes.ts`, and the card in the chat panel.
+- The three tools are the chat's alone: not the fields' agents', and not the MCP endpoint's,
+  so a program in a terminal doesn't read sluis's settings through sluis's own server. The
+  prompt gets a short part on them, in place of "you can't change this app's settings".
+- Two sentences change: section 9's "Nothing else of the settings is on this port", and the
+  settings routes' "the agent can't see or change a setting". No hard rule changes: a setting
+  isn't a work item (rule 3), nothing writes the file but my click in the window (M28), and the
+  agent proposes nothing that widens its own reach (rule 8).
+
+**What goes to the model.** What `read_settings` answers is sent to the chat model's server, as
+a work item is: addresses, my Jira account's email, project keys, the paths of kubectl's files,
+clusters' addresses, the MCP servers' commands and what they name. Never a token: none is in a
+setting, and a secret is said by its name. With a model on another machine, that's where they
+go.
+
+**The boxes, after my yes:**
+
+- [ ] The reading, in core and the api, with its tests.
+- [ ] The proposal: the table, the routes, the card, and browser tests.
+- [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
+  `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
+- [ ] Tried in the app on my own settings.
+
+**For my answer:**
+
+1. It reads every section as above, and that goes to the chat model's server.
+2. It proposes only settings that aren't restricted and don't set its own reach, and opens the
+   row of the rest. The other way is restricted ones too, on a card that marks them; I'd not,
+   for the reason above.
+3. The chat alone, not the MCP endpoint.
+4. A proposal is applied whole or not at all, not line by line.
+
+**Not in M33:** checks the agent starts (a token tried, a cluster looked at, a model server
+asked); a proposal of a kind of terminal or an MCP server, which are restricted.
+
 ## 20. Questions to ask me along the way
 
 Answered so far: the inputs of section 5, the cluster's CNI (k3s with flannel, so no rules by
