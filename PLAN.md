@@ -2191,6 +2191,13 @@ Still open:
       apply path. A spike first, reading only; then room for a third tool with no change in
       what the app does; then reading; then writing. Ten choices wait for my yes, and hard
       rules 1 to 3 get GitHub in their words. First box: those.
+- [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
+      2026-12-18; nothing built. Every field of a work item becomes an entry of one dictionary:
+      sluis's twelve, each filled from a field of each tool, and each tool's own fields from its
+      catalog, which show, filter, change through a draft and get an agent the same way. A
+      field's agent belongs to an entry by its key, and its kind follows from the entry's type.
+      A prototype of the Memories page was shown in pictures. First box: my yes to the design
+      and its five choices.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -5152,7 +5159,8 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - **Every field at once** ("fill in what's missing"), and the buttons in the list and on the
   board: the details and the New item dialog first. One field's agent at many items is the
   chat's (`run_field_agent`, the box above).
-- **A field of a tool that sluis doesn't have** (a custom field), and the comment box.
+- **A field of a tool that sluis doesn't have** (a custom field), and the comment box. The first
+  is planned in M35.
 - **Tasks that run on a schedule**, as Hermes Agent's do. I read "other recurring tasks" as
   tasks that come back, not ones that start by themselves; say so if it was the other.
 - **Search in earlier conversations**, and **a memory service from outside** (Honcho, Mem0).
@@ -6918,6 +6926,117 @@ GraphQL answer of 200 with `errors`, which becomes an error in words.
   from outside.
 - **Issue status and the other fields in public preview** that move from the project onto the
   issue, until they're out of preview.
+
+### M35. The fields as a dictionary, and the field agents on it
+Asked on 2026-12-18: "can you make a plan that every field of an work item is something like a
+dictionary? so its not fixed. would this help integrate GitHub?", then, after my answer that a
+dictionary for the tools' own fields beside sluis's would be the smaller step, "update the plan
+and make the fields a dictionary and make the field agents follow this same design. can you make
+a prototype and show me the memory page". **Planned; nothing is built.** The prototype was a
+patch of the Memories page behind a flag, with made-up fields, shown in five pictures and not
+committed.
+
+What it's for: a work item has twelve fields sluis knows (`FIELD_NAMES`), each a column of
+`work_items` and a field of `workItemSchema`. A tool's other fields are read with the item and
+kept whole in `work_items.raw`, but nothing shows, filters or changes them: M30 left them out ("a
+field of a tool that sluis doesn't have"). With M35 every field of an item is an entry of one
+dictionary, keyed by the field's key, and a field's agent belongs to any entry. Jira's custom
+fields, Azure DevOps's own and a GitHub Project's show, filter, change and get agents the same
+way, and a fourth tool's fields come with its catalog, not with code.
+
+**The design.**
+
+- **A field is an entry**: a key, a name, a type, and for a list its options. The types: text,
+  long text, one of a list, several of a list, a person, a number, a day, a work item, a sprint,
+  tags.
+- **Two kinds of entry.** *sluis's fields* are the twelve the views use (Title, Description,
+  Type, Status, Assignee, Priority, Sprint, Labels, Points, Parent, Start date, End date). They
+  keep the keys they have (`title`, `assigneeId`, …), and each is filled from a field of each
+  tool as Mapping says: Title from Jira's `summary`, Azure DevOps's `System.Title`, a GitHub
+  issue's title. *A tool's own fields* have the key `<tool>:<its own id>`
+  (`jira:customfield_10001`, `ado:Microsoft.VSTS.Common.Risk`, `github:<the project field's
+  id>`), and come from that tool's catalog.
+- **Where the values are.** An item's values are one dictionary, `work_items.fields` (jsonb),
+  written by the sync as every column is. sluis's twelve stay in their typed columns as well, as
+  the views' index: the graph, the board, the list and Planning sort and filter on them within
+  the budgets of M9, M11, M12 and M20, which a path into jsonb doesn't hold at a million items.
+  One mapping fills both from the same values, so they can't disagree, and a tool's field that
+  fills one of sluis's isn't kept a second time.
+- **The catalog.** Each reader's `readCatalog()` also lists each project's fields: the key, the
+  name, the type, the options, whether it can be written, and for GitHub whether it's the
+  issue's or the project's. Kept per tool and project in a new table, `tool_fields`, and read
+  again at each full sync. A field gone from its tool leaves the dictionary; old versions keep
+  its values.
+- **A change is a draft, as always.** `editableFieldsSchema` gets `fields`, `{ [key]: value or
+  null }`, for the tools' own fields, checked against the catalog (the type, the options, and
+  whether it can be written) as a field edit is checked now; sluis's twelve keep their names in a
+  draft. Each writer writes a tool's field by its type. Hard rules 1 to 4 don't change: only the
+  sync writes the snapshot, and only my click applies.
+- **The field agents follow the dictionary.** A field's agent belongs to an entry by its key, not
+  to a fixed list: `AgentName` becomes today's twelve, the New item dialog's two, and any
+  `<tool>:<id>` in the catalog. Its kind follows from the entry's type: text and long text
+  write; one of a list, a person, a work item and a sprint choose; several of a list, a number,
+  a day and tags set. The task proposed for a tool's field is made from its name and type ("Say
+  which Risk fits the item, from its options and the Risk of items like it."), and a press offers
+  only the field's options and is checked as a draft of it would be. `memories.jsonc` keeps its
+  keys, so every memory in it reads as before; the memory of a field that's gone stays, marked,
+  until I remove it.
+- **The Memories page**, as the prototype showed it. The menu keeps its places (Details side
+  panel, New item dialog, No agent yet); a tool's field carries its tool's dot, and No agent yet
+  lists sluis's fields first, then "Jira's own", "Azure DevOps's own" and "GitHub's own". A
+  field's side has "The field" above its memory: for sluis's, what fills it in each tool and
+  project; for a tool's own, its key, where it's read from and its options. The line under its
+  name says whose field it is and its type.
+
+**Whether it helps GitHub (M34).** Some. A GitHub Project's own fields (Size, Team, any
+single-select, number, date or iteration) show, filter, change and get agents without Mapping
+naming each, and M34's Mapping part needs only sluis's twelve. It doesn't take away what's hard
+in M34: room for a third tool, the connector, the guard on GraphQL, the two layers and the
+hierarchy, the changes poll, conflicts and the rules' words. Either can go first. With M35 first,
+M34's reader fills the dictionary from its first day, so that part isn't done twice.
+
+**The choices** (for me to confirm, each with what I'd pick):
+
+1. **sluis's twelve stay in their columns beside the dictionary.** The other way, only in the
+   dictionary, makes every view's query a path into jsonb and breaks the budgets.
+2. **A tool's field is known by its own id** (`<tool>:<id>`), so a field renamed in its tool keeps
+   its memory and its drafts. By name would join a Team in two tools, and break on a rename.
+3. **A field with one name in two tools** (Jira's Team, GitHub's Team) is two entries. Joining
+   them as one field is later, if at all.
+4. **Which of a tool's fields show**: those with a value on at least one item read, since a Jira
+   site has hundreds of custom fields; the rest under Show all on the Memories page and in the
+   details.
+5. **The memory of a field that's gone** is kept and marked until I remove it, rather than
+   removed with the field.
+
+- [ ] **My yes** to the design and the five choices.
+- [ ] **The catalog**: each reader lists each project's fields (Jira's fields with the create
+  screens' options, each Azure DevOps type's fields with their allowed values; GitHub's in M34),
+  the table `tool_fields` (migration, additive), and `discover()` says what it found. Which calls
+  give the options, and at what cost, is read first and written in `docs/notes/tool-fields.md`
+  (verify). Recorded fixtures for each tool.
+- [ ] **The values**: each `map.ts` fills `fields` from what it reads already, checked by type;
+  `work_items.fields` (migration, additive) is filled at the next full sync; a version carries
+  it, so the activity shows a change in one.
+- [ ] **Showing and filtering**: More fields in the details (each of the tool's fields with its
+  value), a tool's field as a column of the list, and the query's condition on a field by its key
+  (is, empty, before and after) with an index. Measured at a million items, within the budgets.
+- [ ] **Changing**: a draft's `fields`, its checks, each writer's write by type, and a conflict as
+  for any field; the agent's tools read them and draft them, with eval cases.
+- [ ] **The field agents**: `AgentName` from the dictionary, the kind from the type, the proposed
+  task, a press at a tool's field (its options, the check), `memories.jsonc` with the new keys,
+  and the Memories page as the prototype showed it. Browser tests, and cases in
+  `field-memories.yaml`.
+- [ ] **The words**: this plan's sections 6, 7, 8, 14 and 15, the code map, the README and the
+  changelog.
+
+**Not in M35:**
+
+- **Fields a tool works out itself** (Jira's sums, formulas) and **types sluis has no form for**
+  (a cascading select, a table): shown as text, and not changed from here.
+- **A board, its swimlanes, or Planning laid out by a tool's field.**
+- **Making a field in a tool** (a new custom field in Jira).
+- **One field across tools** (choice 3).
 
 ## 20. Questions to ask me along the way
 
