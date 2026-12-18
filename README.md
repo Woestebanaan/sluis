@@ -626,7 +626,9 @@ what was measured.
 **The MCP endpoint** has the same tools for another MCP client, through sluis's own port. Point the client at
 `http://127.0.0.1:8780/agent/mcp` with the header `Cookie: sluis_key=<the run's key>`: the key in the address
 `pnpm desktop` printed (step 14), which changes at every start, or one of your own that stays, given with
-`SLUIS_KEY=<32 or more letters and digits> pnpm desktop`.
+`SLUIS_KEY=<32 or more letters and digits> pnpm desktop`. Every tool is on until you switch it off: **Settings**,
+**AI**, **MCP servers**, where sluis is the first row, built in. Open it and untick a tool or a group (Read, Draft,
+Show); another client and a terminal's program no longer get it from their next message, and the chat keeps its own.
 
 ### 13. Duplicates and tracing
 
@@ -1016,7 +1018,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
    this start's program may use, and the line says about how many tokens of its context they take. Ticking the
-   server gives every tool but `show_view`. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
+   server gives every tool but `show_view`. A tool you switched off under **Settings**, **AI**, **MCP servers** isn't
+   in the tree. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
    `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
    no network and works while sluis runs. The MCP servers you added (step 20) are listed under it.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details

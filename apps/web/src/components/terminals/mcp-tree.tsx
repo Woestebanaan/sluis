@@ -2,9 +2,10 @@
  * The tree of an MCP server sluis passes through to a terminal (PLAN.md M31, "sluis's MCP server
  * in a terminal"; M32, "In a terminal"): the server, its groups and each tool, a checkbox on
  * each, with what the tools that are on take of the program's context. A server is on while one
- * of its tools is. Used for one start in New terminal, for sluis's own and for each server I
- * added, whose tools are the ones sluis's last look at it saw, in one group. The server offers
- * a terminal the tools ticked for it and no other (apps/api's terminals/mcp.ts).
+ * of its tools is. Used for one start in New terminal, for sluis's own, without the tools I
+ * switched off in Settings › AI › MCP servers, and for each server I added, whose tools are the
+ * ones sluis's last look at it saw, in one group. The server offers a terminal the tools ticked
+ * for it and no other (apps/api's terminals/mcp.ts).
  */
 import { aboutTokens, defaultMcpTools, TERMINAL_MCP_TOOLS, TERMINAL_MCP_WORDS, type McpServerView, type TerminalMcpTool } from "@planner/core";
 import { cn } from "cn";
@@ -21,8 +22,11 @@ export interface TreeServer {
   defaults: string[];
 }
 
-/** sluis's own, with its groups as they're written in core. */
-export const SLUIS_TREE: TreeServer = { name: "sluis", label: TERMINAL_MCP_WORDS.sluis.label, groups: TERMINAL_MCP_TOOLS.sluis, defaults: defaultMcpTools("sluis") };
+/** sluis's own, with its groups as they're written in core, less the tools switched off (`mcp.sluis.toolsOff`) and a group left with none. */
+export function sluisTree(off: readonly string[]): TreeServer {
+  const groups = TERMINAL_MCP_TOOLS.sluis.map((group) => ({ ...group, tools: group.tools.filter((tool) => !off.includes(tool.name)) })).filter((group) => group.tools.length > 0);
+  return { name: "sluis", label: TERMINAL_MCP_WORDS.sluis.label, groups, defaults: defaultMcpTools("sluis").filter((tool) => !off.includes(tool)) };
+}
 
 /** A server I added: the tools the last look saw, in its order, every one on when its own tick is. */
 export function addedTree(server: McpServerView): TreeServer {

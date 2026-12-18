@@ -479,6 +479,31 @@ test.describe("Terminals", () => {
     expect(await terminals(request)).toEqual([]);
   });
 
+  test("sluis's MCP server's tree in New terminal leaves out the tools I switched off in Settings", async ({ page, request }) => {
+    await switchOn(request);
+    const off = await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["propose_changes", "propose_work_item", "edit_draft", "count_work_items"] } } });
+    expect(off.ok(), await off.text()).toBe(true);
+    try {
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      await dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true }).click();
+      // On with what it has to start with, less what's off: six of the seven tools left, show_view not among them.
+      await expect(dialog(page)).toContainText(/6 of 7 tools, about [\d,]+ tokens/);
+      await dialog(page).getByRole("button", { name: "Tools of sluis's MCP server" }).click();
+      await expect(dialog(page).getByRole("group", { name: "Draft" })).toHaveCount(0);
+      await expect(dialog(page).getByRole("checkbox", { name: "count_work_items" })).toHaveCount(0);
+      await expect(dialog(page).getByRole("group", { name: "Read" })).toContainText("6 of 6");
+
+      // Every one off: there's none to tick.
+      expect((await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft", "show_view"] } } })).ok()).toBe(true);
+      await open(page, "/terminals?new=true");
+      await expect(dialog(page)).toContainText("sluis's MCP server: every tool of it is switched off, in Settings, under AI, MCP servers.");
+      await expect(dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true })).toHaveCount(0);
+    } finally {
+      await request.patch(`${API}/api/settings`, { data: { reset: ["mcp.sluis.toolsOff"] } });
+    }
+  });
+
   test("New terminal stays inside a small window with the MCP tree open: Start in sight, and what's between scrolls", async ({ page, request }) => {
     await page.setViewportSize({ width: 1280, height: 640 });
     await switchOn(request);

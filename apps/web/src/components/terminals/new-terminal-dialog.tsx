@@ -13,8 +13,9 @@
  * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
  * passes through are chosen here alone, a kind has none (2026-12-14): sluis's own and each one I
  * added under Settings › AI › MCP servers (M32), each with its tree of tools, off at every start until
- * I tick it, and kept when I choose another kind. A server I added that's ticked says how it
- * reaches the program: started in the container by sluis, or reached by sluis at its address.
+ * I tick it, and kept when I choose another kind. sluis's own has none of the tools I switched off
+ * there. A server I added that's ticked says how it reaches the program: started in the container
+ * by sluis, or reached by sluis at its address.
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
@@ -32,7 +33,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addedTree, McpTree, SLUIS_TREE } from "@/components/terminals/mcp-tree";
+import { addedTree, McpTree, sluisTree } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
@@ -277,7 +278,11 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
-  const chosen = mcp ?? {};
+  // sluis's own without the tools I switched off in Settings, even ticked before I did.
+  const sluisOff = useSetting("mcp.sluis.toolsOff").value;
+  const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
+  const picked = mcp ?? {};
+  const chosen = picked.sluis ? withMcpTools(picked, "sluis", picked.sluis.filter((tool) => !sluisOff.includes(tool))) : picked;
   const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
   const addedOn = added.filter((server) => servers.includes(server.name));
@@ -441,7 +446,13 @@ export function NewTerminalDialog({ open, onOpenChange, item, itemPending = fals
           {kind && (
             <Row label="MCP">
               <div className="pt-1">
-                <McpTree server={SLUIS_TREE} tools={chosen.sluis ?? []} onChange={(next) => setMcp(withMcpTools(chosen, "sluis", next))} />
+                {sluisServer.groups.length > 0 ? (
+                  <McpTree server={sluisServer} tools={chosen.sluis ?? []} onChange={(next) => setMcp(withMcpTools(chosen, "sluis", next))} />
+                ) : (
+                  <p className="py-1 pl-6 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{sluisServer.label}</span>: every tool of it is switched off, in Settings, under AI, MCP servers.
+                  </p>
+                )}
               </div>
               {added.map((server) =>
                 server.looked ? (

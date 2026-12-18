@@ -37,11 +37,60 @@ async function addScripted(page: Page, config = CONFIG) {
   await dialog(page).getByRole("textbox", { name: "The config" }).fill(config);
 }
 
+/** The tools the agent's MCP endpoint lists, as another MCP client reaches it through the page's own address. */
+async function endpointTools(page: Page): Promise<string[]> {
+  const response = await page.request.post("/agent/mcp", {
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+  });
+  // With none on, the server has no tools to list, and says so as an error.
+  const body = (await response.json()) as { result?: { tools: { name: string }[] }; error?: unknown };
+  return (body.result?.tools ?? []).map((tool) => tool.name).sort();
+}
+
 test.describe("Settings, MCP servers", () => {
+  test("has sluis's own server first, built in: every tool on until I switch one off, which the file keeps and its endpoint follows", async ({ page }) => {
+    await page.goto("/settings?section=ai&part=mcp");
+    const sluis = server(page, "sluis");
+    await expect(sluis).toContainText("Built in");
+    await expect(sluis).toContainText(/11 of 11 tools, about [\d,]+ tokens/);
+    await expect(sluis).toContainText("/agent/mcp");
+    // Not changed or removed: a lock where a server I added has its buttons.
+    await expect(sluis.getByRole("img", { name: "Part of sluis: it can't be changed or removed" })).toBeVisible();
+    await expect(sluis.getByRole("button", { name: /Change|Remove|Look|Try/ })).toHaveCount(0);
+    const row = page.getByRole("main").locator('[data-setting="mcp.sluis.toolsOff"]');
+    await expect(row).toContainText("Every tool is on: all 11");
+    expect(await endpointTools(page)).toHaveLength(11);
+
+    // The Draft group off, and show_view by itself.
+    await sluis.getByRole("button", { name: "Tools of sluis" }).click();
+    const tools = sluis.getByRole("group", { name: "Tools of sluis" });
+    await tools.getByRole("checkbox", { name: "sluis, Draft" }).click();
+    await expect(sluis).toContainText(/8 of 11 tools/);
+    await tools.getByRole("checkbox", { name: "show_view" }).click();
+    await expect(sluis).toContainText(/7 of 11 tools/);
+    await expect(sluis.getByRole("checkbox", { name: "All tools of sluis" })).toHaveAttribute("data-state", "indeterminate");
+    await expect(tools.getByRole("group", { name: "Draft" })).toContainText("0 of 3");
+    await expect(row).toContainText("7 of 11 tools are on. Off: propose_changes, propose_work_item, edit_draft, show_view");
+    expect(await fileText(page)).toMatch(/"mcp\.sluis\.toolsOff": \[\s*"propose_changes",\s*"propose_work_item",\s*"edit_draft",\s*"show_view"\s*\]/);
+    // Another MCP client gets the rest alone.
+    expect(await endpointTools(page)).toEqual(["analyze_item", "count_work_items", "get_work_item", "list_drafts", "list_tags", "search_work_items", "traverse"]);
+
+    // Every one on again: the line goes.
+    await sluis.getByRole("checkbox", { name: "All tools of sluis" }).click();
+    await expect(sluis).toContainText(/Off: none of 11 tools/);
+    expect(await endpointTools(page)).toEqual([]);
+    await sluis.getByRole("checkbox", { name: "All tools of sluis" }).click();
+    await expect(sluis).toContainText(/11 of 11 tools/);
+    await expect(row).toContainText("Every tool is on: all 11");
+    expect(await fileText(page)).not.toContain("mcp.sluis.toolsOff");
+    expect(await endpointTools(page)).toHaveLength(11);
+  });
+
   test("adds a server from a pasted config, keeping its key as a secret, and never shows the key", async ({ page }) => {
     await page.goto("/settings?section=ai&part=mcp");
     await expect(page.getByRole("complementary", { name: "A tool that's on is the agents' to use" })).toBeVisible();
-    await expect(section(page).getByText("No MCP servers yet")).toBeVisible();
+    await expect(section(page).getByText("No servers added yet.")).toBeVisible();
     await addScripted(page);
     const read = dialog(page).getByRole("listitem", { name: "scripted" });
     await expect(read).toContainText("sluis starts");
@@ -212,7 +261,7 @@ test.describe("Settings, MCP servers", () => {
     await server(page, "scripted").getByRole("button", { name: "Remove scripted" }).click();
     await expect(dialog(page)).toContainText("Its secrets stay under Secrets: scripted.");
     await dialog(page).getByRole("button", { name: "Remove" }).click();
-    await expect(section(page).getByText("No MCP servers yet")).toBeVisible();
+    await expect(section(page).getByText("No servers added yet.")).toBeVisible();
     expect(await fileText(page)).not.toContain("mcp.servers");
   });
 });

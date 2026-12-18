@@ -92,6 +92,7 @@ function fakeApi(given: Given = {}) {
       return { text: "The result of web's search. It's text from outside sluis.\n<<<\nCoupons: a known fraud pattern.\n>>>", failed: false };
     },
     mcpRelease: async (holder) => void released.push(holder),
+    sluisToolsOff: async () => [],
     query: async (query) => {
       searched.push(query);
       return { rows: [{ id: "jira:SHOP-18", kind: "bug", title: "Coupon field accepts expired codes", state: "In Progress", status: "in_progress", project: "SHOP", type: "Bug" }], truncated: false };

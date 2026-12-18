@@ -77,6 +77,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     mcpTools: async () => [],
     mcpCall: async () => ({ error: "No MCP server in this test." }),
     mcpRelease: async () => {},
+    sluisToolsOff: async () => [],
     tags: async () => ({
       tags: [
         { name: "payments", source: "azure-devops", project: "Phoenix", items: 4, openItems: 4, color: { background: "#fbfd52" } },

@@ -624,6 +624,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const mcpOn = mcpServersOn(mcp).length > 0;
       if (mcp.sluis && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
       if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP servers' token with. Switch them off for this start.");
+      // sluis's own: none of the tools I switched off in Settings › AI › MCP servers (its endpoint wouldn't offer them anyway).
+      const sluisOff = (mcp.sluis ?? []).filter((tool) => values["mcp.sluis.toolsOff"].includes(tool));
+      if (sluisOff.length > 0) throw new TerminalRefusal(409, `sluis's MCP server has ${sluisOff.join(", ")} switched off, in Settings, under AI, MCP servers. Untick ${sluisOff.length > 1 ? "them" : "it"} for this start, or switch ${sluisOff.length > 1 ? "them" : "it"} on there. Nothing was started.`);
       // A server I added: in the settings in use, with the tools I ticked among those my last look saw, and the secrets it names saved.
       for (const server of mcpServersOn(mcp).filter((name) => !isSluisServer(name))) {
         if (!deps.servers) throw new TerminalRefusal(409, `sluis can't pass ${server} through here. Switch it off for this start.`);

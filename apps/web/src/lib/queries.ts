@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, FIELD_AGENTS, type AgentName, type FieldAgent, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type FieldAgent, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -193,6 +193,26 @@ export function useSwitchSkill() {
     switching.mutate(names.length > 0 ? { set: { "skills.on": names } } : { reset: ["skills.on"] });
   };
   return { on, switchSkill, switching };
+}
+
+/**
+ * Which tools of sluis's own MCP server are on, and a way to switch them: the setting
+ * `mcp.sluis.toolsOff`, whose line goes once every tool is on again. `on` is what a switch on
+ * its way asked for, until the api answers.
+ */
+export function useSwitchSluisTools() {
+  const off = useSetting("mcp.sluis.toolsOff").value;
+  const switching = useChangeSettings();
+  // A reset asks for every tool on: no line, none off.
+  const sent = switching.isPending ? switching.variables.set?.["mcp.sluis.toolsOff"] : undefined;
+  const offNow = switching.isPending ? (Array.isArray(sent) ? (sent as string[]) : []) : off;
+  const switchTools = (on: readonly string[]) => {
+    const next = mcpToolsOf("sluis")
+      .map((tool) => tool.name)
+      .filter((name) => !on.includes(name));
+    switching.mutate(next.length > 0 ? { set: { "mcp.sluis.toolsOff": next } } : { reset: ["mcp.sluis.toolsOff"] });
+  };
+  return { on: sluisToolsOn(offNow), switchTools, switching };
 }
 
 /** The page shows the settings the api answered with, and what goes by them is read again. */

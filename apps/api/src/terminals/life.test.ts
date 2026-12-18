@@ -850,6 +850,24 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     expect(kept.specs[1]?.secrets.SLUIS_MCP_TOKEN).toBe(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN);
   });
 
+  it("is refused at a start that ticks a tool of it I switched off in Settings, and nothing starts", async () => {
+    settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP], "mcp.sluis.toolsOff": ["propose_changes", "edit_draft"] };
+    const { asked, answer } = server();
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, answer);
+    const response = await w.start({ kind: "With MCP", mcp: TICKED });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      "sluis's MCP server has propose_changes switched off, in Settings, under AI, MCP servers. Untick it for this start, or switch it on there. Nothing was started.",
+    );
+    expect(kept.specs).toEqual([]);
+    expect(await w.list()).toEqual([]);
+    // The tools that are on start as ever.
+    const terminal = await w.started({ kind: "With MCP", mcp: { sluis: ["search_work_items"] } });
+    expect(terminal.mcp).toEqual({ sluis: ["search_work_items"] });
+    expect(asked).toEqual([]);
+  });
+
   it("is off for a start I didn't tick it for: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
     settings = { ...ON, "terminals.profiles": [SHELL, WITH_MCP] };
     const { asked, answer } = server();

@@ -2,9 +2,10 @@
  * MCP servers, a part of AI on the Settings page since 2026-12-18 and a section of its own before
  * (PLAN.md M32, "On the Settings page"), as the pictures of 2026-12-14
  * showed it: a server a row, with how it is now and how many of its tools are on for the agents,
- * and its tools under it, a tick on each, in columns every row shares. Under them, what the
- * tools that are on take of each question, and the calls the agents made, and mine with Try it
- * (try-mcp-tool.tsx).
+ * and its tools under it, a tick on each, in columns every row shares. sluis's own MCP server is
+ * the first row, built in, which can't be changed or removed (sluis-server.tsx). Under them, what
+ * the tools that are on take of each question, and the calls the agents made, and mine with Try
+ * it (try-mcp-tool.tsx).
  *
  * `mcp.servers` and `mcp.tools` are settings, and their rows are the setting rows of the page
  * (setting.tsx hands these controls in). Their changes go through the api's own routes for the
@@ -18,6 +19,7 @@ import { cn } from "cn";
 import { ChevronRight, CircleAlert, FolderX, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AddMcpServers, howText } from "@/components/mcp-servers/add-mcp-servers";
+import { SluisServerRows } from "@/components/mcp-servers/sluis-server";
 import { TryMcpTool } from "@/components/mcp-servers/try-mcp-tool";
 import type { SettingControlProps } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
@@ -346,7 +348,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
   );
 }
 
-/** `mcp.servers`' control: the servers, a row each, and Add. */
+/** `mcp.servers`' control: sluis's own server and the ones I added, a row each, and Add. */
 export function McpServersControl({ controlId }: SettingControlProps) {
   const servers = useMcpServers();
   const [adding, setAdding] = useState(false);
@@ -367,40 +369,31 @@ export function McpServersControl({ controlId }: SettingControlProps) {
   );
   return (
     <div id={controlId} className="flex flex-col gap-3">
-      {list.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm">
-          <span className="font-medium">No MCP servers yet</span>
-          <span className="text-muted-foreground">Add one as other programs take it. Playwright MCP, a browser the agents can use:</span>
-          <pre className="rounded-md bg-muted px-3 py-2 font-mono text-xs">{`{\n  "mcpServers": {\n    "playwright": {\n      "command": "npx",\n      "args": ["@playwright/mcp@0.0.87"]\n    }\n  }\n}`}</pre>
-          {add}
-        </div>
-      ) : (
-        <>
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="pl-3">Server</TableHead>
-                  <TableHead>Now</TableHead>
-                  <TableHead>On for the agents</TableHead>
-                  <TableHead className="pr-3 text-right">
-                    <span className="sr-only">What to do</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              {list.map((server) => (
-                <ServerRows key={server.name} server={server} names={names} />
-              ))}
-            </Table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">
-              Each starts in a folder of its own, in <span className="font-mono">{servers.data.folder}</span>
-            </span>
-            {add}
-          </div>
-        </>
-      )}
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-3">Server</TableHead>
+              <TableHead>Now</TableHead>
+              <TableHead>On for the agents</TableHead>
+              <TableHead className="pr-3 text-right">
+                <span className="sr-only">What to do</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <SluisServerRows />
+          {list.map((server) => (
+            <ServerRows key={server.name} server={server} names={names} />
+          ))}
+        </Table>
+      </div>
+      {list.length === 0 && <p className="text-sm text-muted-foreground">No servers added yet. Add one as other programs take it, such as Playwright MCP, a browser the agents can use.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          Each you add starts in a folder of its own, in <span className="font-mono">{servers.data.folder}</span>
+        </span>
+        {add}
+      </div>
       {adding && <AddMcpServers open={adding} onOpenChange={setAdding} names={names} />}
     </div>
   );
@@ -513,7 +506,7 @@ export function McpWarning() {
         <span className="font-medium">A tool that&apos;s on is the agents&apos; to use, without asking you</span>
         <span className="text-muted-foreground">
           It does what its server can, at once: no draft, no Apply. A browser opens any address this computer reaches, signed in wherever its profile is, and what an agent read can leave in an address or a search. Every tool
-          starts off, and sluis switches none on.
+          of a server you add starts off, and sluis switches none on.
         </span>
       </div>
     </aside>

@@ -17,7 +17,7 @@
  *   question, or nothing to suggest; the page shows it, and it drafts nothing.
  * - POST /agent/learn: /learn in the message box (look-back.ts, PLAN.md M29). It looks back at a
  *   conversation and answers with what it proposed to keep: memories and skills, never a draft.
- * - /agent/mcp: the same tools over MCP (Streamable HTTP).
+ * - /agent/mcp: the same tools over MCP (Streamable HTTP), but those I switched off in Settings.
  *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
  *
@@ -26,7 +26,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, mcpServerTools, serverTools, showViewDef, skillsGiven, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills } from "@planner/core";
+import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills } from "@planner/core";
 import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -305,8 +305,17 @@ export function createAgentApp(deps: AgentDeps): Hono {
     ...(deps.tracer ? { tracer: deps.tracer } : {}),
     // A terminal's program says which terminal it is, through sluis: its drafts say so (PLAN.md M31).
     tools: (request) => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: mcpDraftsSummary(request.headers.get(MCP_TERMINAL_HEADER)) }),
-    // And which tools it may reach: those ticked for it, which sluis's relay names.
-    allowed: (request) => mcpToolsAllowed(request.headers.get(MCP_TOOLS_HEADER)),
+    // And which tools it may reach: those I didn't switch off in Settings, asked at each message, and for a terminal's only those ticked for it, which sluis's relay names.
+    allowed: async (request) => {
+      const ticked = mcpToolsAllowed(request.headers.get(MCP_TOOLS_HEADER));
+      const off = await deps.api.sluisToolsOff();
+      // The api can't say which are off: none, rather than one I switched off.
+      if (off === null) {
+        log.warn("/agent/mcp offers no tools: the api didn't say which of them are switched off.");
+        return new Set<string>();
+      }
+      return new Set(sluisToolsOn(off).filter((tool) => !ticked || ticked.has(tool)));
+    },
     showView: async (input) => {
       // A where is read with the names the catalog has; an id works for anyone it doesn't.
       const catalog = await meta();

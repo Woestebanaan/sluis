@@ -222,11 +222,12 @@ export function AiSettings() {
         section="ai"
         part="mcp"
         title="MCP servers"
-        detail="Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it."
+        detail="Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it. sluis's own is built in, for other MCP clients and terminals."
       >
         <McpWarning />
         <Setting id="mcp.servers" />
         <Setting id="mcp.tools" />
+        <Setting id="mcp.sluis.toolsOff" />
         <McpCalls />
       </SettingsPart>
 

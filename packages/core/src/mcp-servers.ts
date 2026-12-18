@@ -210,6 +210,16 @@ export const mcpToolsSchema = byServerName(
     .refine((tools) => new Set(tools).size === tools.length, { error: "A tool is named twice. Name each once." }),
 );
 
+/**
+ * The tools of sluis's own MCP server that are switched off, by name: `mcp.sluis.toolsOff`. Every
+ * tool is on until it's here, one sluis gains later too. A name sluis has no tool by does
+ * nothing, so a tool renamed or gone in a later version leaves the line in use.
+ */
+export const sluisToolsOffSchema = z
+  .array(mcpToolNameSchema)
+  .max(256, { error: "That's more tools than sluis's MCP server has: name at most 256." })
+  .refine((tools) => new Set(tools).size === tools.length, { error: "A tool is named twice. Name each once." });
+
 /** Every secret a server's line names, each once: in its environment, its headers, its address and its form for a container. */
 export function secretsOfMcpServer(server: McpServer): string[] {
   const texts = [
@@ -523,6 +533,12 @@ const agentMcpToolSchema = z.object({
 });
 export type AgentMcpTool = z.infer<typeof agentMcpToolSchema>;
 export const agentMcpToolsSchema = z.object({ tools: z.array(agentMcpToolSchema) });
+
+/**
+ * The tools of sluis's own MCP server that are off, as the internal port tells the agent at each
+ * message to its MCP endpoint (`GET /internal/sluis-mcp-tools`): the setting `mcp.sluis.toolsOff`.
+ */
+export const sluisMcpToolsOffSchema = z.object({ off: z.array(z.string()) });
 
 /** Who holds the servers a call takes: one turn of the chat, or one press of a field's agent. */
 const mcpHolderSchema = z.string().min(1).max(200);

@@ -160,6 +160,15 @@ export const aboutTokens = (characters: number): number => Math.max(50, Math.rou
 export const mcpToolsOf = (server: TerminalMcpServer): TerminalMcpTool[] => TERMINAL_MCP_TOOLS[server].flatMap((group) => group.tools);
 /** The tools a server has on when it's switched on. */
 export const defaultMcpTools = (server: TerminalMcpServer): string[] => mcpToolsOf(server).filter((tool) => tool.byDefault).map((tool) => tool.name);
+/**
+ * The tools of sluis's own MCP server that are on, in the tree's order: every one but those
+ * switched off in Settings › AI › MCP servers (`mcp.sluis.toolsOff`). Another MCP client, and a
+ * terminal's program, reach these alone; the chat and the fields' agents keep their own.
+ */
+export const sluisToolsOn = (off: readonly string[]): string[] =>
+  mcpToolsOf("sluis")
+    .map((tool) => tool.name)
+    .filter((name) => !off.includes(name));
 
 /** Where a program finds them, in the `mcpServers` shape Claude Code and Qwen Code read; written in every container, empty when none is on. */
 export const MCP_CONFIG_PATH = "/sluis/mcp.json";

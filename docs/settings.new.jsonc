@@ -292,6 +292,13 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "mcp.tools": {},
 
+  // sluis's MCP server: tools that are off
+  // The tools of sluis's own MCP server that another MCP client and a terminal's program don't
+  // get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis
+  // keep their own tools either way.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mcp.sluis.toolsOff": [],
+
   // Duplicate detection
   // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a
   // chat model it still runs, by words.

@@ -8,6 +8,7 @@ import {
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
+  sluisMcpToolsOffSchema,
   terminalKindsSchema,
   terminalProposalResponseSchema,
   traverseResponseSchema,
@@ -411,6 +412,21 @@ describe("a change the agent proposes to a field's memory (PLAN.md M30, remember
   });
 });
 
+describe("sluis's own MCP server's tools that are off", () => {
+  const off = async () => sluisMcpToolsOffSchema.parse(await (await call("GET", "/internal/sluis-mcp-tools")).json()).off;
+
+  it("are the ones I switched off in Settings, and none until I do", async () => {
+    expect(await off()).toEqual([]);
+    settings.set({ "mcp.sluis.toolsOff": ["propose_changes", "show_view"] });
+    try {
+      expect(await off()).toEqual(["propose_changes", "show_view"]);
+      expect((await call("GET", "/internal/sluis-mcp-tools", undefined, null)).status).toBe(401);
+    } finally {
+      settings.set({ "mcp.sluis.toolsOff": undefined });
+    }
+  });
+});
+
 describe("a terminal the agent proposes (PLAN.md M31)", () => {
   const CLAUDE = { name: "Claude Code", image: "docker.io/library/node:24", setup: "", command: "claude", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code" }], network: "internet", addresses: [] };
   const kinds = async () => terminalKindsSchema.parse(await (await call("GET", "/internal/terminal-kinds")).json()).kinds;
@@ -588,6 +604,7 @@ describe("the internal port's route table", () => {
         "POST /internal/skills/:name/proposals",
         "GET /internal/tags",
         "GET /internal/terminal-kinds",
+        "GET /internal/sluis-mcp-tools",
         "GET /internal/mcp-tools",
         "POST /internal/mcp-calls",
         "POST /internal/mcp-holds/release",
@@ -615,8 +632,8 @@ describe("the internal port's route table", () => {
     expect(routes.filter((route) => route.includes("skill"))).toEqual(["GET /internal/skills", "GET /internal/skills/:name", "POST /internal/skills/:name/proposals"]);
     // A press of a field's agent is handed its item, or its text, and has its value checked; using it is my click on the public port, or a draft of the agent's (M30).
     expect(routes.filter((route) => route.includes("field-agents"))).toEqual(["POST /internal/field-agents/:field/check", "POST /internal/field-agents/:field/press", "POST /internal/field-agents/:field/text"]);
-    // The tools of the MCP servers that are on, a call of one and the release of a hold: adding a server, looking at one or switching a tool on is mine, on the public port (M32).
-    expect(routes.filter((route) => route.includes("mcp"))).toEqual(["GET /internal/mcp-tools", "POST /internal/mcp-calls", "POST /internal/mcp-holds/release"]);
+    // The tools of sluis's own MCP server that are off, the tools of the MCP servers that are on, a call of one and the release of a hold: adding a server, looking at one or switching a tool is mine, on the public port (M32).
+    expect(routes.filter((route) => route.includes("mcp"))).toEqual(["GET /internal/mcp-tools", "GET /internal/sluis-mcp-tools", "POST /internal/mcp-calls", "POST /internal/mcp-holds/release"]);
     for (const route of routes.filter((one) => !one.includes("look-backs"))) expect(route).not.toMatch(/servers|look|switch|secret/);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);

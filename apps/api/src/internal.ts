@@ -35,6 +35,10 @@
  * handed those two, and the release of a turn's hold, as functions: nothing here imports the
  * code that starts or calls a server (dependency-cruiser holds it), and no route adds a server,
  * looks at one or switches a tool on. What a tool of a server does is that server's (hard rule 3).
+ *
+ * sluis's own MCP server: the agent asks at each message to its MCP endpoint which of its tools
+ * I switched off (`mcp.sluis.toolsOff`), and offers another MCP client and a terminal's program
+ * the rest. Nothing here switches one.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -227,6 +231,9 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const settings = values();
     return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
   });
+
+  // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.
+  app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["mcp.sluis.toolsOff"] }));
 
   // The MCP servers' tools I switched on, each as I saw it, for the chat's and the fields' agents (M32).
   app.get("/internal/mcp-tools", async (c) => c.json({ tools: deps.mcp ? await deps.mcp.agentTools() : [] }));

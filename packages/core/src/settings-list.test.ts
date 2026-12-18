@@ -85,6 +85,7 @@ describe("the list of settings", () => {
       "terminals.removeAfterHours": 24,
       "mcp.servers": {},
       "mcp.tools": {},
+      "mcp.sluis.toolsOff": [],
       "skills.enabled": true,
       "skills.on": [],
       "skills.askBeforeSaving": true,
@@ -127,7 +128,7 @@ describe("the list of settings", () => {
     for (const [id, setting] of all) for (const value of Object.keys(setting.choices ?? {})) expect(setting.schema.safeParse(value).success, `${id}: ${value}`).toBe(true);
   });
 
-  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, and which MCP servers' tools and skills the agents have", () => {
+  it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, which MCP servers' tools and skills the agents have, and which of sluis's own MCP server's tools another client gets", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
       "jira.address",
@@ -157,6 +158,7 @@ describe("the list of settings", () => {
       "skills.askBeforeSaving",
       "mcp.servers",
       "mcp.tools",
+      "mcp.sluis.toolsOff",
       "terminals.enabled",
       "terminals.kubeconfig",
       "terminals.contexts",

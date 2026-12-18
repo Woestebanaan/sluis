@@ -141,6 +141,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
     mcpTools: async () => [],
     mcpCall: async () => ({ error: "No MCP server in this test." }),
     mcpRelease: async () => {},
+    sluisToolsOff: async () => [],
     tags: async () => ({ tags: [] }),
   };
   return { api, proposed, unseen, remembered, terminals };
@@ -1593,6 +1594,31 @@ describe("/agent/mcp", () => {
     const refused = (await (await rpc(target, call, { [MCP_TOOLS_HEADER]: "search_work_items" })).json()) as { result?: { isError?: boolean }; error?: unknown };
     expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
     expect(proposed).toEqual([]);
+  });
+
+  it("leaves out the tools I switched off in Settings, for any client and for a terminal's, asked at each message", async () => {
+    const { api, proposed } = fakeApi();
+    let off: string[] | null = ["propose_changes", "propose_work_item", "edit_draft", "show_view"];
+    api.sluisToolsOff = async () => off;
+    const target = app(api);
+    const names = async (headers: Record<string, string> = {}) =>
+      ((await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, headers)).json()) as { result?: { tools: { name: string }[] } }).result?.tools.map((tool) => tool.name).sort() ?? [];
+    expect(await names()).toEqual(["analyze_item", "count_work_items", "get_work_item", "list_drafts", "list_tags", "search_work_items", "traverse"]);
+    // A terminal's: what's ticked for it and on, both.
+    expect(await names({ [MCP_TOOLS_HEADER]: "search_work_items,propose_changes" })).toEqual(["search_work_items"]);
+    // A tool that's off is as unknown as one it never had.
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const refused = (await (await rpc(target, call)).json()) as { result?: { isError?: boolean }; error?: unknown };
+    expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
+    expect(proposed).toEqual([]);
+    // Switched on again: at the next message.
+    off = [];
+    expect(await names()).toHaveLength(11);
+    await rpc(target, call);
+    expect(proposed).toHaveLength(1);
+    // The api can't say which are off: none is offered.
+    off = null;
+    expect(await names()).toEqual([]);
   });
 
   it("lists the tools as packages/core's tree has them, each about the size it says (PLAN.md M31)", async () => {

@@ -26,7 +26,7 @@ import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
-import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers } from "./mcp-servers";
+import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
@@ -474,6 +474,17 @@ export const SETTINGS = {
     schema: mcpToolsSchema.default({}),
     restricted: true,
     examples: [{ playwright: ["browser_navigate", "browser_find", "browser_snapshot"] }],
+  }),
+  // sluis's own MCP server (2026-12-18): another MCP client and a terminal's program reach its
+  // tools through sluis, and each is on until I switch it off. It has its row in the servers' list.
+  "mcp.sluis.toolsOff": setting({
+    section: "ai",
+    title: "sluis's MCP server: tools that are off",
+    description:
+      "The tools of sluis's own MCP server that another MCP client and a terminal's program don't get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis keep their own tools either way.",
+    schema: sluisToolsOffSchema.default([]),
+    restricted: true,
+    examples: [["propose_changes", "propose_work_item", "edit_draft"]],
   }),
 
   // Duplicate detection, which is last in AI on the page.

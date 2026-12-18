@@ -7,6 +7,7 @@
 import {
   agentMcpAnswerSchema,
   agentMcpToolsSchema,
+  sluisMcpToolsOffSchema,
   agentModelSchema,
   type AgentModel,
   AGENT_TOKEN_HEADER,
@@ -160,6 +161,11 @@ export interface InternalApi {
   mcpCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer | ApiProblem>;
   /** A turn or a press ended: the servers it held go to the next in line. Not a tool. */
   mcpRelease(holder: string): Promise<void>;
+  /**
+   * The tools of sluis's own MCP server that are switched off, which its endpoint doesn't offer;
+   * null when the api can't say. Not a tool: the MCP endpoint asks at each message.
+   */
+  sluisToolsOff(): Promise<string[] | null>;
 }
 
 export interface InternalApiOptions {
@@ -275,6 +281,10 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     },
     async mcpRelease(holder) {
       await ask("POST", "/internal/mcp-holds/release", z.unknown(), { holder });
+    },
+    async sluisToolsOff() {
+      const result = await call("GET", "/internal/sluis-mcp-tools", sluisMcpToolsOffSchema);
+      return "error" in result ? null : result.off;
     },
   };
 }

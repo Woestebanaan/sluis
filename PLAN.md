@@ -637,6 +637,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/mcp-tools` | The tools of the MCP servers I added that are on, each as I saw it when I switched it on (M32): its name for the model, its server's, its words and its input's schema. Asked at each turn and each press |
 | `POST /internal/mcp-calls` | A call of one (`{ server, tool, input, holder, by, threadId?, itemId?, field? }`): checked again against the settings in use, kept as a row of `mcp_calls`, and answered with the result cut and framed, or what went wrong. It ends when the agent stops waiting |
 | `POST /internal/mcp-holds/release` | A turn or a press ended (`{ holder }`): the servers it held go to the next in line |
+| `GET /internal/sluis-mcp-tools` | The tools of sluis's own MCP server I switched off in Settings › AI › MCP servers (`{ off }`, the setting `mcp.sluis.toolsOff`): asked at each message to the MCP endpoint, which offers the rest. When the api can't say, it offers none |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
@@ -1098,6 +1099,12 @@ its own.
 Another MCP client reaches it through the public port like the chat, with the run's key as the
 `sluis_key` cookie (README, step 12); the public port adds the agent's token, which only reads and
 drafts, like the MCP tools themselves.
+
+Each tool is on until I switch it off, under Settings › AI › MCP servers, where sluis's own server
+is the first row, built in, that can't be changed or removed (2026-12-18, M32's box "sluis's own
+server in the list"). One that's off (`mcp.sluis.toolsOff`) isn't listed or called, for another
+client and for a terminal's program alike: the endpoint asks the internal port at each message,
+so a switch counts from the next one. The chat and the fields' agents keep their own tools.
 
 ### Evaluation
 
@@ -5932,7 +5939,8 @@ how you can integrate this?". What was read, tried and measured for it is in
 the package with the settings, Settings › MCP servers, what else a config says, the chat's
 and the fields' agents' tools, the panel's words, earlier results, the server's folder, a
 terminal's servers, and the eval on a browser (2026-12-15: the model uses one well), with the
-model calls a question gets following from its context. None ran in a real
+model calls a question gets following from its context, and sluis's own server in the list
+(2026-12-18). None ran in a real
 container or on the Mac yet (Tried).**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
@@ -6101,6 +6109,7 @@ back. Mine to say.
 | A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
 | What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table. The last look at each server is a second row (`mcp-looks`), so the tree shows its tools without starting it |
 | The calls the agents made | The same section, under the servers | `mcp_calls`, a table and not a setting: the last 30 days, newest first, each with when, for which conversation or press, the server, the tool and what was sent |
+| sluis's own server | The first row of the servers, built in (2026-12-18) | Its address, a lock in place of Change and Remove, and its tools in their groups, each on until I switch it off: `mcp.sluis.toolsOff`, `restricted`, the tools another MCP client and a terminal's program don't get. Its own row under the servers says which are off |
 | For a terminal | New terminal alone | The tree there, off at every start |
 
 **Taken as proposed, for me to confirm:**
@@ -6424,6 +6433,23 @@ tool of a server is on.
   - **The pretend cluster** runs a server I added as the scripted server's tools in memory, and
     its program has `mcp-tools <server>` and `mcp-call <server> <tool>`; the browser tests tick
     the scripted server for a start and call it from there.
+- [x] **sluis's own server in the list** (2026-12-18, asked: "can you add the mcp server to the
+  settingslist (which you cannot change) but I want to be able to enable and disable tools. all
+  tools should be enabled by default", and built after a prototype's pictures): the first row
+  of the servers under Settings › AI › MCP servers, "Built in", with its address, "Runs with
+  sluis", how many of its tools are on "for other MCP clients and terminals", and a lock where
+  a server I added has its buttons. Opened, its tools in the tree's groups (Read; Draft, with
+  "nothing changes until you apply"; Show), a tick on each group and each tool, all on to begin
+  with, `show_view` too. A tick writes `mcp.sluis.toolsOff`, a restricted setting of the tools
+  that are off (a name sluis has no tool by does nothing, so a tool renamed later leaves the
+  line in use; the line goes when every tool is on again), and the setting's own row says
+  which are off. What it switches, as the pictures said: the agent's MCP endpoint leaves those
+  out for another client and for a terminal's program, asking the internal port at each
+  message (`GET /internal/sluis-mcp-tools`; none when the api can't say); New terminal's tree
+  doesn't have them, and a start that ticks one is refused. The chat and the fields' agents
+  keep their own tools. The warning above the servers now says every tool of a server I
+  *add* starts off. Taken without my saying, and mine to change: that a tool switched off
+  while a terminal runs is gone from its next message.
 - [x] **The words**: sections 2, 3, 9, 14 and 15 here, `docs/code-map.md`, and README's steps
   for a first server (Playwright MCP, with a version in place of `@latest`). Written for the
   agents (2026-12-14): README step 20 (Playwright MCP 0.0.87 with `--headless --isolated`),
