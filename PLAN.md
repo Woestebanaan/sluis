@@ -6969,7 +6969,12 @@ way, and a fourth tool's fields come with its catalog, not with code.
 - **Where the values are.** An item's values are one dictionary, `work_items.fields` (jsonb),
   written by the sync as every column is. sluis's twelve stay in their typed columns as well, as
   the views' index: the graph, the board, the list and Planning sort and filter on them within
-  the budgets of M9, M11, M12 and M20, which a path into jsonb doesn't hold at a million items.
+  the budgets of M9, M11, M12 and M20. The database does that, not the page, on about twenty
+  indexes made for those columns, some for one view (the board's on parent, board and column).
+  Postgres can index a key of a jsonb column too, so the dictionary alone could be made fast,
+  but every query and index would then cast its values (a date or a number in jsonb has no
+  type) and be measured again, for twelve fields that are the same in every tool and gain
+  nothing from being keys.
   One mapping fills both from the same values, so they can't disagree, and a tool's field that
   fills one of sluis's isn't kept a second time.
 - **The catalog.** Each reader's `readCatalog()` also lists each project's fields: the key, the
@@ -7022,19 +7027,29 @@ in M34: room for a third tool, the connector, the guard on GraphQL, the two laye
 hierarchy, the changes poll, conflicts and the rules' words. Either can go first. With M35 first,
 M34's reader fills the dictionary from its first day, so that part isn't done twice.
 
-**The choices** (for me to confirm, each with what I'd pick):
+**The choices** (each with what I'd pick; my answers of 2026-12-18 in quotes):
 
 1. **sluis's twelve stay in their columns beside the dictionary.** The other way, only in the
-   dictionary, makes every view's query a path into jsonb and breaks the budgets.
+   dictionary, means casting a value in every query and index and measuring every view again
+   ("Where the values are", above). Asked "Why would this slow down the pages? In JavaScript
+   (Almost) everything is a dictionary right?": answered that the database sorts and filters,
+   not the page, and that jsonb can be indexed, so it's the rewrite and the casts that cost, not
+   speed as such. Waits for my answer.
 2. **A tool's field is known by its own id** (`<tool>:<id>`), so a field renamed in its tool keeps
    its memory and its drafts. By name would join a Team in two tools, and break on a rename.
-3. **A field with one name in two tools** (Jira's Team, GitHub's Team) is two entries. Joining
-   them as one field is later, if at all.
+   **Decided** ("Use the id").
+3. **A field with one name in two tools** (Jira's Team, GitHub's Team) is two entries, each said
+   with its tool wherever it shows: "Team (Jira)" and "Team (GitHub)" in the details, the list's
+   columns, a filter, the Memories page and Add a field agent. Joining them as one field is
+   later, if at all. **Decided** ("Same name in two tools but keep it explicit").
 4. **Which of a tool's fields show** in the details: those with a value on at least one item
    read, since a Jira site has hundreds of custom fields; the rest under Show all. Add a field
-   agent finds all of them by name.
-5. **The memory of a field that's gone** is kept and marked until I remove it, rather than
-   removed with the field.
+   agent finds all of them by name. **Decided** ("First option sounds the best").
+5. **The memory of a field that's gone** stays in `memories.jsonc` as it is, and the Memories
+   page lists it by its key, with Remove. Nothing looks for fields that are gone, marks them or
+   removes their memories: the least logic. Removing it with the field would take a check of the
+   catalog against the memories and a removal the sync may not make (it never touches
+   `memories.jsonc`). **Decided** ("Choose the option that requires the least logic").
 6. **A place without an agent of its own uses the Details side panel's**, and Give it its own
    agent makes one there, starting from that one's task. As sluis comes, the New item dialog's
    Title and Description have their own (today's `newTitle` and `newDescription`, with their
@@ -7044,7 +7059,7 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
 
 - [ ] **My yes** to the design and the seven choices. The design of the Memories page and an
   agent per place, with choices 6 and 7: "implement this" (2026-12-18), built in the box below.
-  Choices 1 to 5, about the catalog and the values, wait.
+  Choices 2 to 5 decided on 2026-12-18; choice 1 waits.
 - [x] **The agents per place and the Memories page, for sluis's own fields** (2026-12-18): the New
   item dialog's Parent has its own agent, `newParent`, used once it has a memory and the item's
   Parent's before that (`agentAt`, `placesOf`, `agentServing`, and the press route by the
