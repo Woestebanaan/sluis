@@ -296,6 +296,42 @@ test("read_settings reads this app's own settings, and show_setting opens a sett
   await expect(panel.locator("[data-role=assistant]").last()).toContainText("That didn't work: There's no setting no.such.");
 });
 
+test("propose_settings puts a change on a card, and only my Apply changes the setting (PLAN.md M33)", async ({ page, request }) => {
+  const setting = async () => ((await (await request.get(`${API}/api/settings`)).json()) as { values: Record<string, unknown> }).values["terminals.removeAfterHours"];
+  const before = await setting();
+  await page.goto("/views/list");
+  const panel = await ask(page, "Propose the setting terminals.removeAfterHours: 48");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText(`I proposed Remove an ended terminal after: ${String(before)} → 48. It waits for your Apply.`);
+  await expect(panel.getByText("Proposed a change to a setting: it waits for your Apply")).toBeVisible();
+  const card = panel.getByRole("region", { name: "A change to the settings the agent proposed: Remove an ended terminal after" });
+  await expect(card).toContainText("The agent's reason: You asked for terminals.removeAfterHours to be 48.");
+  await expect(card.getByRole("link", { name: "Remove an ended terminal after" })).toHaveAttribute("href", /\/settings\?section=terminals&setting=terminals\.removeAfterHours/);
+  // Nothing changed before my click.
+  expect(await setting()).toBe(before);
+  await card.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Applied");
+  expect(await setting()).toBe(48);
+  await expect(card.getByRole("button", { name: "Apply", exact: true })).toHaveCount(0);
+
+  // One only I change can't be proposed: the model is told to open it instead, and no card comes.
+  await ask(page, "Propose the setting jira.address: \"https://elsewhere.example.com\"");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("That didn't work: Nothing was proposed. Jira's address (jira.address) is one only the person changes");
+  await expect(panel.getByRole("region", { name: /A change to the settings the agent proposed/ })).toHaveCount(1);
+
+  // A line whose setting changed since waits: Apply can't be clicked, and the card says why. Don't apply says no.
+  await ask(page, "Propose a reset of terminals.removeAfterHours");
+  const reset = panel.getByRole("region", { name: /A change to the settings the agent proposed/ }).last();
+  await expect(reset).toContainText("Becomes (its default)");
+  expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.removeAfterHours": 6 } } })).ok()).toBe(true);
+  await page.reload();
+  const again = page.getByRole("complementary", { name: "Agent" }).getByRole("region", { name: /A change to the settings the agent proposed/ }).last();
+  await expect(again).toContainText("Changed since the agent proposed this: it's 6 now.");
+  await expect(again.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
+  await again.getByRole("button", { name: "Don't apply" }).click();
+  await expect(again.getByRole("status")).toHaveText("Not applied");
+  expect(await setting()).toBe(6);
+});
+
 test("shows Thinking… while the model reasons, and never the reasoning itself", async ({ page }) => {
   await page.goto("/views/list");
   const panel = await ask(page, "Think hard about the backlog");

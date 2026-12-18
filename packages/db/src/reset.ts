@@ -36,6 +36,7 @@ import {
   syncState,
   tags,
   terminalProposals,
+  settingsProposals,
   terminals,
   workItemAttachments,
   workItemComments,
@@ -56,7 +57,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   drafts: [appliedChanges, drafts, draftBatches, attachmentFiles, localLinks],
   duplicates: [duplicateCandidates, itemScans],
   // The calls the agents made to the MCP servers belong to the conversations they were in.
-  chats: [chatThreads, mcpCalls],
+  chats: [chatThreads, mcpCalls, settingsProposals],
   // What the agent proposed. The memories themselves are memories.jsonc, which whoever calls this takes away (apps/desktop/src/desktop.ts).
   memories: [memoryChanges],
   // The same for skills, and how often each was used. The skills are a folder, which goes the same way.

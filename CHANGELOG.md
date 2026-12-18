@@ -13,8 +13,10 @@ shown beside it.
 - **The agent knows sluis's own settings.** Ask it why a sync, a model or a terminal doesn't work, or what a
   setting is set to: it reads the settings as the settings page shows them, with what sluis last found (each
   project's last sync, which secrets are saved and when they run out, the background jobs' last runs, the
-  clusters' networks, how the last terminals ended), and opens the setting to change at its row. It changes no
-  setting itself, and never sees a secret's value.
+  clusters' networks, how the last terminals ended), and opens the setting to change at its row. It can propose a
+  change too: a card in the chat shows each setting with its value now and the new one, and only your **Apply**
+  changes them. It can't propose a change to a setting only you change (where a token goes, what's written, where a
+  terminal runs), nor to what it may reach itself, and it never sees a secret's value.
 - **A link to the Mac's Local Network setting.** When a cluster on your own network doesn't answer in
   Settings › Terminals, macOS may be keeping sluis off it: **Open Local Network settings** under the cluster
   takes you to the switch.

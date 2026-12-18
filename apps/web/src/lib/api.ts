@@ -110,6 +110,8 @@ import {
   type terminalStartSchema,
   terminalsViewSchema,
   terminalProposalSchema,
+  settingsProposalSchema,
+  type SettingsProposal,
   type TerminalProposal,
   type TerminalsView,
   type StoppableJob,
@@ -294,6 +296,10 @@ export const api = {
   removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
   terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
   /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
+  /** A change to the settings the chat agent proposed (PLAN.md M33), and my Apply or Don't apply of it. */
+  settingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}`, settingsProposalSchema),
+  applySettingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}/apply`, settingsProposalSchema, { method: "POST" }),
+  declineSettingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}/decline`, settingsProposalSchema, { method: "POST" }),
   terminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}`, terminalProposalSchema),
   declineTerminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}/decline`, terminalProposalSchema, { method: "POST" }),
   terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),

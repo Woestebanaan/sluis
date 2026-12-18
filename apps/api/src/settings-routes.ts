@@ -9,6 +9,11 @@
  * what the page showed for it, so a yes is never to a value I didn't see. POST
  * /api/settings/open opens the file itself in this computer's editor.
  *
+ * GET /api/settings/proposals/:id reads a change the chat agent proposed (PLAN.md M33), each line
+ * with its value now, for its card in the chat; POST …/apply writes its lines as PATCH does, all
+ * or none, and only while each is still what it was when proposed; POST …/decline says no. The
+ * agent keeps a proposal on its own port and applies none: only my click here does.
+ *
  * POST /api/settings/ai/models asks a model server for its own list of models and POST
  * /api/settings/ai/efforts for the effort levels a model has (model-list.ts); they save no
  * setting, only the levels a server named, for when it can't say.
@@ -30,12 +35,29 @@ import {
   SETTINGS,
   settingsChangeSchema,
   settingsConfirmSchema,
+  settingsProposalView,
+  settingValueWords,
   type ModelEfforts,
   type SettingId,
   type SettingsValues,
   type SettingsView,
 } from "@planner/core";
-import { isKnownPerson, listSecrets, readMappingFound, readModelEfforts, readModelKeyFor, readTerminalSecrets, saveModelEfforts, safeErrorText, storedItemsOf, type Db, type SettingsKeys } from "@planner/db";
+import {
+  decideSettingsProposal,
+  isKnownPerson,
+  listSecrets,
+  readMappingFound,
+  readModelEfforts,
+  readModelKeyFor,
+  readSettingsProposal,
+  readTerminalSecrets,
+  saveModelEfforts,
+  safeErrorText,
+  storedItemsOf,
+  type Db,
+  type KeptSettingsProposal,
+  type SettingsKeys,
+} from "@planner/db";
 import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -128,10 +150,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
 
   app.get("/api/settings", async (c) => c.json(await view()));
 
-  app.patch("/api/settings", async (c) => {
-    const body = await formBody(c, settingsChangeSchema);
-    if ("response" in body) return body.response;
-    const { set, reset } = body.value;
+  /**
+   * A change as the page makes it, checked in full and saved, or what's refused under which
+   * setting with the status to answer: PATCH's, and my Apply of a change the agent proposed.
+   */
+  type Refusal = { fields: Partial<Record<string, string>>; status: 400 | 409 } | { error: string };
+  const change = async (set: Record<string, unknown>, reset: readonly string[]): Promise<Refusal | undefined> => {
     const state = store.state();
 
     // Each value by its own check first, so the page can say under which setting what is wrong.
@@ -146,7 +170,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
       else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);
     }
-    if (Object.keys(fields).length > 0) return refused(c, fields, 400);
+    if (Object.keys(fields).length > 0) return { fields, status: 400 };
 
     // Then what only the database can say.
     const candidate = after as SettingsValues;
@@ -162,20 +186,70 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       const found = secretInConfigFiles(candidate["terminals.profiles"], saved.values.values());
       if (found) fields["terminals.profiles"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
     }
-    if (Object.keys(fields).length > 0) return refused(c, fields, 400);
+    if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.
     const together: Partial<Record<SettingId, string>> = {};
     const organization = await otherOrganization(state.values, candidate["azureDevOps.organization"]);
     if (organization) together["azureDevOps.organization"] = organization;
-    if (Object.keys(together).length > 0) return refused(c, together, 409);
+    if (Object.keys(together).length > 0) return { fields: together, status: 409 };
 
     try {
-      await store.change({ set, reset });
+      await store.change({ set, reset: [...reset] });
     } catch (error) {
-      if (error instanceof SettingsFileError) return c.json({ error: error.message }, 409);
+      if (error instanceof SettingsFileError) return { error: error.message };
       throw error;
     }
+    return undefined;
+  };
+
+  app.patch("/api/settings", async (c) => {
+    const body = await formBody(c, settingsChangeSchema);
+    if ("response" in body) return body.response;
+    const refusal = await change(body.value.set, body.value.reset);
+    if (refusal && "error" in refusal) return c.json({ error: refusal.error }, 409);
+    if (refusal) return refused(c, refusal.fields, refusal.status);
     return answer(c);
+  });
+
+  // A change to the settings the agent proposed (PLAN.md M33): read for its card, and applied or not by my click
+  // here, never by the agent. Apply writes all its lines as a change on the page does, or none of them.
+  const proposalOf = async (c: Context): Promise<{ kept: KeptSettingsProposal } | { response: Response }> => {
+    const kept = await readSettingsProposal(db, c.req.param("id") ?? "");
+    return kept ? { kept } : { response: c.json({ error: "That change to the settings isn't kept anymore: a reset took it, or another data folder is open." }, 404) };
+  };
+  const decided = (kept: KeptSettingsProposal) => (kept.status === "applied" ? "It was applied already." : "You said not to apply it, so it can't be applied. Ask the agent again.");
+
+  app.get("/api/settings/proposals/:id", async (c) => {
+    const found = await proposalOf(c);
+    return "response" in found ? found.response : c.json(settingsProposalView(found.kept, store.state().values));
+  });
+
+  app.post("/api/settings/proposals/:id/apply", async (c) => {
+    const found = await proposalOf(c);
+    if ("response" in found) return found.response;
+    const { kept } = found;
+    if (kept.status !== "open") return c.json({ error: decided(kept) }, 409);
+    const changed = settingsProposalView(kept, store.state().values).lines.filter((line) => line.changed);
+    if (changed.length > 0) {
+      const which = changed.map((line) => `${line.title} changed since the agent proposed this: it's ${settingValueWords(line.now)} now, and was ${settingValueWords(line.before)}`).join("; ");
+      return c.json({ error: `${which}. Nothing was changed. Ask the agent again, or change it in Settings.` }, 409);
+    }
+    const refusal = await change(Object.fromEntries(kept.lines.filter((line) => !line.reset).map((line) => [line.id, line.after])), kept.lines.filter((line) => line.reset).map((line) => line.id));
+    if (refusal) {
+      const why = "error" in refusal ? refusal.error : [...new Set(Object.entries(refusal.fields).map(([id, problem]) => `${isSettingId(id) ? SETTINGS[id].title : id}: ${problem}`))].join(" ");
+      return c.json({ error: `${why} Nothing was changed.` }, "error" in refusal ? 409 : refusal.status);
+    }
+    await deps.followed?.().catch((error: unknown) => log.warn(`The settings were saved, but not everything follows yet: ${safeErrorText(error)}`));
+    const applied = (await decideSettingsProposal(db, kept.id, "applied", now())) ?? kept;
+    return c.json(settingsProposalView(applied, store.state().values));
+  });
+
+  app.post("/api/settings/proposals/:id/decline", async (c) => {
+    const found = await proposalOf(c);
+    if ("response" in found) return found.response;
+    if (found.kept.status !== "open") return c.json({ error: decided(found.kept) }, 409);
+    const declined = (await decideSettingsProposal(db, found.kept.id, "declined", now())) ?? found.kept;
+    return c.json(settingsProposalView(declined, store.state().values));
   });
 
   // Yes to lines of the file that were changed outside the app and decide where a token is sent,

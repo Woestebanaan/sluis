@@ -47,6 +47,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     lookBack: async () => ({ error: "No conversation in this test." }),
     terminalKinds: async () => null,
     readSettings: async (section) => ({ error: `No settings in this test${section ? ` (${section})` : ""}.` }),
+    proposeSettings: async () => ({ error: "No settings to propose in this test." }),
     skills: async () => ({ enabled: true, asks: true, skills: [] }),
     skill: async () => ({ error: "No skill in this test." }),
     proposeSkillChange: async () => ({ error: "No skill in this test." }),
@@ -171,11 +172,10 @@ describe("the tool list", () => {
     expect(show.execute).toBeUndefined();
   });
 
-  it("gives the chat read_settings and show_setting, and the MCP endpoint and the fields' agents neither (PLAN.md M33)", () => {
-    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_settings", "show_setting"]));
+  it("gives the chat read_settings, show_setting and propose_settings, and the MCP endpoint and the fields' agents none (PLAN.md M33)", () => {
+    expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_settings", "show_setting", "propose_settings"]));
     for (const names of [serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name), fieldAgentTools(fakeApi()).map((tool) => tool.name)]) {
-      expect(names).not.toContain("read_settings");
-      expect(names).not.toContain("show_setting");
+      for (const name of ["read_settings", "show_setting", "propose_settings"]) expect(names).not.toContain(name);
     }
     const show = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).find((tool) => tool.name === "show_setting") as { execute?: unknown };
     expect(show.execute).toBeUndefined();
@@ -199,6 +199,26 @@ describe("read_settings (PLAN.md M33)", () => {
 
   it("hands on what the api refused, in its words", async () => {
     expect(await run(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner), "read_settings", { section: "ai" })).toEqual({ error: "No settings in this test (ai)." });
+  });
+});
+
+describe("propose_settings (PLAN.md M33)", () => {
+  it("sends the lines and the reason with the conversation, and hands the model the proposal's lines in words", async () => {
+    const sent: unknown[] = [];
+    const api = fakeApi({
+      proposeSettings: async (request) => {
+        sent.push(request);
+        return { id: "spr_1", lines: [{ id: "terminals.removeAfterHours", title: "Remove an ended terminal after", before: "24", after: "48" }] };
+      },
+    });
+    const tools = agentTools(api, { batchId: "bat_1", threadId: "thr_1" }, noRunner);
+    const answer = await run(tools, "propose_settings", { changes: [{ id: "terminals.removeAfterHours", value: 48 }], reason: "Keep them two days." });
+    expect(answer).toEqual({ id: "spr_1", lines: [{ id: "terminals.removeAfterHours", title: "Remove an ended terminal after", before: "24", after: "48" }] });
+    expect(sent).toEqual([{ changes: [{ id: "terminals.removeAfterHours", value: 48 }], reason: "Keep them two days.", threadId: "thr_1" }]);
+  });
+
+  it("hands on what the api refused, in its words", async () => {
+    expect(await run(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner), "propose_settings", { changes: [{ id: "planning.days", reset: true }], reason: "Back." })).toEqual({ error: "No settings to propose in this test." });
   });
 });
 
@@ -239,7 +259,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting"]);
+    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting", "propose_settings"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -250,6 +270,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
     expect(required("show_view")).toEqual(["view"]);
     expect(required("read_settings")).toEqual([]);
     expect(required("show_setting")).toEqual(["id"]);
+    expect(required("propose_settings")).toEqual(["changes", "reason"]);
     expect(required("edit_draft")).toEqual(["draftId"]);
     expect(required("propose_work_item")).toEqual(["reason", "target", "fields"]);
     expect(required("remember")).toEqual(["action"]);

@@ -552,6 +552,9 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
 | `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.jsonc`), what counts without the file, what's wrong in the file with the line, which line of the file each setting is on (`lineNumbers`), and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
 | `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.jsonc` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
+| `GET /api/settings/proposals/:id` | A change the chat agent proposed to the settings (M33), for its card: each line with the value it had when proposed, the one proposed, the value now and whether that changed since, and open, applied or declined. 404 when a reset took it |
+| `POST /api/settings/proposals/:id/apply` | My Apply: its lines written as `PATCH /api/settings` writes them, with the same checks, all or none, and then what follows the change follows. 409 when a line's value changed since it was proposed (each said with its value now), or when it was decided already; 400 or 409 with what the check refuses, under the setting's title. Changes nothing in a tool |
+| `POST /api/settings/proposals/:id/decline` | My Don't apply: it's declined, and can't be applied after |
 | `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
 | `POST /api/settings/open` | Opens `settings.jsonc` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address the settings have for that model only, whether or not the model has a name yet: the list is what the name is picked from (`readModelKeyFor`; until 2026-12-12 the key went along only once a name was set, so a server that wants a key never gave its list). 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
@@ -623,6 +626,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/meta` | Projects, types, states and people, and who's asking (`me`, whom the settings page names), for the agent's system prompt |
 | `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). No other secret is on this port: no token of a tool |
 | `GET /internal/settings?section=` | sluis's own settings for `read_settings` (M33): a section of the settings page, each setting with its value in use, where it's from, whether it's restricted, a line that waits for my yes and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name with whether each is saved and when it runs out, the jobs' last runs, the clusters' networks, how the terminals on the list stand); without a section, a line for each with what's wrong in it. The api hands this port the settings' state to read, never the store. A secret is said by its name, never its value. Reads only, and runs no check |
+| `POST /internal/settings/proposals` | A change to sluis's own settings for `propose_settings` (M33): `{ changes: [{ id, value } or { id, reset: true }], reason }`, at most 10 lines. Each is checked as core says (`checkSettingsProposal`: not a restricted setting nor one of the agent's own reach, a value its setting's check takes, not the value in use already) and kept with the value in use, open for my Apply on the public port; 400 with every problem in words when one fails, and nothing is kept; 409 when it waits already or 10 wait. Writes no setting |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
@@ -651,8 +655,8 @@ item). Nor one that starts, stops, types in, reads or removes a terminal: the ag
 one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
 Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
 those are mine, on the public port (M32). Nor one that switches a skill on, removes one or says
-where the folder is (M29). Nor one that changes a setting: the agent reads them (M33), and a
-change is mine on the public port.
+where the folder is (M29). Nor one that changes a setting: the agent reads them and proposes a
+change (M33), and only my Apply on the public port changes one.
 
 ### Live updates
 
@@ -908,6 +912,7 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
 | `read_settings` | server | `{ section? }`: a section of the settings page | that section's settings and what sluis last found, or a line for each section with what's wrong in it (M33). Reads only, runs no check, and never a secret's value. The chat's only: not the fields' agents', not the MCP endpoint's |
 | `show_setting` | client | `{ id }`: a setting's id as `read_settings` gives it | the settings page opened at that row (`?section=…&setting=…`), for me to change it there; an id that isn't a setting's comes back as the problem. The same |
+| `propose_settings` | server | `{ changes: [{ id, value } or { id, reset: true }], reason }`, at most 10 lines | the proposal's id and each line's title with its value now and the one proposed, in words; a card under the answer with Apply and Don't apply (M33). Changes no setting. Not a restricted setting, nor Use skills, Field agents or General knowledge: what's refused comes back in words. The same |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
 
@@ -6570,7 +6575,8 @@ tool of a server is on.
 Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it able to help debug
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
 yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
-are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`.**
+are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`; the proposal,
+with `propose_settings` and its card.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
 them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
@@ -6664,7 +6670,7 @@ How it would work:
   reads none that isn't on the list.
 
 **What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
-unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
+reset: true }], reason }`, as `PATCH /api/settings` names a line taken out), kept as shown and waiting under the answer, as a terminal it
 proposes waits (M31). The card lists each line by its title with the value in use and the new
 one, then the reason, and **Apply** and **Don't apply**. Apply writes them all through the
 store from the public port, as a change on the settings page does, or none of them: a line whose
@@ -6716,15 +6722,24 @@ go.
   answered on `GET /internal/settings`; `read_settings` and `show_setting` in the chat, with
   the prompt's part on them ("This app's settings") and their steps in the chat panel. The
   clusters' last looks aren't kept yet: a look is the settings page's, and the reading says so.
-- [ ] The proposal: the table, the routes, the card, and browser tests.
+- [x] The proposal: the table, the routes, the card, and browser tests (2026-12-18). What may be
+  proposed and the check: `agentMayPropose` and `checkSettingsProposal` in
+  `packages/core/src/agent-settings.ts`; `settings_proposals` (migration 0038, additive);
+  `POST /internal/settings/proposals`; Apply and Don't apply in `apps/api/src/settings-routes.ts`,
+  where Apply goes through the same checks as `PATCH /api/settings`; the card
+  (`apps/web/src/components/settings-proposal.tsx`). A line whose value changed since keeps
+  Apply from being clicked, and the card says its value now. In the reading, a setting the agent
+  can't propose is marked `onlyThePerson` (restricted, or of its own reach).
 - [ ] A kind tested: the check from the settings, the test container, its result under the kind
   and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
 - [ ] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
   route, the blanking out with its tests, and an eval of a screen that tries to steer it.
 - [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
   `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
-  `read_settings` and `show_setting` came with the reading; `propose_settings` and
-  `read_terminal` come with their boxes.
+  `read_settings` and `show_setting` came with the reading, `propose_settings` with the
+  proposal; `read_terminal` comes with its box. As measured on 2026-12-18 in characters as
+  `mcpToolSize` counts a tool: read_settings 1,011, show_setting 481, propose_settings 1,364,
+  and the prompt's part 962: about 3,800 for each request, some 950 tokens.
 - [ ] Tried in the app on my own settings.
 
 **For my answer:**

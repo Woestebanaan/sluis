@@ -109,6 +109,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
     lookBack: async () => ({ error: "There's no such conversation.", status: 404 }),
     terminalKinds: async () => (options.terminals ? [{ name: "Claude Code", command: "claude" }] : null),
     readSettings: async () => ({ now: "2026-12-18T12:00:00.000Z", sections: [], file: [] }),
+    proposeSettings: async () => ({ error: "No settings to propose in this test." }),
     proposeTerminal: async (request) => {
       terminals.push(request);
       return { id: "tpr_1", kind: request.kind, ...(request.itemId ? { item: request.itemId } : {}) };
@@ -544,6 +545,7 @@ describe("POST /agent/chat", () => {
       "run_field_agent",
       "read_settings",
       "show_setting",
+      "propose_settings",
     ]);
     // Each with its own schema: nothing a search can leave out is required, or the model fills in all of it.
     expect(request?.tools.every((tool) => tool.function.strict === false)).toBe(true);

@@ -36,3 +36,4 @@ export * from "./secrets";
 export * from "./settings";
 export * from "./reset";
 export { seedSampleData } from "./seed";
+export * from "./settings-proposals";

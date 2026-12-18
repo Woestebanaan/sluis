@@ -48,6 +48,7 @@ function fakeApi(given: { agent?: FieldAgentPress | null; text?: { title: string
     lookBack: notUsed,
     terminalKinds: async () => null,
     readSettings: notUsed,
+    proposeSettings: notUsed,
     skills: notUsed,
     skill: notUsed,
     proposeSkillChange: notUsed,

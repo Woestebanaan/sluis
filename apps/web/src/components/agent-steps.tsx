@@ -6,7 +6,8 @@
  * agent started with a question is one as well, with the way to the item (suggest_field). A run
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
  * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
- * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31). A
+ * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31), and a
+ * change to the settings with Apply and Don't apply (settingsProposalIdsOf; M33). A
  * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
  * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
  * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
@@ -171,6 +172,12 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (!id || output.error) return { icon: <Settings />, text: "Couldn't open that setting", tone: "problem" };
       return { icon: <Settings />, text: `Opened ${title} in Settings`, link: { to: "/settings", search: settingsSearch(sectionOf(id), id), label: "Open again" } };
     }
+    case "propose_settings": {
+      // The card under the answer has the lines and my Apply; the step says only that it's there.
+      if (running) return { icon: <Settings />, text: "Proposing a change to the settings…" };
+      const lines = Array.isArray(output.lines) ? output.lines.length : 0;
+      return { icon: <Settings />, text: lines === 1 ? "Proposed a change to a setting: it waits for your Apply" : `Proposed a change to ${lines} settings: it waits for your Apply` };
+    }
     case "suggest_field": {
       if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };
       const handed = fieldSuggestionSchema.safeParse(output);
@@ -251,6 +258,14 @@ export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
 }
 
 /** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
+/** The changes to the settings the agent proposed in these steps (PLAN.md M33), by the ids the tool answered with. */
+export function settingsProposalIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_settings" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && output.id.startsWith("spr_") ? [output.id] : [];
+  });
+}
+
 export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};

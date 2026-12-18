@@ -5,6 +5,11 @@
  * syncs, the secrets by name (never a value), the jobs' last runs, the clusters' networks and how
  * the last terminals ended. Without a section, a line for each section with what's wrong in it.
  *
+ * And what it may propose (M33, "What it would propose"): a change to a setting that isn't
+ * restricted and doesn't set the agent's own reach, checked by the setting's own check, with the
+ * value in use when proposed, so my Apply can tell a line that changed since. It waits for my
+ * Apply on the public port; nothing here changes a setting.
+ *
  * Pure: the api gathers the facts (apps/api/src/agent-settings.ts) and the agent's port answers
  * with this. Nothing here runs a check: no token is tried, no cluster looked at, no model server
  * asked. Those stay buttons on the settings page, which the agent names. No token is in a
@@ -14,6 +19,7 @@ import { z } from "zod";
 import type { ClusterNetwork } from "./terminals";
 import type { JobKey, JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
+import { checkSetting, sameValue } from "./settings-layers";
 import { SETTING_SECTION_LABELS, SETTINGS } from "./settings-list";
 import { isSettingId } from "./settings-values";
 import type { Source } from "./schemas";
@@ -86,8 +92,8 @@ const agentSettingSchema = z.object({
   /** Left out: not set, and nothing counts for it. */
   value: z.unknown().optional(),
   from: z.enum(["default", "found", "file"]),
-  /** Only I change it on the settings page: the agent can't propose a change to it. */
-  restricted: z.literal(true).optional(),
+  /** Only the person changes it, on the settings page: restricted, or it sets what the agent may reach. The agent can't propose a change to it. */
+  onlyThePerson: z.literal(true).optional(),
   /** A line changed outside the app, not used until I say yes on the settings page. */
   waitsForYes: z.unknown().optional(),
   problems: z.array(z.string()).optional(),
@@ -257,7 +263,7 @@ function sectionSettings(section: AgentSettingsSection, facts: AgentSettingsFact
         title: setting.title,
         ...(value === undefined ? {} : { value: cutLong(value) }),
         from: facts.from[id] ?? "default",
-        ...(setting.restricted ? { restricted: true as const } : {}),
+        ...(agentMayPropose(id) === undefined ? {} : { onlyThePerson: true as const }),
         ...(Object.hasOwn(facts.held, id) ? { waitsForYes: cutLong(facts.held[id]) } : {}),
         ...(problems.length > 0 ? { problems } : {}),
       };
@@ -295,3 +301,174 @@ export const showSettingInputSchema = z.strictObject({
 });
 export type ShowSettingInput = z.infer<typeof showSettingInputSchema>;
 export const showSettingOutputSchema = z.union([z.object({ opened: z.literal(true), section: z.string() }), z.object({ error: z.string() })]);
+
+// ---------------------------------------------------------------------------
+// What the agent may propose, and the proposal (PLAN.md M33, "What it would propose")
+// ---------------------------------------------------------------------------
+
+/** Not restricted, but they set what the agent itself may reach, so only I change them (CLAUDE.md, hard rule 8). A memory has `remember`. */
+const AGENT_OWN_REACH: readonly string[] = ["skills.enabled", "ai.memories.enabled", "ai.memories.knowledge"];
+
+/** How many proposals may wait for my Apply at once. */
+export const SETTINGS_PROPOSALS_WAITING_MAX = 10;
+
+/** Why the agent can't propose a change to this setting, or nothing when it can. */
+export function agentMayPropose(id: string): string | undefined {
+  if (!isSettingId(id)) return `There's no setting ${id}. Use an id as read_settings gives it.`;
+  const setting = SETTINGS[id];
+  if (setting.restricted) {
+    return `${setting.title} (${id}) is one only the person changes, on the settings page: it decides where a token goes, what an Apply writes, what waits for their click, or where a terminal runs and with what. Say what to change, and open it with show_setting.`;
+  }
+  if (AGENT_OWN_REACH.includes(id)) return `${setting.title} (${id}) decides what you may reach yourself, so only the person changes it. Say what to change, and open it with show_setting.`;
+  return undefined;
+}
+
+/** A value as the card and the model read it: on and off, a list by its entries, nothing as not set. */
+export function settingValueWords(value: unknown): string {
+  if (value === undefined || value === null) return "not set";
+  if (value === true) return "on";
+  if (value === false) return "off";
+  if (typeof value === "string") return value === "" ? "empty" : value;
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value) && value.every((one) => typeof one === "string" || typeof one === "number")) return value.length === 0 ? "none" : value.join(", ");
+  return JSON.stringify(value);
+}
+
+const proposedLineSchema = z.strictObject({
+  id: z.string().max(80).describe("The setting's id, as read_settings gives it."),
+  value: z.unknown().optional().describe("The whole value it should have, as read_settings shows values: a number, text, true or false, or a list. Left out with reset."),
+  reset: z.boolean().optional().describe("true: back to what counts without its line, its default or what sluis found. Then no value."),
+});
+
+export const proposeSettingsInputSchema = z.strictObject({
+  changes: z.array(proposedLineSchema).min(1).max(10).describe("The settings to change, one line each, at most 10. Applied together or not at all."),
+  reason: z.string().max(1_000).describe("Why, in a sentence or two the person reads on the card, in their language."),
+});
+
+/** What the agent's port takes: the tool's input, and the conversation it was proposed in. */
+export const settingsProposalRequestSchema = proposeSettingsInputSchema.extend({ threadId: z.string().max(200).optional() });
+export type SettingsProposalRequest = z.infer<typeof settingsProposalRequestSchema>;
+
+/** A line as it's kept: the setting, the value in use when it was proposed, and the one proposed or a reset. */
+const settingsProposalLineSchema = z.object({ id: z.string(), before: z.unknown().optional(), after: z.unknown().optional(), reset: z.literal(true).optional() });
+export type SettingsProposalLine = z.infer<typeof settingsProposalLineSchema>;
+
+/**
+ * The agent's lines checked, each with the value in use now as `before`: a line the agent may not
+ * propose, a value its setting's own check refuses, or one that's in use already comes back as
+ * the problem, in words for the model, and then nothing is kept.
+ */
+export function checkSettingsProposal(
+  changes: readonly z.infer<typeof proposedLineSchema>[],
+  values: Readonly<Record<string, unknown>>,
+  withoutFile: Readonly<Record<string, unknown>>,
+): { lines: SettingsProposalLine[] } | { problem: string } {
+  const problems: string[] = [];
+  const lines: SettingsProposalLine[] = [];
+  const seen = new Set<string>();
+  for (const change of changes) {
+    const id = change.id.trim();
+    const refused = agentMayPropose(id);
+    if (refused) {
+      problems.push(refused);
+      continue;
+    }
+    if (seen.has(id)) {
+      problems.push(`${id} is in the proposal twice. Give each setting once.`);
+      continue;
+    }
+    seen.add(id);
+    const before = values[id];
+    if (change.reset) {
+      if (change.value !== undefined) {
+        problems.push(`${id}: give either a value or reset, not both.`);
+        continue;
+      }
+      if (sameValue(before, withoutFile[id])) {
+        problems.push(`${id} is at what counts without its line already: ${settingValueWords(before)}.`);
+        continue;
+      }
+      lines.push({ id, ...(before === undefined ? {} : { before }), ...(withoutFile[id] === undefined ? {} : { after: withoutFile[id] }), reset: true });
+      continue;
+    }
+    if (change.value === undefined) {
+      problems.push(`${id}: give the value it should have, or reset: true.`);
+      continue;
+    }
+    const checked = checkSetting(SETTINGS, id, change.value);
+    if ("problem" in checked) {
+      problems.push(checked.problem);
+      continue;
+    }
+    if (sameValue(before, checked.value)) {
+      problems.push(`${id} is ${settingValueWords(before)} already.`);
+      continue;
+    }
+    lines.push({ id, ...(before === undefined ? {} : { before }), ...(checked.value === undefined ? {} : { after: checked.value }) });
+  }
+  if (problems.length > 0) return { problem: `Nothing was proposed. ${problems.join(" ")}` };
+  return { lines };
+}
+
+/** What `propose_settings` answers: the proposal's id and its lines in words, or the problem. */
+export const settingsProposalResponseSchema = z.object({
+  id: z.string(),
+  lines: z.array(z.object({ id: z.string(), title: z.string(), before: z.string(), after: z.string() })),
+});
+export type SettingsProposalResponse = z.infer<typeof settingsProposalResponseSchema>;
+
+/** A line in words, for the model and the card. */
+export const proposalLineWords = (line: SettingsProposalLine): { id: string; title: string; before: string; after: string } => ({
+  id: line.id,
+  title: isSettingId(line.id) ? SETTINGS[line.id].title : line.id,
+  before: settingValueWords(line.before),
+  after: line.reset ? `${settingValueWords(line.after)} (its default)` : settingValueWords(line.after),
+});
+
+const settingsProposalStatusSchema = z.enum(["open", "applied", "declined"]);
+export type SettingsProposalStatus = z.infer<typeof settingsProposalStatusSchema>;
+
+/** A proposal as the card shows it: each line with its value now, and whether that's still what was proposed against. */
+export const settingsProposalSchema = z.object({
+  id: z.string(),
+  reason: z.string(),
+  status: settingsProposalStatusSchema,
+  createdAt: z.string(),
+  decidedAt: z.string().optional(),
+  lines: z.array(
+    settingsProposalLineSchema.extend({
+      title: z.string(),
+      section: sectionSchema,
+      /** The value in use now. */
+      now: z.unknown().optional(),
+      /** It changed since it was proposed: Apply refuses until it's proposed again. */
+      changed: z.boolean(),
+    }),
+  ),
+});
+export type SettingsProposal = z.infer<typeof settingsProposalSchema>;
+
+/** A kept proposal with the values in use now. */
+export function settingsProposalView(
+  kept: { id: string; reason: string; status: SettingsProposalStatus; createdAt: string; decidedAt?: string | undefined; lines: readonly SettingsProposalLine[] },
+  values: Readonly<Record<string, unknown>>,
+): SettingsProposal {
+  return {
+    id: kept.id,
+    reason: kept.reason,
+    status: kept.status,
+    createdAt: kept.createdAt,
+    ...(kept.decidedAt ? { decidedAt: kept.decidedAt } : {}),
+    lines: kept.lines.map((line) => {
+      const now = values[line.id];
+      return {
+        ...line,
+        title: isSettingId(line.id) ? SETTINGS[line.id].title : line.id,
+        section: sectionOf(line.id) ?? "connections",
+        ...(now === undefined ? {} : { now }),
+        changed: !sameValue(now, line.before),
+      };
+    }),
+  };
+}
+

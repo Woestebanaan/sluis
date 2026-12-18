@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_SETTING_TEXT_MAX, agentSettingsOverviewSchema, agentSettingsReading, agentSettingsSectionSchema, settingPlace, type AgentSettingsFacts } from "./agent-settings";
+import { AGENT_SETTING_TEXT_MAX, agentMayPropose, agentSettingsOverviewSchema, agentSettingsReading, agentSettingsSectionSchema, checkSettingsProposal, proposalLineWords, settingPlace, settingsProposalView, settingValueWords, type AgentSettingsFacts } from "./agent-settings";
 import { DEFAULT_SETTINGS } from "./settings-values";
 
 const now = new Date("2026-12-18T12:00:00.000Z");
@@ -75,8 +75,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(reading.title).toBe("Connections");
     expect(reading.now).toBe("2026-12-18T12:00:00.000Z");
     const address = reading.settings.find((setting) => setting.id === "jira.address");
-    expect(address).toEqual({ id: "jira.address", title: "Jira's address", value: "https://shop.atlassian.net", from: "file", restricted: true });
-    expect(reading.settings.find((setting) => setting.id === "jira.projects")?.restricted).toBeUndefined();
+    expect(address).toEqual({ id: "jira.address", title: "Jira's address", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
+    expect(reading.settings.find((setting) => setting.id === "jira.projects")?.onlyThePerson).toBeUndefined();
     expect(reading.found).toContain("No project has been read yet.");
   });
 
@@ -114,5 +114,52 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(settingPlace("terminals.profiles")).toEqual({ section: "terminals", setting: "terminals.profiles" });
     expect(settingPlace("skills.on")).toEqual({ section: "ai", setting: "skills.on" });
     expect(settingPlace("no.such")).toBeUndefined();
+  });
+});
+
+describe("what the agent may propose of its settings (PLAN.md M33)", () => {
+  const values = { ...DEFAULT_SETTINGS, "terminals.removeAfterHours": 12 };
+  const withoutFile = DEFAULT_SETTINGS;
+
+  it("refuses a restricted setting, and one that sets the agent's own reach, with what to do instead", () => {
+    expect(agentMayPropose("terminals.removeAfterHours")).toBeUndefined();
+    expect(agentMayPropose("jira.address")).toContain("only the person changes, on the settings page");
+    expect(agentMayPropose("terminals.profiles")).toContain("open it with show_setting");
+    expect(agentMayPropose("skills.enabled")).toContain("decides what you may reach yourself");
+    expect(agentMayPropose("ai.memories.knowledge")).toContain("decides what you may reach yourself");
+    expect(agentMayPropose("no.such")).toBe("There's no setting no.such. Use an id as read_settings gives it.");
+    // The reading marks the same ones.
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts(), "ai"));
+    expect(reading.settings.find((setting) => setting.id === "skills.enabled")?.onlyThePerson).toBe(true);
+    expect(reading.settings.find((setting) => setting.id === "ai.chat.model")?.onlyThePerson).toBeUndefined();
+  });
+
+  it("keeps each line with the value in use as before, and a reset with what counts without its line", () => {
+    expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", value: 48 }, { id: "planning.days", value: "working" }], values, withoutFile)).toEqual({
+      lines: [
+        { id: "terminals.removeAfterHours", before: 12, after: 48 },
+        { id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "working" },
+      ].filter((line) => line.before !== line.after),
+    });
+    expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", reset: true }], values, withoutFile)).toEqual({ lines: [{ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true }] });
+  });
+
+  it("keeps nothing when a line is refused, and says every problem", () => {
+    const refused = checkSettingsProposal([{ id: "terminals.removeAfterHours", value: -3 }, { id: "jira.address", value: "https://elsewhere.example.com" }, { id: "terminals.removeAfterHours", value: 12 }], values, withoutFile);
+    expect(refused).toMatchObject({ problem: expect.stringMatching(/^Nothing was proposed\. terminals\.removeAfterHours: .+ Jira's address \(jira\.address\) is one only the person changes/) });
+    expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", value: 12 }], values, withoutFile)).toEqual({ problem: "Nothing was proposed. terminals.removeAfterHours is 12 already." });
+    expect(checkSettingsProposal([{ id: "terminals.removeAfterHours" }], values, withoutFile)).toEqual({ problem: "Nothing was proposed. terminals.removeAfterHours: give the value it should have, or reset: true." });
+    expect(checkSettingsProposal([{ id: "planning.days", reset: true }], values, withoutFile)).toMatchObject({ problem: expect.stringContaining("is at what counts without its line already") });
+  });
+
+  it("shows a kept proposal with each value now, and marks a line that changed since", () => {
+    const kept = { id: "spr_1", reason: "Keep them two days.", status: "open" as const, createdAt: "2026-12-18T12:00:00.000Z", lines: [{ id: "terminals.removeAfterHours", before: 12, after: 48 }] };
+    expect(settingsProposalView(kept, values).lines).toEqual([{ id: "terminals.removeAfterHours", before: 12, after: 48, title: "Remove an ended terminal after", section: "terminals", now: 12, changed: false }]);
+    expect(settingsProposalView(kept, { ...values, "terminals.removeAfterHours": 6 }).lines[0]).toMatchObject({ now: 6, changed: true });
+  });
+
+  it("says a value in words: on and off, a list by its entries, nothing as not set", () => {
+    expect([true, false, undefined, 48, "working", "", ["SHOP", "WEB"], [], { a: 1 }].map(settingValueWords)).toEqual(["on", "off", "not set", "48", "working", "empty", "SHOP, WEB", "none", '{"a":1}']);
+    expect(proposalLineWords({ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true })).toEqual({ id: "terminals.removeAfterHours", title: "Remove an ended terminal after", before: "12", after: "24 (its default)" });
   });
 });

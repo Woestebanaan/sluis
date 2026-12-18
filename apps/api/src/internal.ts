@@ -43,13 +43,17 @@
  * The agent reads sluis's own settings (M33): a section of the settings page as the page shows
  * it, with what sluis last found and keeps (agent-settings.ts). It's handed the settings' state
  * to read, never the store, so nothing here writes settings.jsonc, and no token is in what it
- * reads: a secret is said by its name.
+ * reads: a secret is said by its name. A change it proposes to one is checked, kept with the values
+ * in use, and waits for my Apply on the public port (settings-routes.ts); no route here writes one.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
   AGENT_SETTINGS_SECTIONS,
+  checkSettingsProposal,
   DEFAULT_SETTINGS,
+  proposalLineWords,
   readSettingsInputSchema,
+  settingsProposalRequestSchema,
   myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
@@ -127,6 +131,7 @@ import {
   type Db,
   type SettingsKeys,
   proposeTerminal,
+  proposeSettings,
   countSkillLoad,
   proposeSkillChange,
   readLookBack,
@@ -254,6 +259,18 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const section = asked === undefined ? undefined : readSettingsInputSchema.shape.section.safeParse(asked);
     if (section && !section.success) return c.json({ error: `There's no section ${asked} on the settings page. Ask for one of: ${AGENT_SETTINGS_SECTIONS.join(", ")}, or for none to see them all.` }, 400);
     return c.json(await readAgentSettings({ db, values, state: deps.settingsState, sampleData: deps.sampleData, now: () => clock.now() }, section?.data));
+  });
+
+  // A change to sluis's own settings the agent proposes (PLAN.md M33): checked as core says, kept with the values in use, and
+  // left for my Apply on the public port. Nothing here writes a setting.
+  app.post("/internal/settings/proposals", async (c) => {
+    const body = await jsonBody(c, settingsProposalRequestSchema, "proposed change to the settings");
+    if ("response" in body) return body.response;
+    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS);
+    if ("problem" in checked) return c.json({ error: checked.problem }, 400);
+    const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
+    if ("problem" in kept) return c.json({ error: kept.problem }, 409);
+    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
   });
 
   // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.

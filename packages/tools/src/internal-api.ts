@@ -6,6 +6,9 @@
  */
 import {
   agentSettingsReadingSchema,
+  settingsProposalResponseSchema,
+  type SettingsProposalRequest,
+  type SettingsProposalResponse,
   type AgentSettingsReading,
   type AgentSettingsSection,
   agentMcpAnswerSchema,
@@ -137,6 +140,8 @@ export interface InternalApi {
   proposeTerminal(request: TerminalProposalRequest): Promise<TerminalProposalResponse | ApiProblem>;
   /** sluis's own settings (PLAN.md M33): one section of the settings page, or a line for each with what's wrong in it. Reads only. */
   readSettings(section?: AgentSettingsSection): Promise<AgentSettingsReading | ApiProblem>;
+  /** Keeps a change to sluis's settings for the person's Apply (PLAN.md M33): it changes no setting. */
+  proposeSettings(request: SettingsProposalRequest): Promise<SettingsProposalResponse | ApiProblem>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -266,6 +271,7 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
     },
     proposeTerminal: (request) => call("POST", "/internal/terminal-proposals", terminalProposalResponseSchema, request),
     readSettings: (section) => call("GET", `/internal/settings${section ? `?section=${encodeURIComponent(section)}` : ""}`, agentSettingsReadingSchema),
+    proposeSettings: (request) => call("POST", "/internal/settings/proposals", settingsProposalResponseSchema, request),
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),

@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -661,6 +661,27 @@ export const terminalProposals = pgTable(
     decidedAt: timestamptz("decided_at"),
   },
   (t) => [index("terminal_proposals_status_idx").on(t.status, t.createdAt)],
+);
+
+/**
+ * Changes to sluis's own settings the chat agent proposed (PLAN.md M33): each line with the value
+ * in use when proposed and the one proposed, waiting for my Apply on the public port, which
+ * writes them through the settings store as a change on the settings page does. Nothing here
+ * changes a setting. Emptied with the conversations at a reset.
+ */
+export const settingsProposals = pgTable(
+  "settings_proposals",
+  {
+    id: text("id").primaryKey(),
+    lines: jsonb("lines").$type<SettingsProposalLine[]>().notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<SettingsProposalStatus>().notNull(),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+  },
+  (t) => [index("settings_proposals_status_idx").on(t.status, t.createdAt)],
 );
 
 /**

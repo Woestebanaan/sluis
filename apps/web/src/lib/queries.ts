@@ -22,6 +22,8 @@ export const queryKeys = {
   skillChange: (id: string) => ["settings", "skills", "change", id] as const,
   // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
   terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
+  // Under "settings": a change to them shows its lines' values now.
+  settingsProposal: (id: string) => ["settings", "proposal", id] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
@@ -67,6 +69,11 @@ export function useMemories() {
 /** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
 export function useTerminalProposal(id: string | undefined) {
   return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
+}
+
+/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
+export function useSettingsProposal(id: string) {
+  return useQuery({ queryKey: queryKeys.settingsProposal(id), queryFn: () => api.settingsProposal(id), retry: false });
 }
 
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */

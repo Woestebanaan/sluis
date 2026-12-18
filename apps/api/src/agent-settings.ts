@@ -29,10 +29,12 @@ export interface SettingsStateForAgent {
   from: Readonly<Record<string, "default" | "found" | "file">>;
   held: Readonly<Record<string, unknown>>;
   problems: readonly { id?: string | undefined; line?: number | undefined; message: string }[];
+  /** What counts for each setting without its line: what a proposed reset goes back to. */
+  withoutFile: Readonly<Record<string, unknown>>;
 }
 
 /** Of the store's state, what the agent's port is handed: no line numbers, no file's path, no revision. */
-export const settingsStateForAgent = (state: SettingsStateForAgent): SettingsStateForAgent => ({ from: state.from, held: state.held, problems: state.problems });
+export const settingsStateForAgent = (state: SettingsStateForAgent): SettingsStateForAgent => ({ from: state.from, held: state.held, problems: state.problems, withoutFile: state.withoutFile });
 
 export interface AgentSettingsDeps {
   db: Db;
@@ -46,7 +48,7 @@ export interface AgentSettingsDeps {
 export async function readAgentSettings(deps: AgentSettingsDeps, section?: AgentSettingsSection): Promise<AgentSettingsReading> {
   const { db } = deps;
   const values = deps.values();
-  const state = deps.state?.() ?? { from: {}, held: {}, problems: [] };
+  const state = deps.state?.() ?? { from: {}, held: {}, problems: [], withoutFile: {} };
   const queues = JOB_KEYS.map((key) => JOB_QUEUES[key]);
   const [secrets, syncs, runs, networks, terminals] = await Promise.all([listSecrets(db), listSyncStates(db), readJobRuns(db, queues), readClusterNetworks(db), listTerminals(db)]);
   return agentSettingsReading(

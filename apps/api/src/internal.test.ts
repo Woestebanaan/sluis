@@ -8,6 +8,8 @@ import {
   compactItemSchema,
   countResponseSchema,
   duplicatesResponseSchema,
+  DEFAULT_SETTINGS,
+  settingsProposalResponseSchema,
   sluisMcpToolsOffSchema,
   terminalKindsSchema,
   terminalProposalResponseSchema,
@@ -16,7 +18,7 @@ import {
   type DraftOpInput,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
-import { deleteChat, duplicateCandidates, listDrafts, readDrafts, readMemoryChange, readSkillLoads, readTerminalProposal, removeNamedSecret, resetData, saveChat, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
+import { deleteChat, duplicateCandidates, listDrafts, readDrafts, readMemoryChange, readSettingsProposal, readSkillLoads, readTerminalProposal, removeNamedSecret, resetData, saveChat, saveDetectedMe, saveDrafts, saveNamedSecret, seedSampleData, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { memoriesInMemory, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesStore } from "@planner/memories";
 import { sampleItems } from "@planner/core/sample";
@@ -601,7 +603,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
       const reading = internal({
         values: own.values,
         sampleData: true,
-        settingsState: () => ({ from: { "jira.readToken": "file" }, held: { "jira.address": "https://elsewhere.example.com" }, problems: [{ id: "planning.days", line: 3, message: "Give a number of days." }] }),
+        settingsState: () => ({ from: { "jira.readToken": "file" }, held: { "jira.address": "https://elsewhere.example.com" }, problems: [{ id: "planning.days", line: 3, message: "Give a number of days." }], withoutFile: {} }),
         clock: { now: () => new Date("2026-12-18T12:00:00Z"), newId: (prefix) => `${prefix}_1` },
       });
       const ask = async (path: string) => {
@@ -620,7 +622,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
 
       const [, connections] = await ask("/internal/settings?section=connections");
       const section = agentSettingsSectionSchema.parse(JSON.parse(connections));
-      expect(section.settings.find((setting) => setting.id === "jira.readToken")).toMatchObject({ value: "${secret:jira.read}", from: "file", restricted: true });
+      expect(section.settings.find((setting) => setting.id === "jira.readToken")).toMatchObject({ value: "${secret:jira.read}", from: "file", onlyThePerson: true });
       expect(section.found.join("\n")).toContain("The secret jira.read (for reading) is saved, last on 2026-12-01, runs out on 2026-12-20. Named by Jira: read token.");
       expect(section.found.join("\n")).toContain("sluis runs on sample data");
       expect(connections).not.toContain(SECRET_VALUE);
@@ -638,6 +640,36 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
 
   it("is the agent's alone", async () => {
     expect((await call("GET", "/internal/settings", undefined, null)).status).toBe(401);
+    expect((await call("POST", "/internal/settings/proposals", { changes: [{ id: "planning.days", value: "working" }], reason: "No." }, null)).status).toBe(401);
+  });
+
+  it("keeps a change it proposes, with the values in use, for my Apply; and changes no setting", async () => {
+    const own = testSettings({ "terminals.removeAfterHours": 12 });
+    const proposing = internal({ values: own.values, settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }) });
+    const response = await proposing.request("/internal/settings/proposals", {
+      method: "POST",
+      headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" },
+      body: JSON.stringify({ changes: [{ id: "terminals.removeAfterHours", value: 48 }], reason: " Keep them two days. ", threadId: "thr_1" }),
+    });
+    expect(response.status).toBe(200);
+    const answer = settingsProposalResponseSchema.parse(await response.json());
+    expect(answer.lines).toEqual([{ id: "terminals.removeAfterHours", title: "Remove an ended terminal after", before: "12", after: "48" }]);
+    expect(await readSettingsProposal(db, answer.id)).toMatchObject({ status: "open", reason: "Keep them two days.", threadId: "thr_1", lines: [{ id: "terminals.removeAfterHours", before: 12, after: 48 }] });
+    // Nothing changed: the values it was handed are as they were.
+    expect(own.values()["terminals.removeAfterHours"]).toBe(12);
+  });
+
+  it("refuses a restricted setting, one of its own reach, or a value the setting's check refuses, and keeps nothing", async () => {
+    const refusedFor = async (changes: unknown[]) => {
+      const response = await call("POST", "/internal/settings/proposals", { changes, reason: "Because." });
+      return [response.status, ((await response.json()) as { error: string }).error] as const;
+    };
+    const [status, restricted] = await refusedFor([{ id: "jira.address", value: "https://elsewhere.example.com" }]);
+    expect(status).toBe(400);
+    expect(restricted).toMatch(/^Nothing was proposed\. Jira's address \(jira\.address\) is one only the person changes, on the settings page/);
+    expect((await refusedFor([{ id: "skills.enabled", value: true }]))[1]).toContain("decides what you may reach yourself");
+    expect((await refusedFor([{ id: "terminals.removeAfterHours", value: -1 }]))[1]).toMatch(/^Nothing was proposed\. terminals\.removeAfterHours: /);
+    expect((await refusedFor([]))[0]).toBe(400);
   });
 });
 
@@ -655,6 +687,7 @@ describe("the internal port's route table", () => {
         "GET /internal/meta",
         "GET /internal/settings",
         "GET /internal/settings/model",
+        "POST /internal/settings/proposals",
         "GET /internal/skills",
         "GET /internal/skills/:name",
         "POST /internal/skills/:name/proposals",
@@ -692,7 +725,7 @@ describe("the internal port's route table", () => {
     expect(routes.filter((route) => route.includes("mcp"))).toEqual(["GET /internal/mcp-tools", "GET /internal/sluis-mcp-tools", "POST /internal/mcp-calls", "POST /internal/mcp-holds/release"]);
     for (const route of routes.filter((one) => !one.includes("look-backs"))) expect(route).not.toMatch(/servers|look|switch|secret/);
     // The settings are read, and nothing on this port changes one: that's my click on the public port (M33).
-    expect(routes.filter((route) => route.includes("settings"))).toEqual(["GET /internal/settings", "GET /internal/settings/model"]);
+    expect(routes.filter((route) => route.includes("settings"))).toEqual(["GET /internal/settings", "GET /internal/settings/model", "POST /internal/settings/proposals"]);
     // Nor can the agent subscribe a device or send a notification (milestone 16).
     for (const route of routes) expect(route).not.toMatch(/push|subscri|device|notif|send/);
   });

@@ -73,6 +73,8 @@ import {
   showViewOutputSchema,
   agentSettingsReadingSchema,
   readSettingsInputSchema,
+  proposeSettingsInputSchema,
+  settingsProposalResponseSchema,
   showSettingInputSchema,
   showSettingOutputSchema,
   unlabeledFalseNote,
@@ -786,10 +788,23 @@ function readSettingsTool(api: InternalApi) {
 const showSettingDef = toolDefinition({
   name: "show_setting",
   description:
-    "Opens the settings page at one setting's row, for the person to change it there: a setting read_settings marks restricted, which only they change, or one they ask where to find. Say first what to change and why.",
+    "Opens the settings page at one setting's row, for the person to change it there: a setting read_settings marks onlyThePerson, or one they ask where to find. Say first what to change and why.",
   inputSchema: showSettingInputSchema,
   outputSchema: showSettingOutputSchema,
 });
+
+const proposeSettingsDef = toolDefinition({
+  name: "propose_settings",
+  description:
+    "Proposes a change to sluis's own settings, for the person to apply: a line per setting with the whole value it should have, or reset. It changes nothing: they see each line with its value now on a card, and only their Apply changes them, all together. Read the section first, so each value is one the setting takes. Not a setting read_settings marks onlyThePerson: open that one with show_setting and say what to change.",
+  inputSchema: proposeSettingsInputSchema,
+  outputSchema: orProblem(settingsProposalResponseSchema),
+});
+
+/** `propose_settings`, bound to the internal api and the conversation: it keeps a proposal, and changes no setting (PLAN.md M33). The chat's alone. */
+function proposeSettingsTool(api: InternalApi, turn: AgentTurn) {
+  return proposeSettingsDef.server(async ({ changes, reason }) => api.proposeSettings({ changes, reason, ...(turn.threadId ? { threadId: turn.threadId } : {}) }));
+}
 
 /**
  * Every tool the chat model sees, in a fixed order so the prompt's prefix stays the same between requests. `fieldAgents`
@@ -805,11 +820,12 @@ export function agentTools(api: InternalApi, turn: AgentTurn, fieldAgents: Field
     runFieldAgentTool(api, turn, fieldAgents),
     readSettingsTool(api),
     showSettingDef,
+    proposeSettingsTool(api, turn),
     ...(options.terminals ? [proposeTerminalTool(api, turn)] : []),
   ] as const;
 }
 
-const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, loadSkillDef, proposeSkillDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef, readSettingsDef, showSettingDef] as const;
+const DEFINITIONS = [searchWorkItemsDef, countWorkItemsDef, getWorkItemDef, traverseDef, analyzeItemDef, listDraftsDef, listTagsDef, proposeChangesDef, proposeWorkItemDef, editDraftDef, showViewDef, rememberDef, loadSkillDef, proposeSkillDef, runFieldAgentDef, suggestFieldDef, proposeTerminalDef, readSettingsDef, showSettingDef, proposeSettingsDef] as const;
 
 /**
  * Each tool's input as JSON Schema, the way its own schema says it: a field that can be left
@@ -841,5 +857,6 @@ export const TOOL_NAMES = [
   "run_field_agent",
   "read_settings",
   "show_setting",
+  "propose_settings",
   "propose_terminal",
 ] as const;
