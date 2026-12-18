@@ -68,7 +68,7 @@ function Tool({ tool, values, changed }: { tool: Source; values: SettingsValues;
   const removable = all.some(changed);
 
   return (
-    <SettingsPart section="connections" part={tool} title={name} badge={<Badge variant={state.connected ? "secondary" : "outline"}>{state.label}</Badge>} detail={state.detail}>
+    <SettingsPart section="connections" part={PREFIX[tool]} badge={<Badge variant={state.connected ? "secondary" : "outline"}>{state.label}</Badge>} detail={state.detail}>
       {ids.map((id) => (
         <Setting key={id} id={id} />
       ))}

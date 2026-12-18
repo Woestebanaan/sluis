@@ -39,7 +39,7 @@ beforeEach(async () => {
   await saveMappingFound(db, found, NOW);
   await saveDetectedMe(db, "jira", "anna@example.com", NOW);
   await saveModelEfforts(db, CHAT, "qwen", ["low", "high"], NOW);
-  await confirmedSettings(db, () => NOW).write({ "jira.address": "https://example.atlassian.net" });
+  await confirmedSettings(db, () => NOW).write({ "connections.jira.address": "https://example.atlassian.net" });
 });
 afterEach(async () => {
   await close();
@@ -63,7 +63,7 @@ describe("resetData", () => {
     // Nothing the database keeps for the settings is touched, so nothing built from them is built again.
     expect(await secretNames()).toEqual(ALL_SECRETS);
     expect(await readFound(db)).toEqual({ mapping: found, me: { jira: "anna@example.com" } });
-    expect(await confirmedSettings(db).read()).toEqual({ "jira.address": "https://example.atlassian.net" });
+    expect(await confirmedSettings(db).read()).toEqual({ "connections.jira.address": "https://example.atlassian.net" });
     expect(await readSettingsRevision(db)).toBe(before);
   });
 
@@ -100,14 +100,14 @@ describe("resetData", () => {
   });
 
   it("takes the secret a setting names, also one of my own naming, and no other", async () => {
-    const mine = testSettings({ "jira.readToken": "${secret:spare}" }).values();
+    const mine = testSettings({ "connections.jira.readToken": "${secret:spare}" }).values();
     await resetData(db, ["connections"], NOW, secretsResetBy(["connections"], mine));
     // jira.read is no setting's any more, so it's mine to remove under Secrets.
     expect(await secretNames()).toEqual(["chat.key", "jira.read"]);
   });
 
   it("takes my yes to the settings that are reset, so a line the file keeps waits to be asked about, and leaves any other yes", async () => {
-    await confirmedSettings(db, () => NOW).write({ "jira.address": "https://example.atlassian.net", "mapping.jira.rankField": "customfield_10100", "ai.chat.address": "http://localhost:9931/v1" });
+    await confirmedSettings(db, () => NOW).write({ "connections.jira.address": "https://example.atlassian.net", "mapping.jira.rankField": "customfield_10100", "ai.chat.address": "http://localhost:9931/v1" });
     await resetData(db, ["connections"], NOW, [], settingsResetBy(["connections"]));
     expect(await confirmedSettings(db).read()).toEqual({ "ai.chat.address": "http://localhost:9931/v1" });
 

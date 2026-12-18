@@ -11,7 +11,8 @@
  * here or in the app, takes the "//" off its line; Reset setting puts it back (the store's
  * file.ts, with `waitingLines` for what a line is while it waits).
  *
- * For each setting, by section in the Settings page's order: its title, what it does, what each
+ * Under a heading for each place of the Settings page, its section or a part of one ("AI ›
+ * MCP servers"), in the page's order, for each setting: its title, what it does, what each
  * value of a choice means or which values it takes, whether it names a secret, whether a change
  * made in the file waits for a yes, and then its line with its default, or with an example for
  * one that has no default. Every line ends with a comma, which the file takes after the last
@@ -116,26 +117,26 @@ function entry(id: string, setting: Setting, shape: Record<string, unknown>): st
   return [...lines, ...waiting(id, value)];
 }
 
-/** A section's name with a rule after it, as wide as the file. */
+/** A place's name with a rule after it, as wide as the file. */
 const title = (label: string): string => {
   const start = `${COMMENT}── ${label} `;
   return `${start}${"─".repeat(Math.max(3, WIDTH - start.length))}`;
 };
 
 /**
- * The file's text. `sections` names each section, as the Settings page does; the settings come
- * by section, in the list's own order. `schemaFile` is the name of the schema beside it, which
- * is the one line that's written: an editor then knows every setting.
+ * The file's text. `place` says where the Settings page shows a setting, as its headings do
+ * ("AI › MCP servers"; the list's settingPlaceWords): the settings come in the list's own order,
+ * which is the page's, with a heading wherever the place changes. `schemaFile` is the name of
+ * the schema beside it, which is the one line that's written: an editor then knows every setting.
  */
-export function newSettingsFile(list: SettingList, names: { sections: Readonly<Record<string, string>>; schemaFile: string }): string {
+export function newSettingsFile(list: SettingList, names: { place: (id: string) => string | undefined; schemaFile: string }): string {
   const shapes = shapesOf(list);
-  const sections = [...new Set(Object.values(list).map((setting) => setting.section))];
-  const body = sections.flatMap((section) => [
-    "",
-    title(names.sections[section] ?? section),
-    ...Object.entries(list)
-      .filter(([, setting]) => setting.section === section)
-      .flatMap(([id, setting]) => ["", ...entry(id, setting, shapes[id] ?? {})]),
-  ]);
+  let last: string | undefined;
+  const body = Object.entries(list).flatMap(([id, setting]) => {
+    const place = names.place(id) ?? id.split(".")[0] ?? id;
+    const heading = place === last ? [] : ["", title(place)];
+    last = place;
+    return [...heading, "", ...entry(id, setting, shapes[id] ?? {})];
+  });
   return [...HEAD, "{", `${INDENT}"$schema": "./${names.schemaFile}",`, ...body, "}", ""].join("\n");
 }

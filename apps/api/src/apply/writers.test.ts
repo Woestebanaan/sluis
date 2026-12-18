@@ -13,7 +13,7 @@ import { writersFromSettings } from "./writers";
 
 const NOW = new Date("2026-12-04T09:00:00Z");
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
-const ado = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } satisfies Partial<Record<SettingId, unknown>>;
+const ado = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } satisfies Partial<Record<SettingId, unknown>>;
 const mapping = { "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.StoryPoints" } satisfies Partial<Record<SettingId, unknown>>;
 
 let db: Db;
@@ -61,7 +61,7 @@ describe("the writers follow the settings", () => {
     expect(said.at(-1)).toBe("Changes go to: Azure DevOps.");
 
     // The organization's line taken out of the file: the tool isn't connected any more.
-    settings.set({ "azureDevOps.organization": undefined });
+    settings.set({ "connections.azureDevOps.organization": undefined });
     await follow();
     expect(writers).toEqual({});
     expect(said.at(-1)).toBe("Changes go to: nowhere: no tool is connected with a write token.");
@@ -69,7 +69,7 @@ describe("the writers follow the settings", () => {
 
   it("takes the write token from the secret the setting names, and has none once that secret is gone", async () => {
     const { writers, follow } = following();
-    settings.set({ ...ado, ...mapping, "azureDevOps.writeToken": "${secret:work.ado.write}" });
+    settings.set({ ...ado, ...mapping, "connections.azureDevOps.writeToken": "${secret:work.ado.write}" });
     // The name the setting had to start with is saved too, and isn't the one that counts.
     await saveToken("work.ado.write");
     await follow();

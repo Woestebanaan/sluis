@@ -118,8 +118,8 @@ describe("the secrets a server names", () => {
   });
 
   it("are listed as used by the servers' setting, for reading, so Secrets shows what uses each", () => {
-    const { values } = resolveSettings(SETTINGS, { file: { "mcp.servers": { brave: { command: "npx", env: { BRAVE_API_KEY: "${secret:brave}" } } } } });
-    expect(secretsUsed(SETTINGS, values).filter((usage) => usage.id === "mcp.servers")).toEqual([{ name: "brave", id: "mcp.servers", title: "MCP servers", use: "read" }]);
+    const { values } = resolveSettings(SETTINGS, { file: { "ai.mcp.servers": { brave: { command: "npx", env: { BRAVE_API_KEY: "${secret:brave}" } } } } });
+    expect(secretsUsed(SETTINGS, values).filter((usage) => usage.id === "ai.mcp.servers")).toEqual([{ name: "brave", id: "ai.mcp.servers", title: "MCP servers", use: "read" }]);
   });
 });
 

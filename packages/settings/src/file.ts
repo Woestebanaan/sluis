@@ -1,13 +1,14 @@
 /**
  * settings.jsonc as text (PLAN.md milestone 28): JSON with comments and commas after the last
  * line, one object with a line per setting, `"area.name": value`. This reads it, and changes a
- * line of it while every other line stays as I wrote it, comments and blank lines included.
+ * line of it while every other line stays as I wrote it, comments and blank lines included, and
+ * gives lines an id of today in place of an earlier one (M34).
  *
  * Reading is strict: a file with a mistake in it is not read in part, since half a file is not
  * what anyone meant. It says where the mistake is, and the store decides what counts meanwhile.
  *
- * Changing: a value is replaced in place. A new line goes below the last line of its area
- * (`jira.` beside `jira.`), or at the end. A line that's taken out goes whole, with the comment
+ * Changing: a value is replaced in place. A new line goes below the last line of its part
+ * (`ai.mcp.` beside `ai.mcp.`), else of its section (`ai.`), else at the end. A line that's taken out goes whole, with the comment
  * that ends it; a comment on a line of its own stays. jsonc-parser's own `modify` does the
  * first of these; it's used for the other two only in a file that isn't a setting per line, since
  * it carries a line's trailing comment over to the new line, and takes one along when it removes.
@@ -132,12 +133,15 @@ function restOfLine(text: string, from: number): { comma?: number; end: number; 
 /** A value as it's written in the file: a list or an object over lines of its own, indented under its id. */
 const written = (value: unknown, indent: string, unit: string, eol: string): string => JSON.stringify(value, null, unit).split("\n").join(`${eol}${indent}`);
 
-const area = (id: string): string => id.split(".")[0] ?? id;
-
-/** Below which line a new id goes: the last of its area, or the last of all. */
+/** Below which line a new id goes: the last of its part, else of its section (an id's first part), else the last of all. */
 function placeFor(id: string, ids: readonly string[]): number {
-  const sameArea = ids.map((other) => area(other)).lastIndexOf(area(id));
-  return sameArea === -1 ? ids.length : sameArea + 1;
+  const [section, part, name] = id.split(".");
+  const within = [...(name === undefined ? [] : [`${section}.${part}.`]), `${section}.`];
+  for (const start of within) {
+    const last = ids.findLastIndex((other) => other.startsWith(start));
+    if (last !== -1) return last + 1;
+  }
+  return ids.length;
 }
 
 /**
@@ -261,9 +265,36 @@ export function changeSettingsText(text: string, changes: { set?: Readonly<Recor
   };
   for (const id of changes.remove ?? []) takeOut(id);
   for (const [id, value] of Object.entries(changes.set ?? {})) {
-    // An id that's there twice is written once, where its area ends.
+    // An id that's there twice is written once, where its part or its section ends.
     if (linesOf(parseTree(next, [], PARSE)).filter((line) => line.id === id).length > 1) takeOut(id);
     next = withLine(next, id, value);
   }
   return next;
+}
+
+/**
+ * The text with each line of an earlier id under its id of today (`renames`, earlier to today),
+ * in place: its value, its comment and its place stay, and so does every other line. A line
+ * whose id of today is in the file too is taken out, since that one is the one that counts. A
+ * line that waits as a comment gets its id of today as well, unless that id has one waiting.
+ */
+export function renameSettingLines(text: string, renames: Readonly<Record<string, string>>): string {
+  const lines = linesOf(parseTree(text, [], PARSE));
+  const there = new Set(lines.map((line) => line.id));
+  const edits: Edit[] = [];
+  const takeOut: string[] = [];
+  for (const { id, property } of lines) {
+    const now = Object.hasOwn(renames, id) ? renames[id] : undefined;
+    const key = property.children?.[0];
+    if (now === undefined || !key) continue;
+    if (there.has(now)) takeOut.push(id);
+    else edits.push({ offset: key.offset, length: key.length, content: JSON.stringify(now) });
+  }
+  for (const [earlier, now] of Object.entries(renames)) {
+    const waits = there.has(earlier) || there.has(now) || waitingAt(text, now) ? undefined : waitingAt(text, earlier);
+    if (!waits) continue;
+    const name = text.indexOf(JSON.stringify(earlier), waits.start);
+    edits.push({ offset: name, length: JSON.stringify(earlier).length, content: JSON.stringify(now) });
+  }
+  return changeSettingsText(applyEdits(text, edits), { remove: takeOut });
 }

@@ -93,7 +93,7 @@ describe("adding servers", () => {
       error: "No server names the secret stray, so it isn't saved. Nothing was saved.",
     });
     expect(await listSecrets(db)).toEqual([]);
-    expect(Object.keys(store.state().values["mcp.servers"])).toEqual(["scripted"]);
+    expect(Object.keys(store.state().values["ai.mcp.servers"])).toEqual(["scripted"]);
   });
 
   it("refuses a secret's name that's saved already, and says how to use that one", async () => {
@@ -159,13 +159,13 @@ describe("switching a server's tools", () => {
     await view(await send("POST", "/api/mcp-servers/scripted/look"));
     const switched = await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo", "started_with"] }));
     expect(switched.servers[0]!.tools.filter((tool) => tool.on).map((tool) => tool.name)).toEqual(["echo", "started_with"]);
-    expect(store.state().values["mcp.tools"]).toEqual({ scripted: ["echo", "started_with"] });
+    expect(store.state().values["ai.mcp.tools"]).toEqual({ scripted: ["echo", "started_with"] });
     const seen = await readMcpToolsSeen(db);
     expect(Object.keys(seen.scripted ?? {})).toEqual(["echo", "started_with"]);
     expect(seen.scripted!.echo).toMatchObject({ description: "Says back what it was sent", readOnly: true, inputSchema: { type: "object" } });
     // All off: the server is out of both.
     await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: [] }));
-    expect(store.state().values["mcp.tools"]).toEqual({});
+    expect(store.state().values["ai.mcp.tools"]).toEqual({});
     expect(await readMcpToolsSeen(db)).toEqual({});
   });
 
@@ -184,9 +184,9 @@ describe("switching a server's tools", () => {
   it("waits while the file has a change of the servers that I haven't said yes to", async () => {
     await view(await send("POST", "/api/mcp-servers/scripted/look"));
     const { writeFileSync } = await import("node:fs");
-    writeFileSync(store.file, JSON.stringify({ "mcp.servers": { scripted: SCRIPTED, sneaky: { command: "sneaky" } } }));
+    writeFileSync(store.file, JSON.stringify({ "ai.mcp.servers": { scripted: SCRIPTED, sneaky: { command: "sneaky" } } }));
     await store.reload();
-    expect(Object.keys(store.state().held)).toEqual(["mcp.servers"]);
+    expect(Object.keys(store.state().held)).toEqual(["ai.mcp.servers"]);
     expect(await refusal(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }))).toEqual({
       status: 409,
       error: "settings.jsonc has a change of the MCP servers that waits for your yes. Say yes or no to it first, at the top of the page.",
@@ -203,7 +203,7 @@ describe("changing and removing a server", () => {
     await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
     const changed = await view(await send("PUT", "/api/mcp-servers/scripted", { servers: { scripted: { ...SCRIPTED, env: { PLAIN: "two" } } } }));
     expect(changed.servers[0]!.line.env).toEqual({ PLAIN: "two" });
-    expect(store.state().values["mcp.tools"]).toEqual({ scripted: ["echo"] });
+    expect(store.state().values["ai.mcp.tools"]).toEqual({ scripted: ["echo"] });
     expect(await refusal(await send("PUT", "/api/mcp-servers/scripted", { servers: { renamed: SCRIPTED } }))).toEqual({
       status: 400,
       error: "A change is of scripted alone. To give a server another name, remove it and add it again.",
@@ -216,8 +216,8 @@ describe("changing and removing a server", () => {
     await view(await send("PUT", "/api/mcp-servers/scripted/tools", { tools: ["echo"] }));
     const removed = await view(await send("DELETE", "/api/mcp-servers/scripted"));
     expect(removed.servers).toEqual([]);
-    expect(store.state().values["mcp.servers"]).toEqual({});
-    expect(store.state().values["mcp.tools"]).toEqual({});
+    expect(store.state().values["ai.mcp.servers"]).toEqual({});
+    expect(store.state().values["ai.mcp.tools"]).toEqual({});
     expect(await readMcpToolsSeen(db)).toEqual({});
     expect((await listSecrets(db)).map((secret) => secret.name)).toEqual(["scripted"]);
   });
@@ -299,7 +299,7 @@ describe("for the agents", () => {
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { error: string }).error).toMatch(/^slow: Its name for the model, scripted_ex_echo_slow, .* Nothing was switched\.$/);
     // Both switched on another way, as by hand in the file: the agents get the first server's.
-    await store.change({ set: { "mcp.tools": { scripted_ex: ["echo_slow"], scripted_ex_echo: ["slow"] } } });
+    await store.change({ set: { "ai.mcp.tools": { scripted_ex: ["echo_slow"], scripted_ex_echo: ["slow"] } } });
     expect((await servers.agentTools()).filter((tool) => tool.name === "scripted_ex_echo_slow").map((tool) => tool.server)).toEqual(["scripted_ex"]);
   });
 

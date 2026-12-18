@@ -16,7 +16,7 @@ import { useMeta, useSetting } from "@/lib/queries";
 const TOKEN_OWNER = "token-owner";
 
 export function MeControl({ id, controlId, describedBy, invalid, pending, save, reset }: SettingControlProps) {
-  const [tool, setting]: [Source, "jira.me" | "azureDevOps.me"] = id === "jira.me" ? ["jira", "jira.me"] : ["azure-devops", "azureDevOps.me"];
+  const [tool, setting]: [Source, "connections.jira.me" | "connections.azureDevOps.me"] = id === "connections.jira.me" ? ["jira", "connections.jira.me"] : ["azure-devops", "connections.azureDevOps.me"];
   const state = useSetting(setting);
   const everyone = useMeta().data?.people ?? [];
   const people = everyone.filter((person) => person.tools.includes(tool)).sort((a, b) => a.name.localeCompare(b.name));

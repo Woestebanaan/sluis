@@ -99,17 +99,17 @@ const openedFiles: string[] = [];
 
 /** The settings a test starts with, as the lines I'd have set in the window. */
 const START_SETTINGS = {
-  "jira.address": "https://example.atlassian.net",
-  "jira.email": "sanne@example.com",
-  "jira.projects": ["SHOP"],
-  "azureDevOps.organization": "example",
-  "azureDevOps.projects": ["Phoenix"],
+  "connections.jira.address": "https://example.atlassian.net",
+  "connections.jira.email": "sanne@example.com",
+  "connections.jira.projects": ["SHOP"],
+  "connections.azureDevOps.organization": "example",
+  "connections.azureDevOps.projects": ["Phoenix"],
   // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the read token's owner,
   // as the sync would have found; in Azure DevOps chosen in the settings.
-  "azureDevOps.me": "sanne@example.com",
+  "connections.azureDevOps.me": "sanne@example.com",
   "ai.chat.address": LLM_BASE_URL,
   "ai.chat.model": "fake",
-  "duplicates.enabled": true,
+  "ai.duplicates.enabled": true,
 };
 
 /**
@@ -308,10 +308,10 @@ const jobs: JobControl = {
         const id = await startJobRun(db, JOB_QUEUES[key], new Date());
         setTimeout(() => {
           // A model its server lists but makes no embeddings with: the run fails as the worker's does, in its words.
-          const embeddingsModel = store.state().values["ai.embeddings.model"];
+          const embeddingsModel = store.state().values["ai.duplicates.embeddingsModel"];
           const end =
             key === "embeddings" && embeddingsModel === NOT_FOR_EMBEDDINGS
-              ? { outcome: "failed" as const, problem: `The embeddings server at ${store.state().values["ai.embeddings.address"] ?? "its address"} doesn't make embeddings with ${embeddingsModel}. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.` }
+              ? { outcome: "failed" as const, problem: `The embeddings server at ${store.state().values["ai.duplicates.embeddingsAddress"] ?? "its address"} doesn't make embeddings with ${embeddingsModel}. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.` }
               : { outcome: "succeeded" as const, summary: key === "poll" || key === "full" ? "Read 3, changed 0." : "Done." };
           void finishJobRun(db, id, { ...end, now: new Date() }).then(() => {
             if (key === "poll" || key === "full") events.publish({ type: "sync.finished", changed: false });

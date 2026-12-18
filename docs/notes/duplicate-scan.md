@@ -153,7 +153,7 @@ misses its budget without this filter (`desktop.md`).
   `pnpm eval:duplicates -- --data sample` met 2 of 2 expectations, SHOP-14's duplicate in Azure
   DevOps judged `duplicate` at 95% in 2.1 s (one candidate), and a pair the rules forbid never found.
 - **Still to measure:** the test projects' 14 expectations (`duplicate-test-data.md`) with the real
-  embeddings model, which needs it running: it's off in the cluster (`duplicates.enabled`). The two
+  embeddings model, which needs it running: it's off in the cluster (`ai.duplicates.enabled`). The two
   rewordings word matching never found (#74 and #78) are what the meaning search is for.
 
 ## Checked here, and not

@@ -51,7 +51,7 @@ export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
       ...(setting.secret ? { patternErrorMessage: SECRET_ONLY, defaultSnippets: [SECRET_SNIPPET] } : {}),
     };
     for (const old of setting.was ?? []) {
-      const renamed = `This is called ${id} now. sluis still reads it; give it its new name.`;
+      const renamed = `This is called ${id} now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.`;
       properties[old] = { description: renamed, ...shape, deprecated: true, deprecationMessage: renamed };
     }
   }

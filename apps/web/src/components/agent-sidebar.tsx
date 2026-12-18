@@ -573,8 +573,8 @@ function ChatConversation({
     }
   }, [messages, handToField]);
   // The skills a message can name (PLAN.md M29): those in the folder that can be used, while the agent uses skills at all.
-  const useOfSkills = useSetting("skills.enabled").value;
-  const skillsOn = useSetting("skills.on").value;
+  const useOfSkills = useSetting("ai.skills.enabled").value;
+  const skillsOn = useSetting("ai.skills.on").value;
   const { data: skills } = useSkills();
   const usable = useMemo(() => (useOfSkills ? (skills?.skills ?? []).filter((skill) => !skill.problem) : []), [useOfSkills, skills]);
   const offered = useMemo((): Offer[] => usable.filter((skill) => skillsOn.includes(skill.name)).map((skill) => ({ name: skill.name, words: skill.description })), [usable, skillsOn]);

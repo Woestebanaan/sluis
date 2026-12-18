@@ -1080,7 +1080,7 @@
   given:
     terminals: true
     settings:
-      terminals.profiles:
+      terminals.kinds:
         - { name: Qwen Code, image: 'docker.io/library/node:24', setup: 'npm install -g @qwen-code/qwen-code', command: qwen, secrets: [{ as: OPENAI_API_KEY, secret: qwen-code }], network: internet, addresses: [] }
   expect:
     tools: [read_settings]

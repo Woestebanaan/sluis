@@ -276,7 +276,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
 }
 
 export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPending = false, proposal, onStarted }: Props) {
-  const kinds = useSetting("terminals.profiles").value;
+  const kinds = useSetting("terminals.kinds").value;
   /** The MCP servers I added, each with the tools sluis's last look at it saw: listed, never started, by asking. */
   const added = useMcpServers({ enabled: open }).data?.servers ?? [];
   const clusters = useTerminalClusters().data;
@@ -342,7 +342,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33). None says it of everything already.
   const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
-  const sluisOff = useSetting("mcp.sluis.toolsOff").value;
+  const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
   const picked = mcp ?? {};
   const chosen = picked.sluis ? withMcpTools(picked, "sluis", picked.sluis.filter((tool) => !sluisOff.includes(tool))) : picked;

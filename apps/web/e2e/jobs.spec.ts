@@ -95,7 +95,7 @@ test.describe("the background jobs on the Settings page", () => {
     await expect(every).toHaveText("Every 10 minutes");
     await expect(job(page, "poll").getByRole("status")).toHaveText("Saved.");
     await expect.poll(taken).toBe(before + 1);
-    expect((await file())["sync.changes.everyMinutes"]).toBe(10);
+    expect((await file())["jobs.syncChanges.everyMinutes"]).toBe(10);
 
     // A time is saved when I leave its field, or press Enter; Escape puts back what was there.
     const night = job(page, "full").getByLabel("Every night at");
@@ -106,14 +106,14 @@ test.describe("the background jobs on the Settings page", () => {
     await night.press("Enter");
     await expect(job(page, "full").getByRole("status")).toHaveText("Saved.");
     await expect.poll(taken).toBe(before + 2);
-    expect((await file())["sync.full.at"]).toBe("02:30");
+    expect((await file())["jobs.fullSync.at"]).toBe("02:30");
 
     await job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" }).click();
     await expect(job(page, "notifyDaily").getByRole("switch", { name: "Daily check on a schedule" })).not.toBeChecked();
     await expect(job(page, "notifyDaily").getByLabel("Every day at")).toBeDisabled();
     await expect(job(page, "notifyDaily")).not.toContainText("Next run");
     await expect.poll(taken).toBe(before + 3);
-    expect((await file())["dailyCheck.enabled"]).toBe(false);
+    expect((await file())["jobs.dailyCheck.enabled"]).toBe(false);
 
     await page.reload();
     await expect(job(page, "full").getByLabel("Every night at")).toHaveValue("02:30");
@@ -123,7 +123,7 @@ test.describe("the background jobs on the Settings page", () => {
     // Back at what it is by default, the line is out of the file again.
     await job(page, "poll").getByRole("combobox", { name: "How often the sync reads what changed" }).click();
     await page.getByRole("option", { name: "Every 2 minutes" }).click();
-    await expect.poll(async () => Object.hasOwn(await file(), "sync.changes.everyMinutes")).toBe(false);
+    await expect.poll(async () => Object.hasOwn(await file(), "jobs.syncChanges.everyMinutes")).toBe(false);
   });
 });
 

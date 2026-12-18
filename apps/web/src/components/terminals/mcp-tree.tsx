@@ -22,7 +22,7 @@ export interface TreeServer {
   defaults: string[];
 }
 
-/** sluis's own, with its groups as they're written in core, less the tools switched off (`mcp.sluis.toolsOff`) and a group left with none. */
+/** sluis's own, with its groups as they're written in core, less the tools switched off (`ai.mcp.sluisToolsOff`) and a group left with none. */
 export function sluisTree(off: readonly string[]): TreeServer {
   const groups = TERMINAL_MCP_TOOLS.sluis.map((group) => ({ ...group, tools: group.tools.filter((tool) => !off.includes(tool.name)) })).filter((group) => group.tools.length > 0);
   return { name: "sluis", label: TERMINAL_MCP_WORDS.sluis.label, groups, defaults: defaultMcpTools("sluis").filter((tool) => !off.includes(tool)) };

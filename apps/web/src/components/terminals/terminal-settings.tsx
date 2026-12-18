@@ -85,12 +85,12 @@ export function TerminalSettings() {
     <div className="flex flex-col gap-6">
       <Setting id="terminals.enabled" />
       <StillThere />
-      <SettingsPart section="terminals" part="clusters" title="Clusters" detail="Where terminals may run: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.">
-        <Setting id="terminals.kubeconfig" />
-        <Setting id="terminals.contexts" />
+      <SettingsPart section="terminals" part="clusters" detail="Where terminals may run: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.">
+        <Setting id="terminals.clusters.kubeconfig" />
+        <Setting id="terminals.clusters.contexts" />
       </SettingsPart>
-      <SettingsPart section="terminals" part="kinds" title="Kinds of terminal" detail="What New terminal offers under Start.">
-        <Setting id="terminals.profiles" />
+      <SettingsPart section="terminals" part="kinds" detail="What New terminal offers under Start.">
+        <Setting id="terminals.kinds" />
       </SettingsPart>
       <Setting id="terminals.removeAfterHours" />
     </div>

@@ -203,33 +203,33 @@ export function useChangeSettings() {
   return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
 }
 
-/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `skills.on`, whose line goes once none is on. */
+/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `ai.skills.on`, whose line goes once none is on. */
 export function useSwitchSkill() {
-  const on = useSetting("skills.on").value;
+  const on = useSetting("ai.skills.on").value;
   const switching = useChangeSettings();
   const switchSkill = (name: string, to: boolean) => {
     const names = [...on.filter((one) => one !== name), ...(to ? [name] : [])].sort();
-    switching.mutate(names.length > 0 ? { set: { "skills.on": names } } : { reset: ["skills.on"] });
+    switching.mutate(names.length > 0 ? { set: { "ai.skills.on": names } } : { reset: ["ai.skills.on"] });
   };
   return { on, switchSkill, switching };
 }
 
 /**
  * Which tools of sluis's own MCP server are on, and a way to switch them: the setting
- * `mcp.sluis.toolsOff`, whose line goes once every tool is on again. `on` is what a switch on
+ * `ai.mcp.sluisToolsOff`, whose line goes once every tool is on again. `on` is what a switch on
  * its way asked for, until the api answers.
  */
 export function useSwitchSluisTools() {
-  const off = useSetting("mcp.sluis.toolsOff").value;
+  const off = useSetting("ai.mcp.sluisToolsOff").value;
   const switching = useChangeSettings();
   // A reset asks for every tool on: no line, none off.
-  const sent = switching.isPending ? switching.variables.set?.["mcp.sluis.toolsOff"] : undefined;
+  const sent = switching.isPending ? switching.variables.set?.["ai.mcp.sluisToolsOff"] : undefined;
   const offNow = switching.isPending ? (Array.isArray(sent) ? (sent as string[]) : []) : off;
   const switchTools = (on: readonly string[]) => {
     const next = mcpToolsOf("sluis")
       .map((tool) => tool.name)
       .filter((name) => !on.includes(name));
-    switching.mutate(next.length > 0 ? { set: { "mcp.sluis.toolsOff": next } } : { reset: ["mcp.sluis.toolsOff"] });
+    switching.mutate(next.length > 0 ? { set: { "ai.mcp.sluisToolsOff": next } } : { reset: ["ai.mcp.sluisToolsOff"] });
   };
   return { on: sluisToolsOn(offNow), switchTools, switching };
 }
@@ -254,6 +254,16 @@ export function useConfirmSettings() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: api.confirmSettings,
+    onSuccess: (view) => showSettings(client, view),
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
+  });
+}
+
+/** Rename them (M34): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
+export function useRenameSettingLines() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.renameSettingLines,
     onSuccess: (view) => showSettings(client, view),
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
   });

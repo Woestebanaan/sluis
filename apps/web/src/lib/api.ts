@@ -262,6 +262,8 @@ export const api = {
    * the line said when the page showed it. Refused when a line says something else by now, so a yes never lands on a value I didn't see.
    */
   confirmSettings: (lines: Readonly<Record<string, unknown>>): Promise<SettingsView> => request("/api/settings/confirm", settingsViewSchema, postJson({ lines })),
+  /** Rename them (M34): every line of settings.jsonc under an id its setting had before gets its id of today. */
+  renameSettingLines: (): Promise<SettingsView> => request("/api/settings/rename", settingsViewSchema, postJson({})),
   /** Opens settings.jsonc in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
   openSettingsFile: (): Promise<{ file: string }> => request("/api/settings/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Asks a model server for its own list of models, for the page to pick from. Saves nothing; `problem` says why there's no list. */
@@ -388,7 +390,7 @@ export const api = {
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
   removeMemory: (field: AgentName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
 
-  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `skills.on`. */
+  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `ai.skills.on`. */
   skills: (): Promise<SkillsView> => request("/api/skills", skillsViewSchema),
   /** A skill's instructions, or another file of it, to read before it's switched on. */
   skill: (name: string, file?: string): Promise<SkillRead> => request(`/api/skills/${encodeURIComponent(name)}${file ? `?file=${encodeURIComponent(file)}` : ""}`, skillReadSchema),

@@ -29,7 +29,7 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
 
   app.get("/api/jobs", async (c) => {
     const settings = deps.values();
-    const [schedules, duplicates] = [jobSchedulesOf(settings), settings["duplicates.enabled"]];
+    const [schedules, duplicates] = [jobSchedulesOf(settings), settings["ai.duplicates.enabled"]];
     const runs = await readJobRuns(deps.db, queues);
     let queued = new Map<string, number>();
     let connected = deps.jobs !== undefined;
@@ -60,8 +60,8 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
   app.post("/api/jobs/:key/run", async (c) => {
     const key = runnableJobSchema.safeParse(c.req.param("key"));
     if (!key.success) return c.json({ error: `There's no job "${c.req.param("key")}" to start here. The settings page lists the ones you can.` }, 404);
-    if (key.data === "embeddings" && !deps.values()["duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so the embeddings job has nothing to do. Turn it on in ${SETTINGS_AI}.` }, 409);
-    if (key.data === "scanAll" && !deps.values()["duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so there's nothing to scan for. Turn it on in ${SETTINGS_AI}.` }, 409);
+    if (key.data === "embeddings" && !deps.values()["ai.duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so the embeddings job has nothing to do. Turn it on in ${SETTINGS_AI}.` }, 409);
+    if (key.data === "scanAll" && !deps.values()["ai.duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so there's nothing to scan for. Turn it on in ${SETTINGS_AI}.` }, 409);
     if (!deps.jobs) return c.json({ error: NO_QUEUE }, 503);
     // The scan of every open item is one run over many steps: between two of them nothing waits, but the run goes on.
     if (key.data === "scanAll" && (await readJobRuns(deps.db, [JOB_QUEUES.scanAll])).get(JOB_QUEUES.scanAll)?.running) return c.json({ status: "already-queued" }, 202);

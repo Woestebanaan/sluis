@@ -10,6 +10,13 @@ shown beside it.
 
 ## Unreleased
 
+- **settings.jsonc follows the Settings page.** Each setting's name now says where Settings shows it: its section,
+  then its part, as in `ai.mcp.servers` (MCP servers, under AI) or `connections.jira.address`. A new file has a
+  heading for each part, and a new line goes beside the others of its part. The command bar has a command for each
+  part, such as **Settings: AI › MCP servers**, and a setting it finds says where it is the same way. Your file keeps
+  working as it is: Settings says which lines have new names, and **Rename them** renames them where they are, with
+  their values and comments, and keeps a copy of the file as it was beside it.
+
 - **The agent can read a terminal's screen, when you allow it.** Ask why a terminal failed, and the agent can ask to
   read its last lines. A card under its answer says which terminal and how many lines, with **Allow this once** and
   **Don't allow**; it waits five minutes at the most. Allowed, the values of your saved secrets are blanked out

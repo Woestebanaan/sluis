@@ -23,7 +23,7 @@ beforeEach(async () => {
     events: createEventHub(),
     sync: { requestSync: async () => "queued", stop: async () => {} },
     applier: createApplier({ db, writers: {}, log: () => {} }),
-    values: testSettings({ "duplicates.enabled": true }).values,
+    values: testSettings({ "ai.duplicates.enabled": true }).values,
   });
 });
 afterEach(async () => {

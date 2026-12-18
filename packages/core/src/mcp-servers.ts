@@ -1,9 +1,9 @@
 /**
  * External MCP servers (PLAN.md M32): what the settings say of them, and what sluis kept of
- * their tools. A server is a line of `mcp.servers`, in the shape every other MCP client keeps
+ * their tools. A server is a line of `ai.mcp.servers`, in the shape every other MCP client keeps
  * under `mcpServers`: a name to a command with its arguments and environment, which sluis starts,
  * or to an address with its headers. Which of its tools the chat's and the fields' agents have
- * is `mcp.tools`. Both are restricted settings: a line another program wrote isn't used until I
+ * is `ai.mcp.tools`. Both are restricted settings: a line another program wrote isn't used until I
  * said yes in the app's own window, and sluis adds no server and switches on no tool by itself
  * (CLAUDE.md, hard rule 3).
  *
@@ -195,14 +195,14 @@ const mcpServerSchema = z
   });
 export type McpServer = z.infer<typeof mcpServerSchema>;
 
-/** The servers, by name: `mcp.servers`. */
+/** The servers, by name: `ai.mcp.servers`. */
 export const mcpServersSchema = byServerName(mcpServerSchema)
   .refine((servers) => Object.keys(servers).length <= 32, { error: "That's more servers than sluis takes: keep at most 32." })
   .refine((servers) => new Set(Object.keys(servers).map((name) => name.toLowerCase())).size === Object.keys(servers).length, {
     error: "Two servers have the same name but for capitals. Give each its own.",
   });
 
-/** The tools that are on for the chat's and the fields' agents, by server: `mcp.tools`. A server or a tool that isn't here is off. */
+/** The tools that are on for the chat's and the fields' agents, by server: `ai.mcp.tools`. A server or a tool that isn't here is off. */
 export const mcpToolsSchema = byServerName(
   z
     .array(mcpToolNameSchema)
@@ -211,7 +211,7 @@ export const mcpToolsSchema = byServerName(
 );
 
 /**
- * The tools of sluis's own MCP server that are switched off, by name: `mcp.sluis.toolsOff`. Every
+ * The tools of sluis's own MCP server that are switched off, by name: `ai.mcp.sluisToolsOff`. Every
  * tool is on until it's here, one sluis gains later too. A name sluis has no tool by does
  * nothing, so a tool renamed or gone in a later version leaves the line in use.
  */
@@ -237,7 +237,7 @@ export const secretsOfMcpServers = (servers: unknown): string[] => {
   return parsed.success ? [...new Set(Object.values(parsed.data).flatMap(secretsOfMcpServer))] : [];
 };
 
-/** A server's line checked as `mcp.servers` checks it, with every problem in words. */
+/** A server's line checked as `ai.mcp.servers` checks it, with every problem in words. */
 export function checkMcpServer(line: unknown): { line: McpServer } | { problems: string[] } {
   const parsed = mcpServerSchema.safeParse(line);
   if (parsed.success) return { line: parsed.data };
@@ -540,7 +540,7 @@ export const agentMcpToolsSchema = z.object({ tools: z.array(agentMcpToolSchema)
 
 /**
  * The tools of sluis's own MCP server that are off, as the internal port tells the agent at each
- * message to its MCP endpoint (`GET /internal/sluis-mcp-tools`): the setting `mcp.sluis.toolsOff`.
+ * message to its MCP endpoint (`GET /internal/sluis-mcp-tools`): the setting `ai.mcp.sluisToolsOff`.
  */
 export const sluisMcpToolsOffSchema = z.object({ off: z.array(z.string()) });
 

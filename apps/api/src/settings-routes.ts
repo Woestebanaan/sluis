@@ -7,6 +7,8 @@
  * lines, by id, and takes lines out; all or nothing. POST /api/settings/confirm says yes to
  * restricted lines that were changed outside the app, which aren't used before that: each with
  * what the page showed for it, so a yes is never to a value I didn't see. POST
+ * /api/settings/rename gives each line under an id its setting had before its id of today, in
+ * place, keeping the file as it was beside it (M34): Rename them, at the top of the page. POST
  * /api/settings/open opens the file itself in this computer's editor.
  *
  * GET /api/settings/proposals/:id reads a change the chat agent proposed (PLAN.md M33), each line
@@ -71,7 +73,7 @@ export interface SettingsRouteDeps {
   /** CONNECTORS_MODE=fixtures: the app runs on sample data, so the page says the connections aren't used. */
   sampleData: boolean;
   /** settings.jsonc, as the store has it. */
-  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "create">;
+  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "rename" | "create">;
   /** Opens a file in whatever this computer opens it with: the desktop app's (open-file.ts). Without it, the page shows where the file is. */
   open?: (file: string) => Promise<void>;
   /**
@@ -104,7 +106,7 @@ async function formBody<T extends z.ZodType>(c: Context, schema: T): Promise<{ v
 }
 
 /** The settings that say who I am in a tool: a person the sync has seen there. */
-const ME: readonly SettingId[] = ["jira.me", "azureDevOps.me"];
+const ME: readonly SettingId[] = ["connections.jira.me", "connections.azureDevOps.me"];
 
 export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void {
   const { db, keys, store } = deps;
@@ -136,7 +138,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
    * and a draft waiting for one would be applied to the other.
    */
   const otherOrganization = async (before: SettingsValues, after: string | undefined): Promise<string | undefined> => {
-    const was = before["azureDevOps.organization"];
+    const was = before["connections.azureDevOps.organization"];
     if (!was || !after || was.toLowerCase() === after.toLowerCase()) return undefined;
     const items = await storedItemsOf(db, "azure-devops");
     if (items === 0) return undefined;
@@ -181,16 +183,16 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       }
     }
     // A kind of terminal's config file would hold a secret as plain text in settings.jsonc: compared here, and never sent back.
-    if (Object.hasOwn(set, "terminals.profiles")) {
+    if (Object.hasOwn(set, "terminals.kinds")) {
       const saved = await readTerminalSecrets(db, keys, (await listSecrets(db)).map((secret) => secret.name));
-      const found = secretInConfigFiles(candidate["terminals.profiles"], saved.values.values());
-      if (found) fields["terminals.profiles"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
+      const found = secretInConfigFiles(candidate["terminals.kinds"], saved.values.values());
+      if (found) fields["terminals.kinds"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.
     const together: Partial<Record<SettingId, string>> = {};
-    const organization = await otherOrganization(state.values, candidate["azureDevOps.organization"]);
-    if (organization) together["azureDevOps.organization"] = organization;
+    const organization = await otherOrganization(state.values, candidate["connections.azureDevOps.organization"]);
+    if (organization) together["connections.azureDevOps.organization"] = organization;
     if (Object.keys(together).length > 0) return { fields: together, status: 409 };
 
     try {
@@ -229,12 +231,14 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if ("response" in found) return found.response;
     const { kept } = found;
     if (kept.status !== "open") return c.json({ error: decided(kept) }, 409);
-    const changed = settingsProposalView(kept, store.state().values).lines.filter((line) => line.changed);
+    // Its lines as the card shows them: one kept under an id its setting had before is applied under its id of today.
+    const { lines } = settingsProposalView(kept, store.state().values);
+    const changed = lines.filter((line) => line.changed);
     if (changed.length > 0) {
       const which = changed.map((line) => `${line.title} changed since the agent proposed this: it's ${settingValueWords(line.now)} now, and was ${settingValueWords(line.before)}`).join("; ");
       return c.json({ error: `${which}. Nothing was changed. Ask the agent again, or change it in Settings.` }, 409);
     }
-    const refusal = await change(Object.fromEntries(kept.lines.filter((line) => !line.reset).map((line) => [line.id, line.after])), kept.lines.filter((line) => line.reset).map((line) => line.id));
+    const refusal = await change(Object.fromEntries(lines.filter((line) => !line.reset).map((line) => [line.id, line.after])), lines.filter((line) => line.reset).map((line) => line.id));
     if (refusal) {
       const why = "error" in refusal ? refusal.error : [...new Set(Object.entries(refusal.fields).map(([id, problem]) => `${isSettingId(id) ? SETTINGS[id].title : id}: ${problem}`))].join(" ");
       return c.json({ error: `${why} Nothing was changed.` }, "error" in refusal ? 409 : refusal.status);
@@ -262,14 +266,26 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     try {
       // What the file says is in use only after the yes: checked as a change in the window would be.
       // The value checked is the one the yes is to: the store refuses the yes when the line says another.
-      const waiting = lines["azureDevOps.organization"];
+      const waiting = lines["connections.azureDevOps.organization"];
       if (typeof waiting === "string") {
         const organization = await otherOrganization(store.state().values, waiting);
-        if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "azureDevOps.organization": organization } }, 409);
+        if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "connections.azureDevOps.organization": organization } }, 409);
       }
       await store.confirm(lines);
     } catch (error) {
       if (error instanceof SettingsFileError) return c.json({ error: error.message, ...(Object.keys(error.fields).length > 0 ? { fields: error.fields } : {}) }, 409);
+      throw error;
+    }
+    return answer(c);
+  });
+
+  // Rename them (M34): every line of the file under an id its setting had before gets its id of today, in place. No
+  // value in use changes; the store keeps the file as it was beside it first.
+  app.post("/api/settings/rename", async (c) => {
+    try {
+      await store.rename();
+    } catch (error) {
+      if (error instanceof SettingsFileError) return c.json({ error: error.message }, 409);
       throw error;
     }
     return answer(c);

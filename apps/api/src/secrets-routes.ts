@@ -37,7 +37,7 @@ export function registerSecretRoutes(app: Hono, deps: SecretRouteDeps): void {
   const uses = () => secretsUsed(SETTINGS, deps.values());
   const view = async (): Promise<SecretsView> => ({
     canSave: { read: keys.settings !== undefined, write: keys.write !== undefined },
-    secrets: secretsView(await listSecrets(db), uses(), secretsOfKinds(deps.values()["terminals.profiles"])),
+    secrets: secretsView(await listSecrets(db), uses(), secretsOfKinds(deps.values()["terminals.kinds"])),
   });
 
   /** A name from the address, or the answer that refuses it. The name is never repeated: someone may have pasted the token there. */

@@ -116,7 +116,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.get("/api/terminals/clusters", async (c) => {
     const values = deps.values();
     const networks = await deps.life?.clusterNetworks();
-    return c.json((await clustersView(clusters, { files: values["terminals.kubeconfig"], enabled: values["terminals.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
+    return c.json((await clustersView(clusters, { files: values["terminals.clusters.kubeconfig"], enabled: values["terminals.clusters.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
   });
 
   // My click on a context's switch: is its cluster there, and was its namespace made ready? The page enables it only then.
@@ -125,7 +125,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     if (!values["terminals.enabled"]) return c.json({ error: OFF }, 409);
     const context = await jsonBody(c, enabledContextSchema, "context");
     if ("response" in context) return context.response;
-    const files = values["terminals.kubeconfig"];
+    const files = values["terminals.clusters.kubeconfig"];
     const row = (await clusters.read(files)).contexts.find((one) => one.name === context.value.name);
     if (!row) return c.json({ error: `kubectl's file has no context ${context.value.name}. Look at the list again: the file may have changed.` }, 404);
     if (row.cant) return c.json({ error: `sluis can't use the context ${row.name}: ${row.cant}` }, 409);

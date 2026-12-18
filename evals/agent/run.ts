@@ -128,12 +128,12 @@ await saveSprintsAndTypes(db, {
 const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
 /** The settings' file: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
-const FILE = { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", "duplicates.enabled": true };
+const FILE = { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", "ai.duplicates.enabled": true };
 const settings = resolveSettings(SETTINGS, { file: FILE }).values;
 /** With terminals on (a case's `given.terminals`): two kinds, on a cluster nobody reaches here. */
 const TERMINALS = {
   "terminals.enabled": true,
-  "terminals.profiles": [
+  "terminals.kinds": [
     { name: "Claude Code", image: "docker.io/library/node:24", setup: "npm install -g @anthropic-ai/claude-code", command: "claude", secrets: [], network: "internet", addresses: [] },
     { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
   ],
@@ -160,7 +160,7 @@ const memories = memoriesInMemory();
 const internal = createInternalApp({
   db,
   token: TOKEN,
-  values: () => ({ ...caseValues, "skills.enabled": !values["no-skills"], "skills.on": skillsOn }),
+  values: () => ({ ...caseValues, "ai.skills.enabled": !values["no-skills"], "ai.skills.on": skillsOn }),
   // Every value as the case's file gives it, and nothing wrong in it (M33).
   settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
   // A screen is read as if the person allowed it at once: framed as the api frames one (apps/api/src/terminals/reads.ts).

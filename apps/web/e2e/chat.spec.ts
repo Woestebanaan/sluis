@@ -277,10 +277,10 @@ test("show_view opens the view the agent picked", async ({ page }) => {
 
 test("read_settings reads this app's own settings, and show_setting opens a setting's row for me to change (PLAN.md M33)", async ({ page }) => {
   await page.goto("/views/list");
-  // The sample data's read token for Jira runs out soon: what's wrong is said in its section.
+  // The sample data's write token for Azure DevOps isn't saved: what's wrong is said in its section, Azure DevOps first as on the page.
   const panel = await ask(page, "Check the settings");
   await expect(panel.getByText("Read the settings").first()).toBeVisible();
-  await expect(panel.locator("[data-role=assistant]").last()).toContainText(/Something is wrong in Connections(, AI)?: The secret jira\.read runs out on/);
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText(/Something is wrong in Connections(, AI)?: The secret azure-devops\.write isn't saved/);
 
   await ask(page, "Check the settings for terminals");
   await expect(panel.getByText("Read the settings: Terminals")).toBeVisible();
@@ -314,8 +314,8 @@ test("propose_settings puts a change on a card, and only my Apply changes the se
   await expect(card.getByRole("button", { name: "Apply", exact: true })).toHaveCount(0);
 
   // One only I change can't be proposed: the model is told to open it instead, and no card comes.
-  await ask(page, "Propose the setting jira.address: \"https://elsewhere.example.com\"");
-  await expect(panel.locator("[data-role=assistant]").last()).toContainText("That didn't work: Nothing was proposed. Jira's address (jira.address) is one only the person changes");
+  await ask(page, "Propose the setting connections.jira.address: \"https://elsewhere.example.com\"");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("That didn't work: Nothing was proposed. Jira's address (connections.jira.address) is one only the person changes");
   await expect(panel.getByRole("region", { name: /A change to the settings the agent proposed/ })).toHaveCount(1);
 
   // A line whose setting changed since waits: Apply can't be clicked, and the card says why. Don't apply says no.

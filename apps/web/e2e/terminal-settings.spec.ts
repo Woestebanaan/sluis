@@ -26,9 +26,9 @@ test.afterAll(async ({ request }) => {
 /** A setting's row, by its id. */
 const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
 const saved = (page: Page, id: string) => row(page, id).getByRole("status");
-const context = (page: Page, name: string) => row(page, "terminals.contexts").locator(`[data-context="${name}"]`);
+const context = (page: Page, name: string) => row(page, "terminals.clusters.contexts").locator(`[data-context="${name}"]`);
 const contextSwitch = (page: Page, name: string) => page.getByRole("switch", { name: `Terminals on ${name}`, exact: true });
-const kind = (page: Page, name: string) => row(page, "terminals.profiles").locator(`[data-kind="${name}"]`);
+const kind = (page: Page, name: string) => row(page, "terminals.kinds").locator(`[data-kind="${name}"]`);
 const terminalsSwitch = (page: Page) => row(page, "terminals.enabled").getByRole("switch");
 
 /** settings.jsonc's lines by id, as sluis reads them from disk. */
@@ -52,14 +52,14 @@ test.describe("Settings, Terminals", () => {
   test("is off to start with: the contexts are listed, and none can be switched on", async ({ page, request }) => {
     await open(page);
     await expect(terminalsSwitch(page)).not.toBeChecked();
-    await expect(row(page, "terminals.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
-    await expect(row(page, "terminals.contexts").getByRole("listitem")).toHaveCount(3);
+    await expect(row(page, "terminals.clusters.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
+    await expect(row(page, "terminals.clusters.contexts").getByRole("listitem")).toHaveCount(3);
     for (const name of ["sluis-pretend", "pretend", "work"]) await expect(contextSwitch(page, name)).toBeDisabled();
-    await expect(row(page, "terminals.contexts")).toContainText("Switch terminals on to choose where they run.");
+    await expect(row(page, "terminals.clusters.contexts")).toContainText("Switch terminals on to choose where they run.");
     await expect(context(page, "sluis-pretend")).toContainText(`${ADDRESS}, namespace sluis`);
     await expect(context(page, "sluis-pretend")).toContainText("Signs in with a token. The token runs out Jun 1, 2027.");
     // Nothing answers yet: no cluster is asked anything while terminals are off.
-    await expect(row(page, "terminals.contexts").getByText("Answers")).toHaveCount(0);
+    await expect(row(page, "terminals.clusters.contexts").getByText("Answers")).toHaveCount(0);
     expect(await fileLines(request)).not.toHaveProperty("terminals.enabled");
   });
 
@@ -69,12 +69,12 @@ test.describe("Settings, Terminals", () => {
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     await expect(context(page, "sluis-pretend")).toContainText("Answers");
-    expect(await fileLines(request)).toMatchObject({ "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }] });
+    expect(await fileLines(request)).toMatchObject({ "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }] });
 
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
     // None is what it is without a line, so the line is out of the file.
-    await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.contexts");
+    await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
   });
 
   test("tests a cluster's network once it's switched on, and takes None and a list from a kind where no cluster I switched on holds it", async ({ page, request }) => {
@@ -91,7 +91,7 @@ test.describe("Settings, Terminals", () => {
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     await expect(context(page, "sluis-pretend")).toContainText("It holds a terminal to its network. Test again");
 
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     const shell = kind(page, "Shell");
     await expect(shell.getByLabel("Shell: network")).toHaveText("None");
@@ -110,7 +110,7 @@ test.describe("Settings, Terminals", () => {
 
     await page.unrouteAll({ behavior: "ignoreErrors" });
     // As I'd say it in the app: the reset's file is written outside it, and a cluster or a kind taken out there waits for a yes.
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.contexts": [], "terminals.profiles": [] } } })).ok()).toBe(true);
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [], "terminals.kinds": [] } } })).ok()).toBe(true);
   });
 
   test("doesn't switch on a context whose namespace isn't made ready, and says how it's made so", async ({ page, request }) => {
@@ -138,7 +138,7 @@ test.describe("Settings, Terminals", () => {
     expect(copied.endsWith("\n'@ | kubectl --context pretend apply -f -\nkubectl config set-context sluis-pretend --cluster=pretend --user=pretend --namespace=sluis")).toBe(true);
     // The pretend kubectl's file has sluis-pretend already.
     await expect(context(page, "pretend")).toContainText("sluis-pretend is listed now: switch that one on.");
-    expect(await fileLines(request)).not.toHaveProperty("terminals.contexts");
+    expect(await fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
 
     // What it makes is behind More.
     await context(page, "pretend").getByRole("button", { name: "More about making pretend ready" }).click();
@@ -188,7 +188,7 @@ test.describe("Settings, Terminals", () => {
     await expect(context(page, "sluis-pretend")).toContainText("Doesn't answer");
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
     await expect(hint).toHaveCount(0);
-    expect(await fileLines(request)).not.toHaveProperty("terminals.contexts");
+    expect(await fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
 
     // In the Mac's app, as the shell marks its window (title-bar.spec.ts: the root may not be there yet), with a stand-in for its invoke.
     await page.addInitScript(() => {
@@ -230,18 +230,18 @@ test.describe("Settings, Terminals", () => {
   test("takes kubectl's file as the variable KUBECONFIG is written, and then says which file a context is from", async ({ page, request }) => {
     await open(page);
     await expect(context(page, "sluis-pretend")).not.toContainText("from ~/.kube/config");
-    const field = row(page, "terminals.kubeconfig").getByRole("textbox");
+    const field = row(page, "terminals.clusters.kubeconfig").getByRole("textbox");
     await field.fill("~/.kube/config:~/.kube/homelab.yaml");
     await field.press("Enter");
-    await expect(saved(page, "terminals.kubeconfig")).toHaveText("Saved.");
-    expect((await fileLines(request))["terminals.kubeconfig"]).toEqual(["~/.kube/config", "~/.kube/homelab.yaml"]);
+    await expect(saved(page, "terminals.clusters.kubeconfig")).toHaveText("Saved.");
+    expect((await fileLines(request))["terminals.clusters.kubeconfig"]).toEqual(["~/.kube/config", "~/.kube/homelab.yaml"]);
     await expect(context(page, "sluis-pretend")).toContainText("from ~/.kube/config");
 
     // Emptied, it's kubectl's own file again, and the line is out of settings.jsonc.
     await field.fill("");
     await field.press("Enter");
     await expect(field).toHaveValue("~/.kube/config");
-    await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.kubeconfig");
+    await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.clusters.kubeconfig");
   });
 
   test("what's written into settings.jsonc outside the app switches nothing on: it waits for my yes", async ({ page, request }) => {
@@ -249,18 +249,18 @@ test.describe("Settings, Terminals", () => {
     expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } })).ok()).toBe(true);
     await writeFile(request, {
       "terminals.enabled": true,
-      "terminals.kubeconfig": ["~/.kube/written-outside.yaml"],
-      "terminals.contexts": [{ name: "sluis-pretend", server: "https://written-outside.example.com" }],
-      "terminals.profiles": [{ name: "Written outside", image: "docker.io/library/debian:13", command: "bash", secrets: [{ as: "JIRA_TOKEN", secret: "jira.write" }], network: "internet" }],
+      "terminals.clusters.kubeconfig": ["~/.kube/written-outside.yaml"],
+      "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://written-outside.example.com" }],
+      "terminals.kinds": [{ name: "Written outside", image: "docker.io/library/debian:13", command: "bash", secrets: [{ as: "JIRA_TOKEN", secret: "jira.write" }], network: "internet" }],
     });
     await open(page);
-    for (const id of ["terminals.enabled", "terminals.kubeconfig", "terminals.contexts", "terminals.profiles"]) await expect(row(page, id), id).toContainText("Waits for your yes");
+    for (const id of ["terminals.enabled", "terminals.clusters.kubeconfig", "terminals.clusters.contexts", "terminals.kinds"]) await expect(row(page, id), id).toContainText("Waits for your yes");
     await expect(terminalsSwitch(page)).not.toBeChecked();
-    await expect(row(page, "terminals.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
+    await expect(row(page, "terminals.clusters.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
     await expect(kind(page, "Written outside")).toHaveCount(0);
     const inUse = ((await (await request.get(`${API}/api/settings`)).json()) as { values: Record<string, unknown> }).values;
-    expect(inUse).toMatchObject({ "terminals.enabled": false, "terminals.kubeconfig": ["~/.kube/config"], "terminals.contexts": [], "terminals.profiles": [] });
+    expect(inUse).toMatchObject({ "terminals.enabled": false, "terminals.clusters.kubeconfig": ["~/.kube/config"], "terminals.clusters.contexts": [], "terminals.kinds": [] });
   });
 
   test("says an enabled context's address changed, and uses it again once it's switched on at the new one", async ({ page, request }) => {
@@ -269,7 +269,7 @@ test.describe("Settings, Terminals", () => {
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     // As if kubectl's file had another address when it was switched on: saved through the app, so it's in use.
-    expect((await page.request.patch("/api/settings", { data: { set: { "terminals.contexts": [{ name: "sluis-pretend", server: "https://before.example.com" }] } } })).ok()).toBe(true);
+    expect((await page.request.patch("/api/settings", { data: { set: { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://before.example.com" }] } } })).ok()).toBe(true);
     await page.reload();
     await expect(context(page, "sluis-pretend")).toContainText("Address changed");
     await expect(context(page, "sluis-pretend")).toContainText("It was switched on at another address, so it isn't used until you switch it on again.");
@@ -279,13 +279,13 @@ test.describe("Settings, Terminals", () => {
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     await expect(context(page, "sluis-pretend")).toContainText("Answers");
-    expect((await fileLines(request))["terminals.contexts"]).toEqual([{ name: "sluis-pretend", server: ADDRESS }]);
+    expect((await fileLines(request))["terminals.clusters.contexts"]).toEqual([{ name: "sluis-pretend", server: ADDRESS }]);
   });
 
   test("adds a kind from a start, changes its lines, and removes it after asking", async ({ page, request }) => {
     await open(page);
-    await expect(row(page, "terminals.profiles")).toContainText("None yet. Add one to start a terminal.");
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await expect(row(page, "terminals.kinds")).toContainText("None yet. Add one to start a terminal.");
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code", "An empty one"]);
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
 
@@ -295,18 +295,18 @@ test.describe("Settings, Terminals", () => {
     await expect(shell.getByLabel("Shell: command")).toHaveValue("bash");
     await shell.getByLabel("Shell: command").fill("zsh");
     await shell.getByLabel("Shell: command").press("Enter");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { command: string }[] | undefined)?.[0]?.command).toBe("zsh");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { command: string }[] | undefined)?.[0]?.command).toBe("zsh");
 
     await shell.getByLabel("Shell: longest run").fill("4");
     await shell.getByLabel("Shell: longest run").press("Enter");
     await shell.getByLabel("Shell: setup").fill("apt-get update\napt-get install -y git");
     await shell.getByLabel("Shell: setup").blur();
     await expect
-      .poll(async () => (await fileLines(request))["terminals.profiles"])
+      .poll(async () => (await fileLines(request))["terminals.kinds"])
       .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], longestRunHours: 4 }]);
 
     // A second one from the same start gets a name of its own.
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     await expect(kind(page, "Shell 2")).toBeVisible();
 
@@ -315,25 +315,25 @@ test.describe("Settings, Terminals", () => {
     await kind(page, "Shell 2").getByRole("button", { name: "Remove this kind…" }).click();
     await kind(page, "Shell 2").getByRole("button", { name: "Remove Shell 2" }).click();
     await expect(kind(page, "Shell 2")).toHaveCount(0);
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as unknown[]).length).toBe(1);
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as unknown[]).length).toBe(1);
   });
 
   test("has no MCP servers on a kind: they're ticked at each start, in New terminal alone (PLAN.md M31)", async ({ page, request }) => {
     await open(page);
     await switchOn(page);
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
     const claude = kind(page, "Claude Code");
     await expect(claude.getByLabel("Claude Code: command")).toHaveValue('claude --mcp-config /sluis/mcp.json -- "Read /sluis/task.md and start on it"');
     await expect(claude.getByRole("checkbox")).toHaveCount(0);
     await expect(claude).not.toContainText("MCP servers");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[] | undefined)?.[0]?.name).toBe("Claude Code");
-    expect(((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[])[0]).not.toHaveProperty("mcp");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as Record<string, unknown>[] | undefined)?.[0]?.name).toBe("Claude Code");
+    expect(((await fileLines(request))["terminals.kinds"] as Record<string, unknown>[])[0]).not.toHaveProperty("mcp");
   });
 
   test("a kind's config files: the harness's own settings file with telemetry off, changed as text, held to strict JSON, and Add a file", async ({ page, request }) => {
     await open(page);
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Qwen Code", exact: true }).click();
     const qwen = kind(page, "Qwen Code");
     const settings = qwen.getByLabel("Qwen Code: ~/.qwen/settings.json");
@@ -349,22 +349,22 @@ test.describe("Settings, Terminals", () => {
     // Not strict JSON: refused, and said under the kinds; nothing of it is saved.
     await settings.fill('{ "telemetry": { "enabled": false }, }');
     await settings.blur();
-    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("~/.qwen/settings.json isn't strict JSON");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: { text: string }[] }[])[0]?.files[0]?.text).toContain("usageStatisticsEnabled");
+    await expect(row(page, "terminals.kinds").getByRole("alert")).toContainText("~/.qwen/settings.json isn't strict JSON");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { files: { text: string }[] }[])[0]?.files[0]?.text).toContain("usageStatisticsEnabled");
     await settings.fill('{ "telemetry": { "enabled": false } }');
     await settings.blur();
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: unknown[] }[])[0]?.files).toEqual([{ path: "~/.qwen/settings.json", text: '{ "telemetry": { "enabled": false } }' }]);
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { files: unknown[] }[])[0]?.files).toEqual([{ path: "~/.qwen/settings.json", text: '{ "telemetry": { "enabled": false } }' }]);
 
     // Add a file: a harness's own, once each, or an empty one.
     await qwen.getByRole("button", { name: "Add a file" }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Claude Code's settings", "Qwen Code's settings", "An empty one"]);
     await expect(page.getByRole("menuitem", { name: "Qwen Code's settings" })).toBeDisabled();
     await page.getByRole("menuitem", { name: "An empty one" }).click();
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { files: { path: string }[] }[])[0]?.files.map((file) => file.path)).toEqual(["~/.qwen/settings.json", "~/.config/file"]);
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { files: { path: string }[] }[])[0]?.files.map((file) => file.path)).toEqual(["~/.qwen/settings.json", "~/.config/file"]);
     await qwen.getByRole("button", { name: "Take ~/.config/file out of Qwen Code" }).click();
     await qwen.getByRole("button", { name: "Take ~/.qwen/settings.json out of Qwen Code" }).click();
     // The last one taken out, the kind has none, as one that never had any.
-    await expect.poll(async () => (await fileLines(request))["terminals.profiles"] as Record<string, unknown>[]).toEqual([expect.not.objectContaining({ files: expect.anything() })]);
+    await expect.poll(async () => (await fileLines(request))["terminals.kinds"] as Record<string, unknown>[]).toEqual([expect.not.objectContaining({ files: expect.anything() })]);
     await expect(qwen).toContainText("None.");
 
     // A setup that copies over one of them, as Qwen Code's did until 0.68.2, says what that does.
@@ -377,7 +377,7 @@ test.describe("Settings, Terminals", () => {
 
   test("adds a secret to a kind by its name, says when it isn't saved or is one for changing, and never has a value", async ({ page, request }) => {
     await open(page);
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
     const claude = kind(page, "Claude Code");
     // The start names the secret its program looks for; nothing is saved under that name here.
@@ -389,28 +389,28 @@ test.describe("Settings, Terminals", () => {
     await claude.getByRole("button", { name: "Add", exact: true }).click();
     await expect(claude).toContainText("Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.");
     await expect
-      .poll(async () => ((await fileLines(request))["terminals.profiles"] as { secrets: unknown[] }[])[0]?.secrets)
+      .poll(async () => ((await fileLines(request))["terminals.kinds"] as { secrets: unknown[] }[])[0]?.secrets)
       .toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.write" }]);
 
     await claude.getByRole("button", { name: "Take JIRA_TOKEN out of Claude Code" }).click();
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { secrets: unknown[] }[])[0]?.secrets).toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }]);
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { secrets: unknown[] }[])[0]?.secrets).toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }]);
 
     // A name the container keeps for itself is refused, and says so.
     await claude.getByLabel("A secret's name in Claude Code's container").fill("SLUIS_KEEP");
     await claude.getByLabel("The secret to add to Claude Code").fill("jira.read");
     await claude.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("That name is taken by the container itself. Choose another.");
+    await expect(row(page, "terminals.kinds").getByRole("alert")).toContainText("That name is taken by the container itself. Choose another.");
   });
 
   test("opens a missing secret's Add on Secrets from its link under a kind, with the cursor in its value", async ({ page, request }) => {
     await open(page);
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
     const claude = kind(page, "Claude Code");
     // No longest run to start with.
     await expect(claude.getByLabel("Claude Code: longest run")).toHaveValue("");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[] | undefined)?.[0]?.name).toBe("Claude Code");
-    expect(((await fileLines(request))["terminals.profiles"] as Record<string, unknown>[])[0]).not.toHaveProperty("longestRunHours");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as Record<string, unknown>[] | undefined)?.[0]?.name).toBe("Claude Code");
+    expect(((await fileLines(request))["terminals.kinds"] as Record<string, unknown>[])[0]).not.toHaveProperty("longestRunHours");
 
     await claude.getByRole("link", { name: "Secrets" }).click();
     const secret = page.getByRole("rowgroup", { name: "claude-code.token" });
@@ -442,7 +442,7 @@ test.describe("Settings, Terminals", () => {
 
   test("gives a kind the addresses and names it lists as its network, New terminal's to start with, and refuses what's neither", async ({ page, request }) => {
     await open(page);
-    await row(page, "terminals.profiles").getByRole("button", { name: "Add a kind" }).click();
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     const shell = kind(page, "Shell");
     await expect(shell).toContainText("It reaches nothing, and no name is looked up. New terminal starts with it, and can choose another for one start.");
@@ -453,23 +453,23 @@ test.describe("Settings, Terminals", () => {
     // Nothing is saved until there's an address or a name: a kind can't list none, nor a name with * in it.
     await shell.getByLabel("Shell: addresses").fill("*.example.com:443");
     await shell.getByLabel("Shell: addresses").press("Enter");
-    await expect(row(page, "terminals.profiles").getByRole("alert")).toContainText("*.example.com:443: a name with * in it can't be looked up. List each name.");
-    expect(((await fileLines(request))["terminals.profiles"] as { network: string }[])[0]?.network).toBe("none");
+    await expect(row(page, "terminals.kinds").getByRole("alert")).toContainText("*.example.com:443: a name with * in it can't be looked up. List each name.");
+    expect(((await fileLines(request))["terminals.kinds"] as { network: string }[])[0]?.network).toBe("none");
 
     await shell.getByLabel("Shell: addresses").fill("model.example.com:443, 192.168.1.20:9931, 203.0.113.0/24");
     await shell.getByLabel("Shell: addresses").press("Enter");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { network: string; addresses: string[] }[])[0]).toMatchObject({ network: "addresses", addresses: ["model.example.com:443", "192.168.1.20:9931", "203.0.113.0/24"] });
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { network: string; addresses: string[] }[])[0]).toMatchObject({ network: "addresses", addresses: ["model.example.com:443", "192.168.1.20:9931", "203.0.113.0/24"] });
 
     await shell.getByRole("combobox", { name: "Shell: network" }).click();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(shell).toContainText("It reaches every address but the private ranges");
-    await expect.poll(async () => ((await fileLines(request))["terminals.profiles"] as { network: string }[])[0]?.network).toBe("internet");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { network: string }[])[0]?.network).toBe("internet");
   });
 
   test("tests a kind: what its network won't let through, from the settings alone, and each address tried from the cluster (PLAN.md M33)", async ({ page, request }) => {
     const qwen = { name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [], network: "internet", addresses: [], files: [{ path: "~/.qwen/settings.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] };
     const set = async (values: Record<string, unknown>) => expect((await request.patch(`${API}/api/settings`, { data: { set: values } })).ok()).toBe(true);
-    await set({ "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.profiles": [qwen] });
+    await set({ "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": [qwen] });
     await open(page);
     const qwenKind = kind(page, "Qwen Code");
     await qwenKind.getByRole("button", { expanded: false }).click();
@@ -481,14 +481,14 @@ test.describe("Settings, Terminals", () => {
     await expect(qwenKind).toContainText(/Tested on sluis-pretend, /);
 
     // Listed, the settings have nothing to say, the last test is said to be older than the kind, and the next reaches it.
-    await set({ "terminals.profiles": [{ ...qwen, network: "addresses", addresses: ["192.168.64.1:9931", "gone.invalid:443"] }] });
+    await set({ "terminals.kinds": [{ ...qwen, network: "addresses", addresses: ["192.168.64.1:9931", "gone.invalid:443"] }] });
     await expect(qwenKind).not.toContainText("A private address");
     await expect(qwenKind).toContainText("Its network or addresses changed since: test it again.");
     await qwenKind.getByRole("button", { name: "Test again on sluis-pretend" }).click();
     await expect(found).toContainText("192.168.64.1:9931 from ~/.qwen/settings.json and the network's list: reached.");
     await expect(found).toContainText("gone.invalid:443 from the network's list: not found by the cluster's name server.");
     await expect(qwenKind).not.toContainText("changed since");
-    await set({ "terminals.contexts": [], "terminals.profiles": [] });
+    await set({ "terminals.clusters.contexts": [], "terminals.kinds": [] });
   });
 
   test("keeps an ended terminal a day unless I say otherwise, in hours", async ({ page, request }) => {

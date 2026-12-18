@@ -392,7 +392,7 @@ export async function readModelAccess(db: Db, keys: SettingsKeys, values: Settin
  * the jobs use; asked through that, the page never got the list to pick a name from.)
  */
 export async function readModelKeyFor(db: Db, keys: SettingsKeys, values: SettingsValues, model: "chat" | "embeddings", baseUrl: string): Promise<string | undefined> {
-  const address = values[model === "chat" ? "ai.chat.address" : "ai.embeddings.address"];
+  const address = values[model === "chat" ? "ai.chat.address" : "ai.duplicates.embeddingsAddress"];
   if (!address || address !== baseUrl) return undefined;
   const key = (await modelKeys(db, keys, values, [model]))[model];
   return key && "value" in key ? key.value : undefined;

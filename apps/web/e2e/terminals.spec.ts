@@ -38,7 +38,7 @@ test.afterAll(async ({ request }) => {
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
-  const set = { "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.profiles": kinds };
+  const set = { "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
   const answer = await request.patch(`${API}/api/settings`, { data: { set } });
   expect(answer.ok(), await answer.text()).toBe(true);
 }
@@ -617,7 +617,7 @@ test.describe("Terminals", () => {
 
   test("sluis's MCP server's tree in New terminal leaves out the tools I switched off in Settings", async ({ page, request }) => {
     await switchOn(request);
-    const off = await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["propose_changes", "propose_work_item", "edit_draft", "count_work_items"] } } });
+    const off = await request.patch(`${API}/api/settings`, { data: { set: { "ai.mcp.sluisToolsOff": ["propose_changes", "propose_work_item", "edit_draft", "count_work_items"] } } });
     expect(off.ok(), await off.text()).toBe(true);
     try {
       await open(page);
@@ -631,12 +631,12 @@ test.describe("Terminals", () => {
       await expect(dialog(page).getByRole("group", { name: "Read" })).toContainText("6 of 6");
 
       // Every one off: there's none to tick.
-      expect((await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft", "show_view"] } } })).ok()).toBe(true);
+      expect((await request.patch(`${API}/api/settings`, { data: { set: { "ai.mcp.sluisToolsOff": ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft", "show_view"] } } })).ok()).toBe(true);
       await open(page, "/terminals?new=true");
       await expect(dialog(page)).toContainText("sluis's MCP server: every tool of it is switched off, in Settings, under AI, MCP servers.");
       await expect(dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true })).toHaveCount(0);
     } finally {
-      await request.patch(`${API}/api/settings`, { data: { reset: ["mcp.sluis.toolsOff"] } });
+      await request.patch(`${API}/api/settings`, { data: { reset: ["ai.mcp.sluisToolsOff"] } });
     }
   });
 

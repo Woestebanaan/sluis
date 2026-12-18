@@ -49,7 +49,7 @@ beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   // Who's asking: Sanne, as the settings name her.
-  settings = testSettings({ "duplicates.enabled": true, "jira.me": "sanne@example.com" }, db);
+  settings = testSettings({ "ai.duplicates.enabled": true, "connections.jira.me": "sanne@example.com" }, db);
   memories = memoriesInMemory();
   app = internal();
 });
@@ -194,11 +194,11 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
       expect(told.now).toBe("Medium");
       expect(told.takes).toMatchObject({ kind: "choice" });
       expect(told.calls).toBe(3);
-      settings.set({ "ai.fieldAgents.calls": 2, "ai.memories.enabled": false });
+      settings.set({ "ai.memories.fieldAgentCalls": 2, "ai.memories.enabled": false });
       try {
         expect(fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json())).toMatchObject({ calls: 2, agent: { agentsOn: false } });
       } finally {
-        settings.set({ "ai.fieldAgents.calls": "auto", "ai.memories.enabled": true });
+        settings.set({ "ai.memories.fieldAgentCalls": "auto", "ai.memories.enabled": true });
       }
     } finally {
       await removeFieldMemory(memories, "priority");
@@ -218,11 +218,11 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
     on = [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object" } }];
     expect(await callsOf()).toBe(5);
     // Three by my own choice stays three.
-    settings.set({ "ai.fieldAgents.calls": 3 });
+    settings.set({ "ai.memories.fieldAgentCalls": 3 });
     try {
       expect(await callsOf()).toBe(3);
     } finally {
-      settings.set({ "ai.fieldAgents.calls": "auto" });
+      settings.set({ "ai.memories.fieldAgentCalls": "auto" });
     }
   });
 
@@ -419,12 +419,12 @@ describe("sluis's own MCP server's tools that are off", () => {
 
   it("are the ones I switched off in Settings, and none until I do", async () => {
     expect(await off()).toEqual([]);
-    settings.set({ "mcp.sluis.toolsOff": ["propose_changes", "show_view"] });
+    settings.set({ "ai.mcp.sluisToolsOff": ["propose_changes", "show_view"] });
     try {
       expect(await off()).toEqual(["propose_changes", "show_view"]);
       expect((await call("GET", "/internal/sluis-mcp-tools", undefined, null)).status).toBe(401);
     } finally {
-      settings.set({ "mcp.sluis.toolsOff": undefined });
+      settings.set({ "ai.mcp.sluisToolsOff": undefined });
     }
   });
 });
@@ -439,7 +439,7 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
     const off = await propose({ task: "Fix the rounding.", kind: "Claude Code" });
     expect(off.status).toBe(409);
     expect(await off.json()).toEqual({ error: expect.stringContaining("Terminals are switched off") });
-    settings.set({ "terminals.enabled": true, "terminals.profiles": [CLAUDE] });
+    settings.set({ "terminals.enabled": true, "terminals.kinds": [CLAUDE] });
     try {
       // The kinds by name and command: not their secrets, their image or their network.
       expect(await kinds()).toEqual([{ name: "Claude Code", command: "claude" }]);
@@ -449,12 +449,12 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
       expect(proposed).toEqual({ id: expect.stringMatching(/^tpr_/), kind: "Claude Code", item: "jira:SHOP-14" });
       expect(await readTerminalProposal(db, proposed.id)).toMatchObject({ status: "waiting", task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:SHOP-14" });
     } finally {
-      settings.set({ "terminals.enabled": undefined, "terminals.profiles": undefined });
+      settings.set({ "terminals.enabled": undefined, "terminals.kinds": undefined });
     }
   });
 
   it("names a kind there is and an item there is, and nothing else: no folder and no secret", async () => {
-    settings.set({ "terminals.enabled": true, "terminals.profiles": [CLAUDE] });
+    settings.set({ "terminals.enabled": true, "terminals.kinds": [CLAUDE] });
     try {
       const nope = await propose({ task: "Look around.", kind: "Codex" });
       expect(nope.status).toBe(404);
@@ -465,7 +465,7 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
       expect((await propose({ task: "Look around.", kind: "Claude Code", secrets: [{ as: "TOKEN", secret: "jira.read" }] })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code" }, null)).status).toBe(401);
     } finally {
-      settings.set({ "terminals.enabled": undefined, "terminals.profiles": undefined });
+      settings.set({ "terminals.enabled": undefined, "terminals.kinds": undefined });
     }
   });
 });
@@ -491,10 +491,10 @@ describe("the skills (PLAN.md M29)", () => {
     put("web", "---\ndescription: Web pages.\n---\nRead it.");
     put("quiet", "---\ndescription: Off.\n---\nNot for the agent.");
     put("broken", "No top.");
-    settings.set({ "skills.on": ["broken", "gone", "web"] });
+    settings.set({ "ai.skills.on": ["broken", "gone", "web"] });
   });
   afterEach(async () => {
-    settings.set({ "skills.on": [], "skills.enabled": true, "skills.askBeforeSaving": true });
+    settings.set({ "ai.skills.on": [], "ai.skills.enabled": true, "ai.skills.askBeforeSaving": true });
     rmSync(data, { recursive: true, force: true });
     await resetData(db, ["skills"], new Date());
   });
@@ -513,7 +513,7 @@ describe("the skills (PLAN.md M29)", () => {
     await ask("GET", "/internal/skills/web?continued=yes");
     expect(await readSkillLoads(db)).toEqual(new Map([["web", { loads: 1, loadedAt: expect.any(String) }]]));
     expect((await ask("GET", "/internal/skills", undefined, "wrong"))[0]).toBe(401);
-    settings.set({ "skills.enabled": false });
+    settings.set({ "ai.skills.enabled": false });
     expect(await ask("GET", "/internal/skills")).toEqual([200, { enabled: false, asks: true, skills: [] }]);
     expect((await ask("GET", "/internal/skills/web"))[0]).toBe(404);
     expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[0]).toBe(409);
@@ -541,14 +541,14 @@ describe("the skills (PLAN.md M29)", () => {
     expect((await ask("POST", "/internal/skills/quiet/proposals", NEW))[1].error).toContain("already, and it's off");
     expect(await store.read("quiet")).toEqual({ text: "Not for the agent." });
     // The one it wrote itself while asking is off is off too, until I switch it on.
-    settings.set({ "skills.askBeforeSaving": false });
+    settings.set({ "ai.skills.askBeforeSaving": false });
     expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[1]).toMatchObject({ waits: false, on: false });
     expect((await ask("POST", "/internal/skills/pages/proposals", { action: "change", instructions: "More." }))[0]).toBe(409);
     expect(await store.read("pages")).toEqual({ text: "1. Open it." });
   });
 
   it("are written at once only while I've switched asking off, and stay off then too", async () => {
-    settings.set({ "skills.askBeforeSaving": false });
+    settings.set({ "ai.skills.askBeforeSaving": false });
     expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[1]).toMatchObject({ waits: false, on: false });
     expect(await store.read("pages")).toEqual({ text: "1. Open it." });
     expect((await ask("GET", "/internal/skills/pages"))[0]).toBe(404);
@@ -594,16 +594,16 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
 
   it("says each section with what's wrong in it, and a section's settings with what sluis last found, never a secret's value", async () => {
     const own = testSettings({
-      "jira.readToken": "${secret:jira.read}",
+      "connections.jira.readToken": "${secret:jira.read}",
       "terminals.enabled": true,
-      "terminals.profiles": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
+      "terminals.kinds": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
     });
     await saveNamedSecret(db, settingsKeys, { name: "jira.read", use: "read", value: SECRET_VALUE, expiresAt: "2026-12-20" }, new Date("2026-12-01T00:00:00Z"));
     try {
       const reading = internal({
         values: own.values,
         sampleData: true,
-        settingsState: () => ({ from: { "jira.readToken": "file" }, held: { "jira.address": "https://elsewhere.example.com" }, problems: [{ id: "planning.days", line: 3, message: "Give a number of days." }], withoutFile: {} }),
+        settingsState: () => ({ from: { "connections.jira.readToken": "file" }, held: { "connections.jira.address": "https://elsewhere.example.com" }, problems: [{ id: "planning.days", line: 3, message: "Give a number of days." }], withoutFile: {} }),
         clock: { now: () => new Date("2026-12-18T12:00:00Z"), newId: (prefix) => `${prefix}_1` },
       });
       const ask = async (path: string) => {
@@ -622,7 +622,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
 
       const [, connections] = await ask("/internal/settings?section=connections");
       const section = agentSettingsSectionSchema.parse(JSON.parse(connections));
-      expect(section.settings.find((setting) => setting.id === "jira.readToken")).toMatchObject({ value: "${secret:jira.read}", from: "file", onlyThePerson: true });
+      expect(section.settings.find((setting) => setting.id === "connections.jira.readToken")).toMatchObject({ value: "${secret:jira.read}", from: "file", onlyThePerson: true });
       expect(section.found.join("\n")).toContain("The secret jira.read (for reading) is saved, last on 2026-12-01, runs out on 2026-12-20. Named by Jira: read token.");
       expect(section.found.join("\n")).toContain("sluis runs on sample data");
       expect(connections).not.toContain(SECRET_VALUE);
@@ -664,10 +664,10 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
       const response = await call("POST", "/internal/settings/proposals", { changes, reason: "Because." });
       return [response.status, ((await response.json()) as { error: string }).error] as const;
     };
-    const [status, restricted] = await refusedFor([{ id: "jira.address", value: "https://elsewhere.example.com" }]);
+    const [status, restricted] = await refusedFor([{ id: "connections.jira.address", value: "https://elsewhere.example.com" }]);
     expect(status).toBe(400);
-    expect(restricted).toMatch(/^Nothing was proposed\. Jira's address \(jira\.address\) is one only the person changes, on the settings page/);
-    expect((await refusedFor([{ id: "skills.enabled", value: true }]))[1]).toContain("decides what you may reach yourself");
+    expect(restricted).toMatch(/^Nothing was proposed\. Jira's address \(connections\.jira\.address\) is one only the person changes, on the settings page/);
+    expect((await refusedFor([{ id: "ai.skills.enabled", value: true }]))[1]).toContain("decides what you may reach yourself");
     expect((await refusedFor([{ id: "terminals.removeAfterHours", value: -1 }]))[1]).toMatch(/^Nothing was proposed\. terminals\.removeAfterHours: /);
     expect((await refusedFor([]))[0]).toBe(400);
   });
@@ -740,11 +740,11 @@ describe("the internal port's route table", () => {
     const secrets = { "jira.read": "jira-read-token", "jira.write": "jira-write-token", "azure-devops.read": "ado-read-token", "azure-devops.write": "ado-write-token", "chat.key": "llama-key" };
     for (const [name, value] of Object.entries(secrets)) await saveNamedSecret(db, keys, { name, use: name.endsWith(".write") ? "write" : "read", value }, now);
     settings.set({
-      "jira.address": "https://example.atlassian.net",
-      "jira.email": "sanne@example.com",
-      "jira.projects": ["SHOP"],
-      "azureDevOps.organization": "example",
-      "azureDevOps.projects": ["Phoenix"],
+      "connections.jira.address": "https://example.atlassian.net",
+      "connections.jira.email": "sanne@example.com",
+      "connections.jira.projects": ["SHOP"],
+      "connections.azureDevOps.organization": "example",
+      "connections.azureDevOps.projects": ["Phoenix"],
       "ai.chat.address": "http://localhost:8080/v1",
       "ai.chat.model": "qwen3.8-27b",
       "ai.chat.effort": "medium",
@@ -775,7 +775,7 @@ describe("the internal port's route table", () => {
       expect(await (await model()).json()).toEqual({ chat: null });
     } finally {
       for (const name of Object.keys(secrets)) await removeNamedSecret(db, name, now);
-      settings.set({ "jira.address": undefined, "jira.email": undefined, "jira.projects": undefined, "azureDevOps.organization": undefined, "azureDevOps.projects": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
+      settings.set({ "connections.jira.address": undefined, "connections.jira.email": undefined, "connections.jira.projects": undefined, "connections.azureDevOps.organization": undefined, "connections.azureDevOps.projects": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
     }
   });
 
@@ -783,10 +783,10 @@ describe("the internal port's route table", () => {
     const headers = { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" };
     const tries: [string, string, unknown?][] = [
       ["GET", "/api/settings"],
-      ["PATCH", "/api/settings", { set: { "duplicates.enabled": false } }],
-      ["PATCH", "/internal/settings", { set: { "duplicates.enabled": false } }],
-      ["POST", "/api/settings/confirm", { lines: { "jira.address": "https://example.atlassian.net" } }],
-      ["POST", "/internal/settings/confirm", { lines: { "jira.address": "https://example.atlassian.net" } }],
+      ["PATCH", "/api/settings", { set: { "ai.duplicates.enabled": false } }],
+      ["PATCH", "/internal/settings", { set: { "ai.duplicates.enabled": false } }],
+      ["POST", "/api/settings/confirm", { lines: { "connections.jira.address": "https://example.atlassian.net" } }],
+      ["POST", "/internal/settings/confirm", { lines: { "connections.jira.address": "https://example.atlassian.net" } }],
       ["POST", "/api/settings/open"],
       ["POST", "/api/settings/ai/models", { baseUrl: "http://localhost:8080/v1", savedKey: "chat" }],
       ["POST", "/api/settings/ai/efforts", { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", savedKey: "chat" }],
@@ -801,7 +801,7 @@ describe("the internal port's route table", () => {
       const response = await app.request(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       expect(response.status, `${method} ${path}`).toBe(404);
     }
-    expect(settings.values()["duplicates.enabled"]).toBe(true);
+    expect(settings.values()["ai.duplicates.enabled"]).toBe(true);
   });
 
   it("says who's asking as the settings do: whom I chose in a tool, else whom its read token belongs to", async () => {
@@ -813,13 +813,13 @@ describe("the internal port's route table", () => {
       await saveDetectedMe(db, "jira", "daan@example.com", new Date());
       await settings.refound();
       expect(await me()).toEqual(["daan@example.com", "sanne@example.com"]);
-      settings.set({ "jira.me": undefined });
+      settings.set({ "connections.jira.me": undefined });
       expect(await me()).toEqual(["daan@example.com"]);
     } finally {
       await saveDetectedMe(db, "azure-devops", null, new Date());
       await saveDetectedMe(db, "jira", null, new Date());
       await settings.refound();
-      settings.set({ "jira.me": "sanne@example.com" });
+      settings.set({ "connections.jira.me": "sanne@example.com" });
     }
   });
 
@@ -1026,13 +1026,13 @@ describe("the reads", () => {
 
   it("analyze says so while duplicate detection is off, without scanning", async () => {
     const off = internal();
-    settings.set({ "duplicates.enabled": false });
+    settings.set({ "ai.duplicates.enabled": false });
     try {
       const response = await off.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id: "jira:SHOP-14" }) });
       expect(response.status).toBe(409);
       expect(((await response.json()) as { error: string }).error).toMatch(/turned off/);
     } finally {
-      settings.set({ "duplicates.enabled": true });
+      settings.set({ "ai.duplicates.enabled": true });
     }
   });
 

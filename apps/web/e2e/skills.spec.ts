@@ -76,7 +76,7 @@ test("a skill I put in the folder is off, is read first, and once switched on th
 
   await tick(page, "bug-report").click();
   await expect(page.getByRole("main").getByText(/The one that's on takes about \d+ tokens of every question/)).toBeVisible();
-  expect(await linesOf(request)).toMatchObject({ "skills.on": ["bug-report"] });
+  expect(await linesOf(request)).toMatchObject({ "ai.skills.on": ["bug-report"] });
   await ask(page, "Which skills do you have?");
   await expect(panel.getByText("I have: bug-report.")).toBeVisible();
   await ask(page, "Use the skill bug-report now.");
@@ -122,7 +122,7 @@ test("/name sends a skill along: offered while I type, and refused in words whil
   // Off: the message isn't sent, and its words stay in the box.
   await tick(page, "bug-report").click();
   await expect(tick(page, "bug-report")).not.toBeChecked();
-  expect(await linesOf(request)).not.toHaveProperty(["skills.on"]);
+  expect(await linesOf(request)).not.toHaveProperty(["ai.skills.on"]);
   await ask(page, "/bug-report again");
   await expect(panel.getByRole("alert")).toContainText("Your message wasn't sent. The skill bug-report isn't switched on.");
   await expect(box).toHaveValue("/bug-report again");
@@ -168,7 +168,7 @@ test("with asking switched off it's saved at once, wants looking at, and is off 
   const asks = page.getByRole("main").getByRole("switch", { name: "Ask before saving a skill", exact: true });
   await expect(asks).toBeChecked();
   await asks.click();
-  await expect(page.getByRole("main").locator('[data-setting="skills.askBeforeSaving"]').getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("main").locator('[data-setting="ai.skills.askBeforeSaving"]').getByRole("status")).toHaveText("Saved.");
   const panel = await ask(page, "Write a skill weekly: How the week is summed up. Steps: 1. Count what's done.");
   await expect(panel.getByText("I wrote it down and saved it, as you switched asking off.")).toBeVisible();
   expect(await textOf(request, "weekly")).toContain("1. Count what's done.");
@@ -192,9 +192,9 @@ test("a skill is removed with its folder once I say so, also one that's on, and 
   await page.getByRole("dialog", { name: "Remove bug-report?" }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("main").getByText("No skills yet")).toBeVisible();
   expect(await textOf(request, "bug-report")).toBeNull();
-  expect(await linesOf(request)).not.toHaveProperty(["skills.on"]);
+  expect(await linesOf(request)).not.toHaveProperty(["ai.skills.on"]);
 
-  expect((await request.patch(`${API}/api/settings`, { data: { set: { "skills.on": ["gone"] } } })).ok()).toBe(true);
+  expect((await request.patch(`${API}/api/settings`, { data: { set: { "ai.skills.on": ["gone"] } } })).ok()).toBe(true);
   await expect(row(page, "gone")).toContainText("there's no such folder");
   await tick(page, "gone").click();
   await expect(page.getByRole("main").getByText("No skills yet")).toBeVisible();
@@ -205,7 +205,7 @@ test("Use skills switched off, the agent has none and / offers none", async ({ p
   await page.goto("/settings?section=ai&part=skills");
   await tick(page, "bug-report").click();
   await page.getByRole("main").getByRole("switch", { name: "Use skills", exact: true }).click();
-  await expect(page.getByRole("main").locator('[data-setting="skills.enabled"]').getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("main").locator('[data-setting="ai.skills.enabled"]').getByRole("status")).toHaveText("Saved.");
   const panel = await ask(page, "Use the skill bug-report now.");
   await expect(panel.getByText("I have no skills.")).toBeVisible();
   const { box } = await messageBox(page);

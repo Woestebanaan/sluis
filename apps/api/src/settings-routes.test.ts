@@ -80,7 +80,7 @@ async function writeOutside(content: Record<string, unknown> | string): Promise<
   await store.reload();
 }
 
-const jira = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] };
+const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
 const chat = { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b" };
 /** The chat model in the settings, and a key for it under the name the setting has to start with. */
 async function saveChat(): Promise<void> {
@@ -116,7 +116,7 @@ describe("GET /api/settings", () => {
     expect(text).not.toContain("not-a-token");
     expect(text).not.toContain("not-a-write-token");
     const view = settingsViewSchema.parse(JSON.parse(text));
-    expect(view.values).toMatchObject({ "jira.readToken": "${secret:jira.read}", "jira.writeToken": "${secret:jira.write}", "ai.chat.key": "${secret:chat.key}" });
+    expect(view.values).toMatchObject({ "connections.jira.readToken": "${secret:jira.read}", "connections.jira.writeToken": "${secret:jira.write}", "ai.chat.key": "${secret:chat.key}" });
   });
 
   it("says what sluis found in a tool, where a value is from, and what counts without the file", async () => {
@@ -129,8 +129,8 @@ describe("GET /api/settings", () => {
     store.found(await readFoundSettings(db));
 
     const found = await viewOf(await send(app(), "GET", "/api/settings"));
-    expect(found.values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "jira.me": "sanne@example.com", "mapping.jira.boards": [] });
-    expect(found.from).toMatchObject({ "mapping.jira.storyPointsField": "found", "jira.me": "found", "mapping.jira.boards": "default" });
+    expect(found.values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "sanne@example.com", "mapping.jira.boards": [] });
+    expect(found.from).toMatchObject({ "mapping.jira.storyPointsField": "found", "connections.jira.me": "found", "mapping.jira.boards": "default" });
     expect(found.mappingFound.jira?.boards).toEqual([{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }]);
 
     // What I choose counts over what was found, which stays what Reset puts back.
@@ -146,45 +146,45 @@ describe("GET /api/settings", () => {
 
 describe("PATCH /api/settings", () => {
   it("writes the lines into settings.jsonc, and answers with the settings as they are now", async () => {
-    const response = await change({ set: { ...jira, "jira.address": "https://example.atlassian.net/", "sync.changes.everyMinutes": 10 } });
+    const response = await change({ set: { ...jira, "connections.jira.address": "https://example.atlassian.net/", "jobs.syncChanges.everyMinutes": 10 } });
     expect(response.status).toBe(200);
     const view = await viewOf(response);
     // Tidied as the file keeps it: the address without its last slash.
-    expect(view.values).toMatchObject({ ...jira, "sync.changes.everyMinutes": 10 });
-    expect(view.from).toMatchObject({ "jira.address": "file", "jira.email": "file", "jira.projects": "file", "sync.changes.everyMinutes": "file", "sync.full.at": "default" });
+    expect(view.values).toMatchObject({ ...jira, "jobs.syncChanges.everyMinutes": 10 });
+    expect(view.from).toMatchObject({ "connections.jira.address": "file", "connections.jira.email": "file", "connections.jira.projects": "file", "jobs.syncChanges.everyMinutes": "file", "jobs.fullSync.at": "default" });
     expect(view.held).toEqual({});
-    expect(lines()).toEqual({ ...jira, "sync.changes.everyMinutes": 10 });
+    expect(lines()).toEqual({ ...jira, "jobs.syncChanges.everyMinutes": 10 });
     // The file names its schema, so an editor completes and checks it.
     expect(readSettingsText(readFileSync(store.file, "utf8")).values).toHaveProperty("$schema", "./settings.schema.json");
     expect(await viewOf(await send(app(), "GET", "/api/settings"))).toEqual(view);
   });
 
   it("takes a line out again: by its id, or by giving the value that counts without it", async () => {
-    await change({ set: { "sync.changes.everyMinutes": 10, "sync.full.at": "02:30", "duplicates.enabled": true } });
-    const reset = await viewOf(await change({ reset: ["sync.full.at"] }));
-    expect(reset.values["sync.full.at"]).toBe("02:00");
-    expect(reset.from["sync.full.at"]).toBe("default");
+    await change({ set: { "jobs.syncChanges.everyMinutes": 10, "jobs.fullSync.at": "02:30", "ai.duplicates.enabled": true } });
+    const reset = await viewOf(await change({ reset: ["jobs.fullSync.at"] }));
+    expect(reset.values["jobs.fullSync.at"]).toBe("02:00");
+    expect(reset.from["jobs.fullSync.at"]).toBe("default");
     // The file holds only what differs from what counts without it.
-    await change({ set: { "sync.changes.everyMinutes": 2 } });
-    expect(lines()).toEqual({ "duplicates.enabled": true });
+    await change({ set: { "jobs.syncChanges.everyMinutes": 2 } });
+    expect(lines()).toEqual({ "ai.duplicates.enabled": true });
     // One request can write a line and take another out.
-    await change({ set: { "planning.days": "working" }, reset: ["duplicates.enabled"] });
+    await change({ set: { "planning.days": "working" }, reset: ["ai.duplicates.enabled"] });
     expect(lines()).toEqual({ "planning.days": "working" });
   });
 
   it("says what's wrong under the setting it's about, and writes none of the request", async () => {
-    const response = await change({ set: { "sync.full.at": "25:00", "jira.address": "example.atlassian.net", "sync.changes.everyMinutes": 7, "duplicates.enabled": true } });
+    const response = await change({ set: { "jobs.fullSync.at": "25:00", "connections.jira.address": "example.atlassian.net", "jobs.syncChanges.everyMinutes": 7, "ai.duplicates.enabled": true } });
     expect(response.status).toBe(400);
     const { error, fields } = await refusal(response);
     expect(fields).toEqual({
-      "sync.full.at": "Give a time as HH:MM, such as 03:17.",
-      "jira.address": "Jira's address has to start with https://, such as https://your-site.atlassian.net.",
-      "sync.changes.everyMinutes": expect.any(String),
+      "jobs.fullSync.at": "Give a time as HH:MM, such as 03:17.",
+      "connections.jira.address": "Jira's address has to start with https://, such as https://your-site.atlassian.net.",
+      "jobs.syncChanges.everyMinutes": expect.any(String),
     });
     expect(error).toMatch(/Give a time as HH:MM, such as 03:17\..* Nothing was saved\.$/);
     // All or nothing: the one value that was fine isn't written either.
     expect(existsSync(store.file)).toBe(false);
-    expect(store.state().values["duplicates.enabled"]).toBe(false);
+    expect(store.state().values["ai.duplicates.enabled"]).toBe(false);
     expect(followed).toBe(0);
   });
 
@@ -193,7 +193,7 @@ describe("PATCH /api/settings", () => {
     expect(unknown.status).toBe(400);
     expect((await refusal(unknown)).fields).toEqual({ "jira.password": "There's no setting jira.password.", "nonsense.setting": "There's no setting nonsense.setting." });
     expect((await change({ set: {}, file: "/tmp/elsewhere.json" })).status).toBe(400);
-    expect((await change({ set: ["jira.address"] })).status).toBe(400);
+    expect((await change({ set: ["connections.jira.address"] })).status).toBe(400);
     const notJson = await app().request("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: "{ set" });
     expect(notJson.status).toBe(400);
     expect(await notJson.json()).toEqual({ error: "Those settings aren't valid JSON." });
@@ -201,7 +201,7 @@ describe("PATCH /api/settings", () => {
   });
 
   it("takes a secret's name where a token belongs, never the token, and doesn't repeat what was sent", async () => {
-    for (const id of ["jira.readToken", "jira.writeToken", "azureDevOps.readToken", "azureDevOps.writeToken", "ai.chat.key", "ai.embeddings.key"]) {
+    for (const id of ["connections.jira.readToken", "connections.jira.writeToken", "connections.azureDevOps.readToken", "connections.azureDevOps.writeToken", "ai.chat.key", "ai.duplicates.embeddingsKey"]) {
       const response = await change({ set: { [id]: "not-a-token-0123456789" } });
       expect(response.status, id).toBe(400);
       const text = await response.text();
@@ -211,25 +211,25 @@ describe("PATCH /api/settings", () => {
     expect(existsSync(store.file)).toBe(false);
 
     // A name of my own is fine, whether or not anything is saved under it yet.
-    const named = await viewOf(await change({ set: { "jira.readToken": "${secret:work.jira}" } }));
-    expect(named.values["jira.readToken"]).toBe("${secret:work.jira}");
-    expect(lines()).toEqual({ "jira.readToken": "${secret:work.jira}" });
+    const named = await viewOf(await change({ set: { "connections.jira.readToken": "${secret:work.jira}" } }));
+    expect(named.values["connections.jira.readToken"]).toBe("${secret:work.jira}");
+    expect(lines()).toEqual({ "connections.jira.readToken": "${secret:work.jira}" });
   });
 
   it("refuses a kind of terminal's config file that holds a saved secret's value, and doesn't repeat it", async () => {
     await saveNamedSecret(db, keys, { name: "qwen-code.key", use: "read", value: "sk-made-up-qwen-key-0123" }, new Date());
     const kind = (text: string) => ({ name: "Qwen Code", image: "docker.io/library/node:22", command: "qwen", files: [{ path: "~/.qwen/settings.json", text }] });
-    const response = await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
+    const response = await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
     expect(response.status).toBe(400);
     const text = await response.text();
     expect(text).not.toContain("sk-made-up-qwen-key-0123");
-    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.profiles"]).toBe(
+    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.kinds"]).toBe(
       "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to Qwen Code under Secrets, as a variable its program reads.",
     );
     expect(existsSync(store.file)).toBe(false);
     // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
-    await viewOf(await change({ set: { "terminals.profiles": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
-    expect(lines()["terminals.profiles"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+    await viewOf(await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
+    expect(lines()["terminals.kinds"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
   });
 
   it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
@@ -253,34 +253,34 @@ describe("PATCH /api/settings", () => {
     await saveDetectedMe(db, "azure-devops", "daan@example.com", new Date());
     store.found(await readFoundSettings(db));
 
-    const stranger = await change({ set: { "jira.me": "stranger@example.com", "azureDevOps.me": "sanne@example.com" } });
+    const stranger = await change({ set: { "connections.jira.me": "stranger@example.com", "connections.azureDevOps.me": "sanne@example.com" } });
     expect(stranger.status).toBe(400);
-    expect((await refusal(stranger)).fields).toEqual({ "jira.me": "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read." });
+    expect((await refusal(stranger)).fields).toEqual({ "connections.jira.me": "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read." });
     expect(existsSync(store.file)).toBe(false);
 
-    const chosen = await viewOf(await change({ set: { "azureDevOps.me": "sanne@example.com" } }));
-    expect(chosen.values["azureDevOps.me"]).toBe("sanne@example.com");
-    expect(chosen.withoutFile["azureDevOps.me"]).toBe("daan@example.com");
+    const chosen = await viewOf(await change({ set: { "connections.azureDevOps.me": "sanne@example.com" } }));
+    expect(chosen.values["connections.azureDevOps.me"]).toBe("sanne@example.com");
+    expect(chosen.withoutFile["connections.azureDevOps.me"]).toBe("daan@example.com");
     // The whole app follows: Mine reads the same.
     expect(((await (await send(app(), "GET", "/api/meta")).json()) as { me: string[] }).me).toEqual(["sanne@example.com"]);
 
-    const back = await viewOf(await change({ reset: ["azureDevOps.me"] }));
-    expect(back.values["azureDevOps.me"]).toBe("daan@example.com");
-    expect(back.from["azureDevOps.me"]).toBe("found");
+    const back = await viewOf(await change({ reset: ["connections.azureDevOps.me"] }));
+    expect(back.values["connections.azureDevOps.me"]).toBe("daan@example.com");
+    expect(back.from["connections.azureDevOps.me"]).toBe("found");
     expect(((await (await send(app(), "GET", "/api/meta")).json()) as { me: string[] }).me).toEqual(["daan@example.com"]);
   });
 
   it("refuses another Azure DevOps organization while the first one's items are here", async () => {
-    await change({ set: { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } });
+    await change({ set: { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } });
     await seedSampleData(db);
-    const response = await change({ set: { "azureDevOps.organization": "other", "azureDevOps.projects": ["Phoenix", "Griffin"] } });
+    const response = await change({ set: { "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
     expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under Reset\. Nothing was saved\.$/);
-    expect(Object.keys(fields ?? {})).toEqual(["azureDevOps.organization"]);
-    expect(lines()).toEqual({ "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] });
+    expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
+    expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.
-    expect((await change({ set: { "azureDevOps.organization": "Example", "azureDevOps.projects": ["Phoenix", "Griffin"] } })).status).toBe(200);
+    expect((await change({ set: { "connections.azureDevOps.organization": "Example", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } })).status).toBe(200);
   });
 
   it("lets what follows the settings follow before it answers, and is saved even when that fails", async () => {
@@ -291,23 +291,23 @@ describe("PATCH /api/settings", () => {
         order.push(`followed with ${JSON.stringify(lines())}`);
       },
     });
-    const response = await change({ set: { "duplicates.enabled": true } }, waited);
+    const response = await change({ set: { "ai.duplicates.enabled": true } }, waited);
     order.push("answered");
     expect(response.status).toBe(200);
-    expect(order).toEqual(['followed with {"duplicates.enabled":true}', "answered"]);
+    expect(order).toEqual(['followed with {"ai.duplicates.enabled":true}', "answered"]);
 
     const failing = await change({ set: { "planning.days": "working" } }, app({ followed: async () => Promise.reject(new Error("the queue is down")) }));
     expect(failing.status).toBe(200);
     expect((await viewOf(failing)).values["planning.days"]).toBe("working");
-    expect(lines()).toEqual({ "duplicates.enabled": true, "planning.days": "working" });
+    expect(lines()).toEqual({ "ai.duplicates.enabled": true, "planning.days": "working" });
   });
 
   it("doesn't write in a file it can't read, and says to fix the file first", async () => {
-    await writeOutside('{ "duplicates.enabled": true,, }');
+    await writeOutside('{ "ai.duplicates.enabled": true,, }');
     const response = await change({ set: { "planning.days": "working" } });
     expect(response.status).toBe(409);
     expect((await refusal(response)).error).toMatch(/sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away\.$/);
-    expect(readFileSync(store.file, "utf8")).toBe('{ "duplicates.enabled": true,, }');
+    expect(readFileSync(store.file, "utf8")).toBe('{ "ai.duplicates.enabled": true,, }');
     // The page is told where the mistake is.
     const view = await viewOf(await send(app(), "GET", "/api/settings"));
     expect(view.problems).toEqual([expect.objectContaining({ kind: "syntax" })]);
@@ -316,12 +316,12 @@ describe("PATCH /api/settings", () => {
   it("is my yes to a restricted line it writes, kept for the next start", async () => {
     const view = await viewOf(await change({ set: jira }));
     expect(view.held).toEqual({});
-    expect(view.values["jira.address"]).toBe(jira["jira.address"]);
+    expect(view.values["connections.jira.address"]).toBe(jira["connections.jira.address"]);
     // The yes is in the database, not in the folder: the same folder opened again still goes by the line.
     store.close();
     store = await openStore();
     expect(store.state().held).toEqual({});
-    expect(store.state().values["jira.address"]).toBe(jira["jira.address"]);
+    expect(store.state().values["connections.jira.address"]).toBe(jira["connections.jira.address"]);
   });
 });
 
@@ -330,13 +330,13 @@ describe("POST /api/settings/confirm", () => {
   const confirm = (lines: Record<string, unknown>, target = app()) => send(target, "POST", "/api/settings/confirm", { lines });
 
   it("uses a restricted line that was written outside the app only after my yes; any other line counts as written", async () => {
-    await writeOutside({ ...jira, "sync.changes.everyMinutes": 10 });
+    await writeOutside({ ...jira, "jobs.syncChanges.everyMinutes": 10 });
     const before = await viewOf(await send(app(), "GET", "/api/settings"));
     // Where a token is sent waits; the account, the projects and the schedule don't decide that.
-    expect(before.held).toEqual({ "jira.address": jira["jira.address"] });
-    expect(before.values["jira.address"]).toBeUndefined();
-    expect(before.values).toMatchObject({ "jira.email": "me@example.com", "jira.projects": ["SHOP"], "sync.changes.everyMinutes": 10 });
-    expect(before.problems).toEqual([expect.objectContaining({ kind: "held", id: "jira.address", message: expect.stringMatching(/was changed outside sluis.*It isn't used until you say so in Settings/) })]);
+    expect(before.held).toEqual({ "connections.jira.address": jira["connections.jira.address"] });
+    expect(before.values["connections.jira.address"]).toBeUndefined();
+    expect(before.values).toMatchObject({ "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"], "jobs.syncChanges.everyMinutes": 10 });
+    expect(before.problems).toEqual([expect.objectContaining({ kind: "held", id: "connections.jira.address", message: expect.stringMatching(/was changed outside sluis.*It isn't used until you say so in Settings/) })]);
 
     // The yes says what I was shown: the held lines as the page got them.
     const response = await confirm(before.held);
@@ -344,82 +344,82 @@ describe("POST /api/settings/confirm", () => {
     const after = await viewOf(response);
     expect(after.held).toEqual({});
     expect(after.problems).toEqual([]);
-    expect(after.values["jira.address"]).toBe(jira["jira.address"]);
-    expect(after.from["jira.address"]).toBe("file");
+    expect(after.values["connections.jira.address"]).toBe(jira["connections.jira.address"]);
+    expect(after.from["connections.jira.address"]).toBe("file");
     // What follows the settings was waited for, as after a change in the window.
     expect(followed).toBe(1);
     // The file is as the editor left it: the yes is not a line of it.
-    expect(lines()).toEqual({ ...jira, "sync.changes.everyMinutes": 10 });
+    expect(lines()).toEqual({ ...jira, "jobs.syncChanges.everyMinutes": 10 });
   });
 
   it("goes by what I said yes to before while a changed line waits", async () => {
     await change({ set: jira });
-    await writeOutside({ ...jira, "jira.address": "https://elsewhere.example.net", "jira.readToken": "${secret:other}" });
+    await writeOutside({ ...jira, "connections.jira.address": "https://elsewhere.example.net", "connections.jira.readToken": "${secret:other}" });
     const waiting = await viewOf(await send(app(), "GET", "/api/settings"));
-    expect(waiting.held).toEqual({ "jira.address": "https://elsewhere.example.net", "jira.readToken": "${secret:other}" });
-    expect(waiting.values).toMatchObject({ "jira.address": jira["jira.address"], "jira.readToken": "${secret:jira.read}" });
+    expect(waiting.held).toEqual({ "connections.jira.address": "https://elsewhere.example.net", "connections.jira.readToken": "${secret:other}" });
+    expect(waiting.values).toMatchObject({ "connections.jira.address": jira["connections.jira.address"], "connections.jira.readToken": "${secret:jira.read}" });
 
     // One at a time: the other keeps waiting.
-    const one = await viewOf(await confirm({ "jira.readToken": "${secret:other}" }));
-    expect(one.held).toEqual({ "jira.address": "https://elsewhere.example.net" });
-    expect(one.values).toMatchObject({ "jira.address": jira["jira.address"], "jira.readToken": "${secret:other}" });
-    const both = await viewOf(await confirm({ "jira.address": "https://elsewhere.example.net" }));
+    const one = await viewOf(await confirm({ "connections.jira.readToken": "${secret:other}" }));
+    expect(one.held).toEqual({ "connections.jira.address": "https://elsewhere.example.net" });
+    expect(one.values).toMatchObject({ "connections.jira.address": jira["connections.jira.address"], "connections.jira.readToken": "${secret:other}" });
+    const both = await viewOf(await confirm({ "connections.jira.address": "https://elsewhere.example.net" }));
     expect(both.held).toEqual({});
-    expect(both.values["jira.address"]).toBe("https://elsewhere.example.net");
+    expect(both.values["connections.jira.address"]).toBe("https://elsewhere.example.net");
   });
 
   it("is a yes to what the page showed me, not to what the file says by now", async () => {
-    await writeOutside({ "jira.address": "https://shown.example.net" });
+    await writeOutside({ "connections.jira.address": "https://shown.example.net" });
     const shown = await viewOf(await send(app(), "GET", "/api/settings"));
-    expect(shown.held).toEqual({ "jira.address": "https://shown.example.net" });
+    expect(shown.held).toEqual({ "connections.jira.address": "https://shown.example.net" });
     // The file changes between the page's question and my yes.
-    await writeOutside({ "jira.address": "https://swapped.example.net" });
+    await writeOutside({ "connections.jira.address": "https://swapped.example.net" });
 
     const response = await confirm(shown.held);
     expect(response.status).toBe(409);
-    const moved = "jira.address was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.";
-    expect(await refusal(response)).toEqual({ error: `${moved} Nothing changed.`, fields: { "jira.address": moved } });
+    const moved = "connections.jira.address was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.";
+    expect(await refusal(response)).toEqual({ error: `${moved} Nothing changed.`, fields: { "connections.jira.address": moved } });
     // Nothing changed: no address is in use, the line still waits, and the page is shown what it says now.
-    expect(store.state().values["jira.address"]).toBeUndefined();
+    expect(store.state().values["connections.jira.address"]).toBeUndefined();
     expect(followed).toBe(0);
     const now = await viewOf(await send(app(), "GET", "/api/settings"));
-    expect(now.held).toEqual({ "jira.address": "https://swapped.example.net" });
-    expect(now.values["jira.address"]).toBeUndefined();
+    expect(now.held).toEqual({ "connections.jira.address": "https://swapped.example.net" });
+    expect(now.values["connections.jira.address"]).toBeUndefined();
 
     // A yes to that one counts.
     const yes = await viewOf(await confirm(now.held));
     expect(yes.held).toEqual({});
-    expect(yes.values["jira.address"]).toBe("https://swapped.example.net");
+    expect(yes.values["connections.jira.address"]).toBe("https://swapped.example.net");
   });
 
   it("takes all of a yes or none of it: one line that says something else by now keeps the others waiting too", async () => {
-    await writeOutside({ "jira.address": "https://shown.example.net", "ai.chat.address": chat.baseUrl });
+    await writeOutside({ "connections.jira.address": "https://shown.example.net", "ai.chat.address": chat.baseUrl });
     const shown = await viewOf(await send(app(), "GET", "/api/settings"));
-    await writeOutside({ "jira.address": "https://swapped.example.net", "ai.chat.address": chat.baseUrl });
+    await writeOutside({ "connections.jira.address": "https://swapped.example.net", "ai.chat.address": chat.baseUrl });
     const response = await confirm(shown.held);
     expect(response.status).toBe(409);
-    expect(Object.keys((await refusal(response)).fields ?? {})).toEqual(["jira.address"]);
-    expect(store.state().held).toEqual({ "jira.address": "https://swapped.example.net", "ai.chat.address": chat.baseUrl });
+    expect(Object.keys((await refusal(response)).fields ?? {})).toEqual(["connections.jira.address"]);
+    expect(store.state().held).toEqual({ "connections.jira.address": "https://swapped.example.net", "ai.chat.address": chat.baseUrl });
     expect(store.state().values["ai.chat.address"]).toBeUndefined();
   });
 
   it("leaves a line as it is that doesn't wait, or doesn't wait any more, and knows only the settings there are", async () => {
     await writeOutside({ "ai.chat.address": chat.baseUrl });
     // Not held, whatever I say it said: a setting that never waits, and a restricted one with no line.
-    const other = await confirm({ "jira.address": "https://elsewhere.example.net", "sync.full.at": "04:00" });
+    const other = await confirm({ "connections.jira.address": "https://elsewhere.example.net", "jobs.fullSync.at": "04:00" });
     expect(other.status).toBe(200);
     const view = await viewOf(other);
     expect(view.held).toEqual({ "ai.chat.address": chat.baseUrl });
-    expect(view.values["jira.address"]).toBeUndefined();
-    expect(view.values["sync.full.at"]).toBe("02:00");
+    expect(view.values["connections.jira.address"]).toBeUndefined();
+    expect(view.values["jobs.fullSync.at"]).toBe("02:00");
     // A line that comes later under an id I once named was never said yes to.
-    await writeOutside({ "ai.chat.address": chat.baseUrl, "jira.address": "https://elsewhere.example.net" });
-    expect(store.state().held).toEqual({ "ai.chat.address": chat.baseUrl, "jira.address": "https://elsewhere.example.net" });
+    await writeOutside({ "ai.chat.address": chat.baseUrl, "connections.jira.address": "https://elsewhere.example.net" });
+    expect(store.state().held).toEqual({ "ai.chat.address": chat.baseUrl, "connections.jira.address": "https://elsewhere.example.net" });
     // Taken out of the file again before my yes: there's nothing left to say yes to, and nothing is used.
     await writeOutside({ "ai.chat.address": chat.baseUrl });
-    const gone = await confirm({ "jira.address": "https://elsewhere.example.net" });
+    const gone = await confirm({ "connections.jira.address": "https://elsewhere.example.net" });
     expect(gone.status).toBe(200);
-    expect((await viewOf(gone)).values["jira.address"]).toBeUndefined();
+    expect((await viewOf(gone)).values["connections.jira.address"]).toBeUndefined();
 
     const unknown = await confirm({ "nonsense.setting": 1, "ai.chat.address": chat.baseUrl });
     expect(unknown.status).toBe(409);
@@ -441,24 +441,47 @@ describe("POST /api/settings/confirm", () => {
   });
 
   it("refuses another Azure DevOps organization while the first one's items are here, as a change in the window is", async () => {
-    await change({ set: { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } });
+    await change({ set: { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } });
     await seedSampleData(db);
-    await writeOutside({ "azureDevOps.organization": "other", "azureDevOps.projects": ["Phoenix"] });
-    expect(store.state().values["azureDevOps.organization"]).toBe("example");
+    await writeOutside({ "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix"] });
+    expect(store.state().values["connections.azureDevOps.organization"]).toBe("example");
 
-    const response = await confirm({ "azureDevOps.organization": "other" });
+    const response = await confirm({ "connections.azureDevOps.organization": "other" });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
     expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\..* Nothing changed\.$/);
-    expect(Object.keys(fields ?? {})).toEqual(["azureDevOps.organization"]);
-    expect(store.state().held).toEqual({ "azureDevOps.organization": "other" });
-    expect(store.state().values["azureDevOps.organization"]).toBe("example");
+    expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
+    expect(store.state().held).toEqual({ "connections.azureDevOps.organization": "other" });
+    expect(store.state().values["connections.azureDevOps.organization"]).toBe("example");
 
     // With no item of the first organization stored, the same yes counts.
     await resetData(db, ["items"], new Date());
-    const yes = await confirm({ "azureDevOps.organization": "other" });
+    const yes = await confirm({ "connections.azureDevOps.organization": "other" });
     expect(yes.status).toBe(200);
-    expect((await viewOf(yes)).values["azureDevOps.organization"]).toBe("other");
+    expect((await viewOf(yes)).values["connections.azureDevOps.organization"]).toBe("other");
+  });
+});
+
+describe("POST /api/settings/rename (M34)", () => {
+  it("gives each line under an earlier id its id of today, and says so in the view, with no value changed", async () => {
+    await writeOutside('{\n  "duplicates.enabled": true, // for now\n  "planning.days": "working",\n}\n');
+    const before = await viewOf(await send(app(), "GET", "/api/settings"));
+    expect(before.problems.map(({ kind, id }) => ({ kind, id }))).toEqual([{ kind: "renamed", id: "duplicates.enabled" }]);
+    expect(before.values["ai.duplicates.enabled"]).toBe(true);
+
+    const response = await send(app(), "POST", "/api/settings/rename");
+    expect(response.status).toBe(200);
+    const after = await viewOf(response);
+    expect([after.problems, after.values["ai.duplicates.enabled"]]).toEqual([[], true]);
+    expect(readFileSync(store.file, "utf8")).toBe('{\n  "ai.duplicates.enabled": true, // for now\n  "planning.days": "working",\n}\n');
+    expect(existsSync(path.join(folder, "settings-before-renaming.jsonc"))).toBe(true);
+  });
+
+  it("refuses in a file it can't read, and says what to do", async () => {
+    await writeOutside('{ "duplicates.enabled": }');
+    const response = await send(app(), "POST", "/api/settings/rename");
+    expect(response.status).toBe(409);
+    expect((await refusal(response)).error).toMatch(/nothing was renamed: fix it in the file first\.$/);
   });
 });
 
@@ -483,10 +506,10 @@ describe("POST /api/settings/open", () => {
     expect(lines()).toEqual({});
 
     // A file that's there is opened as it is.
-    await change({ set: { "duplicates.enabled": true } });
+    await change({ set: { "ai.duplicates.enabled": true } });
     await send(app({ open }), "POST", "/api/settings/open");
     expect(opened).toHaveLength(2);
-    expect(readSettingsText(opened[1]?.text ?? "{}").values).toMatchObject({ "duplicates.enabled": true });
+    expect(readSettingsText(opened[1]?.text ?? "{}").values).toMatchObject({ "ai.duplicates.enabled": true });
   });
 
   it("says why it couldn't be opened, and where the file is", async () => {
@@ -539,7 +562,7 @@ describe("asking a model server for its models", () => {
     await list(target, { baseUrl: chat.baseUrl, savedKey: "chat", apiKey: "typed-key" });
     expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer saved-key", null, null, "Bearer typed-key"]);
     // The embeddings server's key is its own: it goes to the embeddings address, and the chat key doesn't.
-    await send(app(), "PATCH", "/api/settings", { set: { "ai.embeddings.address": "https://embed.example.com/v1", "ai.embeddings.model": "e" } });
+    await send(app(), "PATCH", "/api/settings", { set: { "ai.duplicates.embeddingsAddress": "https://embed.example.com/v1", "ai.duplicates.embeddingsModel": "e" } });
     await saveNamedSecret(db, keys, { name: "embeddings.key", use: "read", value: "embeddings-key" }, new Date());
     asked.length = 0;
     await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "embeddings" });
@@ -567,7 +590,7 @@ describe("asking a model server for its models", () => {
     await list(target, { baseUrl: "https://llm.example.com/v1", savedKey: "embeddings" });
     expect(asked.map((ask) => ask.authorization)).toEqual(["Bearer saved-key", null, null, null]);
     // The embeddings model's server the same, with its own key.
-    await change({ set: { "ai.embeddings.address": "https://embed.example.com/v1" } });
+    await change({ set: { "ai.duplicates.embeddingsAddress": "https://embed.example.com/v1" } });
     await saveNamedSecret(db, keys, { name: "embeddings.key", use: "read", value: "embeddings-key" }, new Date());
     asked.length = 0;
     await list(target, { baseUrl: "https://embed.example.com/v1", savedKey: "embeddings" });
@@ -775,7 +798,7 @@ describe("the token dates", () => {
     expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2027-01-15", azureDevOps: null });
     // Another secret named for reading: its day counts, and the first one's no longer does.
     await saveNamedSecret(db, keys, { name: "work.jira", use: "read", value: "not-a-token", expiresAt: "2026-12-24" }, new Date());
-    await change({ set: { "jira.readToken": "${secret:work.jira}" } });
+    await change({ set: { "connections.jira.readToken": "${secret:work.jira}" } });
     expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2026-12-24", azureDevOps: null });
   });
 });

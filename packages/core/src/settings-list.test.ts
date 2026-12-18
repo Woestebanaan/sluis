@@ -3,15 +3,51 @@ import { DEFAULT_JOB_SCHEDULES } from "./jobs";
 import { keyOfUse } from "./secrets";
 import { NO_AI } from "./settings";
 import { looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
-import { SETTINGS, type Setting } from "./settings-list";
+import { partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
 const ids = Object.keys(SETTINGS);
 const defaults = resolveSettings(SETTINGS, {}).values;
 
 describe("the list of settings", () => {
-  it("names each setting area.name or area.part.name, in camelCase", () => {
+  it("names each setting section.name or section.part.name, in camelCase", () => {
     for (const id of ids) expect(id).toMatch(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*){1,2}$/);
+  });
+
+  it("names each setting by where the page shows it: its section, the part it's in, and its name (M34)", () => {
+    for (const id of ids) {
+      const [, second, third] = id.split(".");
+      expect(settingSection(id), id).toBeDefined();
+      // With three parts the middle one is a part of the section; with two it's a setting of the section, or a part that's one setting.
+      if (third !== undefined) expect(settingPart(id), id).toBe(second);
+    }
+    expect([settingPart("terminals.kinds"), settingPart("terminals.enabled"), settingPart("planning.days")]).toEqual(["kinds", undefined, undefined]);
+    expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.kinds"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
+      "AI › MCP servers",
+      "Terminals › Kinds of terminal",
+      "Planning",
+      undefined,
+    ]);
+  });
+
+  it("lists a section's settings together, and a part's, in the order of the sections and their parts, so the page and the file show each once", () => {
+    const together = (places: readonly string[]) => [...new Set(places)].every((place) => places.slice(places.indexOf(place), places.lastIndexOf(place) + 1).every((one) => one === place));
+    const sections = ids.map((id) => settingSection(id) ?? "");
+    expect(together(sections)).toBe(true);
+    expect([...new Set(sections)]).toEqual([...SETTING_SECTIONS]);
+    for (const section of SETTING_SECTIONS) {
+      const inIt = ids.filter((id) => settingSection(id) === section);
+      expect(together(inIt.map((id) => settingPart(id) ?? `outside: ${id}`)), section).toBe(true);
+      expect([...new Set(inIt.flatMap((id) => settingPart(id) ?? []))], section).toEqual(Object.keys(SETTING_PARTS[section]));
+    }
+    expect(partTitle("ai", "mcp")).toBe("MCP servers");
+  });
+
+  it("keeps each earlier id for one setting only, and none that's a setting's id of today", () => {
+    const earlier = all.flatMap(([, setting]) => setting.was ?? []);
+    expect(new Set(earlier).size).toBe(earlier.length);
+    for (const [id, setting] of all) for (const old of setting.was ?? []) expect(settingIdNow(old), old).toBe(id);
+    expect([settingIdNow("mcp.servers"), settingIdNow("ai.mcp.servers"), settingIdNow("mcp.nothing")]).toEqual(["ai.mcp.servers", "ai.mcp.servers", undefined]);
   });
 
   it("has no id that's the start of another, so the file could be written nested one day", () => {
@@ -33,12 +69,12 @@ describe("the list of settings", () => {
 
   it("names each secret a setting uses to start with, a write token's as one for changing", () => {
     expect(secretsUsed(SETTINGS, defaults)).toEqual([
-      { name: "jira.read", id: "jira.readToken", title: "Jira: read token", use: "read" },
-      { name: "jira.write", id: "jira.writeToken", title: "Jira: write token", use: "write" },
-      { name: "azure-devops.read", id: "azureDevOps.readToken", title: "Azure DevOps: read token", use: "read" },
-      { name: "azure-devops.write", id: "azureDevOps.writeToken", title: "Azure DevOps: write token", use: "write" },
+      { name: "azure-devops.read", id: "connections.azureDevOps.readToken", title: "Azure DevOps: read token", use: "read" },
+      { name: "azure-devops.write", id: "connections.azureDevOps.writeToken", title: "Azure DevOps: write token", use: "write" },
+      { name: "jira.read", id: "connections.jira.readToken", title: "Jira: read token", use: "read" },
+      { name: "jira.write", id: "connections.jira.writeToken", title: "Jira: write token", use: "write" },
       { name: "chat.key", id: "ai.chat.key", title: "Chat model: key", use: "read" },
-      { name: "embeddings.key", id: "ai.embeddings.key", title: "Embeddings model: key", use: "read" },
+      { name: "embeddings.key", id: "ai.duplicates.embeddingsKey", title: "Embeddings model: key", use: "read" },
     ]);
     // The names the forms saved them under since M24, each sealed with the key its use has: only a write token's with the one the jobs don't hold.
     for (const usage of secretsUsed(SETTINGS, defaults)) expect(keyOfUse(usage.use), usage.name).toBe(usage.name.endsWith(".write") ? "write" : "settings");
@@ -54,12 +90,12 @@ describe("the list of settings", () => {
 
   it("starts where sluis starts today", () => {
     expect(defaults).toEqual({
-      "jira.readToken": "${secret:jira.read}",
-      "jira.writeToken": "${secret:jira.write}",
-      "azureDevOps.readToken": "${secret:azure-devops.read}",
-      "azureDevOps.writeToken": "${secret:azure-devops.write}",
+      "connections.jira.readToken": "${secret:jira.read}",
+      "connections.jira.writeToken": "${secret:jira.write}",
+      "connections.azureDevOps.readToken": "${secret:azure-devops.read}",
+      "connections.azureDevOps.writeToken": "${secret:azure-devops.write}",
       "ai.chat.key": "${secret:chat.key}",
-      "ai.embeddings.key": "${secret:embeddings.key}",
+      "ai.duplicates.embeddingsKey": "${secret:embeddings.key}",
       "mapping.jira.rankField": "customfield_10019",
       "mapping.jira.kinds": {},
       "mapping.jira.priorities": {},
@@ -75,20 +111,20 @@ describe("the list of settings", () => {
       "ai.memories.knowledge": true,
       "ai.memories.enabled": true,
       "ai.memories.askBeforeSaving": true,
-      "ai.fieldAgents.calls": "auto",
-      "duplicates.enabled": false,
-      "duplicates.judgeEffort": "off",
+      "ai.memories.fieldAgentCalls": "auto",
+      "ai.duplicates.enabled": false,
+      "ai.duplicates.judgeEffort": "off",
       "terminals.enabled": false,
-      "terminals.kubeconfig": ["~/.kube/config"],
-      "terminals.contexts": [],
-      "terminals.profiles": [],
+      "terminals.clusters.kubeconfig": ["~/.kube/config"],
+      "terminals.clusters.contexts": [],
+      "terminals.kinds": [],
       "terminals.removeAfterHours": 24,
-      "mcp.servers": {},
-      "mcp.tools": {},
-      "mcp.sluis.toolsOff": [],
-      "skills.enabled": true,
-      "skills.on": [],
-      "skills.askBeforeSaving": true,
+      "ai.mcp.servers": {},
+      "ai.mcp.tools": {},
+      "ai.mcp.sluisToolsOff": [],
+      "ai.skills.enabled": true,
+      "ai.skills.on": [],
+      "ai.skills.askBeforeSaving": true,
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,
@@ -96,21 +132,21 @@ describe("the list of settings", () => {
       "notifications.sync": true,
       "notifications.terminal": true,
       "notifications.commentPreview": false,
-      "sync.changes.enabled": true,
-      "sync.changes.everyMinutes": 2,
-      "sync.full.enabled": true,
-      "sync.full.at": "02:00",
-      "dailyCheck.enabled": true,
-      "dailyCheck.at": "09:00",
+      "jobs.syncChanges.enabled": true,
+      "jobs.syncChanges.everyMinutes": 2,
+      "jobs.fullSync.enabled": true,
+      "jobs.fullSync.at": "02:00",
+      "jobs.dailyCheck.enabled": true,
+      "jobs.dailyCheck.at": "09:00",
     });
   });
 
   it("has the defaults the forms have", () => {
-    expect(defaults["duplicates.enabled"]).toBe(NO_AI.duplicates);
+    expect(defaults["ai.duplicates.enabled"]).toBe(NO_AI.duplicates);
     expect({
-      poll: { on: defaults["sync.changes.enabled"], everyMinutes: defaults["sync.changes.everyMinutes"] },
-      full: { on: defaults["sync.full.enabled"], at: defaults["sync.full.at"] },
-      notifyDaily: { on: defaults["dailyCheck.enabled"], at: defaults["dailyCheck.at"] },
+      poll: { on: defaults["jobs.syncChanges.enabled"], everyMinutes: defaults["jobs.syncChanges.everyMinutes"] },
+      full: { on: defaults["jobs.fullSync.enabled"], at: defaults["jobs.fullSync.at"] },
+      notifyDaily: { on: defaults["jobs.dailyCheck.enabled"], at: defaults["jobs.dailyCheck.at"] },
     }).toEqual(DEFAULT_JOB_SCHEDULES);
   });
 
@@ -131,38 +167,38 @@ describe("the list of settings", () => {
   it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, which MCP servers' tools and skills the agents have, and which of sluis's own MCP server's tools another client gets", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
-      "jira.address",
-      "jira.readToken",
-      "jira.writeToken",
-      "azureDevOps.organization",
-      "azureDevOps.readToken",
-      "azureDevOps.writeToken",
-      "mapping.jira.storyPointsField",
-      "mapping.jira.sprintField",
-      "mapping.jira.rankField",
-      "mapping.jira.startDateField",
-      "mapping.jira.kinds",
-      "mapping.jira.priorities",
+      "connections.azureDevOps.organization",
+      "connections.azureDevOps.readToken",
+      "connections.azureDevOps.writeToken",
+      "connections.jira.address",
+      "connections.jira.readToken",
+      "connections.jira.writeToken",
       "mapping.azureDevOps.storyPointsField",
       "mapping.azureDevOps.kinds",
       "mapping.azureDevOps.resolvedStatus",
       "mapping.azureDevOps.startDateField",
       "mapping.azureDevOps.endDateFields",
       "mapping.azureDevOps.timeZone",
+      "mapping.jira.storyPointsField",
+      "mapping.jira.sprintField",
+      "mapping.jira.rankField",
+      "mapping.jira.startDateField",
+      "mapping.jira.kinds",
+      "mapping.jira.priorities",
       "ai.chat.address",
       "ai.chat.key",
-      "ai.embeddings.address",
-      "ai.embeddings.key",
       "ai.memories.askBeforeSaving",
-      "skills.on",
-      "skills.askBeforeSaving",
-      "mcp.servers",
-      "mcp.tools",
-      "mcp.sluis.toolsOff",
+      "ai.skills.on",
+      "ai.skills.askBeforeSaving",
+      "ai.mcp.servers",
+      "ai.mcp.tools",
+      "ai.mcp.sluisToolsOff",
+      "ai.duplicates.embeddingsAddress",
+      "ai.duplicates.embeddingsKey",
       "terminals.enabled",
-      "terminals.kubeconfig",
-      "terminals.contexts",
-      "terminals.profiles",
+      "terminals.clusters.kubeconfig",
+      "terminals.clusters.contexts",
+      "terminals.kinds",
     ]);
   });
 

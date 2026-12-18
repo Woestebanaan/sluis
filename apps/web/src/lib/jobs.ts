@@ -2,7 +2,7 @@
  * The worker's jobs in the words the settings page and the activity use (PLAN.md section 12):
  * each one's name, what it does and when it runs. The icons are in components/job-icon.tsx.
  */
-import type { JobKey, JobSchedules, JobStatus, VersionJob } from "@planner/core";
+import { SETTING_PARTS, type JobKey, type JobSchedules, type JobStatus, type VersionJob } from "@planner/core";
 
 export interface JobWords {
   name: string;
@@ -11,12 +11,13 @@ export interface JobWords {
 }
 
 export const JOB_WORDS: Record<JobKey, JobWords> = {
-  poll: { name: "Sync changes", does: "Reads what changed in Jira and Azure DevOps since the last read." },
+  // The three on a clock are parts of Background jobs, called as settings.jsonc's headings call them.
+  poll: { name: SETTING_PARTS.jobs.syncChanges, does: "Reads what changed in Jira and Azure DevOps since the last read." },
   full: {
-    name: "Nightly full sync",
+    name: SETTING_PARTS.jobs.fullSync,
     does: "Reads everything again: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
   },
-  notifyDaily: { name: "Daily check", does: "Looks for tokens that run out within a week, to warn you." },
+  notifyDaily: { name: SETTING_PARTS.jobs.dailyCheck, does: "Looks for tokens that run out within a week, to warn you." },
   placements: { name: "Board places", does: "Works out where each card sits on the boards, and counts the tags in use." },
   reconcile: { name: "Drafts check", does: "Marks drafts that were already done in the tools, or that went out of date." },
   embeddings: { name: "Duplicate search index", does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },

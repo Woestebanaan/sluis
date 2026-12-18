@@ -20,7 +20,7 @@
  * setting can be looked for from anywhere in the list:
  * - A search, as wide as the page: what's typed is looked for in every setting's title, id and description (core's
  *   settings-search.ts) and in the sections' own names, and what's found shows in place of the
- *   list. A setting found is a link to its row (?setting=jira.projects), which comes into view
+ *   list. A setting found is a link to its row (?setting=connections.jira.projects), which comes into view
  *   and is marked for a moment. Escape, or the cross, brings the list back. What's found
  *   shows from its start, also when the list was scrolled far down.
  * - Changed, with how many, at the row's end: shows, in place of the list, every setting whose
@@ -59,7 +59,7 @@
  * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
  *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
  */
-import { connectedTools, matchesSearch, searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
@@ -83,10 +83,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useChangeSettings, useConfirmSettings, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
+import { useChangeSettings, useConfirmSettings, useRenameSettingLines, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
-import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
+import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
 /** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
 interface Part {
@@ -101,30 +101,15 @@ interface Section {
   description?: string;
   /** More words the search finds the section by, for what it holds that isn't in the list of settings. */
   words?: string;
-  /** Its parts as they show now, in the page's order (components/settings-part.tsx gives each its place). */
+  /**
+   * Its parts as they show now, when that's fewer than its settings' ids name (lib/settings-sections.ts,
+   * partsOf; components/settings-part.tsx gives each its place).
+   */
   parts?: (values: SettingsValues) => Part[];
   /** What's beside its title. */
   action?: () => ReactNode;
   content: () => ReactNode;
 }
-
-/**
- * AI's parts, in the page's order (ai-settings.tsx): the agent's model, what it knows, how it
- * does a kind of task and which servers' tools it has, and then duplicate detection.
- */
-const AI_PARTS: Part[] = [
-  { key: "chat", label: "Chat model" },
-  { key: "memories", label: "Memories" },
-  { key: "skills", label: "Skills" },
-  { key: "mcp", label: "MCP servers" },
-  { key: "duplicates", label: "Duplicate detection" },
-];
-
-/** The tools in the order Connections and Mapping show them. */
-const TOOL_PARTS: Part[] = [
-  { key: "azure-devops", label: SOURCE_LABELS["azure-devops"] },
-  { key: "jira", label: SOURCE_LABELS.jira },
-];
 
 const SECTIONS: Record<SettingsSection, Section> = {
   connections: {
@@ -132,7 +117,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Plug,
     title: "Connections",
     description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
-    parts: () => TOOL_PARTS,
     content: () => <ConnectionSettings />,
   },
   mapping: {
@@ -143,7 +127,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     // A tool's mapping shows once the tool is connected.
     parts: (values) => {
       const connected = connectedTools(values);
-      return TOOL_PARTS.filter(({ key }) => (key === "jira" ? connected.jira : connected.azureDevOps));
+      return partsOf("mapping").filter(({ key }) => (key === "jira" ? connected.jira : connected.azureDevOps));
     },
     content: () => <MappingSettings />,
   },
@@ -154,7 +138,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "The models sluis asks, and what its agents know and can use. AI is on while a chat model is set, and off without one.",
     words:
       "memories memories.jsonc general knowledge field agents skill skills SKILL.md instructions learn how to steps command mcp model context protocol server servers tools playwright browser search",
-    parts: () => AI_PARTS,
     content: () => <AiSettings />,
   },
   terminals: {
@@ -163,10 +146,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     title: "Terminals",
     description: "A terminal is a shell in a short-lived container on a Kubernetes cluster, started for a task. It gets only what you add.",
     words: "terminal terminals container cluster kubernetes minikube namespace shell claude code qwen harness",
-    parts: () => [
-      { key: "clusters", label: "Clusters" },
-      { key: "kinds", label: "Kinds of terminal" },
-    ],
     content: () => <TerminalSettings />,
   },
   planning: {
@@ -210,7 +189,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
   },
 };
 
-/** The sections by name, each with its icon, for the command menu's "Settings: …" commands. A part of one has no command: Skills is found under AI. */
+/** The sections by name, each with its icon, for the command menu's "Settings: …" commands, a section's and each of its parts'. */
 export const SETTINGS_SECTION_LIST = SETTINGS_SECTIONS.map((key) => ({ key, label: SECTIONS[key].label, icon: SECTIONS[key].icon }));
 
 /** The first of what isn't a setting: the menu has a line above it. */
@@ -428,7 +407,7 @@ export function SettingsPage() {
               {listed.map((key) => {
                 const { label, icon: Icon, parts } = SECTIONS[key];
                 const active = key === marked;
-                const shown = active && showingList ? (parts?.(values) ?? []) : [];
+                const shown = active && showingList ? (parts?.(values) ?? partsOf(key)) : [];
                 return (
                   <Fragment key={key}>
                     {/* What isn't a setting is under a line: Secrets, About and Reset. */}
@@ -491,6 +470,7 @@ export function SettingsPage() {
           </nav>
           <div className="flex min-w-0 flex-1 flex-col gap-6">
             {view && <WaitingSettings view={view} />}
+            {view && <RenamedLines view={view} />}
             {view && <FileProblems view={view} />}
             <MarkedSetting value={search.setting}>
               {onlyChanged ? (
@@ -678,6 +658,49 @@ function WaitingSettings({ view }: { view: SettingsView }) {
         </div>
       )}
       <Problem text={problem} />
+    </section>
+  );
+}
+
+/**
+ * The lines of settings.jsonc under an id their setting had before (M34): still read, and one
+ * click gives each its id of today in place, with a copy of the file as it was kept beside it.
+ */
+function RenamedLines({ view }: { view: SettingsView }) {
+  const rename = useRenameSettingLines();
+  const titleId = useId();
+  const renamed = view.problems.flatMap((problem) => {
+    const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id) : undefined;
+    return problem.id && now ? [{ from: problem.id, to: now, line: problem.line }] : [];
+  });
+  if (renamed.length === 0) return null;
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-2 rounded-lg border p-4 text-sm">
+      <h2 id={titleId} className="font-medium">
+        {renamed.length === 1 ? "A line of settings.jsonc has a new name" : `${renamed.length} lines of settings.jsonc have new names`}
+      </h2>
+      <p className="text-muted-foreground">They still work. Rename them gives each its new name, where it is, with its value and its comment.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={rename.isPending} onClick={() => rename.mutate()}>
+          {rename.isPending ? "Renaming…" : "Rename them"}
+        </Button>
+      </div>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer select-none">More</summary>
+        <p className="mt-1">
+          The ids now say where Settings shows each setting. A copy of the file as it was stays beside it, as {RENAMED_COPY_FILE}. A line whose new name is in the file too is taken
+          out, since the new one counts.
+        </p>
+        <ul aria-label="Lines with a new name" className="mt-1 flex flex-col gap-0.5">
+          {renamed.map(({ from, to, line }) => (
+            <li key={`${from} ${line ?? ""}`}>
+              {line !== undefined && <span>Line {line}: </span>}
+              <code className="font-mono">{from}</code> → <code className="font-mono">{to}</code>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {rename.isError && <Problem text={errorMessage(rename.error)} />}
     </section>
   );
 }

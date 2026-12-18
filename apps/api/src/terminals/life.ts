@@ -277,7 +277,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const stillOn = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): SettingsValues => {
     const values = deps.values();
     if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
-    const enabled = values["terminals.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
+    const enabled = values["terminals.clusters.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
     if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
     return values;
   };
@@ -288,7 +288,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
    */
   const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): TerminalCluster => {
     const values = stillOn(terminal, removing);
-    return deps.clusters.on(values["terminals.kubeconfig"], { name: terminal.context, server: terminal.server });
+    return deps.clusters.on(values["terminals.clusters.kubeconfig"], { name: terminal.context, server: terminal.server });
   };
 
   /** A terminal rang its bell or ended while no window looked at it: it wants me. */
@@ -679,11 +679,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     testNetwork: async (context) => {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const enabled = values["terminals.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
+      const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
       if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
       let found: ClusterNetwork;
       try {
-        found = { held: await deps.clusters.on(values["terminals.kubeconfig"], enabled).testNetwork(), at: now().toISOString(), by: "test" };
+        found = { held: await deps.clusters.on(values["terminals.clusters.kubeconfig"], enabled).testNetwork(), at: now().toISOString(), by: "test" };
       } catch (error) {
         if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
         found = { said: error.message, at: now().toISOString(), by: "test" };
@@ -701,9 +701,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     testKind: async (name, context) => {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const enabled = values["terminals.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
+      const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
       if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
-      const kind = values["terminals.profiles"].find((one) => one.name.toLowerCase() === name.toLowerCase());
+      const kind = values["terminals.kinds"].find((one) => one.name.toLowerCase() === name.toLowerCase());
       if (!kind) throw new TerminalRefusal(404, `There's no kind of terminal named ${name}. Look at the kinds again.`);
       const addresses = kindAddresses(kind.files, kind);
       const held = (await readClusterNetworks(db)).find((one) => one.context === enabled.name && sameAddress(one.server, enabled.server))?.held;
@@ -711,7 +711,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       let test: KindTest;
       try {
         const tries = kindTries(addresses);
-        const found = tries.length === 0 ? [] : await deps.clusters.on(values["terminals.kubeconfig"], enabled).testKind({ choice: { network: kind.network, addresses: kind.addresses }, tries });
+        const found = tries.length === 0 ? [] : await deps.clusters.on(values["terminals.clusters.kubeconfig"], enabled).testKind({ choice: { network: kind.network, addresses: kind.addresses }, tries });
         test = { ...base, tried: kindTestTried(addresses, found), at: now().toISOString() };
       } catch (error) {
         if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
@@ -737,9 +737,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     start: async (request) => {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const profile = values["terminals.profiles"].find((kind) => kind.name === request.kind);
+      const profile = values["terminals.kinds"].find((kind) => kind.name === request.kind);
       if (!profile) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
-      const context = values["terminals.contexts"].find((one) => one.name === request.context);
+      const context = values["terminals.clusters.contexts"].find((one) => one.name === request.context);
       if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
 
       // The kind's secrets, less the ones left out of this start, and the ones added to it alone.
@@ -759,7 +759,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (mcp.sluis && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
       if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP servers' token with. Switch them off for this start.");
       // sluis's own: none of the tools I switched off in Settings › AI › MCP servers (its endpoint wouldn't offer them anyway).
-      const sluisOff = (mcp.sluis ?? []).filter((tool) => values["mcp.sluis.toolsOff"].includes(tool));
+      const sluisOff = (mcp.sluis ?? []).filter((tool) => values["ai.mcp.sluisToolsOff"].includes(tool));
       if (sluisOff.length > 0) throw new TerminalRefusal(409, `sluis's MCP server has ${sluisOff.join(", ")} switched off, in Settings, under AI, MCP servers. Untick ${sluisOff.length > 1 ? "them" : "it"} for this start, or switch ${sluisOff.length > 1 ? "them" : "it"} on there. Nothing was started.`);
       // A server I added: in the settings in use, with the tools I ticked among those my last look saw, and the secrets it names saved.
       for (const server of mcpServersOn(mcp).filter((name) => !isSluisServer(name))) {
@@ -791,7 +791,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (proposal) task = proposedTaskFile(proposal.task, now().toISOString(), task);
       if (words) task = wordsTaskFile(words, now().toISOString(), task);
 
-      const files = values["terminals.kubeconfig"];
+      const files = values["terminals.clusters.kubeconfig"];
       let cluster: TerminalCluster;
       let namespace: string;
       let copies: CopyOf[];
@@ -1025,7 +1025,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
       try {
-        const { path, name, files, bytes, signIns } = await readFolder(wanted, await guardedNow(values["terminals.kubeconfig"]));
+        const { path, name, files, bytes, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
         return { path, name, files, bytes, ...(signIns ? { signIns } : {}) };
       } catch (error) {
         if (error instanceof FolderRefusal) throw new TerminalRefusal(400, error.message);

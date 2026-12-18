@@ -641,7 +641,7 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   account is given to every program; on Linux it depends on which file sets it. Not looked at
   there.
 - **So it's a setting** (2026-12-13: "Ok make the KUBECONFIG configurable in settings. but set
-  it to ~/.kube/config by default"): `terminals.kubeconfig`, which holds what the variable
+  it to ~/.kube/config by default"): `terminals.clusters.kubeconfig`, which holds what the variable
   would, and sluis doesn't read the variable. The page then shows which file is read, the same
   from the Dock and from a shell.
 - **Several files** ("it should also be able to support" `~/.kube/config` and a second file

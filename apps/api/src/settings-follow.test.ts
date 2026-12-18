@@ -18,7 +18,7 @@ import { followSettings, type SettingsFollowDeps } from "./settings-follow";
 
 const NOW = new Date("2026-12-11T10:00:00Z");
 const TIME_ZONE = "Europe/Amsterdam";
-const jira = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] };
+const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
 const jiraFound: JiraFound = {
   at: "2026-12-11T09:00:00.000Z",
   problems: [],
@@ -105,8 +105,8 @@ describe("when sluis starts", () => {
     await saveMappingFound(db, { jira: jiraFound }, NOW);
     await saveDetectedMe(db, "jira", "sanne@example.com", NOW);
     await follow();
-    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "jira.me": "sanne@example.com" });
-    expect(store.state().from).toMatchObject({ "mapping.jira.storyPointsField": "found", "jira.me": "found" });
+    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "sanne@example.com" });
+    expect(store.state().from).toMatchObject({ "mapping.jira.storyPointsField": "found", "connections.jira.me": "found" });
     await settled();
     expect(asked).toEqual([]);
     expect(scheduled).toEqual([]);
@@ -132,14 +132,14 @@ describe("a change of the settings", () => {
     expect(asked).toEqual(["writers", "run full"]);
     // A connection and the mapping in one change: one build, and the one read that covers both.
     asked = [];
-    await store.change({ set: { "azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.resolvedStatus": "done" } });
+    await store.change({ set: { "connections.azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.resolvedStatus": "done" } });
     await settled();
     expect(asked).toEqual(["writers", "run full"]);
   });
 
   it("to when a job runs hands the queue the new times, in this machine's time zone", async () => {
     await follow();
-    await store.change({ set: { "sync.changes.everyMinutes": 10, "sync.full.at": "02:30", "dailyCheck.enabled": false } });
+    await store.change({ set: { "jobs.syncChanges.everyMinutes": 10, "jobs.fullSync.at": "02:30", "jobs.dailyCheck.enabled": false } });
     await settled();
     expect(scheduled).toEqual([{ schedules: { poll: { on: true, everyMinutes: 10 }, full: { on: true, at: "02:30" }, notifyDaily: { on: false, at: "09:00" } }, timeZone: TIME_ZONE }]);
     expect(scheduled[0]?.schedules).toEqual(jobSchedulesOf(store.state().values));
@@ -150,7 +150,7 @@ describe("a change of the settings", () => {
 
   it("to the chat model, or to what nothing is built from, builds and reads nothing here, and the windows still hear", async () => {
     await follow();
-    await store.change({ set: { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b", "ai.chat.effort": "high", "duplicates.judgeEffort": "high" } });
+    await store.change({ set: { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b", "ai.chat.effort": "high", "ai.duplicates.judgeEffort": "high" } });
     await store.change({ set: { "planning.days": "working", "notifications.sync": false } });
     await settled();
     expect(asked).toEqual([]);
@@ -161,40 +161,40 @@ describe("a change of the settings", () => {
   it("to the embeddings model is tried at once while duplicate detection is on: the embeddings job runs, and says whether the server makes them", async () => {
     await follow();
     // Off, which it is at first: nothing would be made, so nothing runs.
-    await store.change({ set: { "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "listed-but-not-for-embeddings" } });
+    await store.change({ set: { "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "listed-but-not-for-embeddings" } });
     await settled();
     expect(asked).toEqual([]);
     // Turned on, it runs; and again for another name, another address, or the name of another secret as its key.
-    await store.change({ set: { "duplicates.enabled": true } });
+    await store.change({ set: { "ai.duplicates.enabled": true } });
     await settled();
     expect(asked).toEqual(["run embeddings"]);
-    await store.change({ set: { "ai.embeddings.model": "qwen3-embedding-0.6b" } });
-    await store.change({ set: { "ai.embeddings.address": "http://localhost:8082/v1" } });
-    await store.change({ set: { "ai.embeddings.key": "${secret:chat.key}" } });
+    await store.change({ set: { "ai.duplicates.embeddingsModel": "qwen3-embedding-0.6b" } });
+    await store.change({ set: { "ai.duplicates.embeddingsAddress": "http://localhost:8082/v1" } });
+    await store.change({ set: { "ai.duplicates.embeddingsKey": "${secret:chat.key}" } });
     await settled();
     expect(asked).toEqual(["run embeddings", "run embeddings", "run embeddings", "run embeddings"]);
     // What isn't about the embeddings starts no run, and turning duplicate detection off doesn't either.
     asked = [];
-    await store.change({ set: { "ai.chat.effort": "high", "duplicates.judgeEffort": "medium" } });
-    await store.change({ set: { "duplicates.enabled": false } });
+    await store.change({ set: { "ai.chat.effort": "high", "ai.duplicates.judgeEffort": "medium" } });
+    await store.change({ set: { "ai.duplicates.enabled": false } });
     await settled();
     expect(asked).toEqual([]);
   });
 
   it("to the embeddings model made in the file follows after my yes to its address, as one made in the window", async () => {
     await follow();
-    await store.change({ set: { "duplicates.enabled": true } });
+    await store.change({ set: { "ai.duplicates.enabled": true } });
     await settled();
     asked = [];
     // Its name isn't restricted: written in an editor, it counts at once and is tried at once.
-    await writeOutside({ "duplicates.enabled": true, "ai.embeddings.model": "qwen3-embedding-0.6b" });
+    await writeOutside({ "ai.duplicates.enabled": true, "ai.duplicates.embeddingsModel": "qwen3-embedding-0.6b" });
     await settled();
     expect(asked).toEqual(["run embeddings"]);
   });
 
   it("made in the file itself follows as one made in the window does", async () => {
     await follow();
-    await writeOutside({ "jira.email": "me@example.com", "jira.projects": ["SHOP"], "sync.full.at": "04:00" });
+    await writeOutside({ "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"], "jobs.fullSync.at": "04:00" });
     await settled();
     expect(asked).toEqual(["writers", "run poll"]);
     expect(scheduled.map((one) => one.schedules.full)).toEqual([{ on: true, at: "04:00" }]);
@@ -202,16 +202,16 @@ describe("a change of the settings", () => {
 
   it("to a restricted line in the file follows only after my yes, and the windows hear that it waits", async () => {
     await follow();
-    await writeOutside({ "jira.address": "https://elsewhere.example.net" });
+    await writeOutside({ "connections.jira.address": "https://elsewhere.example.net" });
     await settled();
     // No value in use changed: nothing is built or read for a line that isn't used.
-    expect(store.state().held).toEqual({ "jira.address": "https://elsewhere.example.net" });
+    expect(store.state().held).toEqual({ "connections.jira.address": "https://elsewhere.example.net" });
     expect(asked).toEqual([]);
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
 
-    await store.confirm({ "jira.address": "https://elsewhere.example.net" });
+    await store.confirm({ "connections.jira.address": "https://elsewhere.example.net" });
     await settled();
-    expect(store.state().values["jira.address"]).toBe("https://elsewhere.example.net");
+    expect(store.state().values["connections.jira.address"]).toBe("https://elsewhere.example.net");
     expect(asked).toEqual(["writers", "run poll"]);
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }, { type: "settings.changed" }]);
   });
@@ -233,7 +233,7 @@ describe("a change of the settings", () => {
   it("isn't followed any more once that's stopped", async () => {
     const { stop } = await follow();
     stop();
-    await store.change({ set: { ...jira, "sync.full.at": "04:00" } });
+    await store.change({ set: { ...jira, "jobs.fullSync.at": "04:00" } });
     await settled();
     expect(asked).toEqual([]);
     expect(scheduled).toEqual([]);
@@ -243,7 +243,7 @@ describe("a change of the settings", () => {
 describe("a tool at another address", () => {
   beforeEach(async () => {
     await follow();
-    await store.change({ set: { ...jira, "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } });
+    await store.change({ set: { ...jira, "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } });
     await settled();
     // What the worker found in both tools since, and whom each read token belongs to.
     await saveMappingFound(db, { jira: jiraFound, azureDevOps: adoFound }, NOW);
@@ -255,25 +255,25 @@ describe("a tool at another address", () => {
   });
 
   it("loses what was found at the old one, in the database and in the settings in use, and the other tool keeps its own", async () => {
-    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "jira.me": "sanne@example.com", "azureDevOps.me": "daan@example.com" });
+    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "daan@example.com" });
 
-    await store.change({ set: { "jira.address": "https://another.atlassian.net" } });
+    await store.change({ set: { "connections.jira.address": "https://another.atlassian.net" } });
     await settled();
     // Another site has other field ids and other people.
     expect(await readFound(db)).toEqual({ mapping: { azureDevOps: adoFound }, me: { azureDevOps: "daan@example.com" } });
     const { values, from } = store.state();
     expect(values["mapping.jira.storyPointsField"]).toBeUndefined();
     expect(values["mapping.jira.sprintField"]).toBeUndefined();
-    expect(values["jira.me"]).toBeUndefined();
-    expect(from["jira.me"]).toBe("default");
-    expect(values).toMatchObject({ "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"], "azureDevOps.me": "daan@example.com" });
+    expect(values["connections.jira.me"]).toBeUndefined();
+    expect(from["connections.jira.me"]).toBe("default");
+    expect(values).toMatchObject({ "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"], "connections.azureDevOps.me": "daan@example.com" });
     // The new connection is read once: forgetting what was found starts no read of its own.
     expect(asked.filter((one) => one.startsWith("run "))).toEqual(["run poll"]);
     expect(asked[0]).toBe("writers");
   });
 
   it("is waited for in one go: what forgetting what was found makes follow is done too when the wait ends", async () => {
-    await store.change({ set: { "jira.address": "https://another.atlassian.net" } });
+    await store.change({ set: { "connections.jira.address": "https://another.atlassian.net" } });
     await following?.followed();
     // Built for the new address, and again without what was found at the old one. Nothing is asked after the wait.
     const done = [...asked];
@@ -283,20 +283,20 @@ describe("a tool at another address", () => {
   });
 
   it("does the same for Azure DevOps's organization, and a setting that isn't the address forgets nothing", async () => {
-    await store.change({ set: { "jira.projects": ["SHOP", "WEB"], "azureDevOps.projects": ["Phoenix", "Griffin"] } });
+    await store.change({ set: { "connections.jira.projects": ["SHOP", "WEB"], "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     await settled();
     expect(await readFound(db)).toEqual({ mapping: { jira: jiraFound, azureDevOps: adoFound }, me: { jira: "sanne@example.com", azureDevOps: "daan@example.com" } });
 
-    await store.change({ set: { "azureDevOps.organization": "another" } });
+    await store.change({ set: { "connections.azureDevOps.organization": "another" } });
     await settled();
     expect(await readFound(db)).toEqual({ mapping: { jira: jiraFound }, me: { jira: "sanne@example.com" } });
-    expect(store.state().values["azureDevOps.me"]).toBeUndefined();
-    expect(store.state().values["jira.me"]).toBe("sanne@example.com");
+    expect(store.state().values["connections.azureDevOps.me"]).toBeUndefined();
+    expect(store.state().values["connections.jira.me"]).toBe("sanne@example.com");
   });
 
   it("keeps what I chose myself: only what was found is forgotten", async () => {
     await store.change({ set: { "mapping.jira.sprintField": "customfield_10099" } });
-    await store.change({ set: { "jira.address": "https://another.atlassian.net" } });
+    await store.change({ set: { "connections.jira.address": "https://another.atlassian.net" } });
     await settled();
     expect(store.state().values["mapping.jira.sprintField"]).toBe("customfield_10099");
     expect(store.state().values["mapping.jira.storyPointsField"]).toBeUndefined();
@@ -316,7 +316,7 @@ describe("what the worker found in a tool", () => {
     expect(store.state().values["mapping.jira.storyPointsField"]).toBeUndefined();
     await refound();
     await settled();
-    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "jira.me": "sanne@example.com" });
+    expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "sanne@example.com" });
     // The worker found it on its way to a read, so none is started; the writers go by the new fields.
     expect(asked).toEqual(["writers"]);
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
@@ -348,7 +348,7 @@ describe("a secret that changed", () => {
     expect(asked).toEqual(["writers", "run poll"]);
     // On, a key that was saved or replaced is tried at once: the embeddings job runs with it.
     asked = [];
-    await store.change({ set: { "duplicates.enabled": true } });
+    await store.change({ set: { "ai.duplicates.enabled": true } });
     await settled();
     // That change of a setting is one the windows heard of; the secret's isn't.
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
@@ -366,7 +366,7 @@ describe("when something that follows fails", () => {
   it("the rest still follows: a build of the writers that fails doesn't keep the read or the windows waiting", async () => {
     const { followed } = await follow();
     building = async () => Promise.reject(new Error("no mapping yet"));
-    await store.change({ set: { ...jira, "sync.full.at": "04:00" } });
+    await store.change({ set: { ...jira, "jobs.fullSync.at": "04:00" } });
     await expect(followed()).resolves.toBeUndefined();
     expect(asked).toEqual(["writers", "run poll"]);
     expect(scheduled).toHaveLength(1);
@@ -376,7 +376,7 @@ describe("when something that follows fails", () => {
   it("a queue that can't be reached doesn't either, and the next change follows again", async () => {
     const { followed, changed } = await follow();
     queueDown = true;
-    await store.change({ set: { ...jira, "sync.full.at": "04:00" } });
+    await store.change({ set: { ...jira, "jobs.fullSync.at": "04:00" } });
     await expect(followed()).resolves.toBeUndefined();
     await expect(changed(["connections"])).resolves.toBeUndefined();
     expect(asked).toEqual(["writers", "writers"]);
@@ -384,14 +384,14 @@ describe("when something that follows fails", () => {
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
 
     queueDown = false;
-    await store.change({ set: { "sync.full.at": "05:00" } });
+    await store.change({ set: { "jobs.fullSync.at": "05:00" } });
     await settled();
     expect(scheduled.map((one) => one.schedules.full.at)).toEqual(["05:00"]);
   });
 
   it("works without writers and without a queue: the windows are told all the same", async () => {
     following = await followSettings({ db, store, timeZone: TIME_ZONE });
-    await store.change({ set: { ...jira, "sync.full.at": "04:00" } });
+    await store.change({ set: { ...jira, "jobs.fullSync.at": "04:00" } });
     await settled();
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
   });

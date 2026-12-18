@@ -44,15 +44,15 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsOverviewSchema.parse(
       agentSettingsReading(
         facts({
-          values: { ...DEFAULT_SETTINGS, "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.profiles": [QWEN] },
-          held: { "jira.address": "https://elsewhere.example.com" },
+          values: { ...DEFAULT_SETTINGS, "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.kinds": [QWEN] },
+          held: { "connections.jira.address": "https://elsewhere.example.com" },
           problems: [
             { id: "planning.days", line: 4, message: "Give a number of days." },
             { line: 1, message: "The file isn't JSON with comments." },
           ],
           secrets: [
-            { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-01T00:00:00.000Z", expiresAt: "2026-12-20", usedBy: [{ id: "jira.readToken", title: "Jira: read token" }] },
-            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.profiles", title: "Qwen Code" }] },
+            { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-01T00:00:00.000Z", expiresAt: "2026-12-20", usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }] },
+            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.kinds", title: "Qwen Code" }] },
           ],
           syncs: [{ source: "azure-devops", project: "Phoenix", lastPollAt: "2026-12-18T11:58:00.000Z", lastFullAt: null, lastError: "Azure DevOps rejected the read token (401)." }],
           jobs: [{ key: "full", last: { startedAt: "2026-12-18T02:00:00.000Z", finishedAt: "2026-12-18T02:01:00.000Z", outcome: "failed", problem: "Jira didn't answer." } }],
@@ -72,19 +72,19 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
   });
 
   it("gives a section's settings with their values, where each is from, and which only the person changes", () => {
-    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "jira.address": "https://shop.atlassian.net" }, from: { "jira.address": "file" } }), "connections"));
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "connections.jira.address": "https://shop.atlassian.net" }, from: { "connections.jira.address": "file" } }), "connections"));
     expect(reading.title).toBe("Connections");
     expect(reading.now).toBe("2026-12-18T12:00:00.000Z");
-    const address = reading.settings.find((setting) => setting.id === "jira.address");
-    expect(address).toEqual({ id: "jira.address", title: "Jira's address", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
-    expect(reading.settings.find((setting) => setting.id === "jira.projects")?.onlyThePerson).toBeUndefined();
+    const address = reading.settings.find((setting) => setting.id === "connections.jira.address");
+    expect(address).toEqual({ id: "connections.jira.address", title: "Jira's address", part: "Jira", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
+    expect(reading.settings.find((setting) => setting.id === "connections.jira.projects")?.onlyThePerson).toBeUndefined();
     expect(reading.found).toContain("No project has been read yet.");
   });
 
   it("gives a kind's config file as it is, so a wrong address in it shows, and cuts a long text", () => {
     const long = { ...QWEN, name: "Long", files: [{ path: "~/.claude/settings.json", text: "x".repeat(AGENT_SETTING_TEXT_MAX + 50) }] };
-    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.profiles": [QWEN, long] } }), "terminals"));
-    const kinds = reading.settings.find((setting) => setting.id === "terminals.profiles")?.value as { files: { text: string }[] }[];
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.kinds": [QWEN, long] } }), "terminals"));
+    const kinds = reading.settings.find((setting) => setting.id === "terminals.kinds")?.value as { files: { text: string }[] }[];
     expect(kinds[0]?.files[0]?.text).toContain("http://localhost:9931/v1");
     expect(kinds[1]?.files[0]?.text).toMatch(/… \(cut: 50 characters more\)$/);
   });
@@ -93,7 +93,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsSectionSchema.parse(
       agentSettingsReading(
         facts({
-          values: { ...DEFAULT_SETTINGS, "terminals.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }] },
+          values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }] },
           clusterNetworks: [
             { context: "sluis-minikube", server: "https://192.168.64.2:8443", held: false, at: "2026-12-18T11:00:00.000Z", by: "test" },
             { context: "smeding", server: "https://k8s.example.com", held: true, at: "2026-12-17T11:00:00.000Z", by: "terminal" },
@@ -123,7 +123,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
       tried: [{ host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json"], result: "silent" as const }],
       held: true,
     };
-    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.contexts": [MINIKUBE], "terminals.profiles": [qwen] }, kindTests: [test, { ...test, context: "smeding", server: "https://k8s.example.com" }] });
+    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.kinds": [qwen] }, kindTests: [test, { ...test, context: "smeding", server: "https://k8s.example.com" }] });
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(withKinds, "terminals"));
     const found = reading.found.join("\n");
     expect(found).toContain("Qwen Code needs 192.168.64.1:9931 (from ~/.qwen/settings.json), and its network won't let it through: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
@@ -140,8 +140,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
   });
 
   it("says where the settings page shows a setting, and nothing for an id that isn't one", () => {
-    expect(settingPlace("terminals.profiles")).toEqual({ section: "terminals", setting: "terminals.profiles" });
-    expect(settingPlace("skills.on")).toEqual({ section: "ai", setting: "skills.on" });
+    expect(settingPlace("terminals.kinds")).toEqual({ section: "terminals", setting: "terminals.kinds" });
+    expect(settingPlace("ai.skills.on")).toEqual({ section: "ai", setting: "ai.skills.on" });
     expect(settingPlace("no.such")).toBeUndefined();
   });
 });
@@ -152,14 +152,14 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
 
   it("refuses a restricted setting, and one that sets the agent's own reach, with what to do instead", () => {
     expect(agentMayPropose("terminals.removeAfterHours")).toBeUndefined();
-    expect(agentMayPropose("jira.address")).toContain("only the person changes, on the settings page");
-    expect(agentMayPropose("terminals.profiles")).toContain("open it with show_setting");
-    expect(agentMayPropose("skills.enabled")).toContain("decides what you may reach yourself");
+    expect(agentMayPropose("connections.jira.address")).toContain("only the person changes, on the settings page");
+    expect(agentMayPropose("terminals.kinds")).toContain("open it with show_setting");
+    expect(agentMayPropose("ai.skills.enabled")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("ai.memories.knowledge")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("no.such")).toBe("There's no setting no.such. Use an id as read_settings gives it.");
     // The reading marks the same ones.
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts(), "ai"));
-    expect(reading.settings.find((setting) => setting.id === "skills.enabled")?.onlyThePerson).toBe(true);
+    expect(reading.settings.find((setting) => setting.id === "ai.skills.enabled")?.onlyThePerson).toBe(true);
     expect(reading.settings.find((setting) => setting.id === "ai.chat.model")?.onlyThePerson).toBeUndefined();
   });
 
@@ -174,8 +174,8 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
   });
 
   it("keeps nothing when a line is refused, and says every problem", () => {
-    const refused = checkSettingsProposal([{ id: "terminals.removeAfterHours", value: -3 }, { id: "jira.address", value: "https://elsewhere.example.com" }, { id: "terminals.removeAfterHours", value: 12 }], values, withoutFile);
-    expect(refused).toMatchObject({ problem: expect.stringMatching(/^Nothing was proposed\. terminals\.removeAfterHours: .+ Jira's address \(jira\.address\) is one only the person changes/) });
+    const refused = checkSettingsProposal([{ id: "terminals.removeAfterHours", value: -3 }, { id: "connections.jira.address", value: "https://elsewhere.example.com" }, { id: "terminals.removeAfterHours", value: 12 }], values, withoutFile);
+    expect(refused).toMatchObject({ problem: expect.stringMatching(/^Nothing was proposed\. terminals\.removeAfterHours: .+ Jira's address \(connections\.jira\.address\) is one only the person changes/) });
     expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", value: 12 }], values, withoutFile)).toEqual({ problem: "Nothing was proposed. terminals.removeAfterHours is 12 already." });
     expect(checkSettingsProposal([{ id: "terminals.removeAfterHours" }], values, withoutFile)).toEqual({ problem: "Nothing was proposed. terminals.removeAfterHours: give the value it should have, or reset: true." });
     expect(checkSettingsProposal([{ id: "planning.days", reset: true }], values, withoutFile)).toMatchObject({ problem: expect.stringContaining("is at what counts without its line already") });

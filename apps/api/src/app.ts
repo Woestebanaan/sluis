@@ -129,7 +129,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   /** The settings in use: settings.jsonc's values as its store has them now. */
   const values = deps.values ?? (() => deps.settings?.store.state().values ?? DEFAULT_SETTINGS);
   /** Whether duplicate detection is on in Settings. */
-  const duplicatesOn = async () => values()["duplicates.enabled"];
+  const duplicatesOn = async () => values()["ai.duplicates.enabled"];
 
   app.get("/api/meta", async (c) => {
     const [stored, secrets] = await Promise.all([readMeta(deps.db), listSecrets(deps.db)]);
@@ -138,7 +138,7 @@ export function createPublicApp(deps: AppDeps): Hono {
       ...stored,
       tokenExpiry: tokenExpiryOf(tokenDatesOf(settings, secrets)),
       writable: deps.applier.writable(),
-      duplicates: settings["duplicates.enabled"],
+      duplicates: settings["ai.duplicates.enabled"],
       ai: aiOn(aiSettingsOf(settings)),
       me: peopleWhoAreMe(stored.people, myIdsOf(settings)),
     };

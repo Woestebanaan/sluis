@@ -4,17 +4,20 @@
  * run went and when it runs next, and Run now for the ones I can start. When the three on a
  * clock run is changed in place: how often the sync reads what changed, and the times of the
  * nightly full sync and the daily check, in the time zone the worker uses. Each of those is a
- * setting (sync.changes.*, sync.full.*, dailyCheck.*), saved by itself as it's changed. The scan
+ * setting (jobs.syncChanges.*, jobs.fullSync.*, jobs.dailyCheck.*), saved by itself as it's changed, and
+ * each of the three is a part of the section, as its settings' ids name it (M34): the page's menu
+ * and the command bar bring its row into view. The scan
  * of every open item says how far it got while it runs, and has Stop. Every job only reads from
  * the tools.
  */
-import { SYNC_EVERY_MINUTES, isRunnableJob, isStoppableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId, type StoppableJob } from "@planner/core";
+import { SYNC_EVERY_MINUTES, isRunnableJob, isStoppableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId, type SettingPart, type StoppableJob } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Play, Square } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { JobIcon } from "@/components/job-icon";
 import { Problem } from "@/components/item-actions";
 import { draftKeys, useDraftText, useSettingMark } from "@/components/setting-row";
+import { ANCHOR, partAnchor } from "@/lib/settings-sections";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -144,11 +147,28 @@ function StopNow({ job }: { job: StoppableJob }) {
 }
 
 /** One job. `blocked` says why Run now can't be used here, such as no connection to the job queue. */
-function JobRow({ job, status, now, schedule, runnable, blocked }: { job: JobKey; status: JobStatus | undefined; now: number; schedule: ReactNode; runnable: boolean; blocked?: string | undefined }) {
+function JobRow({
+  job,
+  status,
+  now,
+  schedule,
+  runnable,
+  blocked,
+  part,
+}: {
+  job: JobKey;
+  status: JobStatus | undefined;
+  now: number;
+  schedule: ReactNode;
+  runnable: boolean;
+  blocked?: string | undefined;
+  /** The part of the section it is, for a job on a clock: where the menu finds it. */
+  part?: string;
+}) {
   const words = JOB_WORDS[job];
   const busy = Boolean(status?.running) || (status?.queued ?? 0) > 0;
   return (
-    <Item role="listitem" variant="outline" size="sm" className="items-start" data-job={job}>
+    <Item role="listitem" variant="outline" size="sm" className="items-start" data-job={job} {...(part ? { id: partAnchor("jobs", part), [ANCHOR]: "" } : {})}>
       <ItemMedia variant="icon">
         <JobIcon job={job} />
       </ItemMedia>
@@ -172,12 +192,12 @@ function JobRow({ job, status, now, schedule, runnable, blocked }: { job: JobKey
 
 /** The settings that say when each job on a clock runs: whether it does at all, and how often or at what time. */
 const SCHEDULE_SETTINGS = {
-  poll: { on: "sync.changes.enabled", when: "sync.changes.everyMinutes" },
-  full: { on: "sync.full.enabled", when: "sync.full.at" },
-  notifyDaily: { on: "dailyCheck.enabled", when: "dailyCheck.at" },
-} as const satisfies Record<ScheduledJob, { on: SettingId; when: SettingId }>;
+  poll: { part: "syncChanges", on: "jobs.syncChanges.enabled", when: "jobs.syncChanges.everyMinutes" },
+  full: { part: "fullSync", on: "jobs.fullSync.enabled", when: "jobs.fullSync.at" },
+  notifyDaily: { part: "dailyCheck", on: "jobs.dailyCheck.enabled", when: "jobs.dailyCheck.at" },
+} as const satisfies Record<ScheduledJob, { part: SettingPart<"jobs">; on: SettingId; when: SettingId }>;
 
-const EVERY_MINUTES = CHOICE_LABELS["sync.changes.everyMinutes"];
+const EVERY_MINUTES = CHOICE_LABELS["jobs.syncChanges.everyMinutes"];
 
 /**
  * A switch and what goes with it: how often, or at what time. Each is a setting, changed in
@@ -269,7 +289,16 @@ function Scheduled({ overview, now }: { overview: JobsOverview; now: number }) {
       <h3 className="text-sm font-medium">On a schedule</h3>
       <ItemGroup role="list" className="gap-2">
         {(["poll", "full", "notifyDaily"] as const).map((job) => (
-          <JobRow key={job} job={job} status={status(job)} now={now} runnable blocked={overview.connected ? undefined : NOT_CONNECTED} schedule={<ScheduleControls job={job} timeZone={overview.timeZone} />} />
+          <JobRow
+            key={job}
+            job={job}
+            part={SCHEDULE_SETTINGS[job].part}
+            status={status(job)}
+            now={now}
+            runnable
+            blocked={overview.connected ? undefined : NOT_CONNECTED}
+            schedule={<ScheduleControls job={job} timeZone={overview.timeZone} />}
+          />
         ))}
       </ItemGroup>
     </section>

@@ -7,7 +7,7 @@
  * the tools that are on take of each question, and the calls the agents made, and mine with Try
  * it (try-mcp-tool.tsx).
  *
- * `mcp.servers` and `mcp.tools` are settings, and their rows are the setting rows of the page
+ * `ai.mcp.servers` and `ai.mcp.tools` are settings, and their rows are the setting rows of the page
  * (setting.tsx hands these controls in). Their changes go through the api's own routes for the
  * servers, not a setting's plain change: switching a tool on keeps what I saw of it, which is
  * what the model reads, and Add saves the values I keep secret first. A look is my click, and it
@@ -348,7 +348,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
   );
 }
 
-/** `mcp.servers`' control: sluis's own server and the ones I added, a row each, and Add. */
+/** `ai.mcp.servers`' control: sluis's own server and the ones I added, a row each, and Add. */
 export function McpServersControl({ controlId }: SettingControlProps) {
   const servers = useMcpServers();
   const [adding, setAdding] = useState(false);
@@ -400,7 +400,7 @@ export function McpServersControl({ controlId }: SettingControlProps) {
 }
 
 /**
- * `mcp.tools`' control: what the tools that are on take of every question, against what's
+ * `ai.mcp.tools`' control: what the tools that are on take of every question, against what's
  * proposed: a sixteenth of the chat model's context, as its server says it (core's mcpToolsBudget).
  */
 export function McpToolsControl({ controlId }: SettingControlProps) {

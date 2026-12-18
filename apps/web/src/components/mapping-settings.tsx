@@ -65,10 +65,13 @@ function Looked({ tool, at, problems, missing }: { tool: Source; at: string | un
   );
 }
 
+/** A tool's part of the section: its settings' ids name it as they name the tool. */
+const PART = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
+
 /** A tool's rows in its box, as the connections have theirs. */
 function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; children: ReactNode }) {
   return (
-    <SettingsPart section="mapping" part={tool} title={SOURCE_LABELS[tool]} name={`${SOURCE_LABELS[tool]} mapping`} badge={<Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>}>
+    <SettingsPart section="mapping" part={PART[tool]} name={`${SOURCE_LABELS[tool]} mapping`} badge={<Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>}>
       {children}
     </SettingsPart>
   );

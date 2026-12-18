@@ -40,7 +40,7 @@
  * looks at one or switches a tool on. What a tool of a server does is that server's (hard rule 3).
  *
  * sluis's own MCP server: the agent asks at each message to its MCP endpoint which of its tools
- * I switched off (`mcp.sluis.toolsOff`), and offers another MCP client and a terminal's program
+ * I switched off (`ai.mcp.sluisToolsOff`), and offers another MCP client and a terminal's program
  * the rest. Nothing here switches one.
  *
  * The agent reads sluis's own settings (M33): a section of the settings page as the page shows
@@ -254,7 +254,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   };
   /** The skills that are on and can be used. */
   const skillsOn = async () => {
-    const on = new Set(values()["skills.on"]);
+    const on = new Set(values()["ai.skills.on"]);
     return on.size === 0 ? [] : (await skills.list()).filter((skill) => on.has(skill.name) && !skill.problem);
   };
   /** A field's agent as the model is told of it: with whether fields have their agents at all. */
@@ -270,7 +270,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
-    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.kinds"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
   });
 
   // sluis's own settings, a section of the page or a line for each (PLAN.md M33): read-only, with what sluis last found.
@@ -313,7 +313,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   });
 
   // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.
-  app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["mcp.sluis.toolsOff"] }));
+  app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["ai.mcp.sluisToolsOff"] }));
 
   // The MCP servers' tools I switched on, each as I saw it, for the chat's and the fields' agents (M32).
   app.get("/internal/mcp-tools", async (c) => c.json({ tools: deps.mcp ? await deps.mcp.agentTools() : [] }));
@@ -378,7 +378,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
     const serverToolsOn = ((await deps.mcp?.agentTools()) ?? []).length > 0;
-    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: fieldAgentCalls(values()["ai.fieldAgents.calls"], serverToolsOn) });
+    return c.json({ agent: await fieldAgent(named.field), ...press.value, calls: fieldAgentCalls(values()["ai.memories.fieldAgentCalls"], serverToolsOn) });
   });
 
   // What the title's or the description's agent writes from, for an item by its id: its title and
@@ -415,7 +415,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const settings = values();
     if (!settings["terminals.enabled"]) return c.json({ error: "Terminals are switched off, so there's no terminal to propose. The person switches them on in Settings, under Terminals." }, 409);
-    const kinds = settings["terminals.profiles"];
+    const kinds = settings["terminals.kinds"];
     const kind = kinds.find((one) => one.name.toLowerCase() === body.value.kind.toLowerCase());
     if (!kind) {
       return c.json({ error: kinds.length > 0 ? `There's no kind of terminal named ${body.value.kind}. The kinds are ${kinds.map((one) => one.name).join(", ")}.` : "No kind of terminal is set up: the person adds one in Settings, under Terminals." }, 404);
@@ -460,20 +460,20 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   // The skills that are on, by name with when to use each (PLAN.md M29): for the chat's prompt, read at each turn.
   app.get("/internal/skills", async (c) => {
-    const enabled = values()["skills.enabled"];
+    const enabled = values()["ai.skills.enabled"];
     const on = enabled ? await skillsOn().catch((error: unknown) => {
       // A folder that can't be read leaves the agent without skills, not without an answer. Settings › AI › Skills says why.
       log(`The skills couldn't be read: ${safeErrorText(error)}`);
       return [];
     }) : [];
-    return c.json({ enabled, asks: values()["skills.askBeforeSaving"], skills: on.map(({ name, description }) => ({ name, description })) } satisfies AgentSkills);
+    return c.json({ enabled, asks: values()["ai.skills.askBeforeSaving"], skills: on.map(({ name, description }) => ({ name, description })) } satisfies AgentSkills);
   });
 
   // One of them: its instructions, or with ?file= another file of it. Never one that's off.
   // Counted as used, unless the agent only reads on in what it was given (?continued).
   app.get("/internal/skills/:name", async (c) => {
     const name = c.req.param("name");
-    const there = values()["skills.enabled"] ? await skillsOn() : [];
+    const there = values()["ai.skills.enabled"] ? await skillsOn() : [];
     const skill = there.find((one) => one.name === name);
     if (!skill) {
       return c.json({ error: `No skill ${name} is on.${there.length > 0 ? ` The skills that are on: ${there.map((one) => one.name).join(", ")}.` : " None is."} Only the person switches one on, in Settings, under AI, Skills.` }, 404);
@@ -503,11 +503,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const body = await jsonBody(c, skillProposalRequestSchema, "skill");
     if ("response" in body) return body.response;
     const settings = values();
-    if (!settings["skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under AI, Skills." }, 409);
+    if (!settings["ai.skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under AI, Skills." }, 409);
     const name = c.req.param("name");
     let proposed: Awaited<ReturnType<typeof proposeSkillChange>>;
     try {
-      proposed = await proposeSkillChange(db, skills, name, body.value, { ask: settings["skills.askBeforeSaving"], on: settings["skills.on"], now: clock.now() });
+      proposed = await proposeSkillChange(db, skills, name, body.value, { ask: settings["ai.skills.askBeforeSaving"], on: settings["ai.skills.on"], now: clock.now() });
     } catch (error) {
       if (error instanceof SkillsFolderError) return c.json({ error: `${error.message} Tell the person: it's theirs to fix.` }, 409);
       throw error;
@@ -515,7 +515,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     await announceSkills();
     const { id, op, status } = proposed.change;
-    return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["skills.on"].includes(name) } satisfies SkillProposalResponse);
+    return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["ai.skills.on"].includes(name) } satisfies SkillProposalResponse);
   });
 
   // A conversation as a look back reads it, for /learn (PLAN.md M29, step 2): what I said and what the agent did.
@@ -581,7 +581,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // analyze_item: a scan of the item, as Scan for duplicates does it, then its pairs. A scan reads
   // the items and asks the judge; it changes nothing in the tools and decides nothing.
   app.post("/internal/analyze", async (c) => {
-    if (!values()["duplicates.enabled"]) return duplicatesOff(c);
+    if (!values()["ai.duplicates.enabled"]) return duplicatesOff(c);
     const body = await jsonBody(c, analyzeRequestSchema, "request");
     if ("response" in body) return body.response;
     const { id } = body.value;

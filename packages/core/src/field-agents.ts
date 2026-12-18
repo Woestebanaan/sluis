@@ -150,7 +150,7 @@ export const isItemField = (name: AgentName): name is FieldName => FIELD_AGENTS[
 
 /**
  * How many times one press at a field I choose or set may call the model (the setting
- * `ai.fieldAgents.calls`): its reading, one call for the answer in its form, and one more when
+ * `ai.memories.fieldAgentCalls`): its reading, one call for the answer in its form, and one more when
  * that answer wasn't something the field takes. So the reading gets two fewer than this. "auto",
  * as sluis comes, is three, and five while an agent has a tool of an MCP server I added
  * (`fieldAgentCalls`).

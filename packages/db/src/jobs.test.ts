@@ -27,7 +27,7 @@ describe("the jobs' schedules", () => {
     };
     const settings = testSettings();
     expect(jobSchedulesOf(settings.values())).toEqual(DEFAULT_JOB_SCHEDULES);
-    settings.set({ "sync.changes.everyMinutes": 5, "sync.full.enabled": false, "dailyCheck.at": "08:15" });
+    settings.set({ "jobs.syncChanges.everyMinutes": 5, "jobs.fullSync.enabled": false, "jobs.dailyCheck.at": "08:15" });
     await scheduleJobs(boss, jobSchedulesOf(settings.values()), "Europe/Amsterdam");
     expect(calls).toEqual([`schedule ${JOB_QUEUES.poll} "*/5 * * * *"`, `unschedule ${JOB_QUEUES.full}`, `schedule ${JOB_QUEUES.notifyDaily} "15 8 * * *"`]);
   });

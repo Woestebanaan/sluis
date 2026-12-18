@@ -21,6 +21,10 @@
  *   store (`confirmed`: the database, packages/db/src/settings.ts), not in the folder, so a
  *   file copied in from elsewhere brings no yes of its own.
  * - It writes settings.schema.json beside the file, so any editor completes and checks it.
+ * - A line under an id its setting had before (`was` in core's list) is read as that setting's.
+ *   `rename`, on my click in the app's own window, gives every such line its id of today in
+ *   place (M34), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
+ *   yes to under an earlier id is that setting's yes.
  * - A file it makes, when there's none yet or none any more after a reset, is filled in: every
  *   setting is in it as a comment with its default and what it does (core's
  *   settings-new-file.ts). Setting one takes the "//" off its line and a reset puts it back
@@ -31,6 +35,8 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import path from "node:path";
 import {
   changedSettings,
+  EARLIER_SETTING_IDS,
+  RENAMED_COPY_FILE,
   checkSetting,
   effectsOf,
   FILLED_IN_MARK,
@@ -38,7 +44,7 @@ import {
   newSettingsFile,
   resolveSettings,
   sameValue,
-  SETTING_SECTION_LABELS,
+  settingPlaceWords,
   SETTINGS,
   settingsJsonSchema,
   waitingLines,
@@ -48,7 +54,7 @@ import {
   type SettingsProblem,
   type SettingsValues,
 } from "@planner/core";
-import { changeSettingsText, readSettingsText, type FilledIn } from "./file";
+import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
 
 export const SETTINGS_FILE = "settings.jsonc";
 /** The file's name before its name said that it takes comments: a file by that name is taken along once, when the folder is next opened (PLAN.md M28). */
@@ -61,7 +67,7 @@ export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
  * setting is there as a comment with its default, waiting to be set. A comment is mine to write
  * anywhere in it; the store keeps every one where it is when it changes a line.
  */
-export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { sections: SETTING_SECTION_LABELS, schemaFile: SETTINGS_SCHEMA_FILE });
+export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { place: settingPlaceWords, schemaFile: SETTINGS_SCHEMA_FILE });
 /** Such a file, for the one that changes its lines: its mark, and a setting's line while it waits, which taking the line out puts back. */
 const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS, id) };
 
@@ -127,6 +133,12 @@ export interface SettingsStore {
    * never to a value I didn't see. Only for the app's own window.
    */
   confirm(lines: Readonly<Record<string, unknown>>): Promise<SettingsState>;
+  /**
+   * Gives every line under an id its setting had before its id of today, in place, with its
+   * value and its comment, after keeping a copy of the file as it was beside it. Only for the
+   * app's own window. Nothing happens to a file without such lines.
+   */
+  rename(): Promise<SettingsState>;
   /** Makes the file when there's none, with the line that names its schema, so there's something to open in an editor. */
   create(): Promise<void>;
   /** What sluis found in the tools, by id: the layer between the defaults and the file. */
@@ -158,6 +170,16 @@ export interface SettingsStoreOptions {
 }
 
 const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
+/** What I said yes to, by the ids of today: a yes kept under an earlier id is its setting's, unless there's one under its id of today. */
+const yesOfToday = (kept: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+  const yes: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(kept)) if (!Object.hasOwn(EARLIER_SETTING_IDS, id)) yes[id] = value;
+  for (const [id, value] of Object.entries(kept)) {
+    const now = Object.hasOwn(EARLIER_SETTING_IDS, id) ? EARLIER_SETTING_IDS[id] : undefined;
+    if (now !== undefined && !Object.hasOwn(yes, now)) yes[now] = value;
+  }
+  return yes;
+};
 /** Without the byte order mark some editors put at a file's start, which isn't JSON. */
 const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -181,7 +203,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let lineOf: (id: string) => number | undefined = () => undefined;
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
   /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
-  let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? await options.confirmed.read() : undefined;
+  let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? yesOfToday(await options.confirmed.read()) : undefined;
   const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, gone: GONE_SETTINGS, ...(confirmed ? { confirmed } : {}) });
   const first = resolveSettings(SETTINGS, layers({}));
   let current: SettingsState = { ...first, withoutFile: first.values, lineNumbers: {}, revision: 0 };
@@ -365,6 +387,23 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     return current;
   };
 
+  const renameLines = async (): Promise<SettingsState> => {
+    await read();
+    if (unreadable) {
+      throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was renamed: fix it in the file first.`]);
+    }
+    if (text === undefined || !Object.keys(lines).some((id) => Object.hasOwn(EARLIER_SETTING_IDS, id))) return current;
+    const next = renameSettingLines(text, EARLIER_SETTING_IDS);
+    // The file as it was first, beside it: without that copy nothing is renamed.
+    const copy = path.join(options.folder, RENAMED_COPY_FILE);
+    await writeFile(copy, text, { mode: 0o600 }).catch((error: unknown) => {
+      throw new SettingsFileError([`A copy of settings.jsonc couldn't be kept beside it as ${RENAMED_COPY_FILE} (${words(error)}), so nothing was renamed.`]);
+    });
+    await write(next);
+    await read();
+    return current;
+  };
+
   await mkdir(options.folder, { recursive: true });
   // A file from before the name said it takes comments keeps its lines under the new name.
   const earlier = path.join(options.folder, EARLIER_SETTINGS_FILE);
@@ -405,6 +444,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     },
     change: (changes) => inTurn(() => change(changes)),
     confirm: (lines) => inTurn(() => confirm(lines)),
+    rename: () => inTurn(renameLines),
     create: () =>
       inTurn(async () => {
         await read();

@@ -43,8 +43,8 @@ const noNetwork: FetchLike = async (url) => {
   throw new Error(`This test wasn't to call ${url}.`);
 };
 
-const jira = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] } satisfies Lines;
-const ado = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } satisfies Lines;
+const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } satisfies Lines;
+const ado = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } satisfies Lines;
 /** The settings as the worker is handed them, on this test's database for what's found in the tools. */
 const settingsOf = (lines: Lines = {}) => testSettings(lines, db());
 /** A token saved as Settings › Secrets saves one: for reading unless said otherwise, under the name a setting names. */
@@ -65,7 +65,7 @@ describe("the worker's readers", () => {
     settings.set(ado);
     expect((await readers()).readers.map((reader) => [reader.system, reader.projects])).toEqual([["azure-devops", ["Phoenix"]]]);
 
-    settings.set({ ...jira, "azureDevOps.projects": ["Phoenix", "Atlas"] });
+    settings.set({ ...jira, "connections.azureDevOps.projects": ["Phoenix", "Atlas"] });
     await saveToken("jira.read");
     expect((await readers()).readers.map((reader) => [reader.system, reader.projects])).toEqual([
       ["jira", ["SHOP"]],
@@ -73,7 +73,7 @@ describe("the worker's readers", () => {
     ]);
 
     // The organization's line taken out of the file: Azure DevOps isn't connected any more.
-    settings.set({ "azureDevOps.organization": undefined });
+    settings.set({ "connections.azureDevOps.organization": undefined });
     expect((await readers()).readers.map((reader) => reader.system)).toEqual(["jira"]);
   });
 
@@ -85,7 +85,7 @@ describe("the worker's readers", () => {
     expect(first).toBeDefined();
     expect((await readers()).readers[0]).toBe(first);
 
-    settings.set({ "azureDevOps.projects": ["Phoenix", "Atlas"] });
+    settings.set({ "connections.azureDevOps.projects": ["Phoenix", "Atlas"] });
     const afterSetting = (await readers()).readers[0];
     expect(afterSetting).not.toBe(first);
     expect(afterSetting?.projects).toEqual(["Phoenix", "Atlas"]);
@@ -121,7 +121,7 @@ describe("the worker's readers", () => {
       sent.push(Buffer.from(authorization.replace(/^Basic /, ""), "base64").toString("utf8"));
       return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
     };
-    const settings = settingsOf({ ...ado, "azureDevOps.readToken": "${secret:work.ado}" });
+    const settings = settingsOf({ ...ado, "connections.azureDevOps.readToken": "${secret:work.ado}" });
     await saveToken("azure-devops.read", "under-the-first-name");
     const readers = liveReaders(db(), workerKeys, settings, env, { fetch: refused, now: () => NOW });
     // Nothing is saved under the name the setting gives: no token, no reader, nothing asked.
@@ -163,17 +163,17 @@ describe("the worker's readers", () => {
 describe("a tool connected a moment ago", () => {
   const jiraFixture = loadFixtureFile("jira.json");
   const adoFixture = loadFixtureFile("azure-devops.json");
-  const replayJira = createReplayFetch(jiraFixture.exchanges, jira["jira.address"]);
-  const replayAdo = createReplayFetch(adoFixture.exchanges, `https://dev.azure.com/${ado["azureDevOps.organization"]}`);
+  const replayJira = createReplayFetch(jiraFixture.exchanges, jira["connections.jira.address"]);
+  const replayAdo = createReplayFetch(adoFixture.exchanges, `https://dev.azure.com/${ado["connections.azureDevOps.organization"]}`);
   /** The recorded sites, each at its own address, counting what's asked of them. */
   const recorded = () => {
     const sites = { calls: 0, fetch: (async (url, init) => {
       sites.calls += 1;
-      return url.startsWith(jira["jira.address"]) ? replayJira(url, init) : replayAdo(url, init);
+      return url.startsWith(jira["connections.jira.address"]) ? replayJira(url, init) : replayAdo(url, init);
     }) as FetchLike };
     return sites;
   };
-  const both = { ...jira, "jira.projects": jiraFixture.config?.projects ?? [], ...ado, "azureDevOps.projects": adoFixture.config?.projects ?? [] } satisfies Lines;
+  const both = { ...jira, "connections.jira.projects": jiraFixture.config?.projects ?? [], ...ado, "connections.azureDevOps.projects": adoFixture.config?.projects ?? [] } satisfies Lines;
   /** Both tools connected, each with a read token, and nothing chosen for the mapping. */
   const connectBoth = async () => {
     await saveToken("jira.read");
@@ -317,7 +317,7 @@ describe("a tool connected a moment ago", () => {
     expect(refusals).toBe(second);
 
     refuse = false;
-    settings.set({ "azureDevOps.projects": adoFixture.config?.projects ?? [] });
+    settings.set({ "connections.azureDevOps.projects": adoFixture.config?.projects ?? [] });
     expect((await readers()).readers.map((reader) => reader.system)).toEqual(["azure-devops"]);
     expect(mappingOf(settings.values()).azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);
   });
@@ -333,7 +333,7 @@ describe("a tool connected a moment ago", () => {
 
 describe("the worker's models", () => {
   const chat = { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b", "ai.chat.effort": "low" } satisfies Lines;
-  const embeddings = { "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "qwen3-embedding-0.6b" } satisfies Lines;
+  const embeddings = { "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "qwen3-embedding-0.6b" } satisfies Lines;
   const clients = (settings: { chat?: { model: string; apiKey?: string }; embeddings?: { model: string; apiKey?: string } }) => ({
     judges: settings.chat ? `${settings.chat.model}:${settings.chat.apiKey ?? "no key"}` : undefined,
     embeds: settings.embeddings ? `${settings.embeddings.model}:${settings.embeddings.apiKey ?? "no key"}` : undefined,
@@ -345,14 +345,14 @@ describe("the worker's models", () => {
     expect(await models()).toEqual({ settings: { enabled: false }, problems: [], judges: undefined, embeds: undefined });
 
     await saveToken("chat.key", "llama-key");
-    settings.set({ ...chat, ...embeddings, "duplicates.enabled": true });
+    settings.set({ ...chat, ...embeddings, "ai.duplicates.enabled": true });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: "qwen3.8-27b:llama-key", embeds: "qwen3-embedding-0.6b:no key" });
 
     // The chat model taken out: nobody judges, and the embeddings model is still asked.
     settings.set({ "ai.chat.address": undefined, "ai.chat.model": undefined });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: "qwen3-embedding-0.6b:no key" });
 
-    settings.set({ "ai.embeddings.address": undefined, "ai.embeddings.model": undefined });
+    settings.set({ "ai.duplicates.embeddingsAddress": undefined, "ai.duplicates.embeddingsModel": undefined });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: undefined });
   });
 

@@ -404,7 +404,7 @@ export const fieldPressSchema = z.object({
   sprint: z.string().optional(),
   /** The item isn't in a tool yet, so reading it by its id finds nothing more. */
   isNew: z.boolean().optional(),
-  /** How many times this press may call the model (`ai.fieldAgents.calls`, with what `fieldAgentCalls` makes of "auto"). */
+  /** How many times this press may call the model (`ai.memories.fieldAgentCalls`, with what `fieldAgentCalls` makes of "auto"). */
   calls: z.number().int().min(2).max(8),
 });
 export type FieldPress = z.infer<typeof fieldPressSchema>;

@@ -54,8 +54,8 @@ const workerKeys: SettingsKeys = { settings: keys.settings! };
 
 /** The settings in use for a settings.jsonc with these lines. */
 const valuesOf = (lines: Partial<Record<SettingId, unknown>> = {}): SettingsValues => testSettings(lines).values();
-const JIRA = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] } as const;
-const ADO = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } as const;
+const JIRA = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } as const;
+const ADO = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } as const;
 /** Saves a secret for reading, or for changing. The values are made up: no test holds a token. */
 const secret = (name: string, use: "read" | "write", value: string, expiresAt?: string | null) => saveNamedSecret(db(), keys, { name, use, value, ...(expiresAt === undefined ? {} : { expiresAt }) }, NOW);
 const settingKeys = async () => (await db().select({ key: appSettings.key }).from(appSettings)).map((row) => row.key).sort();
@@ -188,12 +188,12 @@ describe("the tools with their tokens", () => {
   it("take a token from a secret of my own naming once the setting names it", async () => {
     await secret("jira.read", "read", "the-usual-one");
     await secret("work-laptop", "read", "mine");
-    const jira = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "jira.readToken": "${secret:work-laptop}" }), "read");
+    const jira = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "connections.jira.readToken": "${secret:work-laptop}" }), "read");
     expect(jira.jira?.token).toBe("mine");
     expect(JSON.stringify(jira)).not.toContain("the-usual-one");
 
     // One secret may serve both tools, when both settings name it.
-    const both = await readToolAccess(db(), keys, valuesOf({ ...JIRA, ...ADO, "jira.readToken": "${secret:work-laptop}", "azureDevOps.readToken": "${secret:work-laptop}" }), "read");
+    const both = await readToolAccess(db(), keys, valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:work-laptop}", "connections.azureDevOps.readToken": "${secret:work-laptop}" }), "read");
     expect([both.jira?.token, both.azureDevOps?.token, both.problems]).toEqual(["mine", "mine", []]);
   });
 
@@ -206,7 +206,7 @@ describe("the tools with their tokens", () => {
     expect(access.problems).toEqual(["Jira's write token is the secret jira.write, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
 
     // Nor when a line of settings.jsonc names the read token as the one to change with.
-    const named = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "jira.writeToken": "${secret:jira.read}" }), "write");
+    const named = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "connections.jira.writeToken": "${secret:jira.read}" }), "write");
     expect(named.jira).not.toHaveProperty("token");
     expect(named.problems).toEqual(["Jira's write token is the secret jira.read, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
   });
@@ -228,7 +228,7 @@ describe("the tools with their tokens", () => {
     expect(write.problems).toEqual(["Azure DevOps's write token is saved, but this part of sluis has no key to open it."]);
 
     // A line of settings.jsonc that names the write token as the one to read with gets the jobs nothing.
-    const read = await readToolAccess(db(), workerKeys, valuesOf({ ...ADO, "azureDevOps.readToken": "${secret:azure-devops.write}" }), "read");
+    const read = await readToolAccess(db(), workerKeys, valuesOf({ ...ADO, "connections.azureDevOps.readToken": "${secret:azure-devops.write}" }), "read");
     expect(read.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(JSON.stringify(read)).not.toContain("write-1");
     expect(read.problems).toEqual(["Azure DevOps's read token is the secret azure-devops.write, which is saved for changing, and it's needed for reading. Save it again in Settings, under Secrets, for reading."]);
@@ -236,7 +236,7 @@ describe("the tools with their tokens", () => {
 
   it("say which token is missing, and under which name to save it", async () => {
     expect((await readToolAccess(db(), keys, valuesOf(JIRA), "read")).problems).toEqual(["Jira has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as jira.read."]);
-    expect((await readToolAccess(db(), keys, valuesOf({ ...ADO, "azureDevOps.writeToken": "${secret:work-ado}" }), "write")).problems).toEqual([
+    expect((await readToolAccess(db(), keys, valuesOf({ ...ADO, "connections.azureDevOps.writeToken": "${secret:work-ado}" }), "write")).problems).toEqual([
       "Azure DevOps has no write token, so its items are read-only here. Save one in Settings, under Secrets, as work-ado, for changing, to change them from the app.",
     ]);
   });
@@ -250,7 +250,7 @@ describe("the tools with their tokens", () => {
 
   it("say what a connection I began still needs, and leave that tool out", async () => {
     await secret("jira.read", "read", "read-1");
-    const access = await readToolAccess(db(), keys, valuesOf({ "jira.address": JIRA["jira.address"], ...ADO }), "read");
+    const access = await readToolAccess(db(), keys, valuesOf({ "connections.jira.address": JIRA["connections.jira.address"], ...ADO }), "read");
     expect(access.jira).toBeUndefined();
     expect(JSON.stringify(access)).not.toContain("read-1");
     expect(access.problems).toEqual([
@@ -276,7 +276,7 @@ describe("the tools with their tokens", () => {
 
 describe("AI and its models", () => {
   const CHAT = { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen3.8-27b" } as const;
-  const EMBEDDINGS = { "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "qwen3-embedding-0.6b" } as const;
+  const EMBEDDINGS = { "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "qwen3-embedding-0.6b" } as const;
   const chat = { baseUrl: "http://localhost:8080/v1", model: "qwen3.8-27b", reasoningEffort: "low", judgeEffort: "off" };
   const embeddings = { baseUrl: "http://localhost:8081/v1", model: "qwen3-embedding-0.6b" };
 
@@ -287,7 +287,7 @@ describe("AI and its models", () => {
 
   it("give the worker and the agent the chat model with its key, from the secret the setting names", async () => {
     await secret("chat.key", "read", "llama-key");
-    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
+    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "ai.duplicates.enabled": true });
     expect(await readModelAccess(db(), workerKeys, values)).toEqual({ chat, embeddings, duplicates: true, chatKey: "llama-key", problems: [] });
     expect(await readAgentModel(db(), keys, values)).toEqual({ chat: { baseUrl: chat.baseUrl, model: chat.model, reasoningEffort: "low", compaction: true, apiKey: "llama-key" } });
   });
@@ -310,7 +310,7 @@ describe("AI and its models", () => {
 
   it("give the agent its model as soon as the chat model's address and name are both set: nothing else turns AI on", async () => {
     await secret("chat.key", "read", "llama-key");
-    const settings = testSettings({ "ai.chat.address": chat.baseUrl, "duplicates.enabled": true });
+    const settings = testSettings({ "ai.chat.address": chat.baseUrl, "ai.duplicates.enabled": true });
     expect(await readAgentModel(db(), keys, settings.values())).toEqual({ chat: null });
     settings.set({ "ai.chat.model": chat.model });
     expect(await readAgentModel(db(), keys, settings.values())).toMatchObject({ chat: { model: chat.model, apiKey: "llama-key" } });
@@ -325,7 +325,7 @@ describe("AI and its models", () => {
   it("keep a key for the embeddings server too: opened for the worker, and never the agent's", async () => {
     await secret("chat.key", "read", "llama-key");
     await secret("embeddings.key", "read", "embeddings-key");
-    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "duplicates.enabled": true });
+    const values = valuesOf({ ...CHAT, ...EMBEDDINGS, "ai.duplicates.enabled": true });
     expect(await readModelAccess(db(), workerKeys, values)).toEqual({ chat, embeddings, duplicates: true, chatKey: "llama-key", embeddingsKey: "embeddings-key", problems: [] });
     expect(JSON.stringify(await readAgentModel(db(), keys, values))).not.toContain("embeddings-key");
     // Sealed, as every secret is.
@@ -420,7 +420,7 @@ describe("what sluis found in the tools", () => {
       "mapping.jira.kinds": { Bug: "bug" },
       "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
       "mapping.azureDevOps.kinds": { Bug: "bug" },
-      "azureDevOps.me": "sanne@example.com",
+      "connections.azureDevOps.me": "sanne@example.com",
     });
 
     const settings = testSettings({ "mapping.jira.sprintField": "customfield_10099" }, db());
@@ -472,18 +472,18 @@ describe("the restricted settings I said yes to", () => {
   it("are none until some are kept, then the last ones kept, whole", async () => {
     const kept = confirmedSettings(db(), () => NOW);
     expect(await kept.read()).toEqual({});
-    await kept.write({ "jira.address": "https://example.atlassian.net", "mapping.jira.kinds": { Bug: "bug" } });
-    expect(await kept.read()).toEqual({ "jira.address": "https://example.atlassian.net", "mapping.jira.kinds": { Bug: "bug" } });
-    await kept.write({ "azureDevOps.organization": "example" });
-    expect(await kept.read()).toEqual({ "azureDevOps.organization": "example" });
+    await kept.write({ "connections.jira.address": "https://example.atlassian.net", "mapping.jira.kinds": { Bug: "bug" } });
+    expect(await kept.read()).toEqual({ "connections.jira.address": "https://example.atlassian.net", "mapping.jira.kinds": { Bug: "bug" } });
+    await kept.write({ "connections.azureDevOps.organization": "example" });
+    expect(await kept.read()).toEqual({ "connections.azureDevOps.organization": "example" });
     // Another one opened on the same database reads the same: that's how the next start knows.
-    expect(await confirmedSettings(db()).read()).toEqual({ "azureDevOps.organization": "example" });
+    expect(await confirmedSettings(db()).read()).toEqual({ "connections.azureDevOps.organization": "example" });
   });
 
   it("are kept in the database, at the time it's told, and are no change of what's built from the settings", async () => {
-    await confirmedSettings(db(), () => NOW).write({ "jira.address": "https://example.atlassian.net" });
+    await confirmedSettings(db(), () => NOW).write({ "connections.jira.address": "https://example.atlassian.net" });
     const [row] = await db().select().from(appSettings).where(eq(appSettings.key, "settings-confirmed"));
-    expect(row).toMatchObject({ value: { "jira.address": "https://example.atlassian.net" }, updatedAt: NOW });
+    expect(row).toMatchObject({ value: { "connections.jira.address": "https://example.atlassian.net" }, updatedAt: NOW });
     // The store counts a setting that came into use itself; a yes alone builds nothing again.
     expect(await readSettingsRevision(db())).toBe(0);
   });
@@ -521,7 +521,7 @@ describe("what a process built from the settings", () => {
     expect(await built()).toBe(6);
     await saveSecretDay(db(), "chat.key", "2027-03-01");
     await saveModelEfforts(db(), "http://localhost:8080/v1", "qwen4", ["low"], NOW);
-    await confirmedSettings(db()).write({ "jira.address": "https://example.atlassian.net" });
+    await confirmedSettings(db()).write({ "connections.jira.address": "https://example.atlassian.net" });
     expect(await built()).toBe(6);
   });
 
