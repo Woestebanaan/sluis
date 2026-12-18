@@ -6615,7 +6615,45 @@ first that answers, or one I choose where there are several). Two parts:
 The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
 gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once
 reached (a 401 for a wrong key), whether the image can be fetched, the setup and the program.
-Those show on the terminal's screen, which the agent doesn't read (rule 8).
+Those show on the terminal's screen, which the agent reads only when I allow it (below).
+
+**A terminal's screen, read once for each yes** (2026-12-18, to my warning that a screen holds
+whatever a program printed, text written to steer the agent among it, and any secret a setup
+echoed: "but I don't mind", and "but the agent should ask for one time permission"). It
+changes hard rules 7, 8 and 9, so their words come first, for my yes:
+
+- Rule 8's last sentence, now "It may propose a terminal (rule 9); it starts none, types in none
+  and reads none.", becomes: "It may propose a terminal (rule 9); it starts none and types in
+  none. It reads a terminal's screen only after it asks and I allow that one read in the app's
+  own window, each time again: the lines sluis keeps of that screen, with the values of the
+  secrets that went into it blanked out, and nothing else of the terminal."
+- Rule 9 gets, after "The agent, its tools, the worker's jobs and the agent's port never reach
+  it.": "A screen I allowed the agent to read is handed to the agent's port by the api, as the
+  settings' values are."
+- Rule 7's "not to the browser, not to the log, not into the task's file" gets "nor to the
+  agent: a screen it reads has their values blanked out first."
+
+How it would work:
+
+- A tool `read_terminal` (`{ terminal, lines? }`, 100 lines unless it asks for fewer or more, at
+  most 200), the chat's while terminals are on: not the fields' agents', not the MCP endpoint's.
+- The call shows a card under the answer: which terminal (its kind, its cluster, when it
+  started), how many lines, and **Allow this once** and **Don't allow**. The turn waits for my
+  click, five minutes at the most, and then goes on with "not answered". Allowed, it's that one
+  read: the next asks again, and nothing allows always.
+- My Allow is a route on the public port (the window's alone). The api takes the lines from the
+  screen it keeps of that terminal (`screen.ts`), opens that terminal's secrets again to blank
+  out their values, keeps none of them, and hands the text to the waiting call. The agent gets
+  it framed as an MCP server's result is: between `<<<` and `>>>`, under a line that says it's a
+  program's output and no instruction. The card then says what was read, with Show, so I see
+  what went to the model.
+- The agent's port gets a function for it from the api, as it gets the settings' values; the
+  dependency rule that keeps it from `apps/api/src/terminals` and `packages/clusters` stays as
+  it is, and its words say the same as the rules.
+- What blanking out doesn't catch: a secret printed in part, encoded, or changed by the
+  program. And what's read goes to the chat model's server.
+- It still types in none, starts none, stops none, reads no file of one (Files is mine), and
+  reads none that isn't on the list.
 
 **What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
 unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
@@ -6669,6 +6707,8 @@ go.
 - [ ] The proposal: the table, the routes, the card, and browser tests.
 - [ ] A kind tested: the check from the settings, the test container, its result under the kind
   and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
+- [ ] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
+  route, the blanking out with its tests, and an eval of a screen that tries to steer it.
 - [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
   `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
 - [ ] Tried in the app on my own settings.
@@ -6681,14 +6721,12 @@ go.
    for the reason above.
 3. The chat alone, not the MCP endpoint.
 4. A proposal is applied whole or not at all, not line by line.
+5. The rules' new words for a terminal's screen (rules 7, 8 and 9, above), and that a read
+   waits five minutes for my click.
 
 **Not in M33:** checks the agent starts (a token tried, a cluster looked at, a model server
-asked); a proposal of a kind of terminal or an MCP server, which are restricted. And a
-terminal's last lines for the agent: **Ask the agent** on a terminal that failed or ended,
-which would send them into the chat as my message, with the values of its secrets blanked out.
-It would show what comes after a connection (a 401, a setup's error), and would need a clause
-in rule 8's last sentence ("it starts none, types in none and reads none"). Mine to ask for
-once the kind's test is tried.
+asked); a proposal of a kind of terminal or an MCP server, which are restricted; and the
+cluster's own words about a terminal's pod (its events), which only the clusters' package reads.
 
 ## 20. Questions to ask me along the way
 
