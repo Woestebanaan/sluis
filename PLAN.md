@@ -6595,6 +6595,28 @@ reaches outside with a token or kubectl's sign-in, and stays a button on the set
 (rule 9 keeps the agent's port from the clusters' package whatever this says). The agent says
 which button.
 
+**A kind tested, on my click** (2026-12-18: "I think this gives the most information for
+debugging?", of the three ways asked about, which a terminal's problems need beyond what's
+kept). Under each kind in Settings › Terminals, **Test it**, on a cluster I switched on (the
+first that answers, or one I choose where there are several). Two parts:
+
+- *From the settings alone*, before any container: each address the kind's config files name
+  (an `http://` or `https://` address, with its port, or 443 and 80 without one) and each
+  entry of its network's list, held against that network. An address the network doesn't let
+  through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
+  (`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
+  list. In `packages/core`, so New terminal can say it too.
+- *From inside the cluster*: a Job like the test of a cluster's network (busybox, gone within
+  two minutes), with the kind's network made as for a start, its names looked up in the
+  container as a start does. It tries each of those addresses and ports and says, for each: the
+  name found or not, and reached, refused, or no answer within a few seconds. On a cluster known
+  not to hold the network, it says that "reached" proves nothing there.
+
+The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
+gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once
+reached (a 401 for a wrong key), whether the image can be fetched, the setup and the program.
+Those show on the terminal's screen, which the agent doesn't read (rule 8).
+
 **What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
 unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
 proposes waits (M31). The card lists each line by its title with the value in use and the new
@@ -6645,6 +6667,8 @@ go.
 
 - [ ] The reading, in core and the api, with its tests.
 - [ ] The proposal: the table, the routes, the card, and browser tests.
+- [ ] A kind tested: the check from the settings, the test container, its result under the kind
+  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
 - [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
   `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
 - [ ] Tried in the app on my own settings.
@@ -6659,7 +6683,12 @@ go.
 4. A proposal is applied whole or not at all, not line by line.
 
 **Not in M33:** checks the agent starts (a token tried, a cluster looked at, a model server
-asked); a proposal of a kind of terminal or an MCP server, which are restricted.
+asked); a proposal of a kind of terminal or an MCP server, which are restricted. And a
+terminal's last lines for the agent: **Ask the agent** on a terminal that failed or ended,
+which would send them into the chat as my message, with the values of its secrets blanked out.
+It would show what comes after a connection (a 401, a setup's error), and would need a clause
+in rule 8's last sentence ("it starts none, types in none and reads none"). Mine to ask for
+once the kind's test is tried.
 
 ## 20. Questions to ask me along the way
 
