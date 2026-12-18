@@ -8,6 +8,15 @@ Write a version's entry when it's tagged: rename **Unreleased** to `## 0.57.0 �
 a new Unreleased above it. A heading is `## ` and the version; anything after the version (a date) is
 shown beside it.
 
+## Unreleased
+
+## 0.68.4 — 2026-12-18
+
+- **The Mac's update is back.** 0.68.1, 0.68.2 and 0.68.3 came out for Windows and Linux alone, so a Mac's
+  **Check for updates** found nothing after 0.68.0. This version has the Mac's update again, with everything
+  those three brought: a kind's config files, New terminal's task and Context, Qwen Code's start on its own
+  image, and a network for each terminal, with names in its list.
+
 ## 0.68.3 — 2026-12-18
 
 - **Each terminal has a network of its own.** New terminal starts at the kind's, and you can choose another
