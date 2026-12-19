@@ -13,6 +13,11 @@ shown beside it.
 - **The advice about a terminal's network fits your cluster.** On a cluster that doesn't hold a terminal to its network,
   such as Minikube as it comes, Settings and New terminal no longer say that nothing gets through, or tell you to list
   an address there: they say to choose the internet, which reaches everything there.
+- **A green line over a terminal that isn't allowed on the internet.** It says what it does reach: nothing, or only the
+  addresses listed. It shows only where the cluster really holds it to that. The long warning over a terminal on a
+  cluster that doesn't is gone: New terminal says there that the internet reaches your own network too.
+- **Testing a kind of terminal is gone.** It was more confusing than useful. New terminal still says when the network
+  you choose won't let through an address the kind needs, and a cluster's own **Test again** stays.
 
 ## 0.70.1 — 2026-12-19
 

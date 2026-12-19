@@ -6,8 +6,7 @@
  * each is from, what waits for my yes and what's wrong in the file. Never the store, which writes
  * settings.jsonc (dependency-cruiser's `internal-port-no-settings-store`). The rest is read from
  * the database: each project's last sync, the secrets by name and the day they run out (never a
- * value), the jobs' last runs, what was found of each cluster's network, each kind's last test
- * as kept (PLAN.md M33), and how the terminals on the list stand. Nothing of a terminal's screen or files, and nothing from a cluster: this
+ * value), the jobs' last runs, what was found of each cluster's network, and how the terminals on the list stand. Nothing of a terminal's screen or files, and nothing from a cluster: this
  * runs no check and reaches nothing outside (CLAUDE.md, hard rules 8 and 9).
  */
 import {
@@ -23,7 +22,7 @@ import {
   type SettingsValues,
   type VariableLayers,
 } from "@planner/core";
-import { listSecrets, listSyncStates, listTerminals, readClusterNetworks, readJobRuns, readKindTests, type Db } from "@planner/db";
+import { listSecrets, listSyncStates, listTerminals, readClusterNetworks, readJobRuns, type Db } from "@planner/db";
 
 /** What the agent's port is handed of the settings besides their values: read-only, never the store. */
 export interface SettingsStateForAgent {
@@ -54,7 +53,7 @@ export async function readAgentSettings(deps: AgentSettingsDeps, section?: Agent
   const values = deps.values();
   const state: SettingsStateForAgent = deps.state?.() ?? { from: {}, held: {}, problems: [], withoutFile: {} };
   const queues = JOB_KEYS.map((key) => JOB_QUEUES[key]);
-  const [secrets, syncs, runs, networks, terminals, kindTests] = await Promise.all([listSecrets(db), listSyncStates(db), readJobRuns(db, queues), readClusterNetworks(db), listTerminals(db), readKindTests(db)]);
+  const [secrets, syncs, runs, networks, terminals] = await Promise.all([listSecrets(db), listSyncStates(db), readJobRuns(db, queues), readClusterNetworks(db), listTerminals(db)]);
   return agentSettingsReading(
     {
       now: deps.now(),
@@ -72,7 +71,6 @@ export async function readAgentSettings(deps: AgentSettingsDeps, section?: Agent
         return { key, running: run?.running, last: run?.last };
       }),
       clusterNetworks: networks,
-      kindTests,
       terminals: [...terminals]
         .sort((one, other) => other.startedAt.getTime() - one.startedAt.getTime())
         .map((terminal) => ({

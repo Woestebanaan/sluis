@@ -233,6 +233,22 @@ export type Terminal = z.infer<typeof terminalSchema>;
 export const terminalsViewSchema = z.object({ terminals: z.array(terminalSchema) });
 export type TerminalsView = z.infer<typeof terminalsViewSchema>;
 
+/**
+ * What's said over a terminal of its network, or nothing (2026-12-19: "add a green header that
+ * informs you when the terminal is NOT allowed on the internet"). `held`: it's kept off the
+ * internet, by its own check at its start or else by its cluster's last test: only a cluster that
+ * holds it makes that so. `loose`: it was to be kept off and isn't. With the internet chosen
+ * there's nothing to say here: New terminal says what that is on its cluster.
+ */
+export function terminalNetworkLine(terminal: Pick<Terminal, "network" | "addresses" | "networkHeld" | "context" | "mcp">, clusterHeld: boolean | undefined): { held: boolean; text: string } | undefined {
+  if (terminal.network === "internet") return undefined;
+  const held = terminal.networkHeld ?? clusterHeld;
+  if (held === undefined) return undefined;
+  if (!held) return { held, text: `${terminal.context} doesn't hold it to its network, so it can reach anything, the internet too.` };
+  const mcp = Object.keys(terminal.mcp).length > 0 ? " What its MCP servers reach goes through sluis, not its network." : "";
+  return { held, text: `Not allowed on the internet: it reaches ${terminal.network === "none" ? "nothing outside its container" : `only ${terminal.addresses.join(", ")}`}.${mcp}` };
+}
+
 /** What a terminal is called in the list: its item, or else its kind. */
 export const terminalName = (terminal: Pick<Terminal, "item" | "kind">): string => (terminal.item ? `${terminal.item.displayId} ${terminal.item.title}` : terminal.kind);
 

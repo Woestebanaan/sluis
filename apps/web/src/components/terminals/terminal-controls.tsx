@@ -23,8 +23,7 @@
  * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
  * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
  * them as they are (2026-12-18). Any of its texts can name a variable: it shows as it's written,
- * and the opened kind says what each is now (PLAN.md M38). Under a kind, what its network won't let through of what it needs,
- * and Test it, which tries that from the cluster (kind-test.tsx; PLAN.md M33).
+ * and the opened kind says what each is now (PLAN.md M38).
  */
 import {
   type ClusterLook,
@@ -40,6 +39,7 @@ import {
   makeReadyCommands,
   mayBeOnLocalNetwork,
   networkChoosable,
+  networkDescription,
   networkNotHeldWords,
   networkEntriesOf,
   NO_NETWORK_WARNING,
@@ -59,7 +59,6 @@ import { cn } from "cn";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
-import { KindTestPart } from "@/components/terminals/kind-test";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -579,8 +578,8 @@ function useNetworkHeld(): { none: boolean; all: boolean } {
   return { none: used.length > 0 && used.every((row) => row.network?.held === false), all: used.length > 0 && used.every((row) => row.network?.held === true) };
 }
 
-/** `kind` as it's written, with its variables by name, and `used` as a terminal gets it (PLAN.md M38). */
-function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; used: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
+/** `kind` as it's written, with its variables by name (PLAN.md M38). */
+function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
   // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
@@ -650,7 +649,7 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
           </Field>
-          <Field label="Network" hint={`${cantHold ? "" : `${TERMINAL_NETWORK_WORDS[network].description} `}New terminal starts with it, and can choose another for one start.`}>
+          <Field label="Network" hint={`${cantHold ? "" : `${networkDescription(network, unheld ? { held: false } : undefined, "no cluster you switched on keeps anything back")} `}New terminal starts with it, and can choose another for one start.`}>
             <Select
               value={network}
               onValueChange={(chosen) => {
@@ -690,9 +689,6 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
             )}
             {network === "none" && !cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
           </Field>
-          <Field label="Test" hint="Tries each address it needs from a small container with its network, on a cluster you switched on. No secret goes in.">
-            <KindTestPart kind={used} />
-          </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
           </Field>
@@ -727,7 +723,6 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
 /** The kinds of terminal, each opening to its lines, and Add a kind, which starts from one of a few as text to change. */
 export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
-  const inUse = useSetting("terminals.kinds").value;
   const chatHasKey = useSavedKey("chat") !== null;
   const networkHeld = useNetworkHeld().all;
   // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
@@ -749,7 +744,6 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
             <Kind
               key={`${index}:${kind.name}`}
               kind={kind}
-              used={inUse[index] ?? kind}
               open={kind.name === added}
               onSave={(change, saved) => {
                 const base = latest[index]?.name === kind.name ? latest : kinds;

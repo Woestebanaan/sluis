@@ -1,6 +1,6 @@
 /** A terminal's shared shapes and words (terminal.ts; PLAN.md M31). */
 import { describe, expect, it } from "vitest";
-import { endWords, firstLines, inListOrder, terminalIsThere, terminalName, terminalSchema, terminalStartSchema, terminalsWantingMe, terminalTakesInput, type Terminal } from "./terminal";
+import { endWords, firstLines, inListOrder, terminalIsThere, terminalName, terminalNetworkLine, terminalSchema, terminalStartSchema, terminalsWantingMe, terminalTakesInput, type Terminal } from "./terminal";
 
 const terminal = (over: Partial<Terminal> = {}): Terminal =>
   terminalSchema.parse({
@@ -131,6 +131,24 @@ describe("sluis's first lines on a terminal's screen", () => {
     expect(firstLines(listed, [], new Map([["model.example.com", ["192.0.2.10", "192.0.2.11"]]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.0/24");
     expect(firstLines(listed, [], new Map([["model.example.com", []]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (not found in the container), 192.0.2.0/24");
     expect(firstLines(terminal({ network: "internet" }))).toContain("[sluis] Network  the internet");
+  });
+});
+
+describe("what's said over a terminal of its network", () => {
+  const line = (change: Partial<Terminal>, clusterHeld?: boolean) => terminalNetworkLine(terminal(change), clusterHeld);
+
+  it("says it isn't allowed on the internet, only where its cluster makes that so", () => {
+    expect(line({ network: "none", networkHeld: true })).toEqual({ held: true, text: "Not allowed on the internet: it reaches nothing outside its container." });
+    expect(line({ network: "addresses", addresses: ["192.168.64.1:9931", "model.example.com:443"], networkHeld: true })?.text).toBe("Not allowed on the internet: it reaches only 192.168.64.1:9931, model.example.com:443.");
+    // Before its own check, or when that couldn't tell, its cluster's last test counts; its own check goes first.
+    expect(line({ network: "none" }, true)).toMatchObject({ held: true });
+    expect(line({ network: "none" })).toBeUndefined();
+    expect(line({ network: "none", networkHeld: false }, true)).toEqual({ held: false, text: "minikube doesn't hold it to its network, so it can reach anything, the internet too." });
+  });
+
+  it("says that its MCP servers go another way, and nothing with the internet chosen", () => {
+    expect(line({ network: "none", networkHeld: true, mcp: { fetch: ["fetch"] } })?.text).toContain("What its MCP servers reach goes through sluis, not its network.");
+    for (const networkHeld of [true, false]) expect(line({ network: "internet", networkHeld })).toBeUndefined();
   });
 });
 

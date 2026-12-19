@@ -599,7 +599,6 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
 | `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
 | `GET /api/terminals/reads`, `POST /api/terminals/reads/:id/allow`, `POST …/decline` | A terminal's screen the chat agent asked to read (M33), in memory only: the reads that wait and those answered in the last ten minutes, each with its call, its terminal, how many lines and until when it waits, for their cards. Allow this once reads that screen as sluis keeps it, with the value of every secret saved under Secrets and the MCP servers' token blanked out, and hands it to the waiting call; Don't allow hands it a note. 409 for one that isn't waiting any more: allowed, declined, not answered within five minutes, or stopped |
-| `POST /api/terminals/kinds/test`, `GET /api/terminals/kinds/tests` | A kind tested on an enabled cluster, on my click under the kind (M33): `{ kind, context: { name, server } }`. A test container with the kind's network, made as for a start, looks the names up and tries each address the kind needs; the answer is what it found for each (reached, refused, no answer within 3 seconds, not found, not tried), kept for the kind and the cluster with whether that cluster held the network as known then; a test that couldn't run is kept with why. No secret and nothing of the kind's but its network goes to the cluster. The list is each kind's last test on each cluster |
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
@@ -5602,6 +5601,15 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   cluster I switched on holds it. The internet is always to be chosen: it's the one a cluster
   without a plugin gives anyway. busybox is an image the cluster runs, as a kind's are, not a
   part of sluis: its license (GPL-2.0) is the image's, and nothing of it ships with the app.
+- **A green line over a terminal that isn't allowed on the internet** (2026-12-19: "add a green
+  header that informs you when the terminal is NOT allowed on the internet"): with None or a list,
+  where the cluster holds it, by the terminal's own check at its start or else by its cluster's
+  last test; not shown while neither is known. It says what it does reach, and that its MCP
+  servers go through sluis (`terminalNetworkLine` in `packages/core/src/terminal.ts`). One that
+  was to be kept off and isn't, since its cluster turned out not to hold it, says so in amber. A
+  terminal with the internet chosen says nothing there: the warning it had on a cluster that
+  doesn't hold it ("is [it] still necessary when you only can select internet?") went to where
+  the network is chosen, as what the internet is there: everything, my own network too.
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. As built (2026-12-18: "Can you also add support for FQDN's
   in the listed address?", and "the network settings should be from the perspective of the
@@ -6608,7 +6616,8 @@ Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it ab
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
 yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
 are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`; the proposal,
-with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading;
+with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading
+(the test itself taken out again on 2026-12-19);
 a terminal's screen, read once for each yes, with `read_terminal` and its card; the evals.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
@@ -6639,32 +6648,24 @@ reaches outside with a token or kubectl's sign-in, and stays a button on the set
 (rule 9 keeps the agent's port from the clusters' package whatever this says). The agent says
 which button.
 
-**A kind tested, on my click** (2026-12-18: "I think this gives the most information for
-debugging?", of the three ways asked about, which a terminal's problems need beyond what's
-kept). Under each kind in Settings › Terminals, **Test it**, on a cluster I switched on (the
-first that answers, or one I choose where there are several). Two parts:
+**What a kind needs that its network won't let through** (2026-12-18; until 2026-12-19 a part of
+"a kind tested", below). From the settings alone, before any container: each address the kind's
+config files name (an `http://` or `https://` address, with its port, or 443 and 80 without one)
+and each entry of its network's list, held against that network. An address the network doesn't
+let through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
+(`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
+list. New terminal says it for the network and the cluster chosen, and `read_settings` for each
+kind. It goes by the cluster (2026-12-19, after my own Minikube's page said both "this would let
+it reach anything" and "Nothing in it reaches the network", and told me to list an address where
+a list can't be chosen): on one known not to hold a terminal to its network nothing is kept back,
+so no address is said to be blocked, and None is said to let everything through and nothing else.
 
-- *From the settings alone*, before any container: each address the kind's config files name
-  (an `http://` or `https://` address, with its port, or 443 and 80 without one) and each
-  entry of its network's list, held against that network. An address the network doesn't let
-  through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
-  (`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
-  list. In `packages/core`, so New terminal can say it too.
-- *From inside the cluster*: a Job like the test of a cluster's network (busybox, gone within
-  two minutes), with the kind's network made as for a start, its names looked up in the
-  container as a start does. It tries each of those addresses and ports and says, for each: the
-  name found or not, and reached, refused, or no answer within a few seconds. On a cluster known
-  not to hold the network, it says that this doesn't say whether a cluster that does would let it
-  through. What the page says from the settings alone goes by the cluster too (2026-12-19, after
-  my own Minikube's page said both "this would let it reach anything" and "Nothing in it reaches
-  the network", and told me to list an address where a list can't be chosen): on one known not to
-  hold it nothing is kept back, so it names no address as blocked, and None is said to let
-  everything through and nothing else. `read_settings` the same, when no cluster that's on holds it.
-
-The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
-gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once
-reached (a 401 for a wrong key), whether the image can be fetched, the setup and the program.
-Those show on the terminal's screen, which the agent reads only when I allow it (below).
+**A kind tested, on my click: built 2026-12-18, taken out 2026-12-19** ("remove the whole test
+functionality when adding a terminal kinds its confusing"). Under each kind, **Test it** tried
+those addresses from a small container with the kind's network, and kept what it found for the
+kind and the cluster. The button, the container, its two routes, its table (`kind_tests`, dropped
+by migration 0040) and what `read_settings` said of it are gone. The test of whether a *cluster*
+holds a terminal to its network stays, on the cluster's line (M31): New terminal goes by it.
 
 **A terminal's screen, read once for each yes** (2026-12-18, to my warning that a screen holds
 whatever a program printed, text written to steer the agent among it, and any secret a setup
@@ -6770,20 +6771,9 @@ go.
   can't propose is marked `onlyThePerson` (restricted, or of its own reach).
 - [x] A kind tested: the check from the settings, the test container, its result under the kind
   and in `read_settings`, with tests, and tried on Minikube against the Mac's model server
-  (2026-12-18). The check: `kindAddressChecks` in `packages/core/src/kind-test.ts`, said under
-  the kind (blocked or the container itself, in amber) and in New terminal for the network
-  chosen there. The container: `testKind` in `packages/clusters/src/terminal.ts`, busybox with
-  `sleep`, its network a NetworkPolicy of its Job's made as a start's (`egressOf`, now shared)
-  for its own label `sluis/kind-test`, its names looked up with the start's script and what the
-  list's names were found as let through; then `nc -z -w 3` for each address, refused when it
-  fails at once and no answer when it fails after waiting (measured in busybox 1.37 on
-  Minikube: `docs/notes/terminals.md`). At most 20 addresses; one without a port, a range, and
-  the container itself aren't tried. Kept in `kind_tests` (migration 0039, a new table), emptied
-  with the terminals at a reset. `read_settings` gives each kind's network problems and its last
-  tests on the clusters switched on, and the overview what's wrong in them. On Minikube on
-  2026-12-18, in 5 seconds: 192.168.64.1:9931 (the Mac's model server, through the relay)
-  reached, `host.minikube.internal:9931` found as 192.168.64.1 and reached, port 1 refused,
-  10.255.255.1:80 no answer, `gone.invalid` not found; its Job and policies went after.
+  (2026-12-18). Taken out on 2026-12-19 but for the check from the settings (above):
+  `kindAddressChecks` in `packages/core/src/kind-addresses.ts`, said in New terminal and in
+  `read_settings`.
 - [x] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
   route, the blanking out with its tests, and an eval of a screen that tries to steer it. Built
   2026-12-18. The rules' words came with the reading. `read_terminal` asks through the agent's
@@ -7289,7 +7279,7 @@ took Connections and AI along, and their switches were held on with it.
 | | Drafts and changes | Drafts, their files, applied changes, links kept only in sluis |
 | | Duplicates | Pairs, verdicts, my decisions, when each item was scanned |
 | | Chats | The conversations, the settings the agent proposed in them, its calls to MCP servers |
-| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks and the kinds' tests. A terminal still on a cluster is removed first when I say so (M31, as before) |
+| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks. A terminal still on a cluster is removed first when I say so (M31, as before) |
 | | Job history | How each job's runs went |
 | | Secrets | Every secret, whatever names it, and new keys (`settings.key`, `write.key`); the copy of the folder kept before the last update goes too, since it holds them with the old keys, and the dialog says so |
 | Files in the data folder | settings.jsonc | The file goes aside as `settings-before-reset.jsonc` (one copy, of the last time), so every setting is at its default; with it, what's kept under it in the database: what was found in the tools and who I am in each, the effort levels models named, and my yes to its restricted lines |

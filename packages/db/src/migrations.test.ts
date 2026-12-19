@@ -33,7 +33,6 @@ describe("migrations on an empty database", () => {
       "embeddings",
       "item_scans",
       "job_runs",
-      "kind_tests",
       "local_links",
       "mcp_calls",
       "memory_changes",

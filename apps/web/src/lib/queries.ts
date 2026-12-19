@@ -34,8 +34,6 @@ export const queryKeys = {
   mcpServers: ["settings", "mcp-servers"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
   terminalClusters: ["settings", "terminal-clusters"] as const,
-  // Under "settings": a kind's last tests show under the kind.
-  kindTests: ["settings", "kind-tests"] as const,
   terminals: ["terminals"] as const,
   terminalReads: ["terminals", "reads"] as const,
   reset: ["reset"] as const,
@@ -304,12 +302,6 @@ const WAITING_FOR_A_CONTEXT_MS = 3000;
  * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
  * until they do, since I add it in a terminal of my own and nothing tells sluis.
  */
-/** Each kind's last test on each cluster (PLAN.md M33): asked only while terminals are on. */
-export function useKindTests() {
-  const on = useSetting("terminals.enabled").value;
-  return useQuery({ queryKey: queryKeys.kindTests, queryFn: api.kindTests, enabled: on === true });
-}
-
 export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
   return useQuery({
     queryKey: queryKeys.terminalClusters,

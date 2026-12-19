@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { ClusterNetwork, TerminalProfile } from "./terminals";
 import type { JobKey, JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
-import { kindAddressChecks, kindAddressLabel, kindTestIsCurrent, kindTestLines, type KindTest } from "./kind-test";
+import { kindAddressChecks, kindAddressLabel } from "./kind-addresses";
 import { checkSetting, sameValue, type VariableLayers } from "./settings-layers";
 import { partTitle, SETTING_SECTION_LABELS, settingIdNow, settingPart, SETTINGS, settingSection } from "./settings-list";
 import { isSettingId } from "./settings-values";
@@ -65,8 +65,6 @@ export interface AgentSettingsFacts {
   clusterNetworks: readonly (ClusterNetwork & { context: string; server: string })[];
   /** The terminals on the list, newest first. */
   terminals: readonly AgentTerminalFact[];
-  /** Each kind's last test on each cluster (M33, "A kind tested, on my click"). */
-  kindTests: readonly KindTest[];
 }
 
 interface AgentTerminalFact {
@@ -243,22 +241,6 @@ const kindNetworkLines = (facts: AgentSettingsFacts): string[] =>
       .map((check) => `${kind.name} needs ${kindAddressLabel(check)} (from ${check.from.join(" and ")}), and its network won't let it through: ${check.words}`),
   );
 
-/** Each kind's last tests on the clusters switched on, the kind's own first; `wrong`: only those that found something wrong, by their first wrong line. */
-function kindTestLinesOf(facts: AgentSettingsFacts, wrong: boolean): string[] {
-  const used = enabledContexts(facts);
-  return kindsOf(facts).flatMap((kind) =>
-    facts.kindTests
-      .filter((test) => test.kind === kind.name && used.has(`${test.context} ${test.server}`))
-      .flatMap((test) => {
-        const lines = kindTestLines(test, kind);
-        if (!wrong) return [lines.join(" ")];
-        if (test.said) return lines;
-        const bad = test.tried.findIndex((tried) => tried.result !== "reached" && tried.result !== "not-tried");
-        return bad < 0 || !kindTestIsCurrent(test, kind) ? [] : [`${kind.name}'s last test on ${test.context}: ${lines[bad + 1] ?? ""}`];
-      }),
-  );
-}
-
 /** What's wrong in a section besides its settings' lines, for the overview. */
 function wrongFound(section: AgentSettingsSection, facts: AgentSettingsFacts): string[] {
   const secrets = facts.secrets.filter((secret) => sectionsOfSecret(secret).has(section)).flatMap((secret) => secretWrong(secret, facts.now) ?? []);
@@ -268,7 +250,7 @@ function wrongFound(section: AgentSettingsSection, facts: AgentSettingsFacts): s
     const used = enabledContexts(facts);
     const networks = facts.clusterNetworks.filter((network) => network.held === false && used.has(`${network.context} ${network.server}`)).map(networkLine);
     const failed = facts.terminals.filter((terminal) => terminal.state === "failed").slice(0, 3).map(terminalLine);
-    return [...secrets, ...networks, ...kindNetworkLines(facts), ...kindTestLinesOf(facts, true), ...failed];
+    return [...secrets, ...networks, ...kindNetworkLines(facts), ...failed];
   }
   return secrets;
 }
@@ -293,14 +275,12 @@ function sectionFound(section: AgentSettingsSection, facts: AgentSettingsFacts):
       const used = enabledContexts(facts);
       const networks = facts.clusterNetworks.filter((network) => used.has(`${network.context} ${network.server}`)).map(networkLine);
       const terminals = facts.terminals.slice(0, AGENT_SETTINGS_TERMINALS).map(terminalLine);
-      const tests = kindTestLinesOf(facts, false);
       return [
         ...secrets,
         ...networks,
         ...kindNetworkLines(facts),
-        ...(tests.length > 0 ? tests : ["No kind has been tested on a cluster that's switched on."]),
         ...(terminals.length > 0 ? terminals : ["No terminal is on the list."]),
-        "Not kept here: what a terminal's screen shows, and whether a cluster answers now. Settings, under Terminals, looks at a cluster again when it's switched on, and Test it under a kind tries the addresses it needs from that cluster.",
+        "Not kept here: what a terminal's screen shows, and whether a cluster answers now. Settings, under Terminals, looks at a cluster again when it's switched on.",
       ];
     }
     default:

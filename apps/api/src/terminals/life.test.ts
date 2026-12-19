@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, kindTestSchema, terminalReadAnswerSchema, terminalReadSchema, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, terminalReadAnswerSchema, terminalReadSchema, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
 import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
@@ -201,8 +201,6 @@ describe("a start", () => {
     const { error } = (await response.json()) as { error: string };
     expect(error).toContain("There's no variable model.host.");
     expect(error).toContain("Nothing was started.");
-    const test = await refused.json("POST", "/api/terminals/kinds/test", { kind: "Shell", context: { name: "sluis-pretend", server: ADDRESS } });
-    expect([test.status, ((await test.json()) as { error: string }).error]).toEqual([409, expect.stringContaining("There's no variable model.host.")]);
     expect(without.specs).toEqual([]);
   });
 
@@ -513,65 +511,6 @@ describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () =
     settings = { ...ON, "terminals.enabled": false };
     const off = await tested(json);
     expect([off.status, await off.json()]).toEqual([409, { error: TERMINALS_OFF }]);
-    expect(asked).toEqual([]);
-  });
-});
-
-describe("a kind tested on my click (PLAN.md M33)", () => {
-  /** Qwen Code as set up on 2026-12-18: its settings name the Mac's model server, and its list has a name too. */
-  const QWEN: TerminalProfile = {
-    ...SHELL,
-    name: "Qwen Code",
-    files: [{ path: "~/.qwen/settings.json", text: '{"security": {"auth": {"baseUrl": "http://192.168.64.1:9931/v1"}}}' }],
-    secrets: [{ as: "OPENAI_API_KEY", secret: "harness" }],
-    network: "addresses",
-    addresses: ["192.168.64.1:9931", "model.example.com:443", "gone.invalid:443"],
-  };
-  const tested = (json: ReturnType<typeof world>["json"], kind = "qwen code") => json("POST", "/api/terminals/kinds/test", { kind, context: { name: "sluis-pretend", server: ADDRESS } });
-
-  it("tries each address the kind needs in a container with its network, keeps what it found, and hands the cluster no secret", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    const sent: unknown[] = [];
-    const pretend = pretendClusters();
-    const { json } = world({ read: pretend.read, on: (files, context) => ({ ...pretend.on(files, context), testKind: async (test) => (sent.push(test), pretend.on(files, context).testKind(test)) }) });
-    const response = await tested(json);
-    expect(response.status).toBe(200);
-    const test = kindTestSchema.parse(await response.json());
-    expect(test).toMatchObject({ kind: "Qwen Code", context: "sluis-pretend", server: ADDRESS, network: "addresses" });
-    expect(test.tried).toEqual([
-      { host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json", "the network's list"], result: "reached" },
-      { host: "model.example.com", port: 443, from: ["the network's list"], found: ["192.0.2.10", "192.0.2.11"], result: "reached" },
-      { host: "gone.invalid", port: 443, from: ["the network's list"], result: "not-found" },
-    ]);
-    // The kind's network and the addresses, and nothing of its secrets.
-    expect(sent).toEqual([{ choice: { network: "addresses", addresses: QWEN.addresses }, tries: [{ host: "192.168.64.1", port: 9931 }, { host: "model.example.com", port: 443 }, { host: "gone.invalid", port: 443 }] }]);
-    expect(JSON.stringify(sent)).not.toMatch(/OPENAI_API_KEY|harness|settings\.json/);
-    expect(await (await json("GET", "/api/terminals/kinds/tests")).json()).toEqual({ tests: [test] });
-  });
-
-  it("keeps why it couldn't run, in place of what it found before", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    let fails = false;
-    const pretend = pretendClusters();
-    const { json } = world({
-      read: pretend.read,
-      on: (files, context) => ({ ...pretend.on(files, context), testKind: async (test) => (fails ? Promise.reject(new ClusterError("failed", "The test container didn't run: pull access denied")) : pretend.on(files, context).testKind(test)) }),
-    });
-    await tested(json);
-    fails = true;
-    expect(await (await tested(json)).json()).toMatchObject({ tried: [], said: "The test container didn't run: pull access denied" });
-    expect(((await (await json("GET", "/api/terminals/kinds/tests")).json()) as { tests: unknown[] }).tests).toEqual([expect.objectContaining({ said: "The test container didn't run: pull access denied" })]);
-  });
-
-  it("asks no cluster for a kind that isn't there, one I didn't switch on, or while terminals are off", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    const { clusters, asked } = keeping();
-    const { json } = world(clusters);
-    const none = await tested(json, "Nothing");
-    expect([none.status, await none.json()]).toEqual([404, { error: "There's no kind of terminal named Nothing. Look at the kinds again." }]);
-    expect((await json("POST", "/api/terminals/kinds/test", { kind: "Qwen Code", context: { name: "sluis-pretend", server: "https://elsewhere.example.com" } })).status).toBe(409);
-    settings = { ...settings, "terminals.enabled": false };
-    expect(await (await tested(json)).json()).toEqual({ error: TERMINALS_OFF });
     expect(asked).toEqual([]);
   });
 });

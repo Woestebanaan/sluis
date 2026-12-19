@@ -30,7 +30,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -562,7 +562,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 />
               )}
               <p className="text-xs text-muted-foreground">
-                {networkHeld && `${TERMINAL_NETWORK_WORDS[network].description} `}
+                {networkHeld && `${networkDescription(network, place?.network, `${place?.name ?? "the cluster"} keeps nothing back`)} `}
                 {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
               </p>
               {network === "none" && networkHeld && <p className={amber}>{NO_NETWORK_WARNING}</p>}

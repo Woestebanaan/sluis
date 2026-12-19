@@ -25,18 +25,13 @@
  */
 import {
   MCP_CONFIG_PATH,
-  namesReach,
   networkAddressOf,
-  networkNames,
-  networkOf,
   NOTHING_BY_ITSELF,
   privateRanges,
   TASK_FILE_PATH,
   type ClusterState,
-  type KindTried,
   type NetworkAddress,
   type TerminalNetwork,
-  type TerminalNetworkChoice,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -218,56 +213,6 @@ export function networkTestJobOf(name: string): Record<string, unknown> {
   };
 }
 
-const KIND_TEST = "kind-test";
-const KIND_TEST_LABEL = "sluis/kind-test";
-/** How long a kind's test may take: its image's download, the names looked up, and three seconds for each address that doesn't answer. */
-const KIND_TEST_SECONDS = 180;
-/** How long its container may take to come up, its image's download included. */
-const KIND_TEST_UP_SECONDS = 120;
-
-/**
- * A kind's test's Job (PLAN.md M33, "A kind tested, on my click"): the test's small image, which
- * waits until sluis has looked its names up and tried its addresses in it, then ends. Its network
- * is the kind's, as a NetworkPolicy of the Job's own made as for a start, for the pod with its own
- * label: never a terminal's label, so no terminal's policy takes it, and the list of terminals
- * doesn't show it. No token, no secret, no file of mine, and a user namespace of its own.
- */
-export function kindTestJobOf(name: string): Record<string, unknown> {
-  const labels = { ...MANAGED, [KIND_TEST_LABEL]: name };
-  return {
-    apiVersion: "batch/v1",
-    kind: "Job",
-    metadata: { name, labels },
-    spec: {
-      backoffLimit: 0,
-      ttlSecondsAfterFinished: 60,
-      activeDeadlineSeconds: KIND_TEST_SECONDS,
-      template: {
-        metadata: { labels },
-        spec: {
-          restartPolicy: "Never",
-          hostUsers: false,
-          automountServiceAccountToken: false,
-          enableServiceLinks: false,
-          terminationGracePeriodSeconds: 1,
-          containers: [
-            {
-              name: KIND_TEST,
-              image: NETWORK_TEST_IMAGE,
-              command: ["sleep", String(KIND_TEST_SECONDS)],
-              resources: { requests: { cpu: "10m", memory: "16Mi" }, limits: { memory: "32Mi" } },
-            },
-          ],
-        },
-      },
-    },
-  };
-}
-
-/** The kind's network as its test has it: the start's NetworkPolicy, for the test's pod. */
-export const kindTestPolicyOf = (name: string, jobUid: string, network: TerminalNetwork): Record<string, unknown> =>
-  policyOf(name, { label: KIND_TEST_LABEL, job: name, uid: jobUid }, ["Ingress", "Egress"], egressOf(network));
-
 /** What makes the cluster take a thing along when it takes the Job. */
 const ownedBy = (name: string, uid: string) => [{ apiVersion: "batch/v1", kind: "Job", name, uid, controller: false, blockOwnerDeletion: false }];
 
@@ -288,7 +233,7 @@ export function secretOf(spec: TerminalSpec, jobUid: string): Record<string, unk
  * server is whatever answers on port 53 in `kube-system`, and no other port 53.
  */
 export function networkPolicyOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
-  return policyOf(spec.name, { label: LABEL, job: spec.name, uid: jobUid }, ["Ingress", "Egress"], egressOf(spec.network));
+  return policyOf(spec.name, { job: spec.name, uid: jobUid }, ["Ingress", "Egress"], egressOf(spec.network));
 }
 
 /** What a network lets out: the cluster's name server unless it's None, then every address but the private ranges, or those listed. */
@@ -307,13 +252,13 @@ function egressOf(network: TerminalNetwork): Record<string, unknown>[] {
 
 const addressesEgressOf = (to: readonly NetworkAddress[]) => to.map((address) => ({ to: [{ ipBlock: { cidr: address.cidr } }], ...(address.port ? { ports: [{ protocol: "TCP", port: address.port }] } : {}) }));
 
-/** A NetworkPolicy of a Job's, for its pods: those that carry `label` with the Job's name. It goes with the Job. */
-function policyOf(name: string, of: { label: string; job: string; uid: string }, policyTypes: string[], egress: Record<string, unknown>[]): Record<string, unknown> {
+/** A NetworkPolicy of a terminal's Job, for its pods: those that carry its label with the Job's name. It goes with the Job. */
+function policyOf(name: string, of: { job: string; uid: string }, policyTypes: string[], egress: Record<string, unknown>[]): Record<string, unknown> {
   return {
     apiVersion: "networking.k8s.io/v1",
     kind: "NetworkPolicy",
-    metadata: { name, labels: { ...MANAGED, [of.label]: of.job }, ownerReferences: ownedBy(of.job, of.uid) },
-    spec: { podSelector: { matchLabels: { [of.label]: of.job } }, policyTypes, egress },
+    metadata: { name, labels: { ...MANAGED, [LABEL]: of.job }, ownerReferences: ownedBy(of.job, of.uid) },
+    spec: { podSelector: { matchLabels: { [LABEL]: of.job } }, policyTypes, egress },
   };
 }
 
@@ -322,8 +267,8 @@ function policyOf(name: string, of: { label: string; job: string; uid: string },
  * when the container looked them up, as a second NetworkPolicy of its Job's. NetworkPolicies add
  * up, and the namespace's file lets sluis make one but change none; it goes with the Job.
  */
-function namesPolicyOf(name: string, jobUid: string, to: readonly NetworkAddress[], label = LABEL): Record<string, unknown> {
-  return policyOf(`${name}-names`, { label, job: name, uid: jobUid }, ["Egress"], addressesEgressOf(to));
+function namesPolicyOf(name: string, jobUid: string, to: readonly NetworkAddress[]): Record<string, unknown> {
+  return policyOf(`${name}-names`, { job: name, uid: jobUid }, ["Egress"], addressesEgressOf(to));
 }
 
 /**
@@ -405,8 +350,6 @@ interface RunOptions {
   onOutput?: (data: Buffer) => void | Promise<void>;
   /** Collected output beyond this ends the program with an error. */
   maxOutput?: number;
-  /** The container it runs in: a terminal's, unless said. */
-  container?: string;
 }
 interface RunResult {
   /** The program's exit code, when the cluster said it. */
@@ -529,14 +472,6 @@ export interface TerminalCluster {
    */
   testNetwork(options?: { everyMs?: number; withinMs?: number }): Promise<boolean>;
   /**
-   * A kind tried from inside the cluster (PLAN.md M33, "A kind tested, on my click"): a small
-   * container with the kind's network made as for a start looks the names up, as a start does,
-   * lets through what its list's names were found as, and tries each address and port. Each try
-   * comes back with the addresses a name was found as, and reached, refused, no answer within
-   * three seconds, or not found. Its Job is removed after. Throws a ClusterError when it couldn't run.
-   */
-  testKind(test: { choice: TerminalNetworkChoice; tries: readonly { host: string; port: number }[] }, options?: { everyMs?: number; withinMs?: number; settleMs?: number }): Promise<KindTried[]>;
-  /**
    * Looks names up inside the container, by its own resolver and so the cluster's name server
    * (2026-12-18: "the network settings should be from the perspective of the terminal"): each
    * name's IPv4 addresses, and none for one that isn't found. Throws when the image can't look up.
@@ -584,19 +519,6 @@ else
   echo unknown
 fi`;
 
-/**
- * Each address and port the script is given, as `host:port`, tried with the test image's `nc`:
- * a line `host:port reached`, `refused` when it failed at once, or `silent` when it failed after
- * waiting (2026-12-18, measured on Minikube: busybox's `nc -z` says nothing, and fails within a
- * second when refused and after its three seconds when nothing answers).
- */
-const TRY_EACH = `for t in "$@"; do
-  h="\${t%:*}"; p="\${t##*:}"; s=$(date +%s)
-  if nc -z -w 3 "$h" "$p" 2>/dev/null; then r=reached
-  else e=$(date +%s); if [ $((e - s)) -ge 2 ]; then r=silent; else r=refused; fi; fi
-  echo "$t $r"
-done`;
-
 /** The files under /workspace, outside every `.git`, a line each: size, time, path. Says which program the image lacks, if one. */
 const LIST_FILES = `for p in find stat head; do command -v $p >/dev/null 2>&1 || { echo "no-$p"; exit 0; }; done
 cd ${WORKSPACE} 2>/dev/null || exit 3
@@ -617,7 +539,7 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
   const run = async (pod: string, command: readonly string[], options: RunOptions = {}): Promise<RunResult> => {
     const namespace = await cluster.namespace();
     const query = command.map((part) => `command=${q(part)}`).join("&");
-    const stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${options.container ?? CONTAINER}&${query}&stdout=true&stderr=true${options.input === undefined ? "" : "&stdin=true"}`);
+    const stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&${query}&stdout=true&stderr=true${options.input === undefined ? "" : "&stdin=true"}`);
     return collect(stream, options);
   };
 
@@ -639,19 +561,6 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     } catch {
       return undefined;
     }
-  };
-
-  /** Names looked up in a container, by its own resolver: each name's IPv4 addresses, none for one not found. */
-  const lookUpIn = async (pod: string, names: readonly string[], container?: string): Promise<Map<string, string[]>> => {
-    const said = (await run(pod, ["sh", "-c", LOOK_UP, "sluis-look-up", ...names], { maxOutput: 64 * 1024, ...(container ? { container } : {}) })).out.toString("utf8");
-    if (said.trim() === "no-lookup") throw new ClusterError("failed", `The image can't look a name up: it has neither getent nor nslookup. List ${names.join(" and ")} by ${names.length > 1 ? "their addresses" : "its address"} instead, or start it from another image.`);
-    const found = new Map<string, string[]>(names.map((name) => [name, []]));
-    for (const line of said.split("\n")) {
-      const [name = "", address = ""] = line.trim().split(/\s+/);
-      const addresses = found.get(name);
-      if (addresses && /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && networkAddressOf(address) && !addresses.includes(address)) addresses.push(address);
-    }
-    return found;
   };
 
   const progress = async (pod: string): Promise<Progress> => {
@@ -949,57 +858,16 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       }
     },
 
-    lookUp: async (pod, names) => lookUpIn(pod, names),
-
-    testKind: async ({ choice, tries }, { everyMs = 1000, withinMs = KIND_TEST_UP_SECONDS * 1000, settleMs = 1000 } = {}) => {
-      const namespace = await cluster.namespace();
-      const name = `sluis-kind-test-${[...randomBytes(6)].map((byte) => ALPHABET[byte % ALPHABET.length]).join("")}`;
-      const didnt = (why: string) => new ClusterError("failed", `The test container didn't run: ${why}`);
-      const job = await cluster.call("POST", jobs(namespace), made, { body: kindTestJobOf(name) });
-      try {
-        // Its network first: the namespace's own lets nothing through until it's there, and nothing is tried before it is.
-        await cluster.call("POST", policies(namespace), anything, { body: kindTestPolicyOf(name, job.metadata.uid, networkOf(choice)) });
-        const until = Date.now() + withinMs;
-        let pod: string | undefined;
-        while (!pod) {
-          const found = (await cluster.call("GET", `${pods(namespace)}?labelSelector=${q(`job-name=${name}`)}`, podList)).items[0];
-          const state = found?.status?.containerStatuses?.find((container) => container.name === KIND_TEST)?.state;
-          if (found && state?.running && !found.metadata.deletionTimestamp) pod = found.metadata.name;
-          else if (state?.terminated || found?.status?.phase === "Failed") throw didnt(cut(state?.terminated?.message) ?? "it ended before anything was tried.");
-          else if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) throw didnt(cut(state.waiting.message) ?? state.waiting.reason);
-          else {
-            if (!found) {
-              const said = await whyNoPod(namespace, name);
-              if (said) throw didnt(said);
-            }
-            if (Date.now() >= until) throw new ClusterError("silent", `The test container didn't come up within ${Math.round(withinMs / 1000)} seconds. Try again once the cluster has fetched ${NETWORK_TEST_IMAGE}.`);
-            await new Promise((resolve) => setTimeout(resolve, everyMs));
-          }
-        }
-        // Its names looked up in it, as a start does, and what the list's names were found as let through.
-        const isAddress = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
-        const names = [...new Set([...tries.map((one) => one.host).filter((host) => !isAddress(host)), ...networkNames(choice)])];
-        const found = names.length > 0 ? await lookUpIn(pod, names, KIND_TEST) : new Map<string, string[]>();
-        const reach = namesReach(choice, found);
-        if (reach.length > 0) {
-          await cluster.call("POST", policies(namespace), anything, { body: namesPolicyOf(name, job.metadata.uid, reach, KIND_TEST_LABEL) });
-          // A cluster's network plugin takes a moment to hold a new policy.
-          await new Promise((resolve) => setTimeout(resolve, settleMs));
-        }
-        const toTry = tries.filter((one) => isAddress(one.host) || (found.get(one.host)?.length ?? 0) > 0);
-        const said = toTry.length === 0 ? "" : (await run(pod, ["sh", "-c", TRY_EACH, "sluis-try", ...toTry.map((one) => `${one.host}:${one.port}`)], { container: KIND_TEST, maxOutput: 64 * 1024 })).out.toString("utf8");
-        const results = new Map(said.split("\n").flatMap((line) => {
-          const [target = "", word = ""] = line.trim().split(/\s+/);
-          return word === "reached" || word === "refused" || word === "silent" ? [[target, word] as const] : [];
-        }));
-        return tries.map((one): KindTried => {
-          const addresses = isAddress(one.host) ? undefined : (found.get(one.host) ?? []);
-          if (addresses && addresses.length === 0) return { ...one, result: "not-found" };
-          return { ...one, ...(addresses ? { found: addresses } : {}), result: results.get(`${one.host}:${one.port}`) ?? "silent" };
-        });
-      } finally {
-        await remove(name).catch(() => undefined);
+    lookUp: async (pod, names) => {
+      const said = (await run(pod, ["sh", "-c", LOOK_UP, "sluis-look-up", ...names], { maxOutput: 64 * 1024 })).out.toString("utf8");
+      if (said.trim() === "no-lookup") throw new ClusterError("failed", `The image can't look a name up: it has neither getent nor nslookup. List ${names.join(" and ")} by ${names.length > 1 ? "their addresses" : "its address"} instead, or start it from another image.`);
+      const found = new Map<string, string[]>(names.map((name) => [name, []]));
+      for (const line of said.split("\n")) {
+        const [name = "", address = ""] = line.trim().split(/\s+/);
+        const addresses = found.get(name);
+        if (addresses && /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && networkAddressOf(address) && !addresses.includes(address)) addresses.push(address);
       }
+      return found;
     },
 
     allow: async (name, to) => {

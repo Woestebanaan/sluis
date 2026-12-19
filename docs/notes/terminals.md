@@ -1073,7 +1073,7 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
 
 ## A kind's addresses tried with busybox, on Minikube (2026-12-18)
 
-For M33's kind test, a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in `default`):
+For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in `default`):
 
 - `nc -z -w 3 host port` prints nothing either way and exits 1 when it doesn't connect. A
   refusal comes at once (192.168.64.1:1, 0 s by `date +%s`), and an address that doesn't answer

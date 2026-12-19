@@ -16,7 +16,6 @@ const facts = (extra: Partial<AgentSettingsFacts> = {}): AgentSettingsFacts => (
   jobs: [],
   clusterNetworks: [],
   terminals: [],
-  kindTests: [],
   ...extra,
 });
 
@@ -111,35 +110,18 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(found).toContain("Not kept here: what a terminal's screen shows");
   });
 
-  it("says what a kind's network won't let through, from the settings alone, and each kind's last test on a cluster switched on", () => {
+  it("says what a kind's network won't let through, from the settings alone, and nothing on a cluster that keeps nothing back", () => {
     const MINIKUBE = { name: "sluis-minikube", server: "https://192.168.64.2:8443" };
     const qwen = { ...QWEN, files: [{ path: "~/.qwen/settings.json", text: `{"env":{"OPENAI_BASE_URL":"http://192.168.64.1:9931/v1"}}` }] };
-    const test = {
-      kind: "Qwen Code",
-      context: MINIKUBE.name,
-      server: MINIKUBE.server,
-      at: "2026-12-18T21:05:00.000Z",
-      network: "internet" as const,
-      tried: [{ host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json"], result: "silent" as const }],
-      held: true,
-    };
-    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.kinds": [qwen] }, kindTests: [test, { ...test, context: "smeding", server: "https://k8s.example.com" }] });
+    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.kinds": [qwen] } });
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(withKinds, "terminals"));
     const found = reading.found.join("\n");
     expect(found).toContain("Qwen Code needs 192.168.64.1:9931 (from ~/.qwen/settings.json), and its network won't let it through: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
     // On a cluster that keeps nothing back, there's no such line, and no advice to list what can't be listed there.
     const loose = facts({ ...withKinds, clusterNetworks: [{ context: MINIKUBE.name, server: MINIKUBE.server, held: false, at: "2026-12-18T21:05:00.000Z", by: "test" }] });
     expect(agentSettingsSectionSchema.parse(agentSettingsReading(loose, "terminals")).found.join("\n")).not.toContain("its network won't let it through");
-    expect(found).toContain("Tested Qwen Code on sluis-minikube at 2026-12-18T21:05:00.000Z. 192.168.64.1:9931 (from ~/.qwen/settings.json): no answer within 3 seconds");
-    // A cluster that isn't switched on isn't said.
-    expect(found).not.toContain("smeding");
     const wrong = agentSettingsOverviewSchema.parse(agentSettingsReading(withKinds)).sections.find((one) => one.section === "terminals")?.wrong ?? [];
-    expect(wrong).toEqual([
-      expect.stringContaining("Qwen Code needs 192.168.64.1:9931"),
-      "Qwen Code's last test on sluis-minikube: 192.168.64.1:9931 (from ~/.qwen/settings.json): no answer within 3 seconds: the network doesn't let it through, or nothing is there.",
-    ]);
-    // Nothing kind-tested yet, it says so.
-    expect(agentSettingsSectionSchema.parse(agentSettingsReading(facts(), "terminals")).found).toContain("No kind has been tested on a cluster that's switched on.");
+    expect(wrong).toEqual([expect.stringContaining("Qwen Code needs 192.168.64.1:9931")]);
   });
 
   it("says where the settings page shows a setting, and nothing for an id that isn't one", () => {

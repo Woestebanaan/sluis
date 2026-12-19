@@ -733,6 +733,14 @@ export type ClusterRow = z.infer<typeof clusterRowSchema>;
 export const networkNotHeldWords = (context: string): string =>
   `${context} doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
 
+/**
+ * What a network means on a cluster: what its choice says, but for the internet where nothing is
+ * held to its network, which is then everything, the private ranges too (2026-12-19). `why` says
+ * which cluster that is, to end the sentence.
+ */
+export const networkDescription = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined, why: string): string =>
+  kind === "internet" && network?.held === false ? `It reaches everything, your own network too: ${why}.` : TERMINAL_NETWORK_WORDS[kind].description;
+
 /** Whether a network can be chosen on a cluster: None and a list only where it's held, or not known not to be. The internet always. */
 export const networkChoosable = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined): boolean => kind === "internet" || network?.held !== false;
 

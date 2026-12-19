@@ -11,9 +11,7 @@
  * end are seen, and looks at their clusters when sluis starts. The test of whether a cluster
  * holds a terminal to its network runs on my click in Settings too (`testNetwork`), and what it
  * and each terminal found is kept for the cluster: a start with a network of None or a list is
- * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A kind is
- * tested on my click too (`testKind`; PLAN.md M33): a test container with its network tries each
- * address it needs, and what it found is kept for the kind and the cluster. A screen I allowed the
+ * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A screen I allowed the
  * agent to read is the lines of the screen held here, with the value of every saved secret blanked
  * out (`readScreen`, for reads.ts; PLAN.md M33). It asks no cluster anything
  * while terminals are switched off but to remove one on my click, and none whose context isn't
@@ -39,7 +37,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -48,8 +46,6 @@ import {
   listSecrets,
   listTerminals,
   readClusterNetworks,
-  readKindTests,
-  writeKindTest,
   readTaskSource,
   readTerminalProposal,
   readTerminal,
@@ -165,15 +161,6 @@ export interface Terminals {
   testNetwork(context: EnabledContext): Promise<ClusterNetwork>;
   /** What was found last of each cluster's network, by a test or a terminal. */
   clusterNetworks(): Promise<StoredClusterNetwork[]>;
-  /**
-   * A kind tested on a cluster, on my click in Settings (PLAN.md M33, "A kind tested, on my
-   * click"): a small container with the kind's network tries each address the kind needs. No
-   * secret goes into it. What it found is kept for the kind and the cluster, and so is why it
-   * couldn't run.
-   */
-  testKind(kind: string, context: EnabledContext): Promise<KindTest>;
-  /** Every kind's last test on each cluster. */
-  kindTests(): Promise<KindTest[]>;
   /**
    * The last lines of a terminal's screen as sluis keeps it, for a read I allowed the agent on my
    * click (PLAN.md M33; reads.ts): with the value of every secret saved under Secrets, and the MCP
@@ -702,33 +689,6 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     },
 
     clusterNetworks: () => readClusterNetworks(db),
-
-    testKind: async (name, context) => {
-      const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
-      if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
-      const kind = (await kindsFor(enabled)).find((one) => one.name.toLowerCase() === name.toLowerCase());
-      if (!kind) throw new TerminalRefusal(404, `There's no kind of terminal named ${name}. Look at the kinds again.`);
-      const missing = variablesMissing(kind);
-      if (missing) throw new TerminalRefusal(409, missing);
-      const addresses = kindAddresses(kind.files, kind);
-      const held = (await readClusterNetworks(db)).find((one) => one.context === enabled.name && sameAddress(one.server, enabled.server))?.held;
-      const base = { kind: kind.name, context: enabled.name, server: enabled.server, network: kind.network, ...(held === undefined ? {} : { held }) };
-      let test: KindTest;
-      try {
-        const tries = kindTries(addresses);
-        const found = tries.length === 0 ? [] : await deps.clusters.on(values["terminals.clusters.kubeconfig"], enabled).testKind({ choice: { network: kind.network, addresses: kind.addresses }, tries });
-        test = { ...base, tried: kindTestTried(addresses, found), at: now().toISOString() };
-      } catch (error) {
-        if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
-        test = { ...base, tried: [], said: error.message, at: now().toISOString() };
-      }
-      await writeKindTest(db, test);
-      return test;
-    },
-
-    kindTests: () => readKindTests(db),
 
     readScreen: async (id, wanted) => {
       const session = sessions.get(id);

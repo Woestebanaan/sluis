@@ -10,10 +10,7 @@
  * ready, which the page writes into the kubectl to copy. Neither changes a setting or a cluster,
  * and no answer holds a sign-in. POST /api/terminals/clusters/network tests whether an enabled
  * one holds a terminal to its network, on my click: a small container there, removed again,
- * and what it found is kept for the list to carry. POST /api/terminals/kinds/test tests a kind on
- * an enabled one, on my click under the kind (PLAN.md M33): a small container with the kind's
- * network tries each address the kind needs, with no secret in it, and GET
- * /api/terminals/kinds/tests is each kind's last test on each cluster. While terminals are switched off, no cluster is asked anything but to remove
+ * and what it found is kept for the list to carry. While terminals are switched off, no cluster is asked anything but to remove
  * a terminal, on my click in Settings, where the section offers it for those still there.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
@@ -54,7 +51,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { enabledContextSchema, homeLookRequestSchema, kindTestRequestSchema, type KindTest, type TerminalRead, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, type TerminalRead, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -152,19 +149,6 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
       return refused(c, error);
     }
   });
-
-  // My click under a kind: its addresses tried from a test container on that cluster, which then goes (PLAN.md M33).
-  app.post("/api/terminals/kinds/test", async (c) => {
-    const body = await jsonBody(c, kindTestRequestSchema, "kind's test");
-    if ("response" in body) return body.response;
-    try {
-      return c.json((await life.testKind(body.value.kind, body.value.context)) satisfies KindTest);
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
-
-  app.get("/api/terminals/kinds/tests", async (c) => c.json({ tests: await life.kindTests() }));
 
   // A screen the agent asked to read: my Allow this once, or my Don't allow (PLAN.md M33). Each read asks again.
   const { reads } = deps;

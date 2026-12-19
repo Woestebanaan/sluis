@@ -116,6 +116,7 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("[sluis] Image    docker.io/library/debian:13");
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
     await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(page.getByText("Not allowed on the internet: it reaches nothing outside its container.")).toBeVisible();
     await expect(screen(page)).toContainText("/workspace #");
     await expect(list(page).getByRole("img", { name: "Running" })).toBeVisible();
     // The selected one is in the address.
@@ -219,7 +220,7 @@ test.describe("Terminals", () => {
   });
 
   test("can't choose None or a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
-    await switchOn(request);
+    await switchOn(request, [{ ...SHELL, files: [{ path: "~/.x.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] }]);
     // What a test container found there: the pretend cluster itself holds its terminals to their network.
     await page.route("**/api/terminals/clusters", async (route) => {
       const response = await route.fetch();
@@ -231,15 +232,22 @@ test.describe("Terminals", () => {
     const network = dialog(page).getByRole("combobox", { name: "Network" });
     await expect(network).toHaveText("None");
     await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
+    // And only that: what None is for isn't so there.
+    await expect(dialog(page)).not.toContainText("Nothing in it reaches the network");
+    await expect(dialog(page)).not.toContainText("It reaches nothing");
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
     await network.click();
     await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
     await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(dialog(page)).not.toContainText("doesn't hold a terminal to its network");
+    await expect(dialog(page)).toContainText("It reaches everything, your own network too: sluis-pretend keeps nothing back.");
+    // Nothing is kept from a server at home there, so there's no advice to list it, which can't be chosen.
+    await expect(dialog(page)).not.toContainText("which the internet leaves out");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Network  the internet");
+    await expect(page.getByText("Not allowed on the internet")).toHaveCount(0);
   });
 
   test("chooses a network for one start, with names it looks up in its container, and starts the next from the kind's again", async ({ page, request }) => {
@@ -264,6 +272,7 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toBeHidden();
     // The name's addresses, as its container found them, and what the cluster lets it reach.
     await expect(screen(page)).toContainText("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25");
+    await expect(page.getByText("Not allowed on the internet: it reaches only model.example.com:443, 192.0.2.128/25.")).toBeVisible();
     await expect(screen(page)).toContainText("/workspace #");
     await type(page, "network");
     await expect(screen(page)).toContainText("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443");

@@ -281,6 +281,13 @@
       "when": 1797626975354,
       "tag": "0039_kind_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797686117274,
+      "tag": "0040_drop_kind_tests",
+      "breakpoints": true
     }
   ]
 }
