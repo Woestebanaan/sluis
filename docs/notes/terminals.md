@@ -641,7 +641,7 @@ Source: <https://kubernetes.io/docs/concepts/services-networking/network-policie
   account is given to every program; on Linux it depends on which file sets it. Not looked at
   there.
 - **So it's a setting** (2026-12-13: "Ok make the KUBECONFIG configurable in settings. but set
-  it to ~/.kube/config by default"): `terminals.kubeconfig`, which holds what the variable
+  it to ~/.kube/config by default"): `terminals.clusters.kubeconfig`, which holds what the variable
   would, and sluis doesn't read the variable. The page then shows which file is read, the same
   from the Dock and from a shell.
 - **Several files** ("it should also be able to support" `~/.kube/config` and a second file
@@ -1070,3 +1070,19 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
   registry) nor use it from this image (it asks its server for every answer). A kind's addresses
   let DNS through to `kube-system`, so the server's addresses on 443 are enough; a server
   behind Cloudflare, as mine is, has Cloudflare's, which can change.
+
+## A kind's addresses tried with busybox, on Minikube (2026-12-18)
+
+For M33's kind test, a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in `default`):
+
+- `nc -z -w 3 host port` prints nothing either way and exits 1 when it doesn't connect. A
+  refusal comes at once (192.168.64.1:1, 0 s by `date +%s`), and an address that doesn't answer
+  after the three seconds (10.255.255.1:80, 3 s). So the test says refused under 2 seconds and
+  no answer from 2 on. A NetworkPolicy that drops is no answer; a plugin that rejects is refused.
+- busybox has `nslookup` and no `getent`. Its answer is `Name:\tX` then `Address: IP`, which
+  the start's look-up script reads already; a name that isn't found is `** server can't find
+  X: NXDOMAIN`, and gives no line.
+- `host.minikube.internal` is 192.168.64.1, the Mac as Minikube's machine sees it: the address a
+  kind's config file names for a server on the Mac, and the one to list.
+- Then sluis's own `testKind` on the `sluis-minikube` context, through `sluis`'s namespace file,
+  took 5 seconds with the image there, and left no Job and no NetworkPolicy.

@@ -1,5 +1,5 @@
 /**
- * Reset on the settings page (PLAN.md milestone 26, "Reset"): GET /api/reset says which run of
+ * Reset on the settings page (PLAN.md milestone 26, "Reset", and M37): GET /api/reset says which run of
  * sluis is answering, and POST /api/reset asks for chosen parts or a factory reset (core's
  * reset.ts). Only the desktop app has these routes: it hands createPublicApp what does a reset,
  * which ends this run and starts another after clearing what was picked

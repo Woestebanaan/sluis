@@ -1,6 +1,6 @@
 /**
  * kubectl's files, read by hand (PLAN.md M31; docs/notes/terminals.md, "kubectl's own sign-in"
- * and "The first box, on Minikube"). The setting `terminals.kubeconfig` names them; they're
+ * and "The first box, on Minikube"). The setting `terminals.clusters.kubeconfig` names them; they're
  * merged as kubectl merges the variable KUBECONFIG's list: the first file to name a cluster, a
  * user or a context wins. A file that isn't there or can't be read is said, and the others are
  * used.

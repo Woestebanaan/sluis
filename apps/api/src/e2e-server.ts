@@ -63,8 +63,10 @@ import { createFakeWriters } from "./apply/writers";
 import type { ApiEnv } from "./env";
 import { createEventHub } from "./events";
 import { createTerminals } from "./terminals/life";
+import { createTerminalReads } from "./terminals/reads";
 import { agentMcp } from "./terminals/mcp";
 import { clustersFor } from "./terminals/routes";
+import { settingsStateForAgent } from "./agent-settings";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
 import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
@@ -97,17 +99,17 @@ const openedFiles: string[] = [];
 
 /** The settings a test starts with, as the lines I'd have set in the window. */
 const START_SETTINGS = {
-  "jira.address": "https://example.atlassian.net",
-  "jira.email": "sanne@example.com",
-  "jira.projects": ["SHOP"],
-  "azureDevOps.organization": "example",
-  "azureDevOps.projects": ["Phoenix"],
+  "connections.jira.address": "https://example.atlassian.net",
+  "connections.jira.email": "sanne@example.com",
+  "connections.jira.projects": ["SHOP"],
+  "connections.azureDevOps.organization": "example",
+  "connections.azureDevOps.projects": ["Phoenix"],
   // Who I am: Sanne, whose work Mine shows in the sample data. In Jira the read token's owner,
   // as the sync would have found; in Azure DevOps chosen in the settings.
-  "azureDevOps.me": "sanne@example.com",
+  "connections.azureDevOps.me": "sanne@example.com",
   "ai.chat.address": LLM_BASE_URL,
   "ai.chat.model": "fake",
-  "duplicates.enabled": true,
+  "ai.duplicates.enabled": true,
 };
 
 /**
@@ -165,7 +167,7 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, cluster_networks, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, settings_proposals, cluster_networks, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
@@ -306,10 +308,10 @@ const jobs: JobControl = {
         const id = await startJobRun(db, JOB_QUEUES[key], new Date());
         setTimeout(() => {
           // A model its server lists but makes no embeddings with: the run fails as the worker's does, in its words.
-          const embeddingsModel = store.state().values["ai.embeddings.model"];
+          const embeddingsModel = store.state().values["ai.duplicates.embeddingsModel"];
           const end =
             key === "embeddings" && embeddingsModel === NOT_FOR_EMBEDDINGS
-              ? { outcome: "failed" as const, problem: `The embeddings server at ${store.state().values["ai.embeddings.address"] ?? "its address"} doesn't make embeddings with ${embeddingsModel}. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.` }
+              ? { outcome: "failed" as const, problem: `The embeddings server at ${store.state().values["ai.duplicates.embeddingsAddress"] ?? "its address"} doesn't make embeddings with ${embeddingsModel}. llama.cpp makes them only with a model it starts with --embeddings: in Settings, under AI, pick one it starts that way, or start this one so.` }
               : { outcome: "succeeded" as const, summary: key === "poll" || key === "full" ? "Read 3, changed 0." : "Done." };
           void finishJobRun(db, id, { ...end, now: new Date() }).then(() => {
             if (key === "poll" || key === "full") events.publish({ type: "sync.finished", changed: false });
@@ -374,6 +376,8 @@ const clusters = clustersFor(true);
 const agentUrl = process.env.E2E_AGENT_URL;
 const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
 const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
+// A screen the agent asks to read waits for my click on the public port (PLAN.md M33): the two ports share the reads.
+const terminalReads = createTerminalReads({ life: terminals, values: () => store.state().values, changed: () => events.publish({ type: "terminals.changed" }) });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
 async function removeTerminals(): Promise<void> {
   for (const terminal of await terminals.list()) await terminals.remove(terminal.id, { forget: true });
@@ -500,7 +504,7 @@ app.route(
     // The file is real; the editor isn't: the path is noted for a test to read.
     memories: { memories, open: async (file) => void openedFiles.push(file) },
     skills: { skills, open: async (file) => void openedFiles.push(file) },
-    terminals: { clusters, life: terminals },
+    terminals: { clusters, life: terminals, reads: terminalReads },
     mcpServers,
   }),
 );
@@ -509,4 +513,4 @@ serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`e2e api on :${PORT}`);
 });
 // The agent's port, for the chat tests: reads and drafts only, as in the desktop app.
-serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, memories, skills, notifications, scans, mcp: mcpServers, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });
+serve({ fetch: createInternalApp({ db, token: AGENT_TOKEN, keys: { settings: settingsKeys.settings! }, values: () => store.state().values, settingsState: () => settingsStateForAgent(store.state()), sampleData: true, memories, skills, notifications, scans, mcp: mcpServers, terminalReads, log: () => {} }).fetch, port: INTERNAL_PORT, hostname: "127.0.0.1" });

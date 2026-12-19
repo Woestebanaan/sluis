@@ -174,7 +174,7 @@ module.exports = {
     {
       name: "agent-jobs-and-agents-port-no-terminals",
       comment:
-        "Hard rules 8 and 9: an agent may propose a terminal; it starts none, types in none and reads none, and no job does either. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts) may not reach packages/clusters or the terminals' part of the api, directly or through anything else they import.",
+        "Hard rules 8 and 9: an agent may propose a terminal; it starts none and types in none, and no job does either. A screen I allowed it to read is handed to the agent's port by the api as a function, never imported. apps/agent, packages/tools, apps/worker and the agent's port (apps/api/src/internal.ts) may not reach packages/clusters or the terminals' part of the api, directly or through anything else they import.",
       severity: "error",
       from: { path: "^(apps/agent|packages/tools|apps/worker)/|^apps/api/src/internal\\.ts$" },
       to: { path: "^(packages/clusters/|apps/api/src/terminals/)", reachable: true },

@@ -2,24 +2,25 @@
  * A part of a section of the Settings page (PLAN.md milestone 28): a tool's settings under
  * Connections and under Mapping; a model's, the skills and the MCP servers under AI. Its heading sits on a line with how it's
  * doing beside it, and the page's menu lists it under its section and brings it into view
- * (settings-page.tsx, lib/settings-anchors.ts).
+ * (settings-page.tsx, lib/settings-sections.ts). Its key is the second part of the ids of the
+ * settings in it, and its title is core's (SETTING_PARTS, M36): the same words as the command
+ * bar's and settings.jsonc's headings.
  */
+import { partTitle, type SettingSection } from "@planner/core";
 import type { ReactNode } from "react";
 import { ANCHOR, partAnchor } from "@/lib/settings-sections";
 
 export function SettingsPart({
   section,
   part,
-  title,
   name,
   badge,
   detail,
   children,
 }: {
-  /** The section it's in and its own key there: together where the menu finds it. */
-  section: string;
+  /** The section it's in and its own key there: together where the menu finds it, and its title. */
+  section: SettingSection;
   part: string;
-  title: string;
   /** What the part is called for a screen reader, when that's more than its title: "Jira mapping". */
   name?: string;
   /** How it's doing, beside the title. */
@@ -28,6 +29,7 @@ export function SettingsPart({
   detail?: ReactNode;
   children: ReactNode;
 }) {
+  const title = partTitle(section, part);
   return (
     <section id={partAnchor(section, part)} {...{ [ANCHOR]: "" }} aria-label={name ?? title} className="flex flex-col gap-4">
       <header className="flex flex-col gap-0.5 border-b pb-2">

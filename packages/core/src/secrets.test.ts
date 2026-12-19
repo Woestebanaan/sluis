@@ -61,15 +61,15 @@ describe("the page's list of secrets", () => {
     { name: "jira.read", use: "read", savedAt: "2026-12-02T10:00:00.000Z", expiresAt: "2027-03-01" },
   ];
   const usages: SecretUsage[] = [
-    { name: "jira.read", id: "jira.readToken", title: "Jira: read token", use: "read" },
-    { name: "jira.write", id: "jira.writeToken", title: "Jira: write token", use: "write" },
+    { name: "jira.read", id: "connections.jira.readToken", title: "Jira: read token", use: "read" },
+    { name: "jira.write", id: "connections.jira.writeToken", title: "Jira: write token", use: "write" },
   ];
 
   it("has what settings use first, saved or not, then what's saved and not used, each with the day it runs out", () => {
     const view = secretsView(saved, usages);
     expect(view).toEqual([
-      { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-02T10:00:00.000Z", expiresAt: "2027-03-01", usedBy: [{ id: "jira.readToken", title: "Jira: read token" }] },
-      { name: "jira.write", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }] },
+      { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-02T10:00:00.000Z", expiresAt: "2027-03-01", usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }] },
+      { name: "jira.write", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }] },
       { name: "spare", use: "read", saved: true, savedAt: "2026-12-01T10:00:00.000Z", expiresAt: null, usedBy: [] },
     ]);
     expect(secretsViewSchema.parse({ canSave: { read: true, write: false }, secrets: view }).secrets).toEqual(view);
@@ -77,9 +77,9 @@ describe("the page's list of secrets", () => {
 
   it("lists a name a kind of terminal uses after the settings', saved or not, which takes either use and so is never wrong", () => {
     const kinds = [
-      { name: "jira.write", id: "terminals.profiles", title: "Terminal: Claude Code" },
-      { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Claude Code" },
-      { name: "spare", id: "terminals.profiles", title: "Terminal: Shell" },
+      { name: "jira.write", id: "terminals.kinds", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
+      { name: "spare", id: "terminals.kinds", title: "Terminal: Shell" },
     ];
     const view = secretsView([...saved, { name: "jira.write", use: "read", savedAt: "2026-12-03T10:00:00.000Z", expiresAt: null }], usages.slice(0, 1), kinds);
     expect(view.map((secret) => [secret.name, secret.use, secret.saved, secret.usedBy.map((by) => by.title), secret.problem])).toEqual([
@@ -90,7 +90,7 @@ describe("the page's list of secrets", () => {
     ]);
     // A setting's need still counts where a kind names the same secret.
     const [writing] = secretsView([], usages.slice(1), kinds.slice(0, 1));
-    expect(writing).toMatchObject({ name: "jira.write", use: "write", saved: false, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }, { id: "terminals.profiles", title: "Terminal: Claude Code" }] });
+    expect(writing).toMatchObject({ name: "jira.write", use: "write", saved: false, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }, { id: "terminals.kinds", title: "Terminal: Claude Code" }] });
   });
 
   it("reads a list from before a secret had a day as one without days", () => {
@@ -99,7 +99,7 @@ describe("the page's list of secrets", () => {
   });
 
   it("says when a secret isn't of the use the setting that names it needs", () => {
-    const [readable] = secretsView([{ name: "one", use: "read", savedAt: "2026-12-02T10:00:00.000Z", expiresAt: null }], [{ name: "one", id: "jira.writeToken", title: "Jira: write token", use: "write" }]);
+    const [readable] = secretsView([{ name: "one", use: "read", savedAt: "2026-12-02T10:00:00.000Z", expiresAt: null }], [{ name: "one", id: "connections.jira.writeToken", title: "Jira: write token", use: "write" }]);
     expect(readable?.problem).toBe(
       "Jira: write token needs a secret saved for changing, and one is saved for reading, which the background jobs can open. Save it again for changing, or give it another secret.",
     );
@@ -110,8 +110,8 @@ describe("the page's list of secrets", () => {
 
   it("says when one name is asked to do both", () => {
     const both = secretsView([], [
-      { name: "one", id: "jira.readToken", title: "Jira: read token", use: "read" },
-      { name: "one", id: "jira.writeToken", title: "Jira: write token", use: "write" },
+      { name: "one", id: "connections.jira.readToken", title: "Jira: read token", use: "read" },
+      { name: "one", id: "connections.jira.writeToken", title: "Jira: write token", use: "write" },
     ]);
     expect(both).toEqual([
       {
@@ -121,8 +121,8 @@ describe("the page's list of secrets", () => {
         savedAt: null,
         expiresAt: null,
         usedBy: [
-          { id: "jira.readToken", title: "Jira: read token" },
-          { id: "jira.writeToken", title: "Jira: write token" },
+          { id: "connections.jira.readToken", title: "Jira: read token" },
+          { id: "connections.jira.writeToken", title: "Jira: write token" },
         ],
         problem: "one is named by a setting that reads and by one that changes. A secret is for one of the two: give each its own.",
       },

@@ -11,65 +11,26 @@
 {
   "$schema": "./settings.schema.json",
 
-  // ── Connections ────────────────────────────────────────────────────────────────────────────
-
-  // Jira's address
-  // Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes
-  // through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its
-  // tokens are saved in Settings, under Secrets.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // No default: it isn't set until you set it. For example:
-  // "jira.address": "https://your-site.atlassian.net",
-
-  // Jira account's email
-  // The email of the Atlassian account the tokens belong to.
-  // No default: it isn't set until you set it. For example:
-  // "jira.email": "you@example.com",
-
-  // Jira projects
-  // The Jira projects sluis reads, each by its key.
-  // No default: it isn't set until you set it. For example:
-  // "jira.projects": ["SHOP", "OPS"],
-
-  // Jira: read token
-  // The secret that holds the token sluis reads Jira with, by its name on Settings, under
-  // Secrets. The token itself is never written in settings.jsonc.
-  // Its value is a secret's name, written "${secret:name}".
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "jira.readToken": "${secret:jira.read}",
-
-  // Jira: write token
-  // The secret that holds the token a change you make is sent to Jira with. It has to be one
-  // saved for changing, which the background jobs can't open. Without one, Jira's items are
-  // read-only here.
-  // Its value is a secret's name, written "${secret:name}".
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "jira.writeToken": "${secret:jira.write}",
-
-  // This is me, in Jira
-  // Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by
-  // whom the read token belongs to.
-  // No default: it isn't set until you set it. Its line would be:
-  // "jira.me": "…",
+  // ── Connections › Azure DevOps ─────────────────────────────────────────────────────────────
 
   // Azure DevOps organization
   // The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved
   // in Settings, under Secrets.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "azureDevOps.organization": "your-organization",
+  // "connections.azureDevOps.organization": "your-organization",
 
   // Azure DevOps projects
   // The Azure DevOps projects sluis reads, each by its name.
   // No default: it isn't set until you set it. For example:
-  // "azureDevOps.projects": ["Webshop"],
+  // "connections.azureDevOps.projects": ["Webshop"],
 
   // Azure DevOps: read token
   // The secret that holds the token sluis reads Azure DevOps with, by its name on Settings,
   // under Secrets. The token itself is never written in settings.jsonc.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "azureDevOps.readToken": "${secret:azure-devops.read}",
+  // "connections.azureDevOps.readToken": "${secret:azure-devops.read}",
 
   // Azure DevOps: write token
   // The secret that holds the token a change you make is sent to Azure DevOps with. It has to
@@ -77,55 +38,56 @@
   // DevOps's items are read-only here.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "azureDevOps.writeToken": "${secret:azure-devops.write}",
+  // "connections.azureDevOps.writeToken": "${secret:azure-devops.write}",
 
   // This is me, in Azure DevOps
   // Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out
   // to go by whom the read token belongs to.
   // No default: it isn't set until you set it. Its line would be:
-  // "azureDevOps.me": "…",
+  // "connections.azureDevOps.me": "…",
 
-  // ── Mapping ────────────────────────────────────────────────────────────────────────────────
+  // ── Connections › Jira ─────────────────────────────────────────────────────────────────────
 
-  // Jira: story points field
-  // The Jira field an issue's story points are in. Its id differs per site.
+  // Jira's address
+  // Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes
+  // through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its
+  // tokens are saved in Settings, under Secrets.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.storyPointsField": "customfield_10016",
+  // "connections.jira.address": "https://your-site.atlassian.net",
 
-  // Jira: sprint field
-  // The Jira field an issue's sprint is in. Its id differs per site.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // Jira account's email
+  // The email of the Atlassian account the tokens belong to.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.sprintField": "customfield_10020",
+  // "connections.jira.email": "you@example.com",
 
-  // Jira: rank field
-  // The Jira field that keeps an issue's place in the backlog.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.rankField": "customfield_10019",
-
-  // Jira: start date field
-  // The custom field Jira's timeline calls Start date; its id differs per site. With null,
-  // issues have a due date and no start.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // Jira projects
+  // The Jira projects sluis reads, each by its key.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.startDateField": "customfield_10015",
+  // "connections.jira.projects": ["SHOP", "OPS"],
 
-  // Jira: kinds by issue type
-  // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
-  // its level in Jira's hierarchy.
+  // Jira: read token
+  // The secret that holds the token sluis reads Jira with, by its name on Settings, under
+  // Secrets. The token itself is never written in settings.jsonc.
+  // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.kinds": {},
+  // "connections.jira.readToken": "${secret:jira.read}",
 
-  // Jira: priorities by name
-  // Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium,
-  // 4 Low.
+  // Jira: write token
+  // The secret that holds the token a change you make is sent to Jira with. It has to be one
+  // saved for changing, which the background jobs can't open. Without one, Jira's items are
+  // read-only here.
+  // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.priorities": {},
+  // "connections.jira.writeToken": "${secret:jira.write}",
 
-  // Jira: boards
-  // The ids of the Jira boards that card places and sprints are read from.
-  // "mapping.jira.boards": [],
+  // This is me, in Jira
+  // Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by
+  // whom the read token belongs to.
+  // No default: it isn't set until you set it. Its line would be:
+  // "connections.jira.me": "…",
+
+  // ── Mapping › Azure DevOps ─────────────────────────────────────────────────────────────────
 
   // Azure DevOps: story points field
   // The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or
@@ -172,7 +134,49 @@
   // The team boards that card places are read from, each by its project, team and backlog.
   // "mapping.azureDevOps.boards": [],
 
-  // ── AI ─────────────────────────────────────────────────────────────────────────────────────
+  // ── Mapping › Jira ─────────────────────────────────────────────────────────────────────────
+
+  // Jira: story points field
+  // The Jira field an issue's story points are in. Its id differs per site.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // No default: it isn't set until you set it. For example:
+  // "mapping.jira.storyPointsField": "customfield_10016",
+
+  // Jira: sprint field
+  // The Jira field an issue's sprint is in. Its id differs per site.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // No default: it isn't set until you set it. For example:
+  // "mapping.jira.sprintField": "customfield_10020",
+
+  // Jira: rank field
+  // The Jira field that keeps an issue's place in the backlog.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.jira.rankField": "customfield_10019",
+
+  // Jira: start date field
+  // The custom field Jira's timeline calls Start date; its id differs per site. With null,
+  // issues have a due date and no start.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // No default: it isn't set until you set it. For example:
+  // "mapping.jira.startDateField": "customfield_10015",
+
+  // Jira: kinds by issue type
+  // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
+  // its level in Jira's hierarchy.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.jira.kinds": {},
+
+  // Jira: priorities by name
+  // Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium,
+  // 4 Low.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.jira.priorities": {},
+
+  // Jira: boards
+  // The ids of the Jira boards that card places and sprints are read from.
+  // "mapping.jira.boards": [],
+
+  // ── AI › Chat model ────────────────────────────────────────────────────────────────────────
 
   // Chat model: address
   // The address of the server with the model for the agent, its writing help and the duplicate
@@ -183,17 +187,17 @@
   // No default: it isn't set until you set it. For example:
   // "ai.chat.address": "http://localhost:8080/v1",
 
-  // Chat model: name
-  // The chat model, as its server names it.
-  // No default: it isn't set until you set it. Its line would be:
-  // "ai.chat.model": "…",
-
   // Chat model: key
   // The secret that holds the chat model server's key, by its name on Settings, under Secrets.
   // A server that asks for none needs none saved.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "ai.chat.key": "${secret:chat.key}",
+
+  // Chat model: name
+  // The chat model, as its server names it.
+  // No default: it isn't set until you set it. Its line would be:
+  // "ai.chat.model": "…",
 
   // Agent effort
   // How much the chat model thinks before it answers the agent. A level is the model's own, so
@@ -208,26 +212,7 @@
   // the sidebar keeps every result either way.
   // "ai.chat.compaction": true,
 
-  // Embeddings model: address
-  // The address of the server with the model that compares meanings, for duplicate detection.
-  // Without one, a scan compares words only.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // No default: it isn't set until you set it. For example:
-  // "ai.embeddings.address": "http://localhost:8081/v1",
-
-  // Embeddings model: name
-  // The embeddings model, as its server names it. On llama.cpp, one it starts with
-  // --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for
-  // that, as Qwen3-Embedding is.
-  // No default: it isn't set until you set it. Its line would be:
-  // "ai.embeddings.model": "…",
-
-  // Embeddings model: key
-  // The secret that holds the embeddings model server's key, by its name on Settings, under
-  // Secrets. A server that asks for none needs none saved.
-  // Its value is a secret's name, written "${secret:name}".
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "ai.embeddings.key": "${secret:embeddings.key}",
+  // ── AI › Memories ──────────────────────────────────────────────────────────────────────────
 
   // General knowledge
   // Whether the agent in the sidebar reads the general knowledge with every question, and
@@ -257,57 +242,84 @@
   // read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server
   // is on, since a web page takes one call to open and another to read.
   // One of: "auto", 2, 3, 4, 5, 6, 8.
-  // "ai.fieldAgents.calls": "auto",
+  // "ai.memories.fieldAgentCalls": "auto",
+
+  // ── AI › Skills ────────────────────────────────────────────────────────────────────────────
 
   // Use skills
   // Whether the agent in the sidebar is told of the skills that are on, and can write one. Off,
   // they stay where they are and it knows of none.
-  // "skills.enabled": true,
+  // "ai.skills.enabled": true,
 
   // Skills
   // The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with
   // a SKILL.md. The agent sees the name and the description of each one that's on with every
   // question, and reads the rest when a question fits. A skill that isn't here is off.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "skills.on": [],
+  // "ai.skills.on": [],
 
   // Ask before saving a skill
   // Whether a skill the agent writes, or a change it makes to one, waits for your click on
   // Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is
   // off until you switch it on either way.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "skills.askBeforeSaving": true,
+  // "ai.skills.askBeforeSaving": true,
+
+  // ── AI › MCP servers ───────────────────────────────────────────────────────────────────────
 
   // MCP servers
   // The MCP servers sluis knows, each by its name, as other programs keep them under
   // mcpServers: the command sluis starts it with, its arguments and its env, or its url and
   // headers. A key is named as ${secret:name}, never written here, and never in the arguments.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mcp.servers": {},
+  // "ai.mcp.servers": {},
 
   // MCP servers: tools that are on
   // For each server, the tools the chat's and the fields' agents have, which they use without
   // asking you. A tool that isn't here is off. A terminal gets the ones you tick in New
   // terminal instead.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mcp.tools": {},
+  // "ai.mcp.tools": {},
 
   // sluis's MCP server: tools that are off
   // The tools of sluis's own MCP server that another MCP client and a terminal's program don't
   // get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis
   // keep their own tools either way.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mcp.sluis.toolsOff": [],
+  // "ai.mcp.sluisToolsOff": [],
+
+  // ── AI › Duplicate detection ───────────────────────────────────────────────────────────────
 
   // Duplicate detection
   // Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a
   // chat model it still runs, by words.
-  // "duplicates.enabled": false,
+  // "ai.duplicates.enabled": false,
+
+  // Embeddings model: address
+  // The address of the server with the model that compares meanings, for duplicate detection.
+  // Without one, a scan compares words only.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // No default: it isn't set until you set it. For example:
+  // "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1",
+
+  // Embeddings model: key
+  // The secret that holds the embeddings model server's key, by its name on Settings, under
+  // Secrets. A server that asks for none needs none saved.
+  // Its value is a secret's name, written "${secret:name}".
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "ai.duplicates.embeddingsKey": "${secret:embeddings.key}",
+
+  // Embeddings model: name
+  // The embeddings model, as its server names it. On llama.cpp, one it starts with
+  // --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for
+  // that, as Qwen3-Embedding is.
+  // No default: it isn't set until you set it. Its line would be:
+  // "ai.duplicates.embeddingsModel": "…",
 
   // Judge effort
   // How much the chat model thinks when it judges a pair of possible duplicates: one of the
   // model's levels, or off for no thinking at all, which is the fastest.
-  // "duplicates.judgeEffort": "off",
+  // "ai.duplicates.judgeEffort": "off",
 
   // ── Terminals ──────────────────────────────────────────────────────────────────────────────
 
@@ -317,19 +329,23 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "terminals.enabled": false,
 
+  // ── Terminals › Clusters ───────────────────────────────────────────────────────────────────
+
   // kubectl's file
   // Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several,
   // read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in
   // and never writes these files. The variable itself isn't read.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.kubeconfig": ["~/.kube/config"],
+  // "terminals.clusters.kubeconfig": ["~/.kube/config"],
 
   // Clusters
   // The contexts of kubectl's file where terminals may run, each by its name and the cluster's
   // address it had when it was switched on. One whose address changed since isn't used until
   // it's switched on again.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.contexts": [],
+  // "terminals.clusters.contexts": [],
+
+  // ── Terminals › Kinds of terminal ──────────────────────────────────────────────────────────
 
   // Kinds of terminal
   // What New terminal offers under Start: for each kind the image it starts from, the lines
@@ -337,7 +353,9 @@
   // limits. A secret is named as it's saved under Secrets and as its program looks for it. Its
   // value is never written here.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.profiles": [],
+  // "terminals.kinds": [],
+
+  // ── Terminals ──────────────────────────────────────────────────────────────────────────────
 
   // Remove an ended terminal after
   // How many hours an ended terminal's container stays on its cluster, for its files. Then the
@@ -380,31 +398,35 @@
   // lock screen too.
   // "notifications.commentPreview": false,
 
-  // ── Background jobs ────────────────────────────────────────────────────────────────────────
+  // ── Background jobs › Sync changes ─────────────────────────────────────────────────────────
 
   // Sync changes
   // Reads what changed in Jira and Azure DevOps since the last read, every few minutes.
-  // "sync.changes.enabled": true,
+  // "jobs.syncChanges.enabled": true,
 
   // Sync changes every
   // How many minutes there are between two reads of what changed.
   // One of: 1, 2, 5, 10, 15, 30, 60.
-  // "sync.changes.everyMinutes": 2,
+  // "jobs.syncChanges.everyMinutes": 2,
+
+  // ── Background jobs › Nightly full sync ────────────────────────────────────────────────────
 
   // Nightly full sync
   // Reads everything again once a day: marks what's gone from the tools as removed, forgets
   // work that finished long ago, and refreshes boards, sprints, people and types.
-  // "sync.full.enabled": true,
+  // "jobs.fullSync.enabled": true,
 
   // Nightly full sync at
   // When the full sync runs, as HH:MM on this computer's clock.
-  // "sync.full.at": "02:00",
+  // "jobs.fullSync.at": "02:00",
+
+  // ── Background jobs › Daily check ──────────────────────────────────────────────────────────
 
   // Daily check
   // Looks once a day for tokens that run out within a week, to warn you.
-  // "dailyCheck.enabled": true,
+  // "jobs.dailyCheck.enabled": true,
 
   // Daily check at
   // When the daily check runs, as HH:MM on this computer's clock.
-  // "dailyCheck.at": "09:00",
+  // "jobs.dailyCheck.at": "09:00",
 }

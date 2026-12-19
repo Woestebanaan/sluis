@@ -97,7 +97,7 @@ export interface AppDeps {
   /** The skills (PLAN.md M29): skills/ in the data folder, and what opens it and a file of it. Without it there are no routes for them. */
   skills?: Pick<SkillRouteDeps, "skills" | "open">;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
-  terminals?: Pick<TerminalRouteDeps, "clusters" | "life">;
+  terminals?: Pick<TerminalRouteDeps, "clusters" | "life" | "reads">;
   /** Settings › AI › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
   mcpServers?: McpServers;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
@@ -129,7 +129,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   /** The settings in use: settings.jsonc's values as its store has them now. */
   const values = deps.values ?? (() => deps.settings?.store.state().values ?? DEFAULT_SETTINGS);
   /** Whether duplicate detection is on in Settings. */
-  const duplicatesOn = async () => values()["duplicates.enabled"];
+  const duplicatesOn = async () => values()["ai.duplicates.enabled"];
 
   app.get("/api/meta", async (c) => {
     const [stored, secrets] = await Promise.all([readMeta(deps.db), listSecrets(deps.db)]);
@@ -138,7 +138,7 @@ export function createPublicApp(deps: AppDeps): Hono {
       ...stored,
       tokenExpiry: tokenExpiryOf(tokenDatesOf(settings, secrets)),
       writable: deps.applier.writable(),
-      duplicates: settings["duplicates.enabled"],
+      duplicates: settings["ai.duplicates.enabled"],
       ai: aiOn(aiSettingsOf(settings)),
       me: peopleWhoAreMe(stored.people, myIdsOf(settings)),
     };

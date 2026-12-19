@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { DEFAULT_SETTINGS, RESET_PARTS, secretsResetBy, settingsResetBy, type DraftOp, type MappingFound } from "@planner/core";
+import { RESET_PARTS, type DraftOp, type MappingFound } from "@planner/core";
 import { count, getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { RESET_TABLES, resetData } from "./reset";
 import { appliedChanges, appSecrets, draftBatches, drafts, duplicateCandidates, jobRuns, workItems, workItemVersions } from "./schema";
 import { seedSampleData } from "./seed";
 import { confirmedSettings, listSecrets, readFound, readModelEfforts, readSettingsRevision, saveDetectedMe, saveMappingFound, saveModelEfforts, saveNamedSecret } from "./settings";
-import { createTestDb, testSettings } from "./test-support";
+import { createTestDb } from "./test-support";
 
 const NOW = new Date("2026-12-08T10:00:00Z");
 const keys = { settings: randomBytes(32), write: randomBytes(32) };
@@ -39,7 +39,7 @@ beforeEach(async () => {
   await saveMappingFound(db, found, NOW);
   await saveDetectedMe(db, "jira", "anna@example.com", NOW);
   await saveModelEfforts(db, CHAT, "qwen", ["low", "high"], NOW);
-  await confirmedSettings(db, () => NOW).write({ "jira.address": "https://example.atlassian.net" });
+  await confirmedSettings(db, () => NOW).write({ "connections.jira.address": "https://example.atlassian.net" });
 });
 afterEach(async () => {
   await close();
@@ -63,7 +63,7 @@ describe("resetData", () => {
     // Nothing the database keeps for the settings is touched, so nothing built from them is built again.
     expect(await secretNames()).toEqual(ALL_SECRETS);
     expect(await readFound(db)).toEqual({ mapping: found, me: { jira: "anna@example.com" } });
-    expect(await confirmedSettings(db).read()).toEqual({ "jira.address": "https://example.atlassian.net" });
+    expect(await confirmedSettings(db).read()).toEqual({ "connections.jira.address": "https://example.atlassian.net" });
     expect(await readSettingsRevision(db)).toBe(before);
   });
 
@@ -81,62 +81,33 @@ describe("resetData", () => {
     expect([await rowsIn(drafts), await rowsIn(appliedChanges), await rowsIn(draftBatches)]).toEqual([0, 0, 0]);
   });
 
-  it("forgets the jobs' runs: when they run is a line of settings.jsonc, which isn't the database's to put back", async () => {
+  it("forgets the jobs' runs and nothing the settings keep: when they run is a line of settings.jsonc", async () => {
     const before = await readSettingsRevision(db);
-    await resetData(db, ["jobs"], NOW, secretsResetBy(["jobs"], DEFAULT_SETTINGS));
+    await resetData(db, ["jobs"], NOW);
     expect(await rowsIn(jobRuns)).toBe(0);
     expect(await secretNames()).toEqual(ALL_SECRETS);
     expect(await readSettingsRevision(db)).toBe(before);
   });
 
-  it("takes what was found in the tools and the tokens the connections name with the connections, and leaves AI", async () => {
+  it("takes every secret with Secrets, also one no setting names, which new keys need, and leaves what's kept for the settings", async () => {
     const before = await readSettingsRevision(db);
-    await resetData(db, ["connections"], NOW, secretsResetBy(["connections"], DEFAULT_SETTINGS));
-    expect(await readFound(db)).toEqual({ mapping: {}, me: {} });
-    expect(await secretNames()).toEqual(["chat.key", "spare"]);
+    await resetData(db, ["secrets"], NOW);
+    expect(await rowsIn(appSecrets)).toBe(0);
+    expect(await readFound(db)).toEqual({ mapping: found, me: { jira: "anna@example.com" } });
     expect(await readModelEfforts(db, CHAT, "qwen")).toEqual(["low", "high"]);
+    expect(await confirmedSettings(db).read()).toEqual({ "connections.jira.address": "https://example.atlassian.net" });
     // Counted on, never back: what a process built from the settings is built again.
     expect(await readSettingsRevision(db)).toBe(before + 1);
   });
 
-  it("takes the secret a setting names, also one of my own naming, and no other", async () => {
-    const mine = testSettings({ "jira.readToken": "${secret:spare}" }).values();
-    await resetData(db, ["connections"], NOW, secretsResetBy(["connections"], mine));
-    // jira.read is no setting's any more, so it's mine to remove under Secrets.
-    expect(await secretNames()).toEqual(["chat.key", "jira.read"]);
-  });
-
-  it("takes my yes to the settings that are reset, so a line the file keeps waits to be asked about, and leaves any other yes", async () => {
-    await confirmedSettings(db, () => NOW).write({ "jira.address": "https://example.atlassian.net", "mapping.jira.rankField": "customfield_10100", "ai.chat.address": "http://localhost:9931/v1" });
-    await resetData(db, ["connections"], NOW, [], settingsResetBy(["connections"]));
-    expect(await confirmedSettings(db).read()).toEqual({ "ai.chat.address": "http://localhost:9931/v1" });
-
-    // The jobs' settings decide nothing a yes is asked for: the rest stays as it is.
-    await resetData(db, ["jobs"], NOW, [], settingsResetBy(["jobs"]));
-    expect(await confirmedSettings(db).read()).toEqual({ "ai.chat.address": "http://localhost:9931/v1" });
-  });
-
-  it("takes no secret along when it's told of none", async () => {
-    await resetData(db, ["connections"], NOW);
-    expect(await secretNames()).toEqual(ALL_SECRETS);
-    expect(await readFound(db)).toEqual({ mapping: {}, me: {} });
-  });
-
-  it("takes the models' keys and the effort levels their servers named with AI, and leaves the connections", async () => {
+  it("takes what's kept under settings.jsonc with it: what was found in the tools, the models' levels and my yes to its lines; and leaves the secrets", async () => {
     const before = await readSettingsRevision(db);
-    await resetData(db, ["ai"], NOW, secretsResetBy(["ai"], DEFAULT_SETTINGS));
-    expect(await secretNames()).toEqual(["jira.read", "jira.write", "spare"]);
-    expect(await readModelEfforts(db, CHAT, "qwen")).toBeUndefined();
-    expect(await readFound(db)).toEqual({ mapping: found, me: { jira: "anna@example.com" } });
-    expect(await readSettingsRevision(db)).toBe(before + 1);
-  });
-
-  it("leaves no secret at all with the connections and AI, which new keys need", async () => {
-    await resetData(db, ["connections", "ai", "keys"], NOW, secretsResetBy(["connections", "ai", "keys"], DEFAULT_SETTINGS));
-    // Also the one no setting names: none could be opened with the new keys.
-    expect(await rowsIn(appSecrets)).toBe(0);
+    await resetData(db, ["settings"], NOW);
     expect(await readFound(db)).toEqual({ mapping: {}, me: {} });
     expect(await readModelEfforts(db, CHAT, "qwen")).toBeUndefined();
+    expect(await confirmedSettings(db).read()).toEqual({});
+    expect(await secretNames()).toEqual(ALL_SECRETS);
+    expect(await readSettingsRevision(db)).toBe(before + 1);
   });
 
   it("knows every table: each is in a part, or is a setting", async () => {
@@ -146,7 +117,7 @@ describe("resetData", () => {
     const tables = await rowsOf<{ name: string }>(db, sql`select tablename as name from pg_tables where schemaname = 'public'`);
     expect(tables.length).toBeGreaterThan(10);
     for (const { name } of tables) expect([name, parted.has(name) || byKey.has(name)]).toEqual([name, true]);
-    // And every part of the page does something here, except new keys, which are the data folder's.
-    for (const part of RESET_PARTS) if (part !== "keys") expect([part, Boolean(RESET_TABLES[part]) || part === "connections" || part === "ai"]).toEqual([part, true]);
+    // And every part of the page does something here: with its tables, or by key.
+    for (const part of RESET_PARTS) expect([part, Boolean(RESET_TABLES[part]) || part === "secrets" || part === "settings"]).toEqual([part, true]);
   });
 });

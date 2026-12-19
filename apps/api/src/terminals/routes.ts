@@ -10,7 +10,10 @@
  * ready, which the page writes into the kubectl to copy. Neither changes a setting or a cluster,
  * and no answer holds a sign-in. POST /api/terminals/clusters/network tests whether an enabled
  * one holds a terminal to its network, on my click: a small container there, removed again,
- * and what it found is kept for the list to carry. While terminals are switched off, no cluster is asked anything but to remove
+ * and what it found is kept for the list to carry. POST /api/terminals/kinds/test tests a kind on
+ * an enabled one, on my click under the kind (PLAN.md M33): a small container with the kind's
+ * network tries each address the kind needs, with no secret in it, and GET
+ * /api/terminals/kinds/tests is each kind's last test on each cluster. While terminals are switched off, no cluster is asked anything but to remove
  * a terminal, on my click in Settings, where the section offers it for those still there.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
@@ -24,6 +27,11 @@
  * one, for its card in the chat panel, and POST /api/terminals/proposals/:id/decline my Don't
  * start. My Start opens New terminal, and its start carries the proposal's id: the text that
  * goes in is read from where it's kept.
+ *
+ * A screen the agent asked to read (reads.ts; PLAN.md M33): GET /api/terminals/reads lists the
+ * reads waiting and those answered lately, for their cards in the chat panel; POST
+ * /api/terminals/reads/:id/allow is my Allow this once, which reads that screen with the
+ * secrets' values blanked out and hands it to the waiting call; POST …/decline my Don't allow.
  *
  * Its files come home on my click (files.ts): GET /api/terminals/:id/files lists them, each
  * marked new, changed or as it went in; GET /api/terminals/:id/files/one?path= is one file's
@@ -46,7 +54,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { enabledContextSchema, homeLookRequestSchema, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
+import { enabledContextSchema, homeLookRequestSchema, kindTestRequestSchema, type KindTest, type TerminalRead, homeRequestSchema, startFolderSchema, tickedRequestSchema, terminalStartSchema, type ClusterLook, type ClusterNetwork, type HomeLook, type HomeResult, type ClustersView, type SettingsValues, type TerminalsView } from "@planner/core";
 import { clustersOfKubectl, pathInside, pretendClusters, sameAddress, type Clusters } from "@planner/clusters";
 import { safeErrorText } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -56,6 +64,7 @@ import { z } from "zod";
 import { jsonBody } from "../input";
 import { clustersView, lookAt } from "./clusters-view";
 import { TerminalRefusal, TERMINALS_OFF, type Terminals } from "./life";
+import type { ReadRefused, TerminalReads } from "./reads";
 
 export interface TerminalRouteDeps {
   /** The settings in use. */
@@ -66,6 +75,8 @@ export interface TerminalRouteDeps {
   clusters?: Clusters;
   /** The terminals themselves. Without it there are only the settings page's routes. */
   life?: Terminals;
+  /** The reads of a screen the agent asked for (reads.ts). Without it, none is listed or answered. */
+  reads?: TerminalReads;
   /** How often an idle stream sends a comment, so a stream that's gone is noticed. */
   heartbeatMs?: number;
 }
@@ -105,7 +116,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.get("/api/terminals/clusters", async (c) => {
     const values = deps.values();
     const networks = await deps.life?.clusterNetworks();
-    return c.json((await clustersView(clusters, { files: values["terminals.kubeconfig"], enabled: values["terminals.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
+    return c.json((await clustersView(clusters, { files: values["terminals.clusters.kubeconfig"], enabled: values["terminals.clusters.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
   });
 
   // My click on a context's switch: is its cluster there, and was its namespace made ready? The page enables it only then.
@@ -114,7 +125,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     if (!values["terminals.enabled"]) return c.json({ error: OFF }, 409);
     const context = await jsonBody(c, enabledContextSchema, "context");
     if ("response" in context) return context.response;
-    const files = values["terminals.kubeconfig"];
+    const files = values["terminals.clusters.kubeconfig"];
     const row = (await clusters.read(files)).contexts.find((one) => one.name === context.value.name);
     if (!row) return c.json({ error: `kubectl's file has no context ${context.value.name}. Look at the list again: the file may have changed.` }, 404);
     if (row.cant) return c.json({ error: `sluis can't use the context ${row.name}: ${row.cant}` }, 409);
@@ -141,6 +152,35 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
       return refused(c, error);
     }
   });
+
+  // My click under a kind: its addresses tried from a test container on that cluster, which then goes (PLAN.md M33).
+  app.post("/api/terminals/kinds/test", async (c) => {
+    const body = await jsonBody(c, kindTestRequestSchema, "kind's test");
+    if ("response" in body) return body.response;
+    try {
+      return c.json((await life.testKind(body.value.kind, body.value.context)) satisfies KindTest);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  app.get("/api/terminals/kinds/tests", async (c) => c.json({ tests: await life.kindTests() }));
+
+  // A screen the agent asked to read: my Allow this once, or my Don't allow (PLAN.md M33). Each read asks again.
+  const { reads } = deps;
+  if (reads) {
+    const readId = (c: Context) => z.string().min(1).max(60).safeParse(c.req.param("id")).data;
+    const answered = (c: Context, result: TerminalRead | ReadRefused) => ("error" in result ? c.json({ error: result.error }, result.status) : c.json(result));
+    app.get("/api/terminals/reads", (c) => c.json({ reads: reads.list() }));
+    app.post("/api/terminals/reads/:id/allow", async (c) => {
+      const id = readId(c);
+      return id ? answered(c, await reads.allow(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
+    });
+    app.post("/api/terminals/reads/:id/decline", (c) => {
+      const id = readId(c);
+      return id ? answered(c, reads.decline(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
+    });
+  }
 
   /**
    * A download, streamed as `produce` writes it, a piece taken before the next is asked for. A

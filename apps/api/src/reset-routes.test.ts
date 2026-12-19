@@ -1,4 +1,4 @@
-import { resetStatusSchema, type ResetRequest } from "@planner/core";
+import { resetStatusSchema, UNKNOWN_RESET_PART, type ResetRequest } from "@planner/core";
 import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -53,7 +53,8 @@ describe("reset routes", () => {
     const asked = await post(target, { kind: "parts", parts: ["chats", "items"] });
     expect(asked.status).toBe(202);
     expect(await asked.json()).toEqual({ run: "run-1" });
-    expect(reset.asked).toEqual([{ kind: "parts", parts: ["chats", "items"] }]);
+    // In the page's order, each once.
+    expect(reset.asked).toEqual([{ kind: "parts", parts: ["items", "chats"] }]);
   });
 
   it("refuse a second reset while one is under way", async () => {
@@ -65,13 +66,13 @@ describe("reset routes", () => {
     expect(await again.json()).toEqual({ error: expect.stringMatching(/already under way/) });
   });
 
-  it("refuse what isn't a reset, and new keys without the tokens they couldn't open, saying why", async () => {
+  it("refuse what isn't a reset, and a part from before M37, saying why", async () => {
     const reset = control();
     const target = app(reset);
     const nothing = await post(target, { kind: "parts", parts: [] });
     expect([nothing.status, await nothing.json()]).toEqual([400, { error: "Pick at least one thing to reset." }]);
     const keys = await post(target, { kind: "parts", parts: ["keys"] });
-    expect([keys.status, await keys.json()]).toEqual([400, { error: expect.stringMatching(/^New keys can't open/) }]);
+    expect([keys.status, await keys.json()]).toEqual([400, { error: UNKNOWN_RESET_PART }]);
     expect((await target.request("/api/reset", { method: "POST", body: "not json" })).status).toBe(400);
     expect(reset.asked).toEqual([]);
   });

@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FIELD_AGENTS, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -289,7 +289,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     expect((await json<SecretsView>(desktop, "/api/secrets")).canSave).toEqual({ read: true, write: true });
 
     // A write token and no read token, so no job has anything to read with: this test calls no tool.
-    expect((await change(desktop, { set: { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } })).status).toBe(200);
+    expect((await change(desktop, { set: { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } })).status).toBe(200);
     const saved = await saveSecret(desktop, "azure-devops.write", "write");
     expect(saved.status).toBe(200);
     expect(JSON.stringify(await saved.json())).not.toContain("not-a-real-token");
@@ -302,7 +302,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: true });
     // Neither the token nor a key is in the file: only the lines I set.
     expect(readFileSync(settingsFile(folder), "utf8")).not.toMatch(/not-a-real-token/);
-    expect(linesIn(folder)).toEqual({ "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] });
+    expect(linesIn(folder)).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] });
 
     // What the jobs and the agent's port are handed is the first key alone, which doesn't open it.
     const values = resolveSettings(SETTINGS, { file: linesIn(folder) }).values;
@@ -313,7 +313,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     // The secret taken away again, and so is the writer; then the connection's lines.
     expect((await ask(desktop, "/api/secrets/azure-devops.write", { method: "DELETE" })).status).toBe(200);
     expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
-    expect((await change(desktop, { reset: ["azureDevOps.organization", "azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
+    expect((await change(desktop, { reset: ["connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
     expect(linesIn(folder)).toEqual({});
   });
 
@@ -322,8 +322,8 @@ describe("sluis as one process, connected to nothing yet", () => {
     const carrying = { "content-type": "application/json", cookie: keyCookie(desktop.key), authorization: `Bearer ${desktop.key}` };
     const tries: [string, string, unknown?][] = [
       ["GET", "/api/settings"],
-      ["PATCH", "/api/settings", { set: { "duplicates.enabled": true } }],
-      ["POST", "/api/settings/confirm", { lines: { "jira.address": "https://example.atlassian.net" } }],
+      ["PATCH", "/api/settings", { set: { "ai.duplicates.enabled": true } }],
+      ["POST", "/api/settings/confirm", { lines: { "connections.jira.address": "https://example.atlassian.net" } }],
       ["GET", "/api/secrets"],
       ["PUT", "/api/secrets/jira.write", { value: "not-a-real-token", use: "write" }],
       ["DELETE", "/api/secrets/jira.write"],
@@ -352,16 +352,16 @@ describe("the settings are lines of settings.jsonc in the data folder", () => {
       const fresh = await settingsOf(desktop);
       expect([fresh.file, fresh.problems, fresh.held]).toEqual([settingsFile(folder), [], {}]);
 
-      const changed = await change(desktop, { set: { "planning.days": "working", "sync.changes.everyMinutes": 10, "duplicates.enabled": true } });
+      const changed = await change(desktop, { set: { "planning.days": "working", "jobs.syncChanges.everyMinutes": 10, "ai.duplicates.enabled": true } });
       expect(changed.status).toBe(200);
-      expect(linesIn(folder)).toEqual({ "planning.days": "working", "sync.changes.everyMinutes": 10, "duplicates.enabled": true });
+      expect(linesIn(folder)).toEqual({ "planning.days": "working", "jobs.syncChanges.everyMinutes": 10, "ai.duplicates.enabled": true });
       // The whole app goes by it at once: the jobs' times, and what meta says.
       expect((await jobsOf(desktop)).schedules.poll).toEqual({ on: true, everyMinutes: 10 });
       expect((await json<Meta>(desktop, "/api/meta")).duplicates).toBe(true);
       // A value the check refuses writes nothing, and says under which setting.
-      const refused = await change(desktop, { set: { "sync.full.at": "25:00", "planning.days": "calendar" } });
+      const refused = await change(desktop, { set: { "jobs.fullSync.at": "25:00", "planning.days": "calendar" } });
       expect(refused.status).toBe(400);
-      expect(((await refused.json()) as { fields: Record<string, string> }).fields).toEqual({ "sync.full.at": "Give a time as HH:MM, such as 03:17." });
+      expect(((await refused.json()) as { fields: Record<string, string> }).fields).toEqual({ "jobs.fullSync.at": "Give a time as HH:MM, such as 03:17." });
       expect(linesIn(folder)["planning.days"]).toBe("working");
     } finally {
       await desktop.stop();
@@ -370,12 +370,12 @@ describe("the settings are lines of settings.jsonc in the data folder", () => {
     desktop = await startDesktop(options("settings-kept"));
     try {
       const view = await settingsOf(desktop);
-      expect(view.values).toMatchObject({ "planning.days": "working", "sync.changes.everyMinutes": 10, "duplicates.enabled": true });
-      expect(view.from).toMatchObject({ "planning.days": "file", "sync.changes.everyMinutes": "file", "sync.full.at": "default" });
+      expect(view.values).toMatchObject({ "planning.days": "working", "jobs.syncChanges.everyMinutes": 10, "ai.duplicates.enabled": true });
+      expect(view.from).toMatchObject({ "planning.days": "file", "jobs.syncChanges.everyMinutes": "file", "jobs.fullSync.at": "default" });
       expect((await jobsOf(desktop)).schedules.poll).toEqual({ on: true, everyMinutes: 10 });
       // Taken out in the window, the line leaves the file.
-      expect((await change(desktop, { reset: ["planning.days", "sync.changes.everyMinutes"] })).status).toBe(200);
-      expect(linesIn(folder)).toEqual({ "duplicates.enabled": true });
+      expect((await change(desktop, { reset: ["planning.days", "jobs.syncChanges.everyMinutes"] })).status).toBe(200);
+      expect(linesIn(folder)).toEqual({ "ai.duplicates.enabled": true });
     } finally {
       await desktop.stop();
     }
@@ -385,34 +385,34 @@ describe("the settings are lines of settings.jsonc in the data folder", () => {
     const folder = options("settings-by-hand").folder;
     const desktop = await startDesktop(options("settings-by-hand"));
     try {
-      writeByHand(folder, { "sync.changes.everyMinutes": 15, "duplicates.enabled": true, "notifications.commentPreview": true });
-      await until("the file's lines to count", async () => (await settingsOf(desktop)).values["sync.changes.everyMinutes"] === 15);
+      writeByHand(folder, { "jobs.syncChanges.everyMinutes": 15, "ai.duplicates.enabled": true, "notifications.commentPreview": true });
+      await until("the file's lines to count", async () => (await settingsOf(desktop)).values["jobs.syncChanges.everyMinutes"] === 15);
       const view = await settingsOf(desktop);
-      expect(view.values).toMatchObject({ "duplicates.enabled": true, "notifications.commentPreview": true });
+      expect(view.values).toMatchObject({ "ai.duplicates.enabled": true, "notifications.commentPreview": true });
       // Nothing of these decides where a token goes, so none of them waits for me.
       expect([view.held, view.problems]).toEqual([{}, []]);
       expect((await jobsOf(desktop)).schedules.poll).toEqual({ on: true, everyMinutes: 15 });
       expect((await json<Meta>(desktop, "/api/meta")).duplicates).toBe(true);
 
       // A file that doesn't read: what was read before stays in use, and the page hears where it went wrong.
-      writeFileSync(settingsFile(folder), '{ "sync.changes.everyMinutes": 30,, }');
+      writeFileSync(settingsFile(folder), '{ "jobs.syncChanges.everyMinutes": 30,, }');
       await until("the mistake to be told", async () => (await settingsOf(desktop)).problems.length > 0);
       const broken = await settingsOf(desktop);
       expect(broken.problems[0]).toMatchObject({ kind: "syntax" });
-      expect(broken.values["sync.changes.everyMinutes"]).toBe(15);
+      expect(broken.values["jobs.syncChanges.everyMinutes"]).toBe(15);
       // And the window doesn't write over it.
       const refused = await change(desktop, { set: { "planning.days": "working" } });
       expect(refused.status).toBe(409);
-      expect(readFileSync(settingsFile(folder), "utf8")).toBe('{ "sync.changes.everyMinutes": 30,, }');
+      expect(readFileSync(settingsFile(folder), "utf8")).toBe('{ "jobs.syncChanges.everyMinutes": 30,, }');
 
       // Fixed by hand, with a token where a secret's name belongs: that line is refused, and the token isn't repeated.
-      writeByHand(folder, { "sync.changes.everyMinutes": 30, "jira.readToken": "not-a-real-token-0123456789" });
-      await until("the fixed file to count", async () => (await settingsOf(desktop)).values["sync.changes.everyMinutes"] === 30);
+      writeByHand(folder, { "jobs.syncChanges.everyMinutes": 30, "connections.jira.readToken": "not-a-real-token-0123456789" });
+      await until("the fixed file to count", async () => (await settingsOf(desktop)).values["jobs.syncChanges.everyMinutes"] === 30);
       const answer = await (await ask(desktop, "/api/settings")).text();
       expect(answer).not.toContain("not-a-real-token-0123456789");
       const fixed = JSON.parse(answer) as SettingsView;
-      expect(fixed.values["jira.readToken"]).toBe("${secret:jira.read}");
-      expect(fixed.problems.map((problem) => problem.id)).toEqual(["jira.readToken"]);
+      expect(fixed.values["connections.jira.readToken"]).toBe("${secret:jira.read}");
+      expect(fixed.problems.map((problem) => problem.id)).toEqual(["connections.jira.readToken"]);
     } finally {
       await desktop.stop();
     }
@@ -420,29 +420,29 @@ describe("the settings are lines of settings.jsonc in the data folder", () => {
 
   it("holds a line that decides where a token goes until I say yes in the window, and remembers the yes", async () => {
     const folder = options("settings-held").folder;
-    const connection = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] };
+    const connection = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
     let desktop = await startDesktop(options("settings-held"));
     try {
       // No token is saved in this test, so the connection it makes is never read: no tool is called.
       writeByHand(folder, connection);
       await until("the held line to show", async () => Object.keys((await settingsOf(desktop)).held).length > 0);
       const waiting = await settingsOf(desktop);
-      expect(waiting.held).toEqual({ "jira.address": "https://example.atlassian.net" });
-      expect(waiting.values["jira.address"]).toBeUndefined();
+      expect(waiting.held).toEqual({ "connections.jira.address": "https://example.atlassian.net" });
+      expect(waiting.values["connections.jira.address"]).toBeUndefined();
       // The lines beside it count as written.
-      expect(waiting.values).toMatchObject({ "jira.email": "me@example.com", "jira.projects": ["SHOP"] });
-      expect(waiting.problems).toEqual([expect.objectContaining({ kind: "held", id: "jira.address" })]);
+      expect(waiting.values).toMatchObject({ "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] });
+      expect(waiting.problems).toEqual([expect.objectContaining({ kind: "held", id: "connections.jira.address" })]);
 
       // A yes to another address than the one the file holds is no yes to the file's.
-      const stale = await ask(desktop, "/api/settings/confirm", post({ lines: { "jira.address": "https://elsewhere.example.net" } }));
+      const stale = await ask(desktop, "/api/settings/confirm", post({ lines: { "connections.jira.address": "https://elsewhere.example.net" } }));
       expect(stale.status).toBe(409);
-      expect((await settingsOf(desktop)).held).toEqual({ "jira.address": "https://example.atlassian.net" });
+      expect((await settingsOf(desktop)).held).toEqual({ "connections.jira.address": "https://example.atlassian.net" });
 
       // The yes says what the page showed: the held lines as it got them.
       const yes = await ask(desktop, "/api/settings/confirm", post({ lines: waiting.held }));
       expect(yes.status).toBe(200);
       const used = (await yes.json()) as SettingsView;
-      expect([used.held, used.problems, used.values["jira.address"]]).toEqual([{}, [], "https://example.atlassian.net"]);
+      expect([used.held, used.problems, used.values["connections.jira.address"]]).toEqual([{}, [], "https://example.atlassian.net"]);
       // The yes isn't a line of the file: it's as I wrote it.
       expect(linesIn(folder)).toEqual(connection);
     } finally {
@@ -453,13 +453,13 @@ describe("the settings are lines of settings.jsonc in the data folder", () => {
     desktop = await startDesktop(options("settings-held"));
     try {
       const again = await settingsOf(desktop);
-      expect([again.held, again.values["jira.address"]]).toEqual([{}, "https://example.atlassian.net"]);
-      writeByHand(folder, { ...connection, "jira.address": "https://elsewhere.example.net" });
+      expect([again.held, again.values["connections.jira.address"]]).toEqual([{}, "https://example.atlassian.net"]);
+      writeByHand(folder, { ...connection, "connections.jira.address": "https://elsewhere.example.net" });
       await until("the changed line to be held", async () => Object.keys((await settingsOf(desktop)).held).length > 0);
       const changed = await settingsOf(desktop);
-      expect(changed.held).toEqual({ "jira.address": "https://elsewhere.example.net" });
+      expect(changed.held).toEqual({ "connections.jira.address": "https://elsewhere.example.net" });
       // What I said yes to before stays in use meanwhile.
-      expect(changed.values["jira.address"]).toBe("https://example.atlassian.net");
+      expect(changed.values["connections.jira.address"]).toBe("https://example.atlassian.net");
     } finally {
       await desktop.stop();
     }
@@ -549,22 +549,24 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     await expect(fetch(`${desktop.url}/api/reset`)).rejects.toThrow();
   }, 60_000);
 
-  it("makes new keys, which only come with the tokens and model keys gone", async () => {
+  it("takes every secret with Secrets, with new keys to seal the next ones, and leaves the settings", async () => {
     const desktop = await startDesktop(options("reset-keys"));
     const folder = options("reset-keys").folder;
     try {
       // A write token and no read token: nothing is read, so no tool is called.
-      expect((await change(desktop, { set: { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } })).status).toBe(200);
+      expect((await change(desktop, { set: { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } })).status).toBe(200);
       expect((await saveSecret(desktop, "azure-devops.write", "write")).status).toBe(200);
       expect((await saveSecret(desktop, "chat.key", "read", "not-a-real-key")).status).toBe(200);
+      expect((await saveSecret(desktop, "spare", "read")).status).toBe(200);
       const before = keysIn(folder);
 
-      await reset(desktop, { kind: "parts", parts: ["connections", "ai", "keys"] });
+      await reset(desktop, { kind: "parts", parts: ["secrets"] });
       const after = keysIn(folder);
       expect(after[0]).not.toBe(before[0]);
       expect(after[1]).not.toBe(before[1]);
       expect(after[0]).not.toBe(after[1]);
-      expect((await settingsOf(desktop)).values["azureDevOps.organization"]).toBeUndefined();
+      expect((await settingsOf(desktop)).values["connections.azureDevOps.organization"]).toBe("example");
+      expect(await listSecrets(desktop.db)).toEqual([]);
       // Nothing the old keys sealed is left, and the new ones seal again.
       const secrets = await json<SecretsView>(desktop, "/api/secrets");
       expect(secrets.canSave).toEqual({ read: true, write: true });
@@ -602,7 +604,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     }
   }, 60_000);
 
-  it("takes the skills folder away with the part Skills, and which were on; the memories and the settings stay", async () => {
+  it("takes the skills folder away with the part Skills; the memories and the settings stay, which were on too", async () => {
     const desktop = await startDesktop(options("reset-skills"));
     const folder = options("reset-skills").folder;
     const skill = path.join(folder, "skills", "web", "SKILL.md");
@@ -610,17 +612,17 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       mkdirSync(path.dirname(skill), { recursive: true });
       writeFileSync(skill, "---\nname: web\ndescription: Web pages.\n---\n\nRead it.\n");
       expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", description: "Web pages." }]);
-      expect((await change(desktop, { set: { "skills.on": ["web"], "skills.askBeforeSaving": false, "planning.days": "working" } })).status).toBe(200);
+      expect((await change(desktop, { set: { "ai.skills.on": ["web"], "ai.skills.askBeforeSaving": false, "planning.days": "working" } })).status).toBe(200);
       expect((await ask(desktop, "/api/skills/web/use", { method: "POST" })).status).toBe(200);
       expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
 
       await reset(desktop, { kind: "parts", parts: ["skills"] });
       expect(existsSync(path.join(folder, "skills"))).toBe(false);
       expect(await json<SkillsView>(desktop, "/api/skills")).toMatchObject({ folder: path.join(folder, "skills"), canOpen: true, skills: [], fromAgent: [] });
-      expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
-      expect(Object.keys(linesIn(folder)).filter((id) => id.startsWith("skills."))).toEqual([]);
+      // Which were on is a line of settings.jsonc, which only its own part of Reset takes.
+      expect(linesIn(folder)).toMatchObject({ "ai.skills.on": ["web"], "ai.skills.askBeforeSaving": false, "planning.days": "working" });
       expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);
-      // Put back, it's off, and as if it was never used.
+      // Put back, it's as if it was never used.
       mkdirSync(path.dirname(skill), { recursive: true });
       writeFileSync(skill, "---\ndescription: Web pages.\n---\nRead it.");
       expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", loads: 0, loadedAt: null }]);
@@ -629,54 +631,48 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     }
   }, 60_000);
 
-  it("takes a part's lines out of settings.jsonc and the secrets they name out of the database, and leaves the rest", async () => {
+  it("puts settings.jsonc aside with its part, and what was kept under it, and leaves the secrets and the rest", async () => {
     const desktop = await startDesktop(options("reset-settings"));
     const folder = options("reset-settings").folder;
     try {
       // Write tokens only, one under a name of my own: no read token, so nothing is read from a tool.
       const set = {
-        "jira.address": "https://example.atlassian.net",
-        "jira.email": "me@example.com",
-        "jira.projects": ["SHOP"],
-        "jira.writeToken": "${secret:work.jira.write}",
-        "azureDevOps.organization": "example",
-        "azureDevOps.projects": ["Phoenix"],
+        "connections.jira.address": "https://example.atlassian.net",
+        "connections.jira.email": "me@example.com",
+        "connections.jira.projects": ["SHOP"],
+        "connections.jira.writeToken": "${secret:work.jira.write}",
+        "connections.azureDevOps.organization": "example",
+        "connections.azureDevOps.projects": ["Phoenix"],
         "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
         "ai.chat.address": "http://127.0.0.1:9/v1",
         "ai.chat.model": "a-model",
         "planning.days": "working",
-        "sync.full.at": "04:00",
+        "jobs.fullSync.at": "04:00",
       };
       expect((await change(desktop, { set })).status).toBe(200);
-      for (const [name, use] of [["work.jira.write", "write"], ["azure-devops.write", "write"], ["jira.write", "write"], ["chat.key", "read"], ["spare", "read"]] as const) {
+      for (const [name, use] of [["work.jira.write", "write"], ["azure-devops.write", "write"], ["chat.key", "read"]] as const) {
         expect([name, (await saveSecret(desktop, name, use)).status]).toEqual([name, 200]);
       }
       expect((await json<Meta>(desktop, "/api/meta")).writable.azureDevOps).toBe(true);
+      const file = readFileSync(settingsFile(folder), "utf8");
+      expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
 
-      await reset(desktop, { kind: "parts", parts: ["connections"] });
-      // The connections and the mapping are as on the first start; AI, the jobs' times and the rest are as I left them.
-      expect(linesIn(folder)).toEqual({ "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model", "planning.days": "working", "sync.full.at": "04:00" });
+      await reset(desktop, { kind: "parts", parts: ["settings"] });
+      // The file as it was is beside the folder's, and every setting is at its default.
+      expect(readFileSync(path.join(folder, RESET_SETTINGS_COPY_FILE), "utf8")).toBe(file);
       const view = await settingsOf(desktop);
-      expect(view.values["jira.address"]).toBeUndefined();
-      expect(view.values["azureDevOps.organization"]).toBeUndefined();
-      expect(view.values["mapping.azureDevOps.storyPointsField"]).toBeUndefined();
-      expect(view.values).toMatchObject({ "jira.writeToken": "${secret:jira.write}", "ai.chat.model": "a-model", "sync.full.at": "04:00" });
+      for (const id of Object.keys(set)) expect([id, view.values[id as keyof typeof view.values]]).toEqual([id, DEFAULT_SETTINGS[id as keyof typeof DEFAULT_SETTINGS]]);
       expect([view.held, view.problems]).toEqual([{}, []]);
-      // The tokens the connections named are gone, under my own name too; a secret they didn't name stays.
-      expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["chat.key", "jira.write", "spare"]);
       expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+      // The secrets are the Secrets part's, and the memories memories.jsonc's.
+      expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["azure-devops.write", "chat.key", "work.jira.write"]);
+      expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);
 
-      // With the lines went my yes to them: the address I had set in the window, written by hand now, waits to be asked about.
-      writeByHand(folder, { ...linesIn(folder), "jira.address": "https://example.atlassian.net" });
+      // With the file went my yes to its lines: the address I had set in the window, written by hand now, waits to be asked about.
+      writeByHand(folder, { "connections.jira.address": "https://example.atlassian.net", "planning.days": "working" });
       await until("the line to be held", async () => Object.keys((await settingsOf(desktop)).held).length > 0);
       const again = await settingsOf(desktop);
-      expect([again.held, again.values["jira.address"]]).toEqual([{ "jira.address": "https://example.atlassian.net" }, undefined]);
-
-      // AI's part takes its lines and the key its model names, and nothing else: the line that waits still does.
-      await reset(desktop, { kind: "parts", parts: ["ai", "jobs"] });
-      expect(linesIn(folder)).toEqual({ "planning.days": "working", "jira.address": "https://example.atlassian.net" });
-      expect((await settingsOf(desktop)).held).toEqual({ "jira.address": "https://example.atlassian.net" });
-      expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["jira.write", "spare"]);
+      expect([again.held, again.values["connections.jira.address"], again.values["planning.days"]]).toEqual([{ "connections.jira.address": "https://example.atlassian.net" }, undefined, "working"]);
     } finally {
       await desktop.stop();
     }
@@ -687,13 +683,15 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, "mapping.yaml"), "jira: {}\n");
     writeFileSync(path.join(folder, "my-notes.txt"), "mine");
+    // The copies of settings.jsonc that Rename them and a reset of it keep beside it are sluis's.
+    for (const name of [RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE]) writeFileSync(path.join(folder, name), "{}\n");
     // The copy an update kept beside it holds the keys and the tokens: it goes too (M27, step 9a).
     const copy = `${folder}-before-0.1.0`;
     mkdirSync(path.join(copy, "db"), { recursive: true });
     const desktop = await startDesktop(options("reset-factory"));
     try {
       expect((await ask(desktop, "/api/chats/before-reset", put({ title: "Which items are blocked?", messages: [question] }))).status).toBe(200);
-      expect((await change(desktop, { set: { "planning.days": "working", "jira.address": "https://example.atlassian.net" } })).status).toBe(200);
+      expect((await change(desktop, { set: { "planning.days": "working", "connections.jira.address": "https://example.atlassian.net" } })).status).toBe(200);
       expect((await saveSecret(desktop, "spare", "read")).status).toBe(200);
       expect(existsSync(settingsFile(folder))).toBe(true);
       const before = keysIn(folder);
@@ -704,13 +702,14 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       // settings.jsonc is gone with the rest: every setting is at its default, with no line waiting and no secret saved.
       expect(existsSync(settingsFile(folder))).toBe(false);
       const view = await settingsOf(desktop);
-      expect([view.values["planning.days"], view.values["jira.address"], view.held]).toEqual(["calendar", undefined, {}]);
+      expect([view.values["planning.days"], view.values["connections.jira.address"], view.held]).toEqual(["calendar", undefined, {}]);
       expect(await listSecrets(desktop.db)).toEqual([]);
       // Written by hand afterwards, the address I had said yes to before the reset waits again: the yes went with the database.
-      writeByHand(folder, { "jira.address": "https://example.atlassian.net" });
+      writeByHand(folder, { "connections.jira.address": "https://example.atlassian.net" });
       await until("the line to be held", async () => Object.keys((await settingsOf(desktop)).held).length > 0);
-      expect((await settingsOf(desktop)).values["jira.address"]).toBeUndefined();
+      expect((await settingsOf(desktop)).values["connections.jira.address"]).toBeUndefined();
       expect(existsSync(path.join(folder, "mapping.yaml"))).toBe(false);
+      for (const name of [RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE]) expect([name, existsSync(path.join(folder, name))]).toEqual([name, false]);
       expect(existsSync(copy)).toBe(false);
       expect(readFileSync(path.join(folder, "my-notes.txt"), "utf8")).toBe("mine");
     } finally {

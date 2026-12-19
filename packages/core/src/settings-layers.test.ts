@@ -6,9 +6,8 @@ import type { SettingList } from "./settings-list";
 
 /** A small list of its own, so the layers are tried apart from what sluis has today. */
 const LIST = {
-  "paint.color": { section: "planning", title: "Color", description: "The color.", schema: z.enum(["red", "blue"]).default("red"), follows: "ai" },
+  "paint.color": { title: "Color", description: "The color.", schema: z.enum(["red", "blue"]).default("red"), follows: "ai" },
   "paint.width": {
-    section: "planning",
     title: "Width",
     description: "How wide.",
     schema: z.number({ error: "A width is a number." }).int().min(1, { error: "A width is at least 1." }).optional(),
@@ -16,7 +15,6 @@ const LIST = {
     was: ["paint.size", "brush.size"],
   },
   "paint.names": {
-    section: "planning",
     title: "Names",
     description: "Who paints.",
     schema: z
@@ -25,9 +23,9 @@ const LIST = {
       .default([]),
     follows: "ai",
   },
-  "paint.note": { section: "planning", title: "Note", description: "A note, or null for none.", schema: z.string().nullable().optional() },
-  "paint.shopToken": { section: "planning", title: "Shop token", description: "The secret the shop is asked with.", schema: secretReferenceSchema.default(secretReference("shop")), secret: "read" },
-  "paint.orderToken": { section: "planning", title: "Order token", description: "The secret paint is ordered with.", schema: secretReferenceSchema.optional(), secret: "write" },
+  "paint.note": { title: "Note", description: "A note, or null for none.", schema: z.string().nullable().optional() },
+  "paint.shopToken": { title: "Shop token", description: "The secret the shop is asked with.", schema: secretReferenceSchema.default(secretReference("shop")), secret: "read" },
+  "paint.orderToken": { title: "Order token", description: "The secret paint is ordered with.", schema: secretReferenceSchema.optional(), secret: "write" },
 } satisfies SettingList;
 
 const NO_PAINT = { "paint.color": "red", "paint.width": undefined, "paint.names": [], "paint.note": undefined, "paint.shopToken": "${secret:shop}", "paint.orderToken": undefined };
@@ -91,17 +89,17 @@ describe("the layers of a setting", () => {
   });
 
   it("refuses a line that looks like a token, and says where a token goes", () => {
-    const { problems } = resolveSettings(LIST, { file: { "jira.readToken": "abc", "chat.key": "def", "ai.chat.apiKey": "ghi" } });
+    const { problems } = resolveSettings(LIST, { file: { "connections.jira.readToken": "abc", "chat.key": "def", "ai.chat.apiKey": "ghi" } });
     expect(problems.map((problem) => [problem.kind, problem.id])).toEqual([
-      ["secret", "jira.readToken"],
+      ["secret", "connections.jira.readToken"],
       ["secret", "chat.key"],
       ["secret", "ai.chat.apiKey"],
     ]);
     expect(problems[0]?.message).toBe(
-      "jira.readToken looks like a token or a key. Those are never read from settings.jsonc: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as ${secret:name}.",
+      "connections.jira.readToken looks like a token or a key. Those are never read from settings.jsonc: take it out of the file, and save it in Settings, under Secrets, where it's kept encrypted. A setting that needs one names it there, as ${secret:name}.",
     );
     expect(JSON.stringify(problems)).not.toMatch(/abc|def|ghi/);
-    for (const id of ["paint.color", "mapping.jira.kinds", "sync.full.at"]) expect(looksSecret(id), id).toBe(false);
+    for (const id of ["paint.color", "mapping.jira.kinds", "jobs.fullSync.at"]) expect(looksSecret(id), id).toBe(false);
   });
 
   it("takes a secret's name where a setting needs a secret, and never the token itself", () => {
@@ -130,13 +128,13 @@ describe("the layers of a setting", () => {
   it("still reads a setting by the name it had, and says its new one", () => {
     const { values, from, problems } = resolveSettings(LIST, { file: { "brush.size": 4 } });
     expect([values["paint.width"], from["paint.width"]]).toEqual([4, "file"]);
-    expect(problems).toEqual([{ kind: "renamed", id: "brush.size", message: "brush.size is called paint.width now. It's still read; give it its new name when you're there." }]);
+    expect(problems).toEqual([{ kind: "renamed", id: "brush.size", message: "brush.size is called paint.width now. It's still read; Rename them, at the top of Settings, gives it its new name." }]);
   });
 
   it("goes by the new name when both are there", () => {
     const { values, problems } = resolveSettings(LIST, { file: { "paint.size": 4, "paint.width": 6 } });
     expect(values["paint.width"]).toBe(6);
-    expect(problems).toEqual([{ kind: "renamed", id: "paint.size", message: "paint.size is called paint.width now, which is in the file too and counts. Take paint.size out." }]);
+    expect(problems).toEqual([{ kind: "renamed", id: "paint.size", message: "paint.size is called paint.width now, which is in the file too and counts. Take paint.size out, or Rename them at the top of Settings does." }]);
   });
 
   it("isn't fooled by a line named like something every object has", () => {
@@ -150,9 +148,9 @@ describe("the layers of a setting", () => {
 
 /** A list with settings that decide where something is sent, for what's held until I say yes. */
 const GATED = {
-  "door.address": { section: "connections", title: "Address", description: "Where it's sent.", schema: z.string().trim().optional(), restricted: true, follows: "connections" },
-  "door.lock": { section: "connections", title: "Lock", description: "Which lock.", schema: z.enum(["bolt", "latch"]).default("bolt"), restricted: true },
-  "door.color": { section: "connections", title: "Color", description: "Its color.", schema: z.string().default("green") },
+  "door.address": { title: "Address", description: "Where it's sent.", schema: z.string().trim().optional(), restricted: true, follows: "connections" },
+  "door.lock": { title: "Lock", description: "Which lock.", schema: z.enum(["bolt", "latch"]).default("bolt"), restricted: true },
+  "door.color": { title: "Color", description: "Its color.", schema: z.string().default("green") },
 } satisfies SettingList;
 
 describe("a restricted setting changed outside the app", () => {

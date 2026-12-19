@@ -26,7 +26,7 @@ test.afterAll(async ({ request }) => {
   await request.post(`${API}/__test/reset`);
 });
 
-const section = (page: Page) => page.getByRole("main").locator('[data-setting="mcp.servers"]');
+const section = (page: Page) => page.getByRole("main").locator('[data-setting="ai.mcp.servers"]');
 const server = (page: Page, name: string) => section(page).getByRole("rowgroup", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
 const fileText = async (page: Page) => ((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text;
@@ -58,7 +58,7 @@ test.describe("Settings, MCP servers", () => {
     // Not changed or removed: a lock where a server I added has its buttons.
     await expect(sluis.getByRole("img", { name: "Part of sluis: it can't be changed or removed" })).toBeVisible();
     await expect(sluis.getByRole("button", { name: /Change|Remove|Look|Try/ })).toHaveCount(0);
-    const row = page.getByRole("main").locator('[data-setting="mcp.sluis.toolsOff"]');
+    const row = page.getByRole("main").locator('[data-setting="ai.mcp.sluisToolsOff"]');
     await expect(row).toContainText("Every tool is on: all 11");
     expect(await endpointTools(page)).toHaveLength(11);
 
@@ -72,7 +72,7 @@ test.describe("Settings, MCP servers", () => {
     await expect(sluis.getByRole("checkbox", { name: "All tools of sluis" })).toHaveAttribute("data-state", "indeterminate");
     await expect(tools.getByRole("group", { name: "Draft" })).toContainText("0 of 3");
     await expect(row).toContainText("7 of 11 tools are on. Off: propose_changes, propose_work_item, edit_draft, show_view");
-    expect(await fileText(page)).toMatch(/"mcp\.sluis\.toolsOff": \[\s*"propose_changes",\s*"propose_work_item",\s*"edit_draft",\s*"show_view"\s*\]/);
+    expect(await fileText(page)).toMatch(/"ai\.mcp\.sluisToolsOff": \[\s*"propose_changes",\s*"propose_work_item",\s*"edit_draft",\s*"show_view"\s*\]/);
     // Another MCP client gets the rest alone.
     expect(await endpointTools(page)).toEqual(["analyze_item", "count_work_items", "get_work_item", "list_drafts", "list_tags", "search_work_items", "traverse"]);
 
@@ -83,7 +83,7 @@ test.describe("Settings, MCP servers", () => {
     await sluis.getByRole("checkbox", { name: "All tools of sluis" }).click();
     await expect(sluis).toContainText(/11 of 11 tools/);
     await expect(row).toContainText("Every tool is on: all 11");
-    expect(await fileText(page)).not.toContain("mcp.sluis.toolsOff");
+    expect(await fileText(page)).not.toContain("ai.mcp.sluisToolsOff");
     expect(await endpointTools(page)).toHaveLength(11);
   });
 
@@ -106,7 +106,7 @@ test.describe("Settings, MCP servers", () => {
     await expect(page.getByRole("main")).not.toContainText(KEY);
     // Secrets lists it, for reading, used by the servers.
     const secrets = (await (await page.request.get("/api/secrets")).json()) as { secrets: { name: string; use: string; usedBy: { id: string }[] }[] };
-    expect(secrets.secrets.find((secret) => secret.name === "scripted")).toMatchObject({ use: "read", usedBy: [{ id: "mcp.servers" }] });
+    expect(secrets.secrets.find((secret) => secret.name === "scripted")).toMatchObject({ use: "read", usedBy: [{ id: "ai.mcp.servers" }] });
   });
 
   test("looks at a server's tools, which starts it, and switches tools on for the agents with what they take", async ({ page }) => {
@@ -123,15 +123,15 @@ test.describe("Settings, MCP servers", () => {
     await tools.getByRole("checkbox", { name: "echo", exact: true }).click();
     await expect(tools.getByRole("checkbox", { name: "echo", exact: true })).toBeChecked();
     await expect(server(page, "scripted")).toContainText(/1 of 5 tools, about \d+ tokens/);
-    await expect(page.getByRole("main").locator('[data-setting="mcp.tools"]')).toContainText(/On for the chat and the fields' agents: 1 tool, about \d+ tokens of every question/);
+    await expect(page.getByRole("main").locator('[data-setting="ai.mcp.tools"]')).toContainText(/On for the chat and the fields' agents: 1 tool, about \d+ tokens of every question/);
     // Against a sixteenth of the chat model's context, as its server says it: the fake model's 131,072.
-    await expect(page.getByRole("main").locator('[data-setting="mcp.tools"]')).toContainText("of 8,192, a sixteenth of the model's context of 131,072");
-    expect(await fileText(page)).toMatch(/"mcp\.tools": \{\s*"scripted": \[\s*"echo"\s*\]/);
+    await expect(page.getByRole("main").locator('[data-setting="ai.mcp.tools"]')).toContainText("of 8,192, a sixteenth of the model's context of 131,072");
+    expect(await fileText(page)).toMatch(/"ai\.mcp\.tools": \{\s*"scripted": \[\s*"echo"\s*\]/);
 
     // The server's own tick: some on, so all off.
     await server(page, "scripted").getByRole("checkbox", { name: "All tools of scripted" }).click();
     await expect(server(page, "scripted")).toContainText("Off: none of 5 tools");
-    expect(await fileText(page)).not.toContain('"mcp.tools"');
+    expect(await fileText(page)).not.toContain('"ai.mcp.tools"');
   });
 
   test("lets the chat call a tool that's on, with its step and what was sent, and lists the call", async ({ page }) => {
@@ -200,7 +200,7 @@ test.describe("Settings, MCP servers", () => {
     const calls = page.getByRole("region", { name: "The calls the agents made" });
     await expect(calls).toContainText("You, with Try it");
     await expect(calls).toContainText('{"text":"hello from Try it"}');
-    expect(await fileText(page)).not.toContain('"mcp.tools"');
+    expect(await fileText(page)).not.toContain('"ai.mcp.tools"');
   });
 
   test("empties the folder of a server that has a command, saying what goes, and stops it", async ({ page }) => {
@@ -262,6 +262,6 @@ test.describe("Settings, MCP servers", () => {
     await expect(dialog(page)).toContainText("Its secrets stay under Secrets: scripted.");
     await dialog(page).getByRole("button", { name: "Remove" }).click();
     await expect(section(page).getByText("No servers added yet.")).toBeVisible();
-    expect(await fileText(page)).not.toContain("mcp.servers");
+    expect(await fileText(page)).not.toContain("ai.mcp.servers");
   });
 });

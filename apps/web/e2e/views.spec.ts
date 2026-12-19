@@ -1472,20 +1472,27 @@ test.describe("the command menu", () => {
     }
     await expect(menu).not.toContainText("Type for every other command");
 
-    // A section has a command, and what's under one has none: Skills and MCP servers are under AI,
-    // where their settings are found by their words.
-    for (const [typed, title] of [
-      ["skills", "Use skills"],
-      ["mcp", "MCP servers"],
+    // A part of a section has a command too, named as the page's heading and settings.jsonc's call it (M36),
+    // and a setting found by its words says where it is the same way.
+    for (const [typed, command, title, place] of [
+      ["skills", "Settings: AI › Skills", "Use skills", "AI › Skills"],
+      ["mcp", "Settings: AI › MCP servers", "MCP servers", "AI › MCP servers"],
+      ["full sync", "Settings: Background jobs › Nightly full sync", "Nightly full sync", "Background jobs › Nightly full sync"],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
-      const found = menu.getByRole("option").filter({ has: page.getByText(title, { exact: true }) });
-      await expect(found, typed).toContainText("AI");
-      await expect(menu.getByRole("option", { name: /^Settings: / }), typed).toHaveCount(0);
+      await expect(menu.getByRole("option", { name: command, exact: true }), typed).toBeVisible();
+      await expect(menu.getByRole("option").filter({ has: page.getByText(title, { exact: true }) }), typed).toContainText(place);
     }
+    // An id a setting had before finds it too.
+    await menu.getByRole("combobox").fill("mcp.servers");
     await menu.getByRole("option").filter({ has: page.getByText("MCP servers", { exact: true }) }).click();
-    await expect(page).toHaveURL(/\/settings\?section=ai&setting=mcp\.servers$/);
-    await expect(page.locator('[data-setting="mcp.servers"]')).toBeInViewport();
+    await expect(page).toHaveURL(/\/settings\?section=ai&setting=ai\.mcp\.servers$/);
+    await expect(page.locator('[data-setting="ai.mcp.servers"]')).toBeInViewport();
+    await openCommandMenu(page);
+    await menu.getByRole("combobox").fill("settings mcp servers");
+    await menu.getByRole("option", { name: "Settings: AI › MCP servers", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\?section=ai&part=mcp$/);
+    await expect(page.getByRole("region", { name: "MCP servers", exact: true })).toBeInViewport();
     await openCommandMenu(page);
 
     // Emptied again, it's the short list again.
@@ -1534,7 +1541,7 @@ test.describe("the command menu", () => {
     // Filtering by the words stays first: a setting never stands before the items.
     await expect(menu.getByRole("option", { name: "Filter the list by “sprint”" })).toHaveAttribute("aria-selected", "true");
     const setting = menu.getByRole("option", { name: /^Jira: sprint field/ });
-    await expect(setting).toContainText("Mapping");
+    await expect(setting).toContainText("Mapping › Jira");
     // The settings are the last group, after Search and the items.
     await expect(menu.locator("[cmdk-group-heading]").first()).toHaveText("Search");
     await expect(menu.locator("[cmdk-group-heading]").last()).toHaveText("In Settings");

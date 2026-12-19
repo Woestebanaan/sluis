@@ -65,7 +65,7 @@ const FILE_KEYS = new Set(["$schema"]);
  * An id that reads like a token, a key or a password. A setting with one takes only a secret's
  * name (`secret` in the list); any other such line in the file is refused.
  */
-export const looksSecret = (id: string): boolean => /token|secret|passw|credential|api[-_.]?key|\.key$/i.test(id);
+export const looksSecret = (id: string): boolean => /token|secret|passw|credential|api[-_.]?key|\.key$/i.test(id) || /[a-z]Key$/.test(id);
 
 const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`);
 
@@ -132,7 +132,10 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
       problems.push({
         kind: "renamed",
         id: old,
-        message: old === key ? `${old} is called ${id} now. It's still read; give it its new name when you're there.` : `${old} is called ${id} now, which is in the file too and counts. Take ${old} out.`,
+        message:
+          old === key
+            ? `${old} is called ${id} now. It's still read; Rename them, at the top of Settings, gives it its new name.`
+            : `${old} is called ${id} now, which is in the file too and counts. Take ${old} out, or Rename them at the top of Settings does.`,
       });
     }
     if (key === undefined) continue;

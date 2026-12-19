@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, KindTest, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -697,6 +697,27 @@ export const terminalProposals = pgTable(
 );
 
 /**
+ * Changes to sluis's own settings the chat agent proposed (PLAN.md M33): each line with the value
+ * in use when proposed and the one proposed, waiting for my Apply on the public port, which
+ * writes them through the settings store as a change on the settings page does. Nothing here
+ * changes a setting. Emptied with the conversations at a reset.
+ */
+export const settingsProposals = pgTable(
+  "settings_proposals",
+  {
+    id: text("id").primaryKey(),
+    lines: jsonb("lines").$type<SettingsProposalLine[]>().notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<SettingsProposalStatus>().notNull(),
+    /** The conversation it was proposed in. */
+    threadId: text("thread_id"),
+    createdAt: timestamptz("created_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+  },
+  (t) => [index("settings_proposals_status_idx").on(t.status, t.createdAt)],
+);
+
+/**
  * Whether a cluster holds a terminal to its network (PLAN.md M31, "Does the cluster hold the
  * network?"), by its context's name and the address it had: as the test container sluis starts on
  * my click in Settings found it, or a terminal once it was up, whichever was last. `held` is null
@@ -714,6 +735,28 @@ export const clusterNetworks = pgTable(
     at: timestamptz("at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.context, t.server] })],
+);
+
+/**
+ * A kind of terminal's last test on a cluster (PLAN.md M33, "A kind tested, on my click"), by the
+ * kind's name and the context's name and address: the network it had, each address it needed
+ * with where it's named and what the test container found, and whether the cluster held a
+ * terminal to its network as known then. `said` is why it couldn't run. No secret and no value of
+ * one: the test gets none. Only packages/db/src/kind-tests.ts reads or writes it.
+ */
+export const kindTests = pgTable(
+  "kind_tests",
+  {
+    kind: text("kind").notNull(),
+    context: text("context").notNull(),
+    server: text("server").notNull(),
+    network: text("network").$type<KindTest["network"]>().notNull(),
+    tried: jsonb("tried").$type<KindTest["tried"]>().notNull(),
+    held: boolean("held"),
+    said: text("said"),
+    at: timestamptz("at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.context, t.server] })],
 );
 
 // ---------------------------------------------------------------------------

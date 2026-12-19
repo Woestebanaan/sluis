@@ -1,6 +1,9 @@
 /**
- * Settings, Reset (PLAN.md milestone 26, "Reset"): clears what sluis keeps on this computer, the
- * parts I pick or all of it, and sluis starts again without it (apps/desktop/src/desktop.ts).
+ * Settings, Reset (PLAN.md milestone 26, "Reset", and M37): clears what sluis keeps on this
+ * computer, the parts I pick or all of it, and sluis starts again without it
+ * (apps/desktop/src/desktop.ts). A switch for each kind of data in the database, then for each of
+ * the files in the data folder (core's reset.ts), then this window's choices; none takes another
+ * along.
  * Only the desktop app offers it: Playwright's api has no reset route, so settings-page.tsx
  * doesn't list the section there. Each reset asks first, with the word typed, since nothing of it
  * comes back. Nothing in Jira or Azure DevOps changes.
@@ -10,10 +13,10 @@
  * after it, sluis no longer knows them. kubectl's files aren't touched.
  */
 import { Link } from "@tanstack/react-router";
-import { RESET_PART_WORDS, RESET_PARTS, resetPartTakenBy, terminalIsThere, withResetPart, type ResetPart, type ResetRequest, type Terminal } from "@planner/core";
+import { RESET_PART_WORDS, RESET_PARTS, terminalIsThere, type ResetPart, type ResetPlace, type ResetRequest, type Terminal } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,10 +30,13 @@ import { useResetStatus, useTerminals } from "@/lib/queries";
 import { clearResetDone, forgetWindowChoices, noteResetDone, readResetDone, waitForNextRun } from "@/lib/reset";
 
 /** The part only the page can reset: what this window remembers by itself. */
-const WINDOW = {
-  label: "This window's choices",
-  description: "What this window remembers by itself: the last view, panel widths, how the Planning view counts days, the chat panel and the like.",
-};
+const WINDOW = { label: "This window's choices", description: "The last view, panel widths, the chat panel and the like." };
+
+/** The page's groups of parts, by where each is kept. */
+const PLACES: { place: ResetPlace; title: string }[] = [
+  { place: "database", title: "In the database" },
+  { place: "files", title: "Files in the data folder" },
+];
 
 /** What's typed to go on. */
 const CONFIRM_WORD = "reset";
@@ -41,12 +47,14 @@ type Asked = { kind: "parts"; parts: ResetPart[]; window: boolean } | { kind: "f
 const labelsOf = (asked: Asked): string[] =>
   asked.kind === "factory" ? [] : [...asked.parts.map((part) => RESET_PART_WORDS[part].label), ...(asked.window ? [WINDOW.label] : [])];
 
-/** What the page that opens after the reset says. */
+/** What the page that opens after the reset says, and where to go next. */
 function doneText(asked: Asked): string {
   if (asked.kind === "factory") return "sluis is as on its first start. Connect Jira or Azure DevOps under Connections to begin.";
-  const labels = labelsOf(asked);
-  const reconnect = asked.parts.includes("connections") ? " Connect your tools again under Connections." : "";
-  return `Reset: ${labels.join(", ")}.${reconnect}`;
+  const next = [
+    ...(asked.parts.includes("settings") ? ["Connect your tools again under Connections."] : []),
+    ...(asked.parts.includes("secrets") ? ["Save your tokens and keys again under Secrets."] : []),
+  ];
+  return [`Reset: ${labelsOf(asked).join(", ")}.`, ...next].join(" ");
 }
 
 /** Removes each terminal from its cluster, and says which couldn't be: the reset doesn't go on then. */
@@ -97,6 +105,14 @@ export function ResetSettings() {
               </Link>
             </>
           )}
+          {done.includes("under Secrets") && (
+            <>
+              {" "}
+              <Link to="/settings" search={{ section: "secrets" }} className="underline underline-offset-4">
+                Go to Secrets
+              </Link>
+            </>
+          )}
         </p>
       )}
       <section aria-labelledby="reset-parts" className="flex flex-col gap-3">
@@ -104,24 +120,23 @@ export function ResetSettings() {
           <h3 id="reset-parts" className="text-sm font-medium">
             Reset what you pick
           </h3>
-          <p className="text-sm text-muted-foreground">sluis starts again without it, which takes a few seconds, longer while a sync finishes. Nothing in Jira or Azure DevOps changes.</p>
+          <p className="text-sm text-muted-foreground">sluis starts again without it, in a few seconds.</p>
         </div>
-        <ul className="flex flex-col divide-y rounded-lg border px-3">
-          {RESET_PARTS.map((part) => {
-            const takenBy = resetPartTakenBy(parts, part);
-            return (
+        {PLACES.map(({ place, title }) => (
+          <PartGroup key={place} title={title}>
+            {RESET_PARTS.filter((part) => RESET_PART_WORDS[part].place === place).map((part) => (
               <PartSwitch
                 key={part}
                 {...RESET_PART_WORDS[part]}
-                note={takenBy ? `Goes with ${RESET_PART_WORDS[takenBy].label}.` : undefined}
                 checked={parts.includes(part)}
-                disabled={takenBy !== undefined}
-                onChange={(on) => setParts((before) => withResetPart(before, part, on))}
+                onChange={(on) => setParts((before) => RESET_PARTS.filter((one) => (one === part ? on : before.includes(one))))}
               />
-            );
-          })}
-          <PartSwitch {...WINDOW} checked={windowChoices} disabled={false} onChange={setWindowChoices} />
-        </ul>
+            ))}
+          </PartGroup>
+        ))}
+        <PartGroup title="This window">
+          <PartSwitch {...WINDOW} checked={windowChoices} onChange={setWindowChoices} />
+        </PartGroup>
         <div className="flex justify-end">
           <Button variant="destructive" size="sm" disabled={nothingPicked} onClick={() => setAsked({ kind: "parts", parts, window: windowChoices })}>
             <RotateCcw />
@@ -136,7 +151,7 @@ export function ResetSettings() {
             Factory reset
           </h3>
           <p className="text-sm text-muted-foreground">
-            Everything above, with new keys, and sluis's data folder made new: sluis is as on its first start. Other files you put in that folder stay.
+            Everything above, and sluis's data folder made new: sluis is as on its first start. Other files you put in that folder stay.
           </p>
         </div>
         <div className="flex justify-end">
@@ -151,16 +166,29 @@ export function ResetSettings() {
   );
 }
 
-function PartSwitch({ label, description, note, checked, disabled, onChange }: { label: string; description: string; note?: string | undefined; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+function PartGroup({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 id={id} className="text-xs font-medium text-muted-foreground">
+        {title}
+      </h4>
+      <ul aria-labelledby={id} className="flex flex-col divide-y rounded-lg border px-3">
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+function PartSwitch({ label, description, checked, onChange }: { label: string; description: string; checked: boolean; onChange: (on: boolean) => void }) {
   const id = useId();
   return (
     <li className="flex min-h-11 items-start justify-between gap-3 py-2">
       <label htmlFor={id} className="flex min-w-0 flex-col">
         <span className="text-sm">{label}</span>
         <span className="text-xs text-muted-foreground">{description}</span>
-        {note && <span className="text-xs text-muted-foreground italic">{note}</span>}
       </label>
-      <Switch id={id} className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={onChange} />
+      <Switch id={id} className="mt-0.5" checked={checked} onCheckedChange={onChange} />
     </li>
   );
 }
@@ -191,7 +219,7 @@ function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void })
           <DialogTitle>{factory ? "Factory reset?" : "Reset these?"}</DialogTitle>
           <DialogDescription>
             {factory
-              ? "Everything sluis keeps on this computer goes: connections and tokens, AI and its models, work items, drafts and applied changes, duplicates, chats, the background jobs and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too. The folders the MCP servers worked in, beside it, stay: empty one from its server's row under MCP servers first."
+              ? "Everything sluis keeps on this computer goes: work items, drafts and applied changes, duplicates, chats, terminals, the jobs' history, every secret, settings.jsonc, memories.jsonc, the skills and this window's choices. The data folder is made new, with new keys, and the copy kept before the last update goes too. The folders the MCP servers worked in, beside it, stay: empty one from its server's row under MCP servers first."
               : "These go, and sluis starts again without them:"}
           </DialogDescription>
         </DialogHeader>
@@ -202,6 +230,7 @@ function ConfirmReset({ asked, onClose }: { asked: Asked; onClose: () => void })
             ))}
           </ul>
         )}
+        {!factory && asked.parts.includes("secrets") && <p className="text-sm">The copy of the data folder kept before the last update goes too: it holds the secrets, with the keys that open them.</p>}
         <p className="text-sm">Nothing of it comes back. Nothing changes in Jira or Azure DevOps.</p>
         {takesTerminals && there.length > 0 && (
           <div className="flex items-start justify-between gap-3 rounded-lg border p-3">

@@ -23,7 +23,7 @@ beforeAll(async () => {
   // What the settings hold: Jira connected, and duplicate detection on. Who I am: in Azure DevOps
   // the token's owner is the guest, but there I chose Sanne.
   settings = testSettings(
-    { "jira.address": "https://example.atlassian.net", "jira.email": "sanne@example.com", "jira.projects": ["SHOP"], "duplicates.enabled": true, "azureDevOps.me": "sanne@example.com" },
+    { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "sanne@example.com", "connections.jira.projects": ["SHOP"], "ai.duplicates.enabled": true, "connections.azureDevOps.me": "sanne@example.com" },
     db,
   );
   // The secrets Jira's tokens are taken from, each with the day it runs out.
@@ -283,7 +283,7 @@ describe("scanning one item for duplicates", () => {
     const asked: string[] = [];
     const scans: ScanRequester = { requestScan: async (id) => (asked.push(id), "queued"), scanStatus: async () => ({ state: "running" }) };
     const off = createPublicApp({ ...deps(), scans });
-    settings.set({ "duplicates.enabled": false });
+    settings.set({ "ai.duplicates.enabled": false });
     try {
       const response = await post(off, "jira:SHOP-14");
       expect(response.status).toBe(409);
@@ -294,7 +294,7 @@ describe("scanning one item for duplicates", () => {
       expect(meta.duplicates).toBe(false);
     } finally {
       // The same app follows the settings: turned on there, it scans again.
-      settings.set({ "duplicates.enabled": true });
+      settings.set({ "ai.duplicates.enabled": true });
     }
     expect((await post(off, "jira:SHOP-14")).status).toBe(202);
     expect(asked).toEqual(["jira:SHOP-14"]);

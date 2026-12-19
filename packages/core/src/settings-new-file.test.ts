@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { SETTING_SECTION_LABELS, SETTINGS, type Setting, type SettingList } from "./settings-list";
+import { settingPlaceWords, SETTINGS, type Setting, type SettingList } from "./settings-list";
 import { newSettingsFile, waitingLines } from "./settings-new-file";
 
-const NAMES = { sections: SETTING_SECTION_LABELS, schemaFile: "settings.schema.json" };
+const NAMES = { place: settingPlaceWords, schemaFile: "settings.schema.json" };
 const text = newSettingsFile(SETTINGS, NAMES);
 const lines = text.split("\n");
 /** A commented line's own text: what's there once the "//" is off. */
@@ -29,19 +29,38 @@ describe("a new settings.jsonc", () => {
   it("has every setting once, as a comment, under its section and in the list's order", () => {
     const ids = lines.flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
     expect(ids).toEqual(Object.keys(SETTINGS));
-    const sections = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
-    // The page's sections. Skills and MCP servers are under AI, as on the page.
-    expect(sections).toEqual(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs"]);
+    const headings = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
+    // The page's sections and their parts, in the page's order (M36). Skills and MCP servers are parts of AI, as on the page.
+    expect(headings).toEqual([
+      "Connections › Azure DevOps",
+      "Connections › Jira",
+      "Mapping › Azure DevOps",
+      "Mapping › Jira",
+      "AI › Chat model",
+      "AI › Memories",
+      "AI › Skills",
+      "AI › MCP servers",
+      "AI › Duplicate detection",
+      "Terminals",
+      "Terminals › Clusters",
+      "Terminals › Kinds of terminal",
+      "Terminals",
+      "Planning",
+      "Notifications",
+      "Background jobs › Sync changes",
+      "Background jobs › Nightly full sync",
+      "Background jobs › Daily check",
+    ]);
     const under = (heading: string) => {
       const from = lines.findIndex((line) => line.startsWith(`  // ── ${heading} `));
       const to = lines.findIndex((line, index) => index > from && line.startsWith("  // ── "));
       return lines.slice(from, to).flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
     };
-    expect(under("AI")).toEqual(expect.arrayContaining(["ai.chat.address", "skills.on", "mcp.servers", "duplicates.enabled"]));
+    expect(under("AI › MCP servers")).toEqual(["ai.mcp.servers", "ai.mcp.tools", "ai.mcp.sluisToolsOff"]);
     for (const [id, setting] of Object.entries<Setting>(SETTINGS)) {
       const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
-      const section = lines.slice(0, at).findLast((line) => line.startsWith("  // ── "));
-      expect(section, id).toContain(SETTING_SECTION_LABELS[setting.section]);
+      const heading = lines.slice(0, at).findLast((line) => line.startsWith("  // ── "));
+      expect(heading, id).toMatch(new RegExp(`^ {2}// ── ${(settingPlaceWords(id) ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ─`));
       // Its title is above it, after an empty line.
       const start = lines.slice(0, at).lastIndexOf("");
       expect(lines[start + 1], id).toBe(`  // ${setting.title}`);
@@ -56,7 +75,7 @@ describe("a new settings.jsonc", () => {
       else expect(valueOf(SETTINGS, id), id).toBe("…");
     }
     expect(waitingLines(SETTINGS, "planning.days")).toEqual(['  // "planning.days": "calendar",']);
-    expect(waitingLines(SETTINGS, "jira.projects")).toEqual(['  // "jira.projects": ["SHOP", "OPS"],']);
+    expect(waitingLines(SETTINGS, "connections.jira.projects")).toEqual(['  // "connections.jira.projects": ["SHOP", "OPS"],']);
     expect(waitingLines(SETTINGS, "mapping.jira.kinds")).toEqual(['  // "mapping.jira.kinds": {},']);
     // Too wide for one line: over lines of its own, each a comment.
     expect(waitingLines(SETTINGS, "mapping.azureDevOps.endDateFields")).toEqual([
@@ -82,15 +101,15 @@ describe("a new settings.jsonc", () => {
       const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
       return lines.slice(lines.slice(0, at).lastIndexOf("") + 1, at + 1).join("\n");
     };
-    expect(block("jira.readToken")).toContain('// Its value is a secret\'s name, written "${secret:name}".');
-    expect(block("jira.address")).not.toContain("secret's name");
-    expect(block("jira.readToken")).toContain('// "jira.readToken": "${secret:jira.read}",');
-    expect(block("jira.address")).toContain("Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.");
-    expect(block("jira.address")).toContain("No default: it isn't set until you set it. For example:");
+    expect(block("connections.jira.readToken")).toContain('// Its value is a secret\'s name, written "${secret:name}".');
+    expect(block("connections.jira.address")).not.toContain("secret's name");
+    expect(block("connections.jira.readToken")).toContain('// "connections.jira.readToken": "${secret:jira.read}",');
+    expect(block("connections.jira.address")).toContain("Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.");
+    expect(block("connections.jira.address")).toContain("No default: it isn't set until you set it. For example:");
     expect(block("planning.days")).not.toContain("said yes");
     // What each value of a choice means, and which values a setting takes.
     expect(block("planning.days")).toContain('//   "calendar": Every day counts, weekends too.');
-    expect(block("sync.changes.everyMinutes")).toContain("// One of: 1, 2, 5, 10, 15, 30, 60.");
+    expect(block("jobs.syncChanges.everyMinutes")).toContain("// One of: 1, 2, 5, 10, 15, 30, 60.");
     // Nothing that looks like a token anywhere in it.
     expect(text).not.toMatch(/[A-Za-z0-9+/_-]{32,}/);
   });
@@ -101,15 +120,15 @@ describe("a new settings.jsonc", () => {
 
   it("is made from whatever list it's given", () => {
     const list: SettingList = {
-      "paint.colour": { section: "planning", title: "Colour", description: "The colour of the paint.", schema: z.enum(["red", "blue"]).default("red"), choices: { red: "Warm.", blue: "Cool." } },
-      "paint.coats": { section: "jobs", title: "Coats", description: "How many coats.", schema: z.number().optional() },
+      "paint.colour": { title: "Colour", description: "The colour of the paint.", schema: z.enum(["red", "blue"]).default("red"), choices: { red: "Warm.", blue: "Cool." } },
+      "brush.coats": { title: "Coats", description: "How many coats.", schema: z.number().optional() },
     };
-    const made = newSettingsFile(list, { sections: { planning: "Painting" }, schemaFile: "paint.schema.json" });
+    const made = newSettingsFile(list, { place: (id) => (id.startsWith("paint.") ? "Painting" : undefined), schemaFile: "paint.schema.json" });
     expect(made).toContain('  "$schema": "./paint.schema.json",');
     expect(made).toContain("  // ── Painting ─");
-    // A section without a name of its own goes by its key.
-    expect(made).toContain("  // ── jobs ─");
+    // A setting without a place of its own goes by its id's first part.
+    expect(made).toContain("  // ── brush ─");
     expect(made).toContain(['  // Colour', "  // The colour of the paint.", '  //   "red": Warm.', '  //   "blue": Cool.', '  // "paint.colour": "red",'].join("\n"));
-    expect(made).toContain(["  // Coats", "  // How many coats.", "  // No default: it isn't set until you set it. Its line would be:", '  // "paint.coats": 0,'].join("\n"));
+    expect(made).toContain(["  // Coats", "  // How many coats.", "  // No default: it isn't set until you set it. Its line would be:", '  // "brush.coats": 0,'].join("\n"));
   });
 });

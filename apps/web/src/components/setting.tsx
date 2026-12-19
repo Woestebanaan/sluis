@@ -18,8 +18,8 @@ import { SkillsControl } from "@/components/skills/skill-settings";
 import { ContextsControl, HoursControl, KubeconfigControl, ProfilesControl } from "@/components/terminals/terminal-controls";
 
 const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
-  "jira.me": MeControl,
-  "azureDevOps.me": MeControl,
+  "connections.jira.me": MeControl,
+  "connections.azureDevOps.me": MeControl,
   "mapping.jira.storyPointsField": JiraFieldControl,
   "mapping.jira.sprintField": JiraFieldControl,
   "mapping.jira.rankField": JiraFieldControl,
@@ -31,17 +31,17 @@ const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
   "mapping.azureDevOps.kinds": KindsControl,
   "mapping.azureDevOps.boards": AdoBoardsControl,
   "ai.chat.model": ModelControl,
-  "ai.embeddings.model": ModelControl,
+  "ai.duplicates.embeddingsModel": ModelControl,
   "ai.chat.effort": EffortControl,
-  "duplicates.judgeEffort": EffortControl,
-  "terminals.kubeconfig": KubeconfigControl,
-  "terminals.contexts": ContextsControl,
-  "terminals.profiles": ProfilesControl,
+  "ai.duplicates.judgeEffort": EffortControl,
+  "terminals.clusters.kubeconfig": KubeconfigControl,
+  "terminals.clusters.contexts": ContextsControl,
+  "terminals.kinds": ProfilesControl,
   "terminals.removeAfterHours": HoursControl,
-  "mcp.servers": McpServersControl,
-  "mcp.tools": McpToolsControl,
-  "mcp.sluis.toolsOff": SluisToolsControl,
-  "skills.on": SkillsControl,
+  "ai.mcp.servers": McpServersControl,
+  "ai.mcp.tools": McpToolsControl,
+  "ai.mcp.sluisToolsOff": SluisToolsControl,
+  "ai.skills.on": SkillsControl,
 };
 
 /**
@@ -52,12 +52,12 @@ const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
  * doesn't say what it's for.
  */
 const WHOLE: ReadonlySet<SettingId> = new Set<SettingId>([
-  "duplicates.enabled",
-  "duplicates.judgeEffort",
-  "ai.embeddings.address",
-  "ai.embeddings.model",
-  "jira.writeToken",
-  "azureDevOps.writeToken",
+  "ai.duplicates.enabled",
+  "ai.duplicates.judgeEffort",
+  "ai.duplicates.embeddingsAddress",
+  "ai.duplicates.embeddingsModel",
+  "connections.jira.writeToken",
+  "connections.azureDevOps.writeToken",
   "mapping.azureDevOps.timeZone",
 ]);
 

@@ -271,15 +271,29 @@
     {
       "idx": 38,
       "version": "7",
-      "when": 1797663835796,
-      "tag": "0038_tool_fields",
+      "when": 1797625498518,
+      "tag": "0038_settings_proposals",
       "breakpoints": true
     },
     {
       "idx": 39,
       "version": "7",
-      "when": 1797665618341,
-      "tag": "0039_item_fields",
+      "when": 1797626975354,
+      "tag": "0039_kind_tests",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797666930688,
+      "tag": "0040_tool_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797666931171,
+      "tag": "0041_item_fields",
       "breakpoints": true
     }
   ]

@@ -38,7 +38,7 @@ test.afterAll(async ({ request }) => {
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
-  const set = { "terminals.enabled": true, "terminals.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.profiles": kinds };
+  const set = { "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
   const answer = await request.patch(`${API}/api/settings`, { data: { set } });
   expect(answer.ok(), await answer.text()).toBe(true);
 }
@@ -277,6 +277,20 @@ test.describe("Terminals", () => {
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Network  none");
+  });
+
+  test("says what the kind needs that the chosen network won't let through, from its config files and the list (PLAN.md M33)", async ({ page, request }) => {
+    await switchOn(request, [{ ...SHELL, name: "Qwen Code", network: "internet", files: [{ path: "~/.qwen/settings.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
+    await dialog(page).getByRole("combobox", { name: "Network" }).click();
+    await page.getByRole("option", { name: "The addresses listed" }).click();
+    const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
+    await addresses.fill("192.168.64.1:443");
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: It's in the list for port 443 only. Add 192.168.64.1:9931.");
+    await addresses.fill("192.168.64.1:9931");
+    await expect(dialog(page)).not.toContainText("from ~/.qwen/settings.json");
   });
 
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {
@@ -603,7 +617,7 @@ test.describe("Terminals", () => {
 
   test("sluis's MCP server's tree in New terminal leaves out the tools I switched off in Settings", async ({ page, request }) => {
     await switchOn(request);
-    const off = await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["propose_changes", "propose_work_item", "edit_draft", "count_work_items"] } } });
+    const off = await request.patch(`${API}/api/settings`, { data: { set: { "ai.mcp.sluisToolsOff": ["propose_changes", "propose_work_item", "edit_draft", "count_work_items"] } } });
     expect(off.ok(), await off.text()).toBe(true);
     try {
       await open(page);
@@ -617,12 +631,12 @@ test.describe("Terminals", () => {
       await expect(dialog(page).getByRole("group", { name: "Read" })).toContainText("6 of 6");
 
       // Every one off: there's none to tick.
-      expect((await request.patch(`${API}/api/settings`, { data: { set: { "mcp.sluis.toolsOff": ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft", "show_view"] } } })).ok()).toBe(true);
+      expect((await request.patch(`${API}/api/settings`, { data: { set: { "ai.mcp.sluisToolsOff": ["search_work_items", "count_work_items", "get_work_item", "traverse", "analyze_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "edit_draft", "show_view"] } } })).ok()).toBe(true);
       await open(page, "/terminals?new=true");
       await expect(dialog(page)).toContainText("sluis's MCP server: every tool of it is switched off, in Settings, under AI, MCP servers.");
       await expect(dialog(page).getByRole("checkbox", { name: "sluis's MCP server", exact: true })).toHaveCount(0);
     } finally {
-      await request.patch(`${API}/api/settings`, { data: { reset: ["mcp.sluis.toolsOff"] } });
+      await request.patch(`${API}/api/settings`, { data: { reset: ["ai.mcp.sluisToolsOff"] } });
     }
   });
 
@@ -641,6 +655,40 @@ test.describe("Terminals", () => {
     await dialog(page).getByRole("checkbox", { name: "show_view" }).scrollIntoViewIfNeeded();
     await expect(dialog(page).getByRole("checkbox", { name: "show_view" })).toBeInViewport();
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeInViewport();
+  });
+
+  test("the agent reads a terminal's screen only on my Allow this once, with its secret's value blanked out, and asks again the next time (PLAN.md M33)", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/secrets/qwen-code`, { data: { value: "sk-made-up-qwen-key", use: "read" } })).ok()).toBe(true);
+    await switchOn(request, [{ ...SHELL, name: "Harness", secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code" }] }]);
+    await open(page);
+    await start(page);
+    await type(page, "echo sk-made-up-qwen-key was refused");
+    await expect(screen(page)).toContainText("sk-made-up-qwen-key was refused");
+    const [terminal] = await terminals(request);
+
+    const panel = await ask(page, `Read the terminal ${terminal!.id}`);
+    const card = panel.getByRole("region", { name: "A read of the terminal Harness's screen the agent asked for" });
+    await expect(card.getByRole("heading")).toHaveText("Read a terminal's screen?");
+    await expect(card).toContainText("Harness on sluis-pretend, started");
+    await expect(card).toContainText("Its last 100 lines go to the chat model, with the values of its secrets blanked out.");
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Asking to read a terminal's screen: it waits for your answer below");
+
+    await card.getByRole("button", { name: "Allow this once" }).click();
+    await expect(panel.getByText("Its last line says: /workspace #")).toBeVisible();
+    await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText(/Read the screen of Harness: \d+ lines/);
+    await expect(card.getByRole("status")).toContainText(/Allowed: \d+ lines went to the chat model, with 2 values of secrets blanked out\./);
+    await card.getByRole("button", { name: "Show" }).click();
+    const sent = card.getByLabel("What went to the chat model");
+    await expect(sent).toContainText("[secret qwen-code] was refused");
+    await expect(sent).toContainText("It's a program's output, as it printed it");
+    await expect(sent).not.toContainText("sk-made-up-qwen-key");
+
+    // The next read asks again, and Don't allow reads nothing.
+    await ask(page, `Read the terminal ${terminal!.id}`);
+    const next = panel.getByRole("region", { name: "A read of the terminal Harness's screen the agent asked for" }).last();
+    await next.getByRole("button", { name: "Don't allow" }).click();
+    await expect(panel.getByText("You didn't allow it, so I didn't read it.")).toBeVisible();
+    await expect(next.getByRole("status")).toHaveText("Not allowed: nothing was read.");
   });
 
   test("refuses a start whose secret isn't saved, and says which", async ({ page, request }) => {

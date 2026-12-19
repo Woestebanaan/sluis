@@ -42,7 +42,7 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, type FieldQuestion, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,8 +80,17 @@ import { queryKeys, useItem, useMemories, useMeta, useSetting, useSkills } from 
 import { useQueryNames } from "@/lib/query-names";
 import { remember, remembered } from "@/lib/remembered";
 import { useScreenContext } from "@/lib/screen";
+import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 import { toSearch } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
+
+/** The browser's half of the agent's show_setting tool (PLAN.md M33): the settings page at a setting's row. */
+const showSettingDef = toolDefinition({
+  name: "show_setting",
+  description: "Opens the settings page at one setting's row.",
+  inputSchema: showSettingInputSchema,
+  outputSchema: showSettingOutputSchema,
+});
 
 /** The browser's half of the agent's show_view tool. Its name and input match the agent's definition. */
 const showViewDef = toolDefinition({
@@ -270,6 +279,7 @@ export function AgentSidebar() {
     // `openStored` is this render's too.
   }, [earlier, free, earlierTaken, shownThread]);
   const showView = useCallback((spec: ViewSpec) => void navigate({ to: "/views/$type", params: { type: spec.view }, search: toSearch(spec) }), [navigate]);
+  const showSetting = useCallback((id: SettingId) => void navigate({ to: "/settings", search: settingsSearch(sectionOf(id), id) }), [navigate]);
 
   return (
     <ResizableSidebarProvider name="agent" open={open} onOpenChange={setOpen} widths={WIDTHS} className="contents">
@@ -296,6 +306,7 @@ export function AgentSidebar() {
             onHold={onHold}
             onSaving={onSaving}
             onShowView={showView}
+            onShowSetting={showSetting}
             header={(actions) => <AgentHeader>{actions}</AgentHeader>}
           />
         ) : (
@@ -424,6 +435,7 @@ function ChatConversation({
   onHold,
   onSaving,
   onShowView,
+  onShowSetting,
   header,
 }: {
   conversation: Conversation;
@@ -439,6 +451,8 @@ function ChatConversation({
   onSaving: (save: Promise<string | null>) => void;
   /** The show_view tool: the sidebar opens the view. */
   onShowView: (spec: ViewSpec) => void;
+  /** The show_setting tool: the settings page at that setting's row. */
+  onShowSetting: (id: SettingId) => void;
   /** The header, around the conversation's own buttons (new, earlier conversations). */
   header: (actions: ReactNode) => ReactNode;
 }) {
@@ -497,8 +511,14 @@ function ChatConversation({
           const count = await api.count(spec.query).catch(() => undefined);
           return { opened: true, ...viewOpened(input, count) };
         }),
+        showSettingDef.client(async ({ id }: ShowSettingInput) => {
+          const place = settingPlace(id.trim());
+          if (!place || !isSettingId(place.setting)) return { error: `There's no setting ${id}. Use an id as read_settings gives it.` };
+          onShowSetting(place.setting);
+          return { opened: true as const, section: place.section };
+        }),
       ),
-    [onShowView],
+    [onShowView, onShowSetting],
   );
 
   const { messages, setMessages, sendMessage, isLoading, error, stop: stopReading } = useChat({
@@ -553,8 +573,8 @@ function ChatConversation({
     }
   }, [messages, handToField]);
   // The skills a message can name (PLAN.md M29): those in the folder that can be used, while the agent uses skills at all.
-  const useOfSkills = useSetting("skills.enabled").value;
-  const skillsOn = useSetting("skills.on").value;
+  const useOfSkills = useSetting("ai.skills.enabled").value;
+  const skillsOn = useSetting("ai.skills.on").value;
   const { data: skills } = useSkills();
   const usable = useMemo(() => (useOfSkills ? (skills?.skills ?? []).filter((skill) => !skill.problem) : []), [useOfSkills, skills]);
   const offered = useMemo((): Offer[] => usable.filter((skill) => skillsOn.includes(skill.name)).map((skill) => ({ name: skill.name, words: skill.description })), [usable, skillsOn]);

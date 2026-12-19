@@ -724,7 +724,7 @@ context and with `--context 32768`:
   task and not as a sentence, and a count answered without a tool. On 2026-12-15 it was
   111 of 115.
 
-So `skills.enabled` stays on.
+So `ai.skills.enabled` stays on.
 
 **Does a look back find what's worth keeping?** `pnpm eval:learning -- --runs 3`, twice: 23 of 24
 and 24 of 24. The right thing was proposed in 23 of 24 runs of the four conversations that have

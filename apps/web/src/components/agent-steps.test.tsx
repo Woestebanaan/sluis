@@ -2,7 +2,7 @@ import { mcpCallProblemText, mcpNotOnText, mcpResultText } from "@planner/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
-import { StepLine, stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
+import { settingsProposalIdsOf, StepLine, stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
 
 /** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
 const runCall = (output?: unknown): ToolCall =>
@@ -120,6 +120,28 @@ describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
     const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
     expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
     expect(terminalProposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })])).toEqual(["tpr_1"]);
+  });
+});
+
+describe("the step of a change to the settings the agent proposed (PLAN.md M33)", () => {
+  const proposeCall = (output?: unknown): ToolCall =>
+    ({
+      type: "tool-call",
+      id: "call_4_0",
+      name: "propose_settings",
+      arguments: JSON.stringify({ changes: [{ id: "terminals.removeAfterHours", value: 48 }], reason: "Two days." }),
+      state: output === undefined ? "input-complete" : "complete",
+      ...(output === undefined ? {} : { output }),
+    }) as ToolCall;
+
+  it("says it waits for my Apply, and the card goes under the answer by the proposal's id", () => {
+    expect(stepOf(proposeCall()).text).toBe("Proposing a change to the settings…");
+    const proposed = proposeCall({ id: "spr_1", lines: [{ id: "terminals.removeAfterHours", title: "Remove an ended terminal after", before: "24", after: "48" }] });
+    expect(stepOf(proposed).text).toBe("Proposed a change to a setting: it waits for your Apply");
+    const refused = proposeCall({ error: "Nothing was proposed. terminals.removeAfterHours is 48 already." });
+    // A refusal shows in its own words, as every tool's does.
+    expect(stepOf(refused)).toMatchObject({ text: "Nothing was proposed. terminals.removeAfterHours is 48 already.", tone: "problem" });
+    expect(settingsProposalIdsOf([proposed, refused])).toEqual(["spr_1"]);
   });
 });
 

@@ -23,7 +23,7 @@ import { registerSecretRoutes } from "./secrets-routes";
 const env: ApiEnv = {};
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const NOW = new Date("2026-12-11T10:00:00Z");
-const jira = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] };
+const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -75,12 +75,12 @@ describe("GET /api/secrets", () => {
     const view = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(view.canSave).toEqual({ read: true, write: true });
     expect(view.secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.id).join()])).toEqual([
-      ["jira.read", "read", false, "jira.readToken"],
-      ["jira.write", "write", false, "jira.writeToken"],
-      ["azure-devops.read", "read", false, "azureDevOps.readToken"],
-      ["azure-devops.write", "write", false, "azureDevOps.writeToken"],
+      ["azure-devops.read", "read", false, "connections.azureDevOps.readToken"],
+      ["azure-devops.write", "write", false, "connections.azureDevOps.writeToken"],
+      ["jira.read", "read", false, "connections.jira.readToken"],
+      ["jira.write", "write", false, "connections.jira.writeToken"],
       ["chat.key", "read", false, "ai.chat.key"],
-      ["embeddings.key", "read", false, "ai.embeddings.key"],
+      ["embeddings.key", "read", false, "ai.duplicates.embeddingsKey"],
     ]);
   });
 
@@ -92,22 +92,22 @@ describe("GET /api/secrets", () => {
     expect(text).not.toContain("the-read-token");
     expect(text).not.toContain("the-write-token");
     const { secrets } = await viewOf(response);
-    expect(secrets.slice(0, 2)).toEqual([
-      { name: "jira.read", use: "read", saved: true, savedAt: NOW.toISOString(), expiresAt: "2027-03-01", usedBy: [{ id: "jira.readToken", title: "Jira: read token" }] },
-      { name: "jira.write", use: "write", saved: true, savedAt: NOW.toISOString(), expiresAt: null, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }] },
+    expect(secrets.filter((secret) => secret.name.startsWith("jira."))).toEqual([
+      { name: "jira.read", use: "read", saved: true, savedAt: NOW.toISOString(), expiresAt: "2027-03-01", usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }] },
+      { name: "jira.write", use: "write", saved: true, savedAt: NOW.toISOString(), expiresAt: null, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }] },
     ]);
   });
 
   it("lists a secret under the name a setting in settings.jsonc gives it, in place of the name it had to start with", async () => {
-    await store.change({ set: { "jira.readToken": "${secret:work.jira}" } });
+    await store.change({ set: { "connections.jira.readToken": "${secret:work.jira}" } });
     const { secrets } = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(secrets.map(({ name, usedBy }) => [name, usedBy.map((by) => by.id).join()])).toEqual([
-      ["work.jira", "jira.readToken"],
-      ["jira.write", "jira.writeToken"],
-      ["azure-devops.read", "azureDevOps.readToken"],
-      ["azure-devops.write", "azureDevOps.writeToken"],
+      ["azure-devops.read", "connections.azureDevOps.readToken"],
+      ["azure-devops.write", "connections.azureDevOps.writeToken"],
+      ["work.jira", "connections.jira.readToken"],
+      ["jira.write", "connections.jira.writeToken"],
       ["chat.key", "ai.chat.key"],
-      ["embeddings.key", "ai.embeddings.key"],
+      ["embeddings.key", "ai.duplicates.embeddingsKey"],
     ]);
     // Saved under the new name, the connections follow it; the old name is nobody's any more.
     await send(app(), "PUT", "/api/secrets/work.jira", { value: "not-a-token", use: "read" });
@@ -117,13 +117,13 @@ describe("GET /api/secrets", () => {
 
   it("lists the secrets a kind of terminal names after the settings', and saves one of either use for it", async () => {
     const claude = { name: "Claude Code", image: "docker.io/library/node:22", command: "claude", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.write" }] };
-    await store.change({ set: { "terminals.profiles": [claude] } });
+    await store.change({ set: { "terminals.kinds": [claude] } });
     const { secrets } = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.title).join(", ")])).toEqual([
-      ["jira.read", "read", false, "Jira: read token"],
-      ["jira.write", "write", false, "Jira: write token, Terminal: Claude Code"],
       ["azure-devops.read", "read", false, "Azure DevOps: read token"],
       ["azure-devops.write", "write", false, "Azure DevOps: write token"],
+      ["jira.read", "read", false, "Jira: read token"],
+      ["jira.write", "write", false, "Jira: write token, Terminal: Claude Code"],
       ["chat.key", "read", false, "Chat model: key"],
       ["embeddings.key", "read", false, "Embeddings model: key"],
       ["claude-code.token", "read", false, "Terminal: Claude Code"],
@@ -169,10 +169,10 @@ describe("PUT /api/secrets/:name", () => {
   it("keeps the day it runs out when I give one, and a secret saved again has the day given then", async () => {
     const target = app();
     const withDay = await viewOf(await send(target, "PUT", "/api/secrets/jira.read", { value: "not-a-token", use: "read", expiresAt: "2027-03-01" }));
-    expect(withDay.secrets[0]).toMatchObject({ name: "jira.read", saved: true, expiresAt: "2027-03-01" });
+    expect(withDay.secrets.find((secret) => secret.name === "jira.read")).toMatchObject({ name: "jira.read", saved: true, expiresAt: "2027-03-01" });
     // A new token has a new day: none given, none kept.
     const again = await viewOf(await send(target, "PUT", "/api/secrets/jira.read", { value: "not-a-token-either", use: "read", expiresAt: "" }));
-    expect(again.secrets[0]).toMatchObject({ name: "jira.read", saved: true, expiresAt: null });
+    expect(again.secrets.find((secret) => secret.name === "jira.read")).toMatchObject({ name: "jira.read", saved: true, expiresAt: null });
 
     const notADay = await send(target, "PUT", "/api/secrets/spare", { value: "do-not-repeat-me", use: "read", expiresAt: "next week" });
     expect(notADay.status).toBe(400);
@@ -253,7 +253,7 @@ describe("PUT /api/secrets/:name/expires", () => {
     const response = await day(target, "jira.read", { expiresAt: "2027-06-01" });
     expect(response.status).toBe(200);
     expect(await response.clone().text()).not.toContain("not-a-token");
-    expect((await viewOf(response)).secrets[0]).toMatchObject({ name: "jira.read", saved: true, expiresAt: "2027-06-01" });
+    expect((await viewOf(response)).secrets.find((secret) => secret.name === "jira.read")).toMatchObject({ name: "jira.read", saved: true, expiresAt: "2027-06-01" });
     const [after] = await db.select().from(appSecrets);
     expect(after).toEqual({ ...before, expiresAt: "2027-06-01" });
     // No reader or writer is built from a day, so none is rebuilt; the banner goes by it, and every open window hears.
@@ -324,16 +324,16 @@ describe("DELETE /api/secrets/:name", () => {
 });
 
 describe("settings that name other secrets", () => {
-  const lines = { "jira.readToken": "${secret:work-jira}", "ai.chat.key": "${secret:work-jira}", "jira.writeToken": "${secret:work-jira-apply}" } satisfies Partial<Record<SettingId, unknown>>;
+  const lines = { "connections.jira.readToken": "${secret:work-jira}", "ai.chat.key": "${secret:work-jira}", "connections.jira.writeToken": "${secret:work-jira-apply}" } satisfies Partial<Record<SettingId, unknown>>;
 
   it("are listed with the names they use, saved or not, and with every setting that uses each", async () => {
     const { secrets } = await viewOf(await send(routes(lines), "GET", "/api/secrets"));
-    expect(secrets.slice(0, 2)).toEqual([
-      { name: "work-jira", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "jira.readToken", title: "Jira: read token" }, { id: "ai.chat.key", title: "Chat model: key" }] },
-      { name: "work-jira-apply", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "jira.writeToken", title: "Jira: write token" }] },
+    expect(secrets.filter((secret) => secret.name.startsWith("work-jira"))).toEqual([
+      { name: "work-jira", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }, { id: "ai.chat.key", title: "Chat model: key" }] },
+      { name: "work-jira-apply", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }] },
     ]);
     // The names those settings had to start with are no longer listed: nothing uses them, and nothing is saved under them.
-    expect(secrets.map((secret) => secret.name)).toEqual(["work-jira", "work-jira-apply", "azure-devops.read", "azure-devops.write", "embeddings.key"]);
+    expect(secrets.map((secret) => secret.name)).toEqual(["azure-devops.read", "azure-devops.write", "work-jira", "work-jira-apply", "embeddings.key"]);
   });
 
   it("have everything that uses a secret follow it, each once and told together", async () => {
@@ -347,9 +347,9 @@ describe("settings that name other secrets", () => {
   });
 
   it("say what's wrong when one secret is named by a setting that reads and by one that changes", async () => {
-    const both = routes({ "jira.readToken": "${secret:one-for-all}", "jira.writeToken": "${secret:one-for-all}" });
+    const both = routes({ "connections.jira.readToken": "${secret:one-for-all}", "connections.jira.writeToken": "${secret:one-for-all}" });
     const { secrets } = await viewOf(await send(both, "GET", "/api/secrets"));
-    expect(secrets[0]).toMatchObject({ name: "one-for-all", saved: false, problem: "one-for-all is named by a setting that reads and by one that changes. A secret is for one of the two: give each its own." });
+    expect(secrets.find((secret) => secret.name === "one-for-all")).toMatchObject({ name: "one-for-all", saved: false, problem: "one-for-all is named by a setting that reads and by one that changes. A secret is for one of the two: give each its own." });
     // Whichever use it's saved for, one of the two settings can't take it.
     expect((await send(both, "PUT", "/api/secrets/one-for-all", { value: "x", use: "read" })).status).toBe(409);
     expect((await send(both, "PUT", "/api/secrets/one-for-all", { value: "x", use: "write" })).status).toBe(409);

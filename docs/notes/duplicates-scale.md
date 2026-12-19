@@ -8,7 +8,7 @@
 Measured 2026-11-10, right after the graph's measurements (`graph-scale.md`), to answer whether
 duplicate detection still works with a million items. Short answer: the worker's incremental jobs
 hold up, but four things break, so it's **off unless `DUPLICATES_ENABLED=true`** (chart
-`duplicates.enabled`; since milestone 24 the switch is on the Settings page, and the chart value only deploys the embeddings server) until milestone 10 fixes them.
+`ai.duplicates.enabled`; since milestone 24 the switch is on the Settings page, and the chart value only deploys the embeddings server) until milestone 10 fixes them.
 
 ## Setup
 
@@ -103,7 +103,7 @@ best first, 50 at most), time slices for the first fill, and a size limit for wo
 
 ## Turned off for now
 
-`DUPLICATES_ENABLED` (api and worker; chart `duplicates.enabled`, default off; now the Duplicate detection switch on the Settings page):
+`DUPLICATES_ENABLED` (api and worker; chart `ai.duplicates.enabled`, default off; now the Duplicate detection switch on the Settings page):
 
 - the worker queues no embedding, search or judge jobs after a sync, and jobs queued before the
   switch do nothing;

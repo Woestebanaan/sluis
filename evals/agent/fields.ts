@@ -8,7 +8,7 @@
  *   LLM_BASE_URL=http://127.0.0.1:18091/v1 LLM_MODEL=qwen4-35b-a3b pnpm eval:fields -- --runs 3 --out results.json
  *
  * Options: --runs <n> (default 1), --only id,id, --cases <file>, --calls <n> (the setting
- * `ai.fieldAgents.calls` for every case that names none), --today <day> (default 2026-02-04, a
+ * `ai.memories.fieldAgentCalls` for every case that names none), --today <day> (default 2026-02-04, a
  * day in the sample data's own weeks, so its sprints and dates aren't long past), --context <n>
  * (the model's context in tokens; left out, what its server says, as the agent asks it),
  * --no-compaction (the setting `ai.chat.compaction` off), --show (prints what's said to the model
@@ -83,7 +83,7 @@ await saveSprintsAndTypes(db, {
 
 const TOKEN = "eval-agent-token-not-a-secret";
 let calls: number | undefined;
-const settings = () => resolveSettings(SETTINGS, { file: { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.fieldAgents.calls": calls } : {}) } }).values;
+const settings = () => resolveSettings(SETTINGS, { file: { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.memories.fieldAgentCalls": calls } : {}) } }).values;
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
 /** The browser of the case being pressed, while it's on: a new one for each press, on no page. */

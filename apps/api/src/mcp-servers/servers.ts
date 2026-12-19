@@ -6,9 +6,9 @@
  * add servers from a pasted config, change one, remove one, and try one of its tools.
  *
  * - **Only the app's own window gets here**: the public port's routes. Switching a tool on writes
- *   `mcp.tools` and what I saw of each tool that's on, which is what the model reads of it from
+ *   `ai.mcp.tools` and what I saw of each tool that's on, which is what the model reads of it from
  *   then on. It asks the chat model's server first whether it takes the tools being switched on
- *   in a request, and one it refuses isn't switched on, with what it said (model-check.ts). Adding writes `mcp.servers`, after the values I chose to keep secret are saved under
+ *   in a request, and one it refuses isn't switched on, with what it said (model-check.ts). Adding writes `ai.mcp.servers`, after the values I chose to keep secret are saved under
  *   Secrets, for reading, and named in their place (CLAUDE.md, hard rule 7). sluis adds no server
  *   and switches on no tool by itself (hard rule 3). Try it is one call of a tool I choose, on or
  *   not, which starts the server as a look does; it's kept with the agents' calls, as mine.
@@ -145,8 +145,8 @@ export interface McpServers {
 /** The folder beside the data folder that holds each server's own. */
 export const mcpServersFolderOf = (dataFolder: string): string => path.join(path.dirname(dataFolder), `${path.basename(dataFolder)}-mcp-servers`);
 
-const SERVERS = "mcp.servers";
-const TOOLS = "mcp.tools";
+const SERVERS = "ai.mcp.servers";
+const TOOLS = "ai.mcp.tools";
 
 const differs = (seen: McpToolSeen, now: Omit<McpToolSeen, "seenAt">): boolean =>
   seen.description !== now.description || (seen.title ?? "") !== (now.title ?? "") || JSON.stringify(seen.inputSchema) !== JSON.stringify(now.inputSchema);

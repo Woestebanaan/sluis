@@ -29,7 +29,7 @@ export interface SavedKey {
 
 /** The key the api may try at a model's server: the secret the model's key setting names, when it's saved. */
 export function useSavedKey(model: "chat" | "embeddings"): SavedKey | null {
-  const named = secretNameOf(useSetting(model === "chat" ? "ai.chat.key" : "ai.embeddings.key").value);
+  const named = secretNameOf(useSetting(model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey").value);
   const secret = useSecrets().data?.secrets.find((one) => one.name === named);
   return secret?.saved ? { model, savedAt: secret.savedAt } : null;
 }

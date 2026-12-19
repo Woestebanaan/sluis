@@ -50,7 +50,7 @@ const send = (method: string, at: string) => app.request(at, { method });
 const view = async () => skillsViewSchema.parse(await (await send("GET", "/api/skills")).json());
 const answer = async (response: Response) => [response.status, ((await response.json()) as { error?: string }).error];
 const propose = async (name: string, request = NEW, ask = true) => {
-  const proposed = await proposeSkillChange(db, skills, name, request, { ask, on: values["skills.on"], now: NOW });
+  const proposed = await proposeSkillChange(db, skills, name, request, { ask, on: values["ai.skills.on"], now: NOW });
   if ("problem" in proposed) throw new Error(proposed.problem);
   return proposed.change;
 };
@@ -68,7 +68,7 @@ describe("the skills folder on the page", () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
     put("web/references/sites.md", "Sites");
     put("half/SKILL.md", "Nothing at the top.");
-    values["skills.on"] = ["web"];
+    values["ai.skills.on"] = ["web"];
     expect(await (await send("POST", "/api/skills/web/use")).json()).toEqual({ name: "web", text: "Read it." });
     expect((await view()).skills).toEqual([
       expect.objectContaining({ name: "half", problem: expect.stringContaining("two lines of ---"), loads: 0, loadedAt: null }),
@@ -93,8 +93,8 @@ describe("the skills folder on the page", () => {
   it("names one only while it's on, and while skills are used at all", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
     expect(await answer(await send("POST", "/api/skills/web/use"))).toEqual([409, "The skill web isn't switched on. Switch it on in Settings, under AI, Skills."]);
-    values["skills.on"] = ["web"];
-    values["skills.enabled"] = false;
+    values["ai.skills.on"] = ["web"];
+    values["ai.skills.enabled"] = false;
     expect((await send("POST", "/api/skills/web/use")).status).toBe(409);
   });
 
@@ -110,10 +110,10 @@ describe("the skills folder on the page", () => {
 
   it("takes one away once it's off, with what waited for it", async () => {
     put("web/SKILL.md", "---\ndescription: Web pages.\n---\nRead it.");
-    values["skills.on"] = ["web"];
+    values["ai.skills.on"] = ["web"];
     const change = await propose("web", { action: "change", find: "Read it.", replace: "Read it all." });
     expect(await answer(await send("DELETE", "/api/skills/web"))).toEqual([409, "The skill web is switched on. Switch it off first."]);
-    values["skills.on"] = [];
+    values["ai.skills.on"] = [];
     expect((await send("DELETE", "/api/skills/web")).status).toBe(200);
     expect(await view()).toMatchObject({ skills: [], fromAgent: [] });
     expect((await send("POST", `/api/skills/changes/${change.id}/save`)).status).toBe(409);
@@ -128,7 +128,7 @@ describe("my click on a skill the agent wrote", () => {
     const saved = skillChangeSchema.parse(await (await send("POST", `/api/skills/changes/${change.id}/save`)).json());
     expect(saved).toMatchObject({ status: "saved", seen: true });
     expect(readFileSync(path.join(skills.folder, "web", "SKILL.md"), "utf8")).toBe("---\nname: web\ndescription: Reading a web page.\n---\n\n1. Open it.\n2. Search it.\n");
-    expect(values["skills.on"]).toEqual([]);
+    expect(values["ai.skills.on"]).toEqual([]);
     expect(events).toEqual([{ type: "skills.changed" }]);
   });
 

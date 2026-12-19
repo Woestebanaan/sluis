@@ -312,7 +312,7 @@ export const mcpToolsOf = (server: TerminalMcpServer): TerminalMcpTool[] => TERM
 export const defaultMcpTools = (server: TerminalMcpServer): string[] => mcpToolsOf(server).filter((tool) => tool.byDefault).map((tool) => tool.name);
 /**
  * The tools of sluis's own MCP server that are on, in the tree's order: every one but those
- * switched off in Settings › AI › MCP servers (`mcp.sluis.toolsOff`). Another MCP client, and a
+ * switched off in Settings › AI › MCP servers (`ai.mcp.sluisToolsOff`). Another MCP client, and a
  * terminal's program, reach these alone; the chat and the fields' agents keep their own.
  */
 export const sluisToolsOn = (off: readonly string[]): string[] =>
@@ -574,7 +574,7 @@ export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConf
 
 /** The secrets the kinds name, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
 export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser[] {
-  return profiles.flatMap((profile) => [...new Set(profile.secrets.map((one) => one.secret))].map((name) => ({ name, id: "terminals.profiles", title: `Terminal: ${profile.name}` })));
+  return profiles.flatMap((profile) => [...new Set(profile.secrets.map((one) => one.secret))].map((name) => ({ name, id: "terminals.kinds", title: `Terminal: ${profile.name}` })));
 }
 
 /** A kind with nothing filled in but what has to be something. */

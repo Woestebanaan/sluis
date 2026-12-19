@@ -32,8 +32,8 @@ const hintButton = "rounded-sm underline underline-offset-2 outline-none hover:t
  */
 export function ModelControl(props: SettingControlProps) {
   const { id, value, pending, controlId, describedBy, invalid, save } = props;
-  const which = id === "ai.embeddings.model" ? "embeddings" : "chat";
-  const address = useSetting(which === "chat" ? "ai.chat.address" : "ai.embeddings.address").value ?? "";
+  const which = id === "ai.duplicates.embeddingsModel" ? "embeddings" : "chat";
+  const address = useSetting(which === "chat" ? "ai.chat.address" : "ai.duplicates.embeddingsAddress").value ?? "";
   const savedKey = useSavedKey(which);
   const listing = useModelList(address, savedKey);
   const [typing, setTyping] = useState(false);
@@ -180,7 +180,7 @@ function EffortSource({ levels, onLoad }: { levels: Levels; onLoad: () => void }
  * model doesn't have stays in the choice, marked, until I pick another.
  */
 export function EffortControl({ id, value, pending, controlId, describedBy, invalid, save }: SettingControlProps) {
-  const judge = id === "duplicates.judgeEffort";
+  const judge = id === "ai.duplicates.judgeEffort";
   const address = useSetting("ai.chat.address").value ?? "";
   const model = useSetting("ai.chat.model").value ?? "";
   const { levels, load } = useModelEfforts(address, useSavedKey("chat"), model);

@@ -139,7 +139,7 @@ describe("sync trouble", () => {
   it("goes by the day the secret has that each token's setting names, as the worker hands them in", async () => {
     // Keys for this test only: they seal words that open nothing.
     const keys = { settings: randomBytes(32), write: randomBytes(32) };
-    const settings = testSettings({ "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"], "azureDevOps.readToken": "${secret:work.ado}" });
+    const settings = testSettings({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"], "connections.azureDevOps.readToken": "${secret:work.ado}" });
     await saveNamedSecret(db, keys, { name: "work.ado", use: "read", value: "not-a-token", expiresAt: "2026-11-18" }, NOW);
     // The name the setting had to start with runs out sooner, and isn't the token that's read with.
     await saveNamedSecret(db, keys, { name: "azure-devops.read", use: "read", value: "not-a-token", expiresAt: "2026-11-14" }, NOW);
@@ -150,7 +150,7 @@ describe("sync trouble", () => {
       { key: "token:azure-devops/read", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-18", daysLeft: 5 } },
       { key: "token:azure-devops/write", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "write", date: "2026-11-15", daysLeft: 2 } },
     ]);
-    settings.set({ "azureDevOps.readToken": undefined });
+    settings.set({ "connections.azureDevOps.readToken": undefined });
     expect(dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), tools: ["azure-devops"], now }).map((one) => one.key)).toContain("token:azure-devops/read");
     expect(tokenDatesOf(settings.values(), await listSecrets(db)).find((token) => token.token === "read")?.date).toBe("2026-11-14");
   });

@@ -10,7 +10,108 @@
       "type": "string",
       "description": "Where this file's schema is, so an editor can complete and check it. sluis writes ./settings.schema.json beside the file."
     },
-    "jira.address": {
+    "connections.azureDevOps.organization": {
+      "title": "Azure DevOps organization",
+      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
+      "type": "string",
+      "pattern": "^[^\\s/:]+$",
+      "examples": [
+        "your-organization"
+      ]
+    },
+    "azureDevOps.organization": {
+      "description": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "pattern": "^[^\\s/:]+$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.azureDevOps.projects": {
+      "title": "Azure DevOps projects",
+      "description": "The Azure DevOps projects sluis reads, each by its name.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        [
+          "Webshop"
+        ]
+      ]
+    },
+    "azureDevOps.projects": {
+      "description": "This is called connections.azureDevOps.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.azureDevOps.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.azureDevOps.readToken": {
+      "title": "Azure DevOps: read token",
+      "description": "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+      "default": "${secret:azure-devops.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "azureDevOps.readToken": {
+      "description": "This is called connections.azureDevOps.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "${secret:azure-devops.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.azureDevOps.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.azureDevOps.writeToken": {
+      "title": "Azure DevOps: write token",
+      "description": "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
+      "default": "${secret:azure-devops.write}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "azureDevOps.writeToken": {
+      "description": "This is called connections.azureDevOps.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "${secret:azure-devops.write}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.azureDevOps.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.azureDevOps.me": {
+      "title": "This is me, in Azure DevOps",
+      "description": "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "type": "string",
+      "minLength": 1
+    },
+    "azureDevOps.me": {
+      "description": "This is called connections.azureDevOps.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.azureDevOps.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.address": {
       "title": "Jira's address",
       "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
       "type": "string",
@@ -19,7 +120,14 @@
         "https://your-site.atlassian.net"
       ]
     },
-    "jira.email": {
+    "jira.address": {
+      "description": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "pattern": "^https:\\/\\/\\S+$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.email": {
       "title": "Jira account's email",
       "description": "The email of the Atlassian account the tokens belong to.",
       "type": "string",
@@ -27,7 +135,13 @@
         "you@example.com"
       ]
     },
-    "jira.projects": {
+    "jira.email": {
+      "description": "This is called connections.jira.email now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.email now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.projects": {
       "title": "Jira projects",
       "description": "The Jira projects sluis reads, each by its key.",
       "minItems": 1,
@@ -43,7 +157,18 @@
         ]
       ]
     },
-    "jira.readToken": {
+    "jira.projects": {
+      "description": "This is called connections.jira.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.readToken": {
       "title": "Jira: read token",
       "description": "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
       "default": "${secret:jira.read}",
@@ -58,7 +183,15 @@
         }
       ]
     },
-    "jira.writeToken": {
+    "jira.readToken": {
+      "description": "This is called connections.jira.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "${secret:jira.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.writeToken": {
       "title": "Jira: write token",
       "description": "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
       "default": "${secret:jira.write}",
@@ -73,176 +206,26 @@
         }
       ]
     },
-    "jira.me": {
+    "jira.writeToken": {
+      "description": "This is called connections.jira.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "${secret:jira.write}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "connections.jira.me": {
       "title": "This is me, in Jira",
       "description": "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
       "type": "string",
       "minLength": 1
     },
-    "azureDevOps.organization": {
-      "title": "Azure DevOps organization",
-      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
-      "type": "string",
-      "pattern": "^[^\\s/:]+$",
-      "examples": [
-        "your-organization"
-      ]
-    },
-    "azureDevOps.projects": {
-      "title": "Azure DevOps projects",
-      "description": "The Azure DevOps projects sluis reads, each by its name.",
-      "minItems": 1,
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      },
-      "examples": [
-        [
-          "Webshop"
-        ]
-      ]
-    },
-    "azureDevOps.readToken": {
-      "title": "Azure DevOps: read token",
-      "description": "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
-      "default": "${secret:azure-devops.read}",
-      "type": "string",
-      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
-    },
-    "azureDevOps.writeToken": {
-      "title": "Azure DevOps: write token",
-      "description": "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
-      "default": "${secret:azure-devops.write}",
-      "type": "string",
-      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
-    },
-    "azureDevOps.me": {
-      "title": "This is me, in Azure DevOps",
-      "description": "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
-      "type": "string",
-      "minLength": 1
-    },
-    "mapping.jira.storyPointsField": {
-      "title": "Jira: story points field",
-      "description": "The Jira field an issue's story points are in. Its id differs per site.",
+    "jira.me": {
+      "description": "This is called connections.jira.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "type": "string",
       "minLength": 1,
-      "examples": [
-        "customfield_10016"
-      ]
-    },
-    "mapping.jira.sprintField": {
-      "title": "Jira: sprint field",
-      "description": "The Jira field an issue's sprint is in. Its id differs per site.",
-      "type": "string",
-      "minLength": 1,
-      "examples": [
-        "customfield_10020"
-      ]
-    },
-    "mapping.jira.rankField": {
-      "title": "Jira: rank field",
-      "description": "The Jira field that keeps an issue's place in the backlog.",
-      "default": "customfield_10019",
-      "type": "string",
-      "minLength": 1
-    },
-    "mapping.jira.startDateField": {
-      "title": "Jira: start date field",
-      "description": "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
-      "anyOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "examples": [
-        "customfield_10015"
-      ]
-    },
-    "mapping.jira.kinds": {
-      "title": "Jira: kinds by issue type",
-      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
-      "default": {},
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string",
-        "enum": [
-          "epic",
-          "feature",
-          "story",
-          "task",
-          "bug"
-        ]
-      },
-      "examples": [
-        {
-          "Initiative": "epic"
-        }
-      ]
-    },
-    "mapping.jira.priorities": {
-      "title": "Jira: priorities by name",
-      "description": "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
-      "default": {},
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "number",
-        "enum": [
-          1,
-          2,
-          3,
-          4
-        ]
-      },
-      "examples": [
-        {
-          "Blocker": 1
-        }
-      ]
-    },
-    "mapping.jira.boards": {
-      "title": "Jira: boards",
-      "description": "The ids of the Jira boards that card places and sprints are read from.",
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      },
-      "examples": [
-        [
-          12,
-          40
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is called connections.jira.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "mapping.azureDevOps.storyPointsField": {
       "title": "Azure DevOps: story points field",
@@ -375,6 +358,111 @@
         ]
       ]
     },
+    "mapping.jira.storyPointsField": {
+      "title": "Jira: story points field",
+      "description": "The Jira field an issue's story points are in. Its id differs per site.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "customfield_10016"
+      ]
+    },
+    "mapping.jira.sprintField": {
+      "title": "Jira: sprint field",
+      "description": "The Jira field an issue's sprint is in. Its id differs per site.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "customfield_10020"
+      ]
+    },
+    "mapping.jira.rankField": {
+      "title": "Jira: rank field",
+      "description": "The Jira field that keeps an issue's place in the backlog.",
+      "default": "customfield_10019",
+      "type": "string",
+      "minLength": 1
+    },
+    "mapping.jira.startDateField": {
+      "title": "Jira: start date field",
+      "description": "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "examples": [
+        "customfield_10015"
+      ]
+    },
+    "mapping.jira.kinds": {
+      "title": "Jira: kinds by issue type",
+      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "feature",
+          "story",
+          "task",
+          "bug"
+        ]
+      },
+      "examples": [
+        {
+          "Initiative": "epic"
+        }
+      ]
+    },
+    "mapping.jira.priorities": {
+      "title": "Jira: priorities by name",
+      "description": "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "enum": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "examples": [
+        {
+          "Blocker": 1
+        }
+      ]
+    },
+    "mapping.jira.boards": {
+      "title": "Jira: boards",
+      "description": "The ids of the Jira boards that card places and sprints are read from.",
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "examples": [
+        [
+          12,
+          40
+        ]
+      ]
+    },
     "ai.chat.address": {
       "title": "Chat model: address",
       "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. AI is on while this and the model's name are set, and off without them: there's no other switch. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
@@ -383,12 +471,6 @@
       "examples": [
         "http://localhost:8080/v1"
       ]
-    },
-    "ai.chat.model": {
-      "title": "Chat model: name",
-      "description": "The chat model, as its server names it.",
-      "type": "string",
-      "minLength": 1
     },
     "ai.chat.key": {
       "title": "Chat model: key",
@@ -404,6 +486,12 @@
           "body": "^\"\\${secret:${1:name}}\""
         }
       ]
+    },
+    "ai.chat.model": {
+      "title": "Chat model: name",
+      "description": "The chat model, as its server names it.",
+      "type": "string",
+      "minLength": 1
     },
     "ai.chat.effort": {
       "title": "Agent effort",
@@ -421,36 +509,6 @@
       "description": "Whether the agent clears older tool results from what the chat model is sent when a question or a field's press nears the model's context, so it can read on: the oldest go first and never the newest, each a line that says it was cleared, and the agent can ask the tool again. Off, one that fills the context answers with what it has. The conversation in the sidebar keeps every result either way.",
       "default": true,
       "type": "boolean"
-    },
-    "ai.embeddings.address": {
-      "title": "Embeddings model: address",
-      "description": "The address of the server with the model that compares meanings, for duplicate detection. Without one, a scan compares words only.",
-      "type": "string",
-      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
-      "examples": [
-        "http://localhost:8081/v1"
-      ]
-    },
-    "ai.embeddings.model": {
-      "title": "Embeddings model: name",
-      "description": "The embeddings model, as its server names it. On llama.cpp, one it starts with --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for that, as Qwen3-Embedding is.",
-      "type": "string",
-      "minLength": 1
-    },
-    "ai.embeddings.key": {
-      "title": "Embeddings model: key",
-      "description": "The secret that holds the embeddings model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
-      "default": "${secret:embeddings.key}",
-      "type": "string",
-      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
     },
     "ai.memories.knowledge": {
       "title": "General knowledge",
@@ -470,7 +528,7 @@
       "default": true,
       "type": "boolean"
     },
-    "ai.fieldAgents.calls": {
+    "ai.memories.fieldAgentCalls": {
       "title": "Model calls at a field",
       "description": "How many times a field's agent may call the model when you press its button at a field you choose or set, such as Priority: its reading of other items, one call for its answer, and one more when that answer wasn't something the field takes. Fewer is quicker; more lets it read further before it answers. Automatic (auto) is 3, and 5 while a tool of an MCP server is on, since a web page takes one call to open and another to read.",
       "default": "auto",
@@ -484,13 +542,35 @@
         8
       ]
     },
-    "skills.enabled": {
+    "ai.fieldAgents.calls": {
+      "description": "This is called ai.memories.fieldAgentCalls now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "auto",
+      "enum": [
+        "auto",
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.memories.fieldAgentCalls now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.skills.enabled": {
       "title": "Use skills",
       "description": "Whether the agent in the sidebar is told of the skills that are on, and can write one. Off, they stay where they are and it knows of none.",
       "default": true,
       "type": "boolean"
     },
-    "skills.on": {
+    "skills.enabled": {
+      "description": "This is called ai.skills.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": true,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.skills.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.skills.on": {
       "title": "Skills",
       "description": "The skills the agent has, by name. Each is a folder in skills, in sluis's data folder, with a SKILL.md. The agent sees the name and the description of each one that's on with every question, and reads the rest when a question fits. A skill that isn't here is off.",
       "type": "array",
@@ -503,13 +583,29 @@
         ]
       ]
     },
-    "skills.askBeforeSaving": {
+    "skills.on": {
+      "description": "This is called ai.skills.on now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.skills.on now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.skills.askBeforeSaving": {
       "title": "Ask before saving a skill",
       "description": "Whether a skill the agent writes, or a change it makes to one, waits for your click on Save, shown whole. Off, it's saved at once, and Skills says what it wrote. A new skill is off until you switch it on either way.",
       "default": true,
       "type": "boolean"
     },
-    "mcp.servers": {
+    "skills.askBeforeSaving": {
+      "description": "This is called ai.skills.askBeforeSaving now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": true,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.skills.askBeforeSaving now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.mcp.servers": {
       "title": "MCP servers",
       "description": "The MCP servers sluis knows, each by its name, as other programs keep them under mcpServers: the command sluis starts it with, its arguments and its env, or its url and headers. A key is named as ${secret:name}, never written here, and never in the arguments.",
       "default": {},
@@ -615,7 +711,104 @@
         }
       ]
     },
-    "mcp.tools": {
+    "mcp.servers": {
+      "description": "This is called ai.mcp.servers now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http",
+              "streamable-http",
+              "sse"
+            ]
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "args": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "headers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          "container": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "args": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8000
+                }
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.mcp.servers now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.mcp.tools": {
       "title": "MCP servers: tools that are on",
       "description": "For each server, the tools the chat's and the fields' agents have, which they use without asking you. A tool that isn't here is off. A terminal gets the ones you tick in New terminal instead.",
       "default": {},
@@ -643,7 +836,27 @@
         }
       ]
     },
-    "mcp.sluis.toolsOff": {
+    "mcp.tools": {
+      "description": "This is called ai.mcp.tools now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "maxItems": 256,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$"
+        }
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.mcp.tools now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.mcp.sluisToolsOff": {
       "title": "sluis's MCP server: tools that are off",
       "description": "The tools of sluis's own MCP server that another MCP client and a terminal's program don't get, by name. Every tool is on until it's here. The chat and the fields' agents in sluis keep their own tools either way.",
       "default": [],
@@ -663,13 +876,86 @@
         ]
       ]
     },
-    "duplicates.enabled": {
+    "mcp.sluis.toolsOff": {
+      "description": "This is called ai.mcp.sluisToolsOff now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [],
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^\\S+$"
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.mcp.sluisToolsOff now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.duplicates.enabled": {
       "title": "Duplicate detection",
       "description": "Whether sluis looks for duplicates: its scans, and the embeddings after a sync. Without a chat model it still runs, by words.",
       "default": false,
       "type": "boolean"
     },
-    "duplicates.judgeEffort": {
+    "duplicates.enabled": {
+      "description": "This is called ai.duplicates.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": false,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.duplicates.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.duplicates.embeddingsAddress": {
+      "title": "Embeddings model: address",
+      "description": "The address of the server with the model that compares meanings, for duplicate detection. Without one, a scan compares words only.",
+      "type": "string",
+      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "examples": [
+        "http://localhost:8081/v1"
+      ]
+    },
+    "ai.embeddings.address": {
+      "description": "This is called ai.duplicates.embeddingsAddress now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.duplicates.embeddingsAddress now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.duplicates.embeddingsKey": {
+      "title": "Embeddings model: key",
+      "description": "The secret that holds the embeddings model server's key, by its name on Settings, under Secrets. A server that asks for none needs none saved.",
+      "default": "${secret:embeddings.key}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "ai.embeddings.key": {
+      "description": "This is called ai.duplicates.embeddingsKey now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "${secret:embeddings.key}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.duplicates.embeddingsKey now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.duplicates.embeddingsModel": {
+      "title": "Embeddings model: name",
+      "description": "The embeddings model, as its server names it. On llama.cpp, one it starts with --embeddings. Vectors are kept 1,024 wide: a wider one is cut, which suits a model made for that, as Qwen3-Embedding is.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ai.embeddings.model": {
+      "description": "This is called ai.duplicates.embeddingsModel now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "type": "string",
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.duplicates.embeddingsModel now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "ai.duplicates.judgeEffort": {
       "title": "Judge effort",
       "description": "How much the chat model thinks when it judges a pair of possible duplicates: one of the model's levels, or off for no thinking at all, which is the fastest.",
       "default": "off",
@@ -680,13 +966,21 @@
         "low"
       ]
     },
+    "duplicates.judgeEffort": {
+      "description": "This is called ai.duplicates.judgeEffort now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "off",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "deprecated": true,
+      "deprecationMessage": "This is called ai.duplicates.judgeEffort now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
     "terminals.enabled": {
       "title": "Terminals",
       "description": "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
       "default": false,
       "type": "boolean"
     },
-    "terminals.kubeconfig": {
+    "terminals.clusters.kubeconfig": {
       "title": "kubectl's file",
       "description": "Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several, read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in and never writes these files. The variable itself isn't read.",
       "default": [
@@ -710,7 +1004,23 @@
         ]
       ]
     },
-    "terminals.contexts": {
+    "terminals.kubeconfig": {
+      "description": "This is called terminals.clusters.kubeconfig now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [
+        "~/.kube/config"
+      ],
+      "minItems": 1,
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called terminals.clusters.kubeconfig now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "terminals.clusters.contexts": {
       "title": "Clusters",
       "description": "The contexts of kubectl's file where terminals may run, each by its name and the cluster's address it had when it was switched on. One whose address changed since isn't used until it's switched on again.",
       "default": [],
@@ -745,7 +1055,35 @@
         ]
       ]
     },
-    "terminals.profiles": {
+    "terminals.contexts": {
+      "description": "This is called terminals.clusters.contexts now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [],
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "name",
+          "server"
+        ],
+        "additionalProperties": false
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called terminals.clusters.contexts now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "terminals.kinds": {
       "title": "Kinds of terminal",
       "description": "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
       "default": [],
@@ -875,6 +1213,124 @@
         ]
       ]
     },
+    "terminals.profiles": {
+      "description": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [],
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^\\S+$"
+          },
+          "setup": {
+            "default": "",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "files": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 64000
+                }
+              },
+              "required": [
+                "path",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "secrets": {
+            "default": [],
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                },
+                "secret": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                }
+              },
+              "required": [
+                "as",
+                "secret"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "network": {
+            "default": "none",
+            "type": "string",
+            "enum": [
+              "none",
+              "addresses",
+              "internet"
+            ]
+          },
+          "addresses": {
+            "default": [],
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "memoryGb": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1024
+          },
+          "processors": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 256
+          },
+          "longestRunHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 720
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
     "terminals.removeAfterHours": {
       "title": "Remove an ended terminal after",
       "description": "How many hours an ended terminal's container stays on its cluster, for its files. Then the cluster removes it, also while sluis isn't running, and its files and secrets go with it.",
@@ -936,13 +1392,20 @@
       "default": false,
       "type": "boolean"
     },
-    "sync.changes.enabled": {
+    "jobs.syncChanges.enabled": {
       "title": "Sync changes",
       "description": "Reads what changed in Jira and Azure DevOps since the last read, every few minutes.",
       "default": true,
       "type": "boolean"
     },
-    "sync.changes.everyMinutes": {
+    "sync.changes.enabled": {
+      "description": "This is called jobs.syncChanges.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": true,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.syncChanges.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "jobs.syncChanges.everyMinutes": {
       "title": "Sync changes every",
       "description": "How many minutes there are between two reads of what changed.",
       "default": 2,
@@ -957,31 +1420,77 @@
         60
       ]
     },
-    "sync.full.enabled": {
+    "sync.changes.everyMinutes": {
+      "description": "This is called jobs.syncChanges.everyMinutes now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": 2,
+      "type": "number",
+      "enum": [
+        1,
+        2,
+        5,
+        10,
+        15,
+        30,
+        60
+      ],
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.syncChanges.everyMinutes now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "jobs.fullSync.enabled": {
       "title": "Nightly full sync",
       "description": "Reads everything again once a day: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
       "default": true,
       "type": "boolean"
     },
-    "sync.full.at": {
+    "sync.full.enabled": {
+      "description": "This is called jobs.fullSync.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": true,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.fullSync.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "jobs.fullSync.at": {
       "title": "Nightly full sync at",
       "description": "When the full sync runs, as HH:MM on this computer's clock.",
       "default": "02:00",
       "type": "string",
       "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
     },
-    "dailyCheck.enabled": {
+    "sync.full.at": {
+      "description": "This is called jobs.fullSync.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "02:00",
+      "type": "string",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.fullSync.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "jobs.dailyCheck.enabled": {
       "title": "Daily check",
       "description": "Looks once a day for tokens that run out within a week, to warn you.",
       "default": true,
       "type": "boolean"
     },
-    "dailyCheck.at": {
+    "dailyCheck.enabled": {
+      "description": "This is called jobs.dailyCheck.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": true,
+      "type": "boolean",
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.dailyCheck.enabled now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "jobs.dailyCheck.at": {
       "title": "Daily check at",
       "description": "When the daily check runs, as HH:MM on this computer's clock.",
       "default": "09:00",
       "type": "string",
       "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+    },
+    "dailyCheck.at": {
+      "description": "This is called jobs.dailyCheck.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": "09:00",
+      "type": "string",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "deprecated": true,
+      "deprecationMessage": "This is called jobs.dailyCheck.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     }
   },
   "additionalProperties": false

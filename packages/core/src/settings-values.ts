@@ -6,8 +6,7 @@
  * setting's id is spelled where it's declared, here and on the page.
  *
  * It also holds what goes the other way round: what sluis found in the tools as the layer under
- * the file (foundSettings), which lines a reset takes out, and what the api tells the page
- * (settingsViewSchema).
+ * the file (foundSettings), and what the api tells the page (settingsViewSchema).
  *
  * Pure like the rest of core: whoever calls hands in the values, the secrets' days, the time.
  */
@@ -15,7 +14,6 @@ import { z } from "zod";
 import type { JobSchedules } from "./jobs";
 import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from "./mapping";
 import type { NotificationSettings, TokenExpiry } from "./notifications";
-import type { ResetPart } from "./reset";
 import type { Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
 import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
@@ -36,7 +34,6 @@ export interface SettingsReader {
 /** Every setting as it is when nothing sets it: a new installation, and a test that needs no more. */
 export const DEFAULT_SETTINGS: SettingsValues = resolveSettings(SETTINGS, {}).values;
 
-const settingIds = Object.keys(SETTINGS) as SettingId[];
 export const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
 
 // ---------------------------------------------------------------------------
@@ -50,8 +47,8 @@ export interface Connections {
 
 /** The tools that are connected: Jira once its address, the account's email and a project are set, Azure DevOps once its organization and a project are. */
 export function connectedTools(values: SettingsValues): Connections {
-  const { "jira.address": baseUrl, "jira.email": email, "jira.projects": projects } = values;
-  const { "azureDevOps.organization": org, "azureDevOps.projects": adoProjects } = values;
+  const { "connections.jira.address": baseUrl, "connections.jira.email": email, "connections.jira.projects": projects } = values;
+  const { "connections.azureDevOps.organization": org, "connections.azureDevOps.projects": adoProjects } = values;
   return {
     jira: baseUrl && email && projects ? { baseUrl, email, projects } : null,
     azureDevOps: org && adoProjects ? { org, projects: adoProjects } : null,
@@ -70,8 +67,8 @@ const list = listWords;
  */
 export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[] } {
   return {
-    jira: [values["jira.address"] ? undefined : "its address", values["jira.email"] ? undefined : "the account's email", values["jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
-    azureDevOps: [values["azureDevOps.organization"] ? undefined : "its organization", values["azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    jira: [values["connections.jira.address"] ? undefined : "its address", values["connections.jira.email"] ? undefined : "the account's email", values["connections.jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    azureDevOps: [values["connections.azureDevOps.organization"] ? undefined : "its organization", values["connections.azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
   };
 }
 
@@ -86,8 +83,8 @@ export function unfinishedConnections(values: SettingsValues): string[] {
 
 /** The setting that names a tool's token, and the use it needs of the secret. */
 const TOKEN_SETTINGS = {
-  jira: { read: "jira.readToken", write: "jira.writeToken" },
-  "azure-devops": { read: "azureDevOps.readToken", write: "azureDevOps.writeToken" },
+  jira: { read: "connections.jira.readToken", write: "connections.jira.writeToken" },
+  "azure-devops": { read: "connections.azureDevOps.readToken", write: "connections.azureDevOps.writeToken" },
 } as const satisfies Record<Source, Record<SecretUse, SettingId>>;
 
 /** A secret as a setting names it: the setting, the secret's name, and what the setting needs it for. Nothing when the setting names none. */
@@ -106,7 +103,7 @@ function namedBy(values: SettingsValues, id: SettingId): NamedSecret | undefined
 /** The secret a tool's read or write token is taken from. */
 export const tokenSecretOf = (values: SettingsValues, tool: Source, token: SecretUse): NamedSecret | undefined => namedBy(values, TOKEN_SETTINGS[tool][token]);
 /** The secret a model server's key is taken from. */
-export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => namedBy(values, model === "chat" ? "ai.chat.key" : "ai.embeddings.key");
+export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => namedBy(values, model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey");
 
 /**
  * Each token of a connected tool with the day it runs out, for the banner and the daily check's
@@ -132,7 +129,7 @@ export function tokenExpiryOf(dates: readonly TokenExpiry[]): { jira: string | n
 
 /** My person ids across the tools: for each, whom I chose, else whom its read token belongs to (the layer under the file). */
 export function myIdsOf(values: SettingsValues): string[] {
-  return [...new Set([values["jira.me"], values["azureDevOps.me"]].flatMap((id) => id ?? []))];
+  return [...new Set([values["connections.jira.me"], values["connections.azureDevOps.me"]].flatMap((id) => id ?? []))];
 }
 
 // ---------------------------------------------------------------------------
@@ -199,8 +196,8 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
     ...(jira ? { "mapping.jira.kinds": USUAL_KINDS } : {}),
     ...(azureDevOps && azureDevOps.storyPoints.length > 0 ? { "mapping.azureDevOps.storyPointsField": azureDevOps.storyPoints } : {}),
     ...(azureDevOps ? { "mapping.azureDevOps.kinds": USUAL_KINDS } : {}),
-    ...(found.me.jira ? { "jira.me": found.me.jira } : {}),
-    ...(found.me.azureDevOps ? { "azureDevOps.me": found.me.azureDevOps } : {}),
+    ...(found.me.jira ? { "connections.jira.me": found.me.jira } : {}),
+    ...(found.me.azureDevOps ? { "connections.azureDevOps.me": found.me.azureDevOps } : {}),
   };
 }
 
@@ -210,20 +207,20 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
 
 /** AI as its users take it: a model is there once its address and its name are set. */
 export function aiSettingsOf(values: SettingsValues): AiSettings {
-  const { "ai.chat.address": chatAddress, "ai.chat.model": chatModel, "ai.embeddings.address": embeddingsAddress, "ai.embeddings.model": embeddingsModel } = values;
+  const { "ai.chat.address": chatAddress, "ai.chat.model": chatModel, "ai.duplicates.embeddingsAddress": embeddingsAddress, "ai.duplicates.embeddingsModel": embeddingsModel } = values;
   return {
-    chat: chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["duplicates.judgeEffort"] } : null,
+    chat: chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["ai.duplicates.judgeEffort"] } : null,
     embeddings: embeddingsAddress && embeddingsModel ? { baseUrl: embeddingsAddress, model: embeddingsModel } : null,
-    duplicates: values["duplicates.enabled"],
+    duplicates: values["ai.duplicates.enabled"],
   };
 }
 
 /** When the jobs on a clock run. */
 export function jobSchedulesOf(values: SettingsValues): JobSchedules {
   return {
-    poll: { on: values["sync.changes.enabled"], everyMinutes: values["sync.changes.everyMinutes"] },
-    full: { on: values["sync.full.enabled"], at: values["sync.full.at"] },
-    notifyDaily: { on: values["dailyCheck.enabled"], at: values["dailyCheck.at"] },
+    poll: { on: values["jobs.syncChanges.enabled"], everyMinutes: values["jobs.syncChanges.everyMinutes"] },
+    full: { on: values["jobs.fullSync.enabled"], at: values["jobs.fullSync.at"] },
+    notifyDaily: { on: values["jobs.dailyCheck.enabled"], at: values["jobs.dailyCheck.at"] },
   };
 }
 
@@ -233,48 +230,6 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
     kinds: { assigned: values["notifications.assigned"], comment: values["notifications.comment"], agent: values["notifications.agent"], sync: values["notifications.sync"], terminal: values["notifications.terminal"] },
     commentPreview: values["notifications.commentPreview"],
   };
-}
-
-// ---------------------------------------------------------------------------
-// A change, and a reset
-// ---------------------------------------------------------------------------
-
-/** The part of Reset that puts a section of the page back as it was on the first start. Planning and Notifications have none. */
-const RESET_OF_SECTION: Partial<Record<Setting["section"], ResetPart>> = {
-  connections: "connections",
-  mapping: "connections",
-  ai: "ai",
-  terminals: "terminals",
-  jobs: "jobs",
-};
-
-/**
- * The part of Reset that takes a setting's line, if one does: its section's, but for two kinds
- * in AI's section, which a reset of AI leaves (reset.ts). The skills' settings go with Skills,
- * a part of Reset by itself that takes the skills folder too, and no part takes the MCP
- * servers: both as before they came under AI (2026-12-18). By the start of their ids.
- */
-function resetPartOf(id: SettingId): ResetPart | undefined {
-  if (id.startsWith("skills.")) return "skills";
-  if (id.startsWith("mcp.")) return undefined;
-  return RESET_OF_SECTION[(SETTINGS[id] as Setting).section];
-}
-
-/** The lines a reset takes out of settings.jsonc (reset.ts): each chosen part's settings, back to their defaults. */
-export function settingsResetBy(parts: readonly ResetPart[]): SettingId[] {
-  return settingIds.filter((id) => {
-    const part = resetPartOf(id);
-    return part !== undefined && parts.includes(part);
-  });
-}
-
-/** The secrets a reset takes along: the tokens the connections name, and the keys the models name. */
-export function secretsResetBy(parts: readonly ResetPart[], values: SettingsValues): string[] {
-  const named = [
-    ...(parts.includes("connections") ? (["jira", "azure-devops"] as const).flatMap((tool) => (["read", "write"] as const).map((token) => tokenSecretOf(values, tool, token))) : []),
-    ...(parts.includes("ai") ? [modelKeySecretOf(values, "chat"), modelKeySecretOf(values, "embeddings")] : []),
-  ];
-  return [...new Set(named.flatMap((secret) => secret?.name ?? []))];
 }
 
 // ---------------------------------------------------------------------------

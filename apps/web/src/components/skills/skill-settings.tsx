@@ -5,7 +5,7 @@
  * switches it on, what it's for, what it takes of every question and how often it was used; and
  * whether the agent asks before it saves one. One that can't be used says why.
  *
- * `skills.on` is a setting and its row is a setting row (setting.tsx hands SkillsControl in): a
+ * `ai.skills.on` is a setting and its row is a setting row (setting.tsx hands SkillsControl in): a
  * tick writes its line. What a skill says is read here before it's switched on, as the model
  * reads it. A skill is changed in its own file, with whatever opens it on this computer.
  */
@@ -54,7 +54,7 @@ export function SkillsFromAgent() {
           <Button type="button" size="sm" variant="outline" disabled={seen.isPending} onClick={() => seen.mutate()}>
             Seen
           </Button>
-          <Link to="/settings" search={settingsSearch(sectionOf("skills.askBeforeSaving"), "skills.askBeforeSaving")} className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/settings" search={settingsSearch(sectionOf("ai.skills.askBeforeSaving"), "ai.skills.askBeforeSaving")} className="underline underline-offset-2 hover:text-foreground">
             Have the agent ask first
           </Link>
         </p>
@@ -135,7 +135,7 @@ function RemoveSkill({ skill, folder, isOn, switchOff, onClose }: { skill: Skill
   );
 }
 
-/** `skills.on`'s control: the skills folder, a tick on each skill. */
+/** `ai.skills.on`'s control: the skills folder, a tick on each skill. */
 export function SkillsControl({ controlId, value, pending, save, reset }: SettingControlProps) {
   const skills = useSkills();
   const context = useChatContext();

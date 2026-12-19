@@ -27,8 +27,11 @@
  * skill" off. Where the folder is isn't said, and no route switches a skill on or takes one away.
  *
  * While terminals are switched on, the agent may propose one (M31): the proposal is kept, and
- * waits for my Start on the public port. Nothing here starts, stops or reads a terminal, or
- * imports the code that reaches a cluster (CLAUDE.md, hard rule 9; dependency-cruiser holds it).
+ * waits for my Start on the public port. It may ask to read one's screen (M33): the read waits
+ * for my Allow this once on the public port, through the functions the api hands this port, and
+ * the screen comes back with its secrets blanked out. Nothing here starts, stops, types in or
+ * reads a terminal, or imports the code that reaches a cluster (CLAUDE.md, hard rules 8 and 9;
+ * dependency-cruiser holds it).
  *
  * The MCP servers I added (M32): the agent gets the tools I switched on, each as I saw it, and
  * asks for a call of one, which the api checks at each call against the settings in use. It's
@@ -37,12 +40,27 @@
  * looks at one or switches a tool on. What a tool of a server does is that server's (hard rule 3).
  *
  * sluis's own MCP server: the agent asks at each message to its MCP endpoint which of its tools
- * I switched off (`mcp.sluis.toolsOff`), and offers another MCP client and a terminal's program
+ * I switched off (`ai.mcp.sluisToolsOff`), and offers another MCP client and a terminal's program
  * the rest. Nothing here switches one.
+ *
+ * The agent reads sluis's own settings (M33): a section of the settings page as the page shows
+ * it, with what sluis last found and keeps (agent-settings.ts). It's handed the settings' state
+ * to read, never the store, so nothing here writes settings.jsonc, and no token is in what it
+ * reads: a secret is said by its name. A change it proposes to one is checked, kept with the values
+ * in use, and waits for my Apply on the public port (settings-routes.ts); no route here writes one.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  AGENT_SETTINGS_SECTIONS,
+  checkSettingsProposal,
   DEFAULT_SETTINGS,
+  proposalLineWords,
+  readSettingsInputSchema,
+  settingsProposalRequestSchema,
+  TERMINAL_READ_POLL_MS,
+  terminalReadRequestSchema,
+  type TerminalReadAnswer,
+  type TerminalReadRequest,
   myIdsOf,
   AGENT_TOKEN_HEADER,
   agentDraftsRequestSchema,
@@ -121,6 +139,7 @@ import {
   type Db,
   type SettingsKeys,
   proposeTerminal,
+  proposeSettings,
   countSkillLoad,
   proposeSkillChange,
   readLookBack,
@@ -128,6 +147,7 @@ import {
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { readAgentSettings, type SettingsStateForAgent } from "./agent-settings";
 import { newId } from "./ids";
 import { jsonBody } from "./input";
 import { SyncUnavailableError, type NotificationQueue, type ScanRequester } from "./jobs";
@@ -140,8 +160,8 @@ export interface InternalDeps {
   token: string;
   /**
    * What opens the chat model's key for /internal/settings/model (the "settings" key). The agent gets
-   * the chat model from here and nothing else of the settings: no connection and no token of
-   * Jira or Azure DevOps (CLAUDE.md, hard rule 3).
+   * the chat model's key from here and no other secret: no token of Jira or Azure DevOps
+   * (CLAUDE.md, hard rule 3). The settings it reads name a secret, never hold one (M33).
    */
   keys?: SettingsKeys;
   /**
@@ -150,6 +170,14 @@ export interface InternalDeps {
    * here changes a setting. Without it, every setting is at its default.
    */
   values?: () => SettingsValues;
+  /**
+   * Where each setting's value is from, what waits for my yes and what's wrong in the file, to
+   * read for `read_settings` (M33): the store's state, handed in, never the store itself.
+   * Without it, every value counts as its default's and the file has nothing wrong.
+   */
+  settingsState?: () => SettingsStateForAgent;
+  /** CONNECTORS_MODE=fixtures: the reading says the connections aren't used. */
+  sampleData?: boolean;
   /**
    * The memories, which are a file in the data folder (packages/memories): read here, and
    * changed only by a proposal that comes in while I've switched asking off. Without it, every
@@ -179,6 +207,19 @@ export interface InternalDeps {
     agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
     release(holder: string): void;
   };
+  /**
+   * A terminal's screen, read once for each yes (PLAN.md M33): a read that waits for my click in
+   * the app's own window, and the wait for it. apps/api/src/terminals' own, handed in as
+   * functions, since this port may not reach that part (hard rules 8 and 9). Without it, a read
+   * is refused.
+   */
+  terminalReads?: {
+    ask(request: TerminalReadRequest): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
+    wait(id: string, ms: number, signal?: AbortSignal): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
+    cancel(id: string): void;
+  };
+  /** How long one wait for a read's answer holds, before it says it's still waiting. */
+  terminalReadWaitMs?: number;
 }
 
 function requireAgentToken(expected: string): MiddlewareHandler {
@@ -214,7 +255,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   };
   /** The skills that are on and can be used. */
   const skillsOn = async () => {
-    const on = new Set(values()["skills.on"]);
+    const on = new Set(values()["ai.skills.on"]);
     return on.size === 0 ? [] : (await skills.list()).filter((skill) => on.has(skill.name) && !skill.problem);
   };
   /** A field's agent as the model is told of it: with whether fields have their agents at all. */
@@ -230,11 +271,50 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
-    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.profiles"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.kinds"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+  });
+
+  // sluis's own settings, a section of the page or a line for each (PLAN.md M33): read-only, with what sluis last found.
+  app.get("/internal/settings", async (c) => {
+    const asked = c.req.query("section");
+    const section = asked === undefined ? undefined : readSettingsInputSchema.shape.section.safeParse(asked);
+    if (section && !section.success) return c.json({ error: `There's no section ${asked} on the settings page. Ask for one of: ${AGENT_SETTINGS_SECTIONS.join(", ")}, or for none to see them all.` }, 400);
+    return c.json(await readAgentSettings({ db, values, state: deps.settingsState, sampleData: deps.sampleData, now: () => clock.now() }, section?.data));
+  });
+
+  // A change to sluis's own settings the agent proposes (PLAN.md M33): checked as core says, kept with the values in use, and
+  // left for my Apply on the public port. Nothing here writes a setting.
+  app.post("/internal/settings/proposals", async (c) => {
+    const body = await jsonBody(c, settingsProposalRequestSchema, "proposed change to the settings");
+    if ("response" in body) return body.response;
+    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS);
+    if ("problem" in checked) return c.json({ error: checked.problem }, 400);
+    const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
+    if ("problem" in kept) return c.json({ error: kept.problem }, 409);
+    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
+  });
+
+  // A terminal's screen, read once for each yes (PLAN.md M33). The read waits for my Allow this once
+  // on the public port; the agent asks how it stands a minute at a time, and cancels it when its conversation was stopped.
+  app.post("/internal/terminal-reads", async (c) => {
+    const body = await jsonBody(c, terminalReadRequestSchema, "read of a terminal");
+    if ("response" in body) return body.response;
+    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
+    const asked = await deps.terminalReads.ask(body.value);
+    return "error" in asked ? c.json({ error: asked.error }, asked.status) : c.json(asked);
+  });
+  app.post("/internal/terminal-reads/:id/wait", async (c) => {
+    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
+    const answer = await deps.terminalReads.wait(c.req.param("id"), deps.terminalReadWaitMs ?? TERMINAL_READ_POLL_MS, c.req.raw.signal);
+    return "error" in answer ? c.json({ error: answer.error }, answer.status) : c.json(answer);
+  });
+  app.post("/internal/terminal-reads/:id/cancel", (c) => {
+    deps.terminalReads?.cancel(c.req.param("id"));
+    return c.json({ cancelled: true });
   });
 
   // The tools of sluis's own MCP server I switched off, which its MCP endpoint doesn't offer: asked at each message to it.
-  app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["mcp.sluis.toolsOff"] }));
+  app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["ai.mcp.sluisToolsOff"] }));
 
   // The MCP servers' tools I switched on, each as I saw it, for the chat's and the fields' agents (M32).
   app.get("/internal/mcp-tools", async (c) => c.json({ tools: deps.mcp ? await deps.mcp.agentTools() : [] }));
@@ -301,7 +381,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const serverToolsOn = ((await deps.mcp?.agentTools()) ?? []).length > 0;
     // An unsaved item is the New item dialog's: its own agent for the field when it has one (PLAN.md M35), else the item's.
     const agent = fieldAgentPressAt(await memories.read(), named.field, "newItem" in body.value ? "newItem" : "item", values()["ai.memories.enabled"]);
-    return c.json({ agent, ...press.value, calls: fieldAgentCalls(values()["ai.fieldAgents.calls"], serverToolsOn) });
+    return c.json({ agent, ...press.value, calls: fieldAgentCalls(values()["ai.memories.fieldAgentCalls"], serverToolsOn) });
   });
 
   // What the title's or the description's agent writes from, for an item by its id: its title and
@@ -338,7 +418,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const settings = values();
     if (!settings["terminals.enabled"]) return c.json({ error: "Terminals are switched off, so there's no terminal to propose. The person switches them on in Settings, under Terminals." }, 409);
-    const kinds = settings["terminals.profiles"];
+    const kinds = settings["terminals.kinds"];
     const kind = kinds.find((one) => one.name.toLowerCase() === body.value.kind.toLowerCase());
     if (!kind) {
       return c.json({ error: kinds.length > 0 ? `There's no kind of terminal named ${body.value.kind}. The kinds are ${kinds.map((one) => one.name).join(", ")}.` : "No kind of terminal is set up: the person adds one in Settings, under Terminals." }, 404);
@@ -383,20 +463,20 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   // The skills that are on, by name with when to use each (PLAN.md M29): for the chat's prompt, read at each turn.
   app.get("/internal/skills", async (c) => {
-    const enabled = values()["skills.enabled"];
+    const enabled = values()["ai.skills.enabled"];
     const on = enabled ? await skillsOn().catch((error: unknown) => {
       // A folder that can't be read leaves the agent without skills, not without an answer. Settings › AI › Skills says why.
       log(`The skills couldn't be read: ${safeErrorText(error)}`);
       return [];
     }) : [];
-    return c.json({ enabled, asks: values()["skills.askBeforeSaving"], skills: on.map(({ name, description }) => ({ name, description })) } satisfies AgentSkills);
+    return c.json({ enabled, asks: values()["ai.skills.askBeforeSaving"], skills: on.map(({ name, description }) => ({ name, description })) } satisfies AgentSkills);
   });
 
   // One of them: its instructions, or with ?file= another file of it. Never one that's off.
   // Counted as used, unless the agent only reads on in what it was given (?continued).
   app.get("/internal/skills/:name", async (c) => {
     const name = c.req.param("name");
-    const there = values()["skills.enabled"] ? await skillsOn() : [];
+    const there = values()["ai.skills.enabled"] ? await skillsOn() : [];
     const skill = there.find((one) => one.name === name);
     if (!skill) {
       return c.json({ error: `No skill ${name} is on.${there.length > 0 ? ` The skills that are on: ${there.map((one) => one.name).join(", ")}.` : " None is."} Only the person switches one on, in Settings, under AI, Skills.` }, 404);
@@ -426,11 +506,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const body = await jsonBody(c, skillProposalRequestSchema, "skill");
     if ("response" in body) return body.response;
     const settings = values();
-    if (!settings["skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under AI, Skills." }, 409);
+    if (!settings["ai.skills.enabled"]) return c.json({ error: "Skills are switched off, so there's none to write. The person switches them on in Settings, under AI, Skills." }, 409);
     const name = c.req.param("name");
     let proposed: Awaited<ReturnType<typeof proposeSkillChange>>;
     try {
-      proposed = await proposeSkillChange(db, skills, name, body.value, { ask: settings["skills.askBeforeSaving"], on: settings["skills.on"], now: clock.now() });
+      proposed = await proposeSkillChange(db, skills, name, body.value, { ask: settings["ai.skills.askBeforeSaving"], on: settings["ai.skills.on"], now: clock.now() });
     } catch (error) {
       if (error instanceof SkillsFolderError) return c.json({ error: `${error.message} Tell the person: it's theirs to fix.` }, 409);
       throw error;
@@ -438,7 +518,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     await announceSkills();
     const { id, op, status } = proposed.change;
-    return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["skills.on"].includes(name) } satisfies SkillProposalResponse);
+    return c.json({ id, name, op: op.op, waits: status === "waiting", on: settings["ai.skills.on"].includes(name) } satisfies SkillProposalResponse);
   });
 
   // A conversation as a look back reads it, for /learn (PLAN.md M29, step 2): what I said and what the agent did.
@@ -504,7 +584,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // analyze_item: a scan of the item, as Scan for duplicates does it, then its pairs. A scan reads
   // the items and asks the judge; it changes nothing in the tools and decides nothing.
   app.post("/internal/analyze", async (c) => {
-    if (!values()["duplicates.enabled"]) return duplicatesOff(c);
+    if (!values()["ai.duplicates.enabled"]) return duplicatesOff(c);
     const body = await jsonBody(c, analyzeRequestSchema, "request");
     if ("response" in body) return body.response;
     const { id } = body.value;

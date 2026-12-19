@@ -86,9 +86,9 @@ test.describe("Settings, Secrets", () => {
 
     // The setting that uses one is a way back to its row.
     await adoWrite.getByRole("link", { name: "Azure DevOps: write token" }).click();
-    await expect(page).toHaveURL(/\/settings\?setting=azureDevOps\.writeToken$/);
-    await expect(row(page, "azureDevOps.writeToken")).toHaveAttribute("data-marked", "true");
-    await expect(row(page, "azureDevOps.writeToken")).toBeInViewport();
+    await expect(page).toHaveURL(/\/settings\?setting=connections\.azureDevOps\.writeToken$/);
+    await expect(row(page, "connections.azureDevOps.writeToken")).toHaveAttribute("data-marked", "true");
+    await expect(row(page, "connections.azureDevOps.writeToken")).toBeInViewport();
   });
 
   test("adds a missing one for what its setting needs, and the connection's row has it", async ({ page }) => {
@@ -111,8 +111,8 @@ test.describe("Settings, Secrets", () => {
     await sections(page).getByRole("link", { name: "Connections" }).click();
     const ado = page.getByRole("region", { name: "Connections", exact: true }).getByRole("region", { name: "Azure DevOps", exact: true });
     await expect(ado.getByRole("combobox", { name: "Azure DevOps: write token", exact: true })).toHaveText("azure-devops.write");
-    await expect(row(page, "azureDevOps.writeToken")).not.toContainText("Nothing is saved under");
-    await expect(row(page, "azureDevOps.writeToken")).not.toContainText("Not saved");
+    await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Nothing is saved under");
+    await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Not saved");
     await expect(ado).toContainText("Read by the sync, and changed when you save, drag, create, delete or apply.");
 
     // And it's still saved after a reload.
@@ -319,14 +319,14 @@ test.describe("the search above Settings' sections", () => {
     // Secrets itself, where a token is saved, comes first: sections before settings.
     await expect(results(page).getByRole("listitem").first()).toContainText("Secrets");
     await search(page).fill("write token");
-    const jira = results(page).getByRole("listitem").filter({ hasText: "jira.writeToken" });
+    const jira = results(page).getByRole("listitem").filter({ hasText: "connections.jira.writeToken" });
     await expect(jira).toContainText("in Connections");
     await jira.getByRole("link").click();
-    await expect(page).toHaveURL(/\/settings\?setting=jira\.writeToken$/);
-    await expect(row(page, "jira.writeToken")).toHaveAttribute("data-marked", "true");
-    await expect(row(page, "jira.writeToken").getByRole("combobox", { name: "Jira: write token", exact: true })).toHaveText("jira.write");
+    await expect(page).toHaveURL(/\/settings\?setting=connections\.jira\.writeToken$/);
+    await expect(row(page, "connections.jira.writeToken")).toHaveAttribute("data-marked", "true");
+    await expect(row(page, "connections.jira.writeToken").getByRole("combobox", { name: "Jira: write token", exact: true })).toHaveText("jira.write");
     // From the row, Secrets is one click away.
-    await row(page, "jira.writeToken").getByRole("link", { name: "In Secrets" }).click();
+    await row(page, "connections.jira.writeToken").getByRole("link", { name: "In Secrets" }).click();
     await expect(page).toHaveURL(/\/settings\?section=secrets$/);
     await expect(secret(page, "jira.write")).toBeVisible();
   });

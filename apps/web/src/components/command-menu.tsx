@@ -8,7 +8,8 @@
  * - commands whose names have the words: Go to and Create (the views keep the filters and the
  *   selected item, the activity and the memories the selected item, like the menu on the left);
  *   Sync now, as the top bar's button (lib/sync-now.ts); Go back and Go forward, as its arrows (nav-history.tsx); each of
- *   Settings' sections (Settings: Secrets); Open settings.jsonc, which hands the file to this
+ *   Settings' sections (Settings: Secrets) and each part of one, named as the page's headings
+ *   and settings.jsonc's name it (Settings: AI › MCP servers, M36); Open settings.jsonc, which hands the file to this
  *   computer's editor, where sluis can open a file (the desktop app): the menu is the one
  *   place it's started from, and a row's gear opens it at that setting's line
  *   (setting-row.tsx); Open memories.jsonc, the same for the memories' file, which the
@@ -18,15 +19,16 @@
  * - filtering the view that's open by the words (what the search field used to do), and
  *   asking the agent them, while AI is on;
  * - items whose title, description or id match, from both tools, which open in the details;
- * - the settings whose title, id or description have the words (core's settings-search.ts),
- *   each opening the section it's set in. Last, so they never stand before the items.
+ * - the settings whose title, id (also one it had before) or description have the words (core's
+ *   settings-search.ts), each saying where it is (AI › MCP servers) and opening its row there.
+ *   Last, so they never stand before the items.
  *
  * What matches comes from lib/command-search.ts.
  * Built from shadcn's Command (cmdk) in a Dialog, the same parts as its CommandDialog, which
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { searchSettings, SETTING_SECTION_LABELS, SETTINGS, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { searchSettings, settingPlaceWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -52,7 +54,7 @@ import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
-import { settingsSearch } from "@/lib/settings-sections";
+import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
@@ -176,19 +178,29 @@ export function CommandMenu() {
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
-    // Each of Settings' sections, by its name, as the page's own menu lists them: what's under one, such as Skills and MCP
-    // servers under AI, has no command, and its settings are found by their words (In Settings, below).
+    // Each of Settings' sections, by its name, as the page's own menu lists them, and after it each of its parts, named
+    // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M36, core's SETTING_PARTS).
     // Reset is only in the app's own window, as in the list beside the page.
-    ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).map(
-      ({ key, label, icon }): MenuCommand => ({
+    ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).flatMap(({ key, label, icon }): MenuCommand[] => [
+      {
         id: `settings-${key}`,
         label: `Settings: ${label}`,
         group: "Settings",
         icon,
         keywords: ["preferences"],
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
-      }),
-    ),
+      },
+      ...partsOf(key).map(
+        (part): MenuCommand => ({
+          id: `settings-${key}-${part.key}`,
+          label: `Settings: ${label} › ${part.label}`,
+          group: "Settings",
+          icon,
+          keywords: ["preferences", part.key],
+          run: () => void navigate({ to: "/settings", search: partSearch(key, part.key) }),
+        }),
+      ),
+    ]),
     // The file itself, in this computer's editor. Only where sluis can open one; the page says where the file is elsewhere.
     ...(canOpenFile
       ? [
@@ -344,12 +356,12 @@ export function CommandMenu() {
               {settings.length > 0 && (
                 <CommandGroup heading="In Settings">
                   {settings.map((id) => {
-                    const section = SETTINGS[id].section;
                     return (
-                      <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(section, id) }))}>
+                      <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(settingSection(id), id) }))}>
                         <SlidersHorizontal />
                         <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
-                        <CommandShortcut className="tracking-normal">{SETTING_SECTION_LABELS[section]}</CommandShortcut>
+                        {/* Where it is, as the page's headings and the file's say it: "AI › MCP servers". */}
+                        <CommandShortcut className="tracking-normal">{settingPlaceWords(id)}</CommandShortcut>
                       </CommandItem>
                     );
                   })}

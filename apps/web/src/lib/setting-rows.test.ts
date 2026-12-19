@@ -13,43 +13,43 @@ describe("controlOf", () => {
   it("gives every setting a control by what it is", () => {
     const kinds = Object.fromEntries(SETTING_IDS.map((id) => [id, kindOf(id)]));
     expect(kinds).toMatchObject({
-      "jira.address": "text",
-      "jira.projects": "list",
-      "jira.readToken": "secret",
+      "connections.jira.address": "text",
+      "connections.jira.projects": "list",
+      "connections.jira.readToken": "secret",
       "ai.chat.key": "secret",
-      "jira.me": "text",
+      "connections.jira.me": "text",
       "mapping.jira.startDateField": "text",
       "mapping.azureDevOps.storyPointsField": "list",
       "mapping.azureDevOps.endDateFields": "list",
       "mapping.azureDevOps.resolvedStatus": "choice",
-      "duplicates.enabled": "switch",
+      "ai.duplicates.enabled": "switch",
       "ai.chat.effort": "text",
       "planning.days": "choice",
       "notifications.commentPreview": "switch",
-      "sync.changes.everyMinutes": "choice",
-      "sync.full.at": "time",
-      "dailyCheck.at": "time",
+      "jobs.syncChanges.everyMinutes": "choice",
+      "jobs.fullSync.at": "time",
+      "jobs.dailyCheck.at": "time",
     });
   });
 
   it("leaves only the lists of their own kind to a control their section hands in", () => {
     expect(SETTING_IDS.filter((id) => kindOf(id) === "other")).toEqual([
+      "mapping.azureDevOps.kinds",
+      "mapping.azureDevOps.boards",
       "mapping.jira.kinds",
       "mapping.jira.priorities",
       "mapping.jira.boards",
-      "mapping.azureDevOps.kinds",
-      "mapping.azureDevOps.boards",
-      "mcp.servers",
-      "mcp.tools",
-      "terminals.contexts",
-      "terminals.profiles",
+      "ai.mcp.servers",
+      "ai.mcp.tools",
+      "terminals.clusters.contexts",
+      "terminals.kinds",
       "terminals.removeAfterHours",
     ]);
   });
 
   it("says which use a secret's setting needs", () => {
-    expect(controlOf("jira.readToken")).toEqual({ kind: "secret", use: "read" });
-    expect(controlOf("azureDevOps.writeToken")).toEqual({ kind: "secret", use: "write" });
+    expect(controlOf("connections.jira.readToken")).toEqual({ kind: "secret", use: "read" });
+    expect(controlOf("connections.azureDevOps.writeToken")).toEqual({ kind: "secret", use: "write" });
   });
 
   it("names a choice's values in words, with what each means where the list says", () => {
@@ -60,7 +60,7 @@ describe("controlOf", () => {
         { value: "working", label: "Working days", meaning: "Monday to Friday. Holidays aren't known, so they count as working days." },
       ],
     });
-    const minutes = controlOf("sync.changes.everyMinutes");
+    const minutes = controlOf("jobs.syncChanges.everyMinutes");
     expect(minutes.kind === "choice" && minutes.choices.map((choice) => [choice.value, choice.label])).toEqual([
       [1, "Every minute"],
       [2, "Every 2 minutes"],
@@ -77,44 +77,44 @@ describe("controlOf", () => {
 describe("settingOf", () => {
   it("is the default until the api has said", () => {
     expect(settingOf(undefined, "planning.days")).toEqual({ loaded: false, value: "calendar", from: "default", withoutFile: "calendar", held: false, heldValue: undefined, problem: undefined });
-    expect(settingOf(undefined, "jira.address").value).toBeUndefined();
+    expect(settingOf(undefined, "connections.jira.address").value).toBeUndefined();
     expect(valuesOf(undefined)).toBe(DEFAULT_SETTINGS);
   });
 
   it("gives the value in use, where it's from and what counts without the file", () => {
     const view = viewOf({
-      values: { "mapping.jira.storyPointsField": "customfield_10028", "jira.projects": ["SHOP"] },
-      from: { "mapping.jira.storyPointsField": "file", "jira.projects": "file" },
+      values: { "mapping.jira.storyPointsField": "customfield_10028", "connections.jira.projects": ["SHOP"] },
+      from: { "mapping.jira.storyPointsField": "file", "connections.jira.projects": "file" },
       withoutFile: { "mapping.jira.storyPointsField": "customfield_10016" },
     });
     expect(settingOf(view, "mapping.jira.storyPointsField")).toMatchObject({ loaded: true, value: "customfield_10028", from: "file", withoutFile: "customfield_10016", held: false });
-    expect(settingOf(view, "jira.projects")).toMatchObject({ value: ["SHOP"], withoutFile: undefined });
+    expect(settingOf(view, "connections.jira.projects")).toMatchObject({ value: ["SHOP"], withoutFile: undefined });
     // A setting the api left out isn't set, or is its default.
-    expect(settingOf(view, "jira.address")).toMatchObject({ value: undefined, from: "default" });
-    expect(settingOf(view, "sync.full.at").value).toBe("02:00");
+    expect(settingOf(view, "connections.jira.address")).toMatchObject({ value: undefined, from: "default" });
+    expect(settingOf(view, "jobs.fullSync.at").value).toBe("02:00");
   });
 
   it("takes the default for a value that isn't one for the setting", () => {
-    const view = viewOf({ values: { "planning.days": "fortnights", "duplicates.enabled": "yes" } });
+    const view = viewOf({ values: { "planning.days": "fortnights", "ai.duplicates.enabled": "yes" } });
     expect(settingOf(view, "planning.days").value).toBe("calendar");
-    expect(valuesOf(view)["duplicates.enabled"]).toBe(false);
+    expect(valuesOf(view)["ai.duplicates.enabled"]).toBe(false);
   });
 
   it("says when its line waits for my yes, with what the line says", () => {
-    const view = viewOf({ values: { "jira.address": "https://one.atlassian.net" }, held: { "jira.address": "https://two.atlassian.net" } });
-    expect(settingOf(view, "jira.address")).toMatchObject({ held: true, heldValue: "https://two.atlassian.net", value: "https://one.atlassian.net" });
-    expect(settingOf(view, "jira.email").held).toBe(false);
+    const view = viewOf({ values: { "connections.jira.address": "https://one.atlassian.net" }, held: { "connections.jira.address": "https://two.atlassian.net" } });
+    expect(settingOf(view, "connections.jira.address")).toMatchObject({ held: true, heldValue: "https://two.atlassian.net", value: "https://one.atlassian.net" });
+    expect(settingOf(view, "connections.jira.email").held).toBe(false);
   });
 
   it("has what's wrong with its line in the file, and leaves a line that only waits to its own notice", () => {
     const view = viewOf({
       problems: [
-        { kind: "held", id: "jira.address", message: "jira.address was changed outside sluis." },
-        { kind: "invalid", id: "sync.full.at", line: 4, message: "sync.full.at: Give the time as HH:MM." },
+        { kind: "held", id: "connections.jira.address", message: "connections.jira.address was changed outside sluis." },
+        { kind: "invalid", id: "jobs.fullSync.at", line: 4, message: "jobs.fullSync.at: Give the time as HH:MM." },
       ],
     });
-    expect(settingOf(view, "sync.full.at").problem).toBe("sync.full.at: Give the time as HH:MM.");
-    expect(settingOf(view, "jira.address").problem).toBeUndefined();
+    expect(settingOf(view, "jobs.fullSync.at").problem).toBe("jobs.fullSync.at: Give the time as HH:MM.");
+    expect(settingOf(view, "connections.jira.address").problem).toBeUndefined();
   });
 });
 
@@ -133,14 +133,14 @@ describe("a value as text", () => {
   });
 
   it("says a value in words", () => {
-    expect(valueWords("jira.address", undefined)).toBe("not set");
+    expect(valueWords("connections.jira.address", undefined)).toBe("not set");
     expect(valueWords("mapping.jira.startDateField", null)).toBe("none");
-    expect(valueWords("duplicates.enabled", true)).toBe("on");
+    expect(valueWords("ai.duplicates.enabled", true)).toBe("on");
     expect(valueWords("notifications.sync", false)).toBe("off");
-    expect(valueWords("jira.writeToken", "${secret:work.jira}")).toBe("the secret work.jira");
+    expect(valueWords("connections.jira.writeToken", "${secret:work.jira}")).toBe("the secret work.jira");
     expect(valueWords("planning.days", "working")).toBe("Working days");
-    expect(valueWords("sync.changes.everyMinutes", 60)).toBe("Every hour");
-    expect(valueWords("jira.projects", ["SHOP", "PAY"])).toBe("SHOP, PAY");
+    expect(valueWords("jobs.syncChanges.everyMinutes", 60)).toBe("Every hour");
+    expect(valueWords("connections.jira.projects", ["SHOP", "PAY"])).toBe("SHOP, PAY");
     expect(valueWords("mapping.jira.boards", [])).toBe("none");
     expect(valueWords("mapping.jira.kinds", { Bug: "bug", Initiative: "epic" })).toBe("Bug: bug, Initiative: epic");
     expect(valueWords("mapping.jira.kinds", {})).toBe("none");
@@ -148,42 +148,42 @@ describe("a value as text", () => {
   });
 
   it("says what Reset goes back to: the default, or what sluis found", () => {
-    expect(resetWords("sync.full.at", "02:00")).toBe("Takes it out of settings.jsonc, so it goes back to the default: 02:00.");
+    expect(resetWords("jobs.fullSync.at", "02:00")).toBe("Takes it out of settings.jsonc, so it goes back to the default: 02:00.");
     expect(resetWords("mapping.jira.storyPointsField", "customfield_10016")).toBe("Takes it out of settings.jsonc, so it goes back to what sluis found: customfield_10016.");
-    expect(resetWords("jira.address", undefined)).toBe("Takes it out of settings.jsonc, so it goes back to the default: not set.");
+    expect(resetWords("connections.jira.address", undefined)).toBe("Takes it out of settings.jsonc, so it goes back to the default: not set.");
   });
 });
 
 describe("what the page lists", () => {
   it("has the settings whose value is from the file, by section, in the list's order", () => {
-    const view = viewOf({ from: { "sync.full.at": "file", "jira.projects": "file", "jira.address": "file", "mapping.jira.kinds": "found", "duplicates.enabled": "default", "planning.days": "file" } });
+    const view = viewOf({ from: { "jobs.fullSync.at": "file", "connections.jira.projects": "file", "connections.jira.address": "file", "mapping.jira.kinds": "found", "ai.duplicates.enabled": "default", "planning.days": "file" } });
     expect(changedBySection(view)).toEqual([
-      { section: "connections", ids: ["jira.address", "jira.projects"] },
+      { section: "connections", ids: ["connections.jira.address", "connections.jira.projects"] },
       { section: "planning", ids: ["planning.days"] },
-      { section: "jobs", ids: ["sync.full.at"] },
+      { section: "jobs", ids: ["jobs.fullSync.at"] },
     ]);
     expect(changedBySection(viewOf())).toEqual([]);
   });
 
   it("has the settings that wait for my yes, with what's in use and what the file says", () => {
     const view = viewOf({
-      values: { "jira.address": "https://one.atlassian.net", "jira.readToken": "${secret:jira.read}" },
-      held: { "jira.readToken": "${secret:other}", "jira.address": "https://two.atlassian.net", "ai.chat.address": "http://localhost:8080/v1" },
+      values: { "connections.jira.address": "https://one.atlassian.net", "connections.jira.readToken": "${secret:jira.read}" },
+      held: { "connections.jira.readToken": "${secret:other}", "connections.jira.address": "https://two.atlassian.net", "ai.chat.address": "http://localhost:8080/v1" },
     });
     expect(waitingSettings(view)).toEqual([
-      { id: "jira.address", title: "Jira's address", inUse: "https://one.atlassian.net", fileSays: "https://two.atlassian.net" },
-      { id: "jira.readToken", title: "Jira: read token", inUse: "the secret jira.read", fileSays: "the secret other" },
+      { id: "connections.jira.address", title: "Jira's address", inUse: "https://one.atlassian.net", fileSays: "https://two.atlassian.net" },
+      { id: "connections.jira.readToken", title: "Jira: read token", inUse: "the secret jira.read", fileSays: "the secret other" },
       { id: "ai.chat.address", title: "Chat model: address", inUse: "not set", fileSays: "http://localhost:8080/v1" },
     ]);
   });
 
   it("puts a waiting line back as what's in use, and takes it out when that's what counts without the file", () => {
     const view = viewOf({
-      values: { "jira.address": "https://one.atlassian.net", "mapping.jira.rankField": "customfield_10019" },
+      values: { "connections.jira.address": "https://one.atlassian.net", "mapping.jira.rankField": "customfield_10019" },
       withoutFile: { "mapping.jira.rankField": "customfield_10019" },
-      held: { "jira.address": "https://two.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.chat.address": "http://localhost:8080/v1" },
+      held: { "connections.jira.address": "https://two.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.chat.address": "http://localhost:8080/v1" },
     });
-    expect(putBack(view, "jira.address")).toEqual({ set: { "jira.address": "https://one.atlassian.net" } });
+    expect(putBack(view, "connections.jira.address")).toEqual({ set: { "connections.jira.address": "https://one.atlassian.net" } });
     expect(putBack(view, "mapping.jira.rankField")).toEqual({ reset: ["mapping.jira.rankField"] });
     // Not set, with or without the file: a value that isn't there can't be written.
     expect(putBack(view, "ai.chat.address")).toEqual({ reset: ["ai.chat.address"] });
@@ -193,7 +193,7 @@ describe("what the page lists", () => {
     const view = viewOf({
       problems: [
         { kind: "syntax", line: 3, message: "A comma is missing." },
-        { kind: "held", id: "jira.address", line: 2, message: "jira.address was changed outside sluis." },
+        { kind: "held", id: "connections.jira.address", line: 2, message: "connections.jira.address was changed outside sluis." },
         { kind: "unknown", id: "jira.adress", message: "jira.adress isn't a setting sluis knows." },
       ],
     });
@@ -201,8 +201,8 @@ describe("what the page lists", () => {
   });
 
   it("knows a tool's connection settings and its part of the mapping, which Remove connection takes out together", () => {
-    expect(connectionSettings("jira")).toEqual(["jira.address", "jira.email", "jira.projects", "jira.readToken", "jira.writeToken", "jira.me"]);
-    expect(connectionSettings("azureDevOps")).toEqual(["azureDevOps.organization", "azureDevOps.projects", "azureDevOps.readToken", "azureDevOps.writeToken", "azureDevOps.me"]);
+    expect(connectionSettings("jira")).toEqual(["connections.jira.address", "connections.jira.email", "connections.jira.projects", "connections.jira.readToken", "connections.jira.writeToken", "connections.jira.me"]);
+    expect(connectionSettings("azureDevOps")).toEqual(["connections.azureDevOps.organization", "connections.azureDevOps.projects", "connections.azureDevOps.readToken", "connections.azureDevOps.writeToken", "connections.azureDevOps.me"]);
     expect(mappingSettings("jira")).toEqual([
       "mapping.jira.storyPointsField",
       "mapping.jira.sprintField",
@@ -222,7 +222,7 @@ describe("what the page lists", () => {
       "mapping.azureDevOps.boards",
     ]);
     // Neither has the other's, and every mapping setting is one tool's.
-    expect([...mappingSettings("jira"), ...mappingSettings("azureDevOps")]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
+    expect([...mappingSettings("azureDevOps"), ...mappingSettings("jira")]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
   });
 });
 
@@ -250,12 +250,12 @@ describe("what a row shows of what a setting does", () => {
 
 describe("what a row's gear copies, and how its title is shown", () => {
   it("gives a setting as the line the file has for it, or would have", () => {
-    expect(jsonLineOf("jira.address", "https://example.atlassian.net")).toBe('"jira.address": "https://example.atlassian.net"');
-    expect(jsonLineOf("jira.projects", ["SHOP", "OPS"])).toBe('"jira.projects": ["SHOP","OPS"]');
-    expect(jsonLineOf("duplicates.enabled", false)).toBe('"duplicates.enabled": false');
-    expect(jsonLineOf("jira.readToken", "${secret:jira.read}")).toBe('"jira.readToken": "${secret:jira.read}"');
+    expect(jsonLineOf("connections.jira.address", "https://example.atlassian.net")).toBe('"connections.jira.address": "https://example.atlassian.net"');
+    expect(jsonLineOf("connections.jira.projects", ["SHOP", "OPS"])).toBe('"connections.jira.projects": ["SHOP","OPS"]');
+    expect(jsonLineOf("ai.duplicates.enabled", false)).toBe('"ai.duplicates.enabled": false');
+    expect(jsonLineOf("connections.jira.readToken", "${secret:jira.read}")).toBe('"connections.jira.readToken": "${secret:jira.read}"');
     // One that isn't set: its example, to fill in.
-    expect(jsonLineOf("jira.address", undefined)).toBe('"jira.address": "https://your-site.atlassian.net"');
+    expect(jsonLineOf("connections.jira.address", undefined)).toBe('"connections.jira.address": "https://your-site.atlassian.net"');
   });
 
   it("splits a title at its colon, and leaves one without", () => {
@@ -264,7 +264,7 @@ describe("what a row's gear copies, and how its title is shown", () => {
   });
 
   it("counts the settings that have a line in the file", () => {
-    expect(changedCount(viewOf({ from: { "jira.address": "file", "duplicates.enabled": "file", "planning.days": "default", "jira.me": "found" } }))).toBe(2);
+    expect(changedCount(viewOf({ from: { "connections.jira.address": "file", "ai.duplicates.enabled": "file", "planning.days": "default", "connections.jira.me": "found" } }))).toBe(2);
     expect(changedCount(viewOf())).toBe(0);
   });
 });

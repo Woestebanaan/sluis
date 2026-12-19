@@ -16,10 +16,10 @@ describe("searching the settings", () => {
   });
 
   it("finds one by its id, typed whole or by its parts", () => {
-    expect(searchSettings(SETTINGS, "sync.full.at")).toEqual(["sync.full.at"]);
+    expect(searchSettings(SETTINGS, "jobs.fullSync.at")).toEqual(["jobs.fullSync.at"]);
     // "every few minutes" is in the description of the switch beside it, which comes after.
-    expect(searchSettings(SETTINGS, "every minutes")).toEqual(["sync.changes.everyMinutes", "sync.changes.enabled"]);
-    expect(searchSettings(SETTINGS, "everyminutes")).toEqual(["sync.changes.everyMinutes"]);
+    expect(searchSettings(SETTINGS, "every minutes")).toEqual(["jobs.syncChanges.everyMinutes", "jobs.syncChanges.enabled"]);
+    expect(searchSettings(SETTINGS, "everyminutes")).toEqual(["jobs.syncChanges.everyMinutes"]);
   });
 
   it("finds one by what it does, and by what a choice of it means", () => {
@@ -32,12 +32,17 @@ describe("searching the settings", () => {
     expect(searchSettings(SETTINGS, "jira zeppelin")).toEqual([]);
   });
 
+  it("finds a setting by an id it had before, as an older file names it (M36)", () => {
+    expect(searchSettings(SETTINGS, "terminals.profiles")).toEqual(["terminals.kinds"]);
+    expect(searchSettings(SETTINGS, "mcp.sluis.toolsOff")).toEqual(["ai.mcp.sluisToolsOff"]);
+  });
+
   it("puts a title's word before an id's, and that before a description's", () => {
     const found = searchSettings(SETTINGS, "token");
     // The four that are a token come first, in the list's order; the ones that only speak of one after.
-    expect(found.slice(0, 4)).toEqual(["jira.readToken", "jira.writeToken", "azureDevOps.readToken", "azureDevOps.writeToken"]);
-    expect(found).toContain("jira.address");
-    expect(found.indexOf("jira.address")).toBeGreaterThan(3);
+    expect(found.slice(0, 4)).toEqual(["connections.azureDevOps.readToken", "connections.azureDevOps.writeToken", "connections.jira.readToken", "connections.jira.writeToken"]);
+    expect(found).toContain("connections.jira.address");
+    expect(found.indexOf("connections.jira.address")).toBeGreaterThan(3);
   });
 
   it("finds every setting of an area by the area's name", () => {

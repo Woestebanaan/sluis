@@ -5,13 +5,16 @@
  * and what it copies; the file changed outside the app showing without a reload, a restricted
  * line of it waiting for my yes, and a mistake in it said with its line; the Changed filter, a
  * search result opening its row, and the sections: the settings as one list to scroll with the
- * menu following it, and what isn't a setting on its own.
+ * menu following it, and what isn't a setting on its own. Every row is in the section and the
+ * part its id names, and Rename them gives a line under an earlier id its id of today (M36).
+ * Reset's section (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
  * (apps/api/src/e2e-server.ts); its tools stay pretend, so nothing leaves the machine.
  */
 import { readFileSync } from "node:fs";
+import { SETTING_PARTS, settingPart, settingSection, type SettingSection } from "@planner/core";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:18080";
@@ -87,33 +90,33 @@ test.describe("the connections on the Settings page", () => {
     await expect(control(page, "Jira account's email")).toHaveValue("sanne@example.com");
     await expect(control(page, "Jira projects")).toHaveValue("SHOP");
     // A row is short: what the setting does, and not its id, which its gear copies. It says when its value is from the file.
-    await expect(row(page, "jira.projects")).toContainText("The Jira projects sluis reads, each by its key.");
-    await expect(row(page, "jira.projects")).not.toContainText("jira.projects");
+    await expect(row(page, "connections.jira.projects")).toContainText("The Jira projects sluis reads, each by its key.");
+    await expect(row(page, "connections.jira.projects")).not.toContainText("connections.jira.projects");
     // Of a longer one the first sentence shows, with the rest behind More.
-    const more = row(page, "jira.address").getByRole("button", { name: "More about Jira's address", exact: true });
+    const more = row(page, "connections.jira.address").getByRole("button", { name: "More about Jira's address", exact: true });
     await expect(more).toHaveAttribute("aria-expanded", "false");
     await more.click();
-    await expect(row(page, "jira.address").getByRole("button", { name: "Less about Jira's address", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(row(page, "connections.jira.address").getByRole("button", { name: "Less about Jira's address", exact: true })).toHaveAttribute("aria-expanded", "true");
     // All of it is the field's description either way.
     await expect(control(page, "Jira projects")).toHaveAccessibleDescription("The Jira projects sluis reads, each by its key.");
-    await expect(row(page, "jira.projects")).toContainText("Changed");
-    await expect(row(page, "jira.projects")).toHaveAttribute("data-changed", "true");
-    await expect(row(page, "jira.readToken")).not.toContainText("Changed");
-    await expect(row(page, "jira.readToken")).toHaveAttribute("data-changed", "false");
+    await expect(row(page, "connections.jira.projects")).toContainText("Changed");
+    await expect(row(page, "connections.jira.projects")).toHaveAttribute("data-changed", "true");
+    await expect(row(page, "connections.jira.readToken")).not.toContainText("Changed");
+    await expect(row(page, "connections.jira.readToken")).toHaveAttribute("data-changed", "false");
     // A token's row names the secret that holds it, and shows it as Secrets has it: the page never has the token.
     await expect(control(page, "Jira: read token")).toHaveText("jira.read");
-    await expect(row(page, "jira.readToken")).toContainText("Kept in Secrets");
-    await expect(row(page, "jira.readToken")).toContainText("Reading");
-    await expect(row(page, "jira.readToken")).toContainText(/Runs out .+, in 10 days/);
+    await expect(row(page, "connections.jira.readToken")).toContainText("Kept in Secrets");
+    await expect(row(page, "connections.jira.readToken")).toContainText("Reading");
+    await expect(row(page, "connections.jira.readToken")).toContainText(/Runs out .+, in 10 days/);
     await expect(control(page, "Jira: write token")).toHaveText("jira.write");
-    await expect(row(page, "jira.writeToken")).toContainText("Changing");
+    await expect(row(page, "connections.jira.writeToken")).toContainText("Changing");
 
     const ado = tool(page, "Azure DevOps");
     await expect(ado).toContainText("Read-only");
     await expect(control(page, "Azure DevOps organization")).toHaveValue("example");
     await expect(control(page, "Azure DevOps: write token")).toHaveText("azure-devops.write");
-    await expect(row(page, "azureDevOps.writeToken")).toContainText("Not saved");
-    await expect(row(page, "azureDevOps.writeToken")).toContainText("Nothing is saved under azure-devops.write yet, so there's none to use.");
+    await expect(row(page, "connections.azureDevOps.writeToken")).toContainText("Not saved");
+    await expect(row(page, "connections.azureDevOps.writeToken")).toContainText("Nothing is saved under azure-devops.write yet, so there's none to use.");
 
     // What the e2e api saved as tokens is nowhere in the page, nor in what it was sent.
     const sent = await (await page.request.get("/api/settings")).text();
@@ -128,23 +131,23 @@ test.describe("the connections on the Settings page", () => {
     const projects = control(page, "Azure DevOps projects");
     await projects.fill("Phoenix, Atlas");
     await projects.press("Enter");
-    await expect(saved(page, "azureDevOps.projects")).toHaveText("Saved.");
+    await expect(saved(page, "connections.azureDevOps.projects")).toHaveText("Saved.");
     await expect(ado).toContainText("Projects Phoenix, Atlas.");
-    expect((await fileLines(request))["azureDevOps.projects"]).toEqual(["Phoenix", "Atlas"]);
+    expect((await fileLines(request))["connections.azureDevOps.projects"]).toEqual(["Phoenix", "Atlas"]);
     // No Save button anywhere: a row is saved as it's changed.
     await expect(connections(page).getByRole("button", { name: /^Save/ })).toHaveCount(0);
 
     const email = control(page, "Jira account's email");
     await email.fill("jan@example.com");
     await email.blur();
-    await expect(saved(page, "jira.email")).toHaveText("Saved.");
-    expect((await fileLines(request))["jira.email"]).toBe("jan@example.com");
+    await expect(saved(page, "connections.jira.email")).toHaveText("Saved.");
+    expect((await fileLines(request))["connections.jira.email"]).toBe("jan@example.com");
 
     await projects.fill("Something else");
     await projects.press("Escape");
     await expect(projects).toHaveValue("Phoenix, Atlas");
     await projects.blur();
-    expect((await fileLines(request))["azureDevOps.projects"]).toEqual(["Phoenix", "Atlas"]);
+    expect((await fileLines(request))["connections.azureDevOps.projects"]).toEqual(["Phoenix", "Atlas"]);
 
     await page.reload();
     await expect(control(page, "Azure DevOps projects")).toHaveValue("Phoenix, Atlas");
@@ -158,8 +161,8 @@ test.describe("the connections on the Settings page", () => {
     await email.press("Enter");
     await expect(tool(page, "Jira")).toContainText("Not connected");
     await expect(tool(page, "Jira")).toContainText("Jira isn't connected yet: it still needs the account's email. Add it in Settings, under Connections.");
-    expect(await fileLines(request)).not.toHaveProperty(["jira.email"]);
-    await expect(row(page, "jira.email")).not.toContainText("Changed");
+    expect(await fileLines(request)).not.toHaveProperty(["connections.jira.email"]);
+    await expect(row(page, "connections.jira.email")).not.toContainText("Changed");
   });
 
   test("say why a change is refused, at its row, and save nothing", async ({ page, request }) => {
@@ -167,15 +170,15 @@ test.describe("the connections on the Settings page", () => {
     const organization = control(page, "Azure DevOps organization");
     await organization.fill("https://dev.azure.com/example");
     await organization.press("Enter");
-    await expect(row(page, "azureDevOps.organization").getByRole("alert")).toContainText("Give only the organization's name");
+    await expect(row(page, "connections.azureDevOps.organization").getByRole("alert")).toContainText("Give only the organization's name");
     await expect(organization).toHaveAttribute("aria-invalid", "true");
-    expect((await fileLines(request))["azureDevOps.organization"]).toBe("example");
+    expect((await fileLines(request))["connections.azureDevOps.organization"]).toBe("example");
     // The other rows are as they were.
     await expect(tool(page, "Azure DevOps").getByRole("alert")).toHaveCount(1);
 
     await organization.press("Escape");
     await expect(organization).toHaveValue("example");
-    await expect(row(page, "azureDevOps.organization").getByRole("alert")).toHaveCount(0);
+    await expect(row(page, "connections.azureDevOps.organization").getByRole("alert")).toHaveCount(0);
   });
 
   test("a token's setting offers the saved secrets for its use, by name, and names another one", async ({ page, request }) => {
@@ -190,9 +193,9 @@ test.describe("the connections on the Settings page", () => {
     expect([...offered].sort()).toEqual(["azure-devops.read", "jira.read", "work.jira"]);
     await page.getByRole("option", { name: "work.jira", exact: true }).click();
     await expect(read).toHaveText("work.jira");
-    await expect(saved(page, "jira.readToken")).toHaveText("Saved.");
+    await expect(saved(page, "connections.jira.readToken")).toHaveText("Saved.");
     // The file has the name, as a reference, and never a value.
-    expect((await fileLines(request))["jira.readToken"]).toBe("${secret:work.jira}");
+    expect((await fileLines(request))["connections.jira.readToken"]).toBe("${secret:work.jira}");
     expect(await fileText(request)).not.toContain("not-a-token");
 
     // Reset goes back to the name it has by default.
@@ -200,7 +203,7 @@ test.describe("the connections on the Settings page", () => {
     await expect(resetItem(page)).toHaveAttribute("title", "Takes it out of settings.jsonc, so it goes back to the default: the secret jira.read.");
     await resetItem(page).click();
     await expect(read).toHaveText("jira.read");
-    await expect.poll(async () => fileLines(request)).not.toHaveProperty(["jira.readToken"]);
+    await expect.poll(async () => fileLines(request)).not.toHaveProperty(["connections.jira.readToken"]);
 
     // One that isn't saved yet says so where it's picked, with Secrets one click away.
     const write = control(page, "Azure DevOps: write token");
@@ -208,41 +211,41 @@ test.describe("the connections on the Settings page", () => {
     await write.click();
     expect(await page.getByRole("option").allTextContents()).toEqual(["azure-devops.write (not saved yet)", "jira.write"]);
     await page.keyboard.press("Escape");
-    await row(page, "azureDevOps.writeToken").getByRole("link", { name: "In Secrets" }).click();
+    await row(page, "connections.azureDevOps.writeToken").getByRole("link", { name: "In Secrets" }).click();
     await expect(page).toHaveURL(/\/settings\?section=secrets$/);
     await expect(secretRow(page, "azure-devops.write")).toContainText("Not saved");
   });
 
   test("a tool given only its tokens says what it still needs, in its part and under the token, until it has the rest", async ({ page, request }) => {
     // Azure DevOps as someone has it who pasted the tokens first: both saved, and neither its organization nor a project set.
-    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["azureDevOps.organization", "azureDevOps.projects", "azureDevOps.me"] } })).ok()).toBe(true);
+    expect((await request.patch(`${API}/api/settings`, { data: { reset: ["connections.azureDevOps.organization", "connections.azureDevOps.projects", "connections.azureDevOps.me"] } })).ok()).toBe(true);
     expect((await request.put(`${API}/api/secrets/azure-devops.write`, { data: { value: "not-a-token", use: "write" } })).ok()).toBe(true);
     await page.goto("/settings");
     const ado = tool(page, "Azure DevOps");
     await expect(ado).toContainText("Not connected");
     await expect(ado).toContainText("Nothing is read from it. A token is saved, but it still needs its organization and a project: fill them in here.");
-    for (const id of ["azureDevOps.readToken", "azureDevOps.writeToken"]) {
+    for (const id of ["connections.azureDevOps.readToken", "connections.azureDevOps.writeToken"]) {
       await expect(row(page, id)).toContainText("Saved, but not in use yet: Azure DevOps isn't connected. It still needs its organization and a project, above.");
     }
     // Jira is connected: its tokens say nothing of the kind.
-    await expect(row(page, "jira.readToken")).not.toContainText("not in use yet");
+    await expect(row(page, "connections.jira.readToken")).not.toContainText("not in use yet");
 
     // One of the two given: what's left is said, and the token's row follows.
     await control(page, "Azure DevOps organization").fill("example");
     await control(page, "Azure DevOps organization").press("Enter");
     await expect(ado).toContainText("Azure DevOps isn't connected yet: it still needs a project.");
-    await expect(row(page, "azureDevOps.readToken")).toContainText("It still needs a project, above.");
+    await expect(row(page, "connections.azureDevOps.readToken")).toContainText("It still needs a project, above.");
     // Both given: it's connected, and nothing more is said under the tokens.
     await control(page, "Azure DevOps projects").fill("Phoenix");
     await control(page, "Azure DevOps projects").press("Enter");
     await expect(ado).toContainText("Connected");
     await expect(ado).toContainText("Project Phoenix. Read by the sync, and changed when you save, drag, create, delete or apply.");
-    await expect(row(page, "azureDevOps.readToken")).not.toContainText("not in use yet");
+    await expect(row(page, "connections.azureDevOps.readToken")).not.toContainText("not in use yet");
   });
 
   test("a token is added right in its setting's row, which saves it in Secrets and nowhere else", async ({ page, request }) => {
     await page.goto("/settings");
-    const slot = row(page, "azureDevOps.writeToken");
+    const slot = row(page, "connections.azureDevOps.writeToken");
     await expect(slot).toContainText("Not saved");
     await expect(tool(page, "Azure DevOps")).toContainText("Read-only");
     await slot.getByRole("button", { name: "Add azure-devops.write" }).click();
@@ -274,7 +277,7 @@ test.describe("the connections on the Settings page", () => {
     expect(await (await page.request.get("/api/settings")).text()).not.toContain("a-write-token-for-the-test");
     expect(await (await page.request.get("/api/secrets")).text()).not.toContain("a-write-token-for-the-test");
     expect(await fileText(request)).not.toContain("a-write-token-for-the-test");
-    expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.writeToken"]);
+    expect(await fileLines(request)).not.toHaveProperty(["connections.azureDevOps.writeToken"]);
 
     // Secrets has it, one click from the row.
     await slot.getByRole("link", { name: "In Secrets" }).click();
@@ -305,14 +308,14 @@ test.describe("the connections on the Settings page", () => {
     await expect(jira).toContainText("Not connected");
     // Its tokens are still saved, and a token alone connects nothing: the part says what does, and so does the token's row.
     await expect(jira).toContainText("Nothing is read from it. A token is saved, but it still needs its address, the account's email and a project: fill them in here.");
-    await expect(row(page, "jira.readToken")).toContainText("Saved, but not in use yet: Jira isn't connected. It still needs its address, the account's email and a project, above.");
+    await expect(row(page, "connections.jira.readToken")).toContainText("Saved, but not in use yet: Jira isn't connected. It still needs its address, the account's email and a project, above.");
     await expect(control(page, "Jira's address")).toHaveValue("");
     await expect(control(page, "Jira projects")).toHaveValue("");
     // Nothing of it is left to remove, or in the file: neither the connection nor its part of the mapping. Azure DevOps is as it was.
     await expect(jira.getByRole("button", { name: "Remove connection" })).toHaveCount(0);
     const lines = await fileLines(request);
-    expect(Object.keys(lines).filter((id) => id.startsWith("jira.") || id.startsWith("mapping.jira."))).toEqual([]);
-    expect(lines).toMatchObject({ "azureDevOps.organization": "example", "mapping.azureDevOps.resolvedStatus": "done" });
+    expect(Object.keys(lines).filter((id) => id.startsWith("connections.jira.") || id.startsWith("mapping.jira."))).toEqual([]);
+    expect(lines).toMatchObject({ "connections.azureDevOps.organization": "example", "mapping.azureDevOps.resolvedStatus": "done" });
     await expect(tool(page, "Azure DevOps")).toContainText("Read-only");
 
     // Its secrets are still there, for me to take away.
@@ -328,11 +331,11 @@ test.describe("This is me, under a connection", () => {
   test("is the read token's owner as the sync found them, or whom I picked, and says which", async ({ page }) => {
     await page.goto("/settings");
     await expect(me(page, "Jira")).toHaveText("Sanne de Vries (the read token's owner)");
-    await expect(row(page, "jira.me")).toContainText("Found from the read token.");
-    await expect(row(page, "jira.me")).not.toContainText("Changed");
+    await expect(row(page, "connections.jira.me")).toContainText("Found from the read token.");
+    await expect(row(page, "connections.jira.me")).not.toContainText("Changed");
     await expect(me(page, "Azure DevOps")).toHaveText("Sanne de Vries");
-    await expect(row(page, "azureDevOps.me")).toContainText("You picked this yourself.");
-    await expect(row(page, "azureDevOps.me")).toContainText("Changed");
+    await expect(row(page, "connections.azureDevOps.me")).toContainText("You picked this yourself.");
+    await expect(row(page, "connections.azureDevOps.me")).toContainText("Changed");
   });
 
   test("lists the people the sync has seen in that tool, saves a pick at once, and the app follows", async ({ page, request }) => {
@@ -358,9 +361,9 @@ test.describe("This is me, under a connection", () => {
     // Back to the token's owner, whom Azure DevOps didn't name here: the line goes out, and only Jira's is me then.
     await me(page, "Azure DevOps").click();
     await page.getByRole("option", { name: "The read token's owner (not found yet)" }).click();
-    await expect(row(page, "azureDevOps.me")).toContainText("Azure DevOps didn't say whose read token this is. Pick yourself");
+    await expect(row(page, "connections.azureDevOps.me")).toContainText("Azure DevOps didn't say whose read token this is. Pick yourself");
     await expect.poll(mine).toEqual(["sanne@example.com"]);
-    expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.me"]);
+    expect(await fileLines(request)).not.toHaveProperty(["connections.azureDevOps.me"]);
   });
 });
 
@@ -523,6 +526,24 @@ test.describe("the mapping on the Settings page", () => {
 
 test.describe("settings.jsonc and the page", () => {
   const planning = (page: Page) => page.getByRole("region", { name: "Planning", exact: true });
+  const renamed = (page: Page) => page.getByRole("region", { name: /^\d+ lines of settings\.jsonc have new names$|^A line of settings\.jsonc has a new name$/ });
+
+  test("lines under an id their setting had before still count, and Rename them gives each its id of today where it is (M36)", async ({ page, request }) => {
+    await writeFile(request, '{\n  // mine\n  "duplicates.enabled": true,\n  "planning.days": "working",\n  "sync.full.at": "03:00", // late\n}\n');
+    await page.goto("/settings?section=jobs");
+    await expect(renamed(page)).toHaveAccessibleName("2 lines of settings.jsonc have new names");
+    // Not something wrong: they work as they are.
+    await expect(page.getByRole("region", { name: "What's wrong in settings.jsonc" })).toBeHidden();
+    expect((await inUse(request))["jobs.fullSync.at"]).toBe("03:00");
+    await renamed(page).getByText("More", { exact: true }).click();
+    await expect(renamed(page).getByRole("list", { name: "Lines with a new name" }).getByRole("listitem")).toHaveText(["Line 3: duplicates.enabled → ai.duplicates.enabled", "Line 5: sync.full.at → jobs.fullSync.at"]);
+
+    await renamed(page).getByRole("button", { name: "Rename them" }).click();
+    await expect(renamed(page)).toBeHidden();
+    expect(await fileText(request)).toBe('{\n  // mine\n  "ai.duplicates.enabled": true,\n  "planning.days": "working",\n  "jobs.fullSync.at": "03:00", // late\n}\n');
+    expect((await inUse(request))["jobs.fullSync.at"]).toBe("03:00");
+  });
+
   const waiting = (page: Page) => page.getByRole("region", { name: "Changed outside sluis, and waiting for your yes" });
   const waitingFor = (page: Page, title: string) => waiting(page).getByRole("listitem", { name: title, exact: true });
   const wrong = (page: Page) => page.getByRole("region", { name: "What's wrong in settings.jsonc" });
@@ -532,7 +553,7 @@ test.describe("settings.jsonc and the page", () => {
   test("a setting changed in the window is in the file, which holds only what differs from the defaults, and Reset takes its line out", async ({ page, request }) => {
     const before = await fileLines(request);
     // Nothing that's at its default is in the file.
-    for (const id of ["planning.days", "sync.full.at", "notifications.sync", "jira.readToken", "mapping.jira.sprintField"]) expect(before).not.toHaveProperty([id]);
+    for (const id of ["planning.days", "jobs.fullSync.at", "notifications.sync", "connections.jira.readToken", "mapping.jira.sprintField"]) expect(before).not.toHaveProperty([id]);
 
     await page.goto("/settings?section=planning");
     await expect(planning(page).getByRole("radio", { name: "Calendar days" })).toBeChecked();
@@ -573,7 +594,7 @@ test.describe("settings.jsonc and the page", () => {
     await sections(page).getByRole("link", { name: "Connections" }).click();
     const projects = control(page, "Jira projects");
     await projects.fill("SHOP, PAY");
-    await writeFile(request, { ...before, "jira.projects": ["SHOP", "DOCS"], "jira.email": "jan@example.com" });
+    await writeFile(request, { ...before, "connections.jira.projects": ["SHOP", "DOCS"], "connections.jira.email": "jan@example.com" });
     await expect(control(page, "Jira account's email")).toHaveValue("jan@example.com");
     await expect(projects).toHaveValue("SHOP, PAY");
     // Escape gives it up: what the file says shows.
@@ -585,7 +606,7 @@ test.describe("settings.jsonc and the page", () => {
     const before = await fileLines(request);
     await openListening(page, "/settings");
     await expect(waiting(page)).toHaveCount(0);
-    await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net" });
+    await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net" });
 
     // Listed, with what's in use and what the file says, and why sluis asks.
     await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
@@ -595,29 +616,29 @@ test.describe("settings.jsonc and the page", () => {
     await expect(address).toContainText("The file sayshttps://other.atlassian.net");
     // Not in use: the row and the api have what counted before.
     await expect(control(page, "Jira's address")).toHaveValue("https://example.atlassian.net");
-    await expect(row(page, "jira.address")).toContainText("Waits for your yes");
-    expect((await inUse(request))["jira.address"]).toBe("https://example.atlassian.net");
+    await expect(row(page, "connections.jira.address")).toContainText("Waits for your yes");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://example.atlassian.net");
     // One line only, so nothing to say yes to all at once.
     await expect(waiting(page).getByRole("button", { name: "Use all" })).toHaveCount(0);
 
     await address.getByRole("button", { name: "Put it back" }).click();
     await expect(waiting(page)).toHaveCount(0);
     expect(await fileLines(request)).toEqual(before);
-    expect((await inUse(request))["jira.address"]).toBe("https://example.atlassian.net");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://example.atlassian.net");
 
     // Written again, and this time it's what I want.
-    await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net" });
+    await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net" });
     await waitingFor(page, "Jira's address").getByRole("button", { name: "Use it" }).click();
     await expect(waiting(page)).toHaveCount(0);
     await expect(control(page, "Jira's address")).toHaveValue("https://other.atlassian.net");
-    expect((await inUse(request))["jira.address"]).toBe("https://other.atlassian.net");
-    expect((await fileLines(request))["jira.address"]).toBe("https://other.atlassian.net");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
+    expect((await fileLines(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
   });
 
   test("several lines that wait are used one by one or all at once, and a line that wasn't set goes out again when put back", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings?section=mapping");
-    await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.embeddings.address": "http://localhost:8081/v1" });
+    await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1" });
     await expect(waiting(page).getByRole("list", { name: "Settings that wait for your yes" }).getByRole("listitem")).toHaveCount(3);
     await expect(waiting(page)).toContainText("These settings decide where a token is sent, what a change of yours writes, or what the agent may save without asking");
     // The notice is above every section, and the row itself says it waits.
@@ -630,37 +651,37 @@ test.describe("settings.jsonc and the page", () => {
     await expect(waitingFor(page, "Jira: rank field")).toHaveCount(0);
     await waitingFor(page, "Embeddings model: address").getByRole("button", { name: "Put it back" }).click();
     await expect(waitingFor(page, "Embeddings model: address")).toHaveCount(0);
-    expect(await fileLines(request)).toEqual({ ...before, "jira.address": "https://other.atlassian.net" });
+    expect(await fileLines(request)).toEqual({ ...before, "connections.jira.address": "https://other.atlassian.net" });
 
-    await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1" });
+    await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1" });
     await waiting(page).getByRole("button", { name: "Use all" }).click();
     await expect(waiting(page)).toHaveCount(0);
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_1");
-    expect(await inUse(request)).toMatchObject({ "jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1" });
+    expect(await inUse(request)).toMatchObject({ "connections.jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1" });
   });
 
   test("a yes is refused when the line says something else by now, and what it says now is shown", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings");
-    await writeFile(request, { ...before, "jira.address": "https://other.atlassian.net" });
+    await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net" });
     await expect(waitingFor(page, "Jira's address")).toContainText("The file sayshttps://other.atlassian.net");
 
     // The file is written again between what the page showed and the yes arriving.
     await page.route("**/api/settings/confirm", async (route) => {
-      await writeFile(request, { ...before, "jira.address": "https://third.atlassian.net" });
+      await writeFile(request, { ...before, "connections.jira.address": "https://third.atlassian.net" });
       await route.continue();
     });
     await waitingFor(page, "Jira's address").getByRole("button", { name: "Use it" }).click();
-    await expect(waitingFor(page, "Jira's address").getByRole("alert")).toContainText("jira.address was changed in settings.jsonc again since you looked, so your yes was to something else.");
+    await expect(waitingFor(page, "Jira's address").getByRole("alert")).toContainText("connections.jira.address was changed in settings.jsonc again since you looked, so your yes was to something else.");
     await expect(waitingFor(page, "Jira's address")).toContainText("The file sayshttps://third.atlassian.net");
     // Neither is in use.
-    expect((await inUse(request))["jira.address"]).toBe("https://example.atlassian.net");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://example.atlassian.net");
 
     // A yes to what it says now goes through.
     await page.unroute("**/api/settings/confirm");
     await waitingFor(page, "Jira's address").getByRole("button", { name: "Use it" }).click();
     await expect(waiting(page)).toHaveCount(0);
-    expect((await inUse(request))["jira.address"]).toBe("https://third.atlassian.net");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://third.atlassian.net");
   });
 
   test("a mistake in the file is said with its line, and the rest of the file still counts", async ({ page, request }) => {
@@ -669,16 +690,16 @@ test.describe("settings.jsonc and the page", () => {
     await expect(wrong(page)).toHaveCount(0);
     // Line 1 is the brace, so the two new lines are 2 and 3.
     const rest = JSON.stringify(before, null, 2).slice(1);
-    await writeFile(request, `{\n  "sync.full.at": "25:99",\n  "planning.dayz": "working",${rest}\n`);
+    await writeFile(request, `{\n  "jobs.fullSync.at": "25:99",\n  "planning.dayz": "working",${rest}\n`);
     await expect(wrong(page).getByRole("listitem")).toHaveCount(2);
-    await expect(wrong(page).getByRole("listitem").filter({ hasText: "sync.full.at" })).toContainText("Line 2:");
+    await expect(wrong(page).getByRole("listitem").filter({ hasText: "jobs.fullSync.at" })).toContainText("Line 2:");
     await expect(wrong(page).getByRole("listitem").filter({ hasText: "planning.dayz" })).toContainText("Line 3:");
     // The line with the mistake isn't used; the others are.
     await expect(page.getByLabel("Every night at")).toHaveValue("02:00");
-    expect((await inUse(request))["jira.projects"]).toEqual(["SHOP"]);
+    expect((await inUse(request))["connections.jira.projects"]).toEqual(["SHOP"]);
 
     // A file that can't be read at all says where it stops making sense.
-    await writeFile(request, `{\n  "planning.days": "working"\n  "sync.full.at": "03:00"\n}\n`);
+    await writeFile(request, `{\n  "planning.days": "working"\n  "jobs.fullSync.at": "03:00"\n}\n`);
     await expect(wrong(page).getByRole("listitem").first()).toContainText(/Line [23]: settings\.jsonc can't be read: near line [23]/);
 
     // Mended, the notice is gone without a reload.
@@ -705,10 +726,10 @@ test.describe("settings.jsonc and the page", () => {
 
     // Reset takes one out of the file, and out of the list.
     await reset(page, "This is me, in Azure DevOps");
-    await expect(changed(page).locator('[data-setting="azureDevOps.me"]')).toHaveCount(0);
+    await expect(changed(page).locator('[data-setting="connections.azureDevOps.me"]')).toHaveCount(0);
     await expect(changed(page)).toContainText(`${count - 1} settings have a line in settings.jsonc.`);
     await expect(changedFilter(page)).toContainText(String(count - 1));
-    expect(await fileLines(request)).not.toHaveProperty(["azureDevOps.me"]);
+    expect(await fileLines(request)).not.toHaveProperty(["connections.azureDevOps.me"]);
 
     // With words in the search, only the changed settings that have them.
     await page.getByRole("searchbox", { name: "Search settings" }).fill("projects");
@@ -753,16 +774,16 @@ test.describe("settings.jsonc and the page", () => {
 
     // A token's setting is a row of its own section, where it names its secret.
     await search.fill("write token");
-    await results.getByRole("listitem").filter({ hasText: "jira.writeToken" }).getByRole("link").click();
-    await expect(page).toHaveURL(/\/settings\?setting=jira\.writeToken$/);
-    await expect(row(page, "jira.writeToken")).toHaveAttribute("data-marked", "true");
-    await expect(row(page, "jira.writeToken")).toBeInViewport();
+    await results.getByRole("listitem").filter({ hasText: "connections.jira.writeToken" }).getByRole("link").click();
+    await expect(page).toHaveURL(/\/settings\?setting=connections\.jira\.writeToken$/);
+    await expect(row(page, "connections.jira.writeToken")).toHaveAttribute("data-marked", "true");
+    await expect(row(page, "connections.jira.writeToken")).toBeInViewport();
 
     // When a job runs is a setting too, changed in the jobs' own table.
     await search.fill("nightly full sync at");
-    await results.getByRole("listitem").filter({ hasText: "sync.full.at" }).getByRole("link").click();
-    await expect(page).toHaveURL(/\/settings\?section=jobs&setting=sync\.full\.at$/);
-    await expect(page.getByRole("main").locator('[data-setting="sync.full.at"]')).toHaveAttribute("data-marked", "true");
+    await results.getByRole("listitem").filter({ hasText: "jobs.fullSync.at" }).getByRole("link").click();
+    await expect(page).toHaveURL(/\/settings\?section=jobs&setting=jobs\.fullSync\.at$/);
+    await expect(page.getByRole("main").locator('[data-setting="jobs.fullSync.at"]')).toHaveAttribute("data-marked", "true");
     // Picking a section from the list leaves the setting behind.
     await sections(page).getByRole("link", { name: "About" }).click();
     await expect(page).toHaveURL(/\/settings\?section=about$/);
@@ -775,15 +796,15 @@ test.describe("settings.jsonc and the page", () => {
     await openMenu(page, "Jira projects");
     await expect(page.getByRole("menuitem")).toHaveText(["Reset setting", "Copy setting ID", "Copy as JSON"]);
     await page.getByRole("menuitem", { name: "Copy setting ID" }).click();
-    await expect(row(page, "jira.projects").getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
-    await expect.poll(copied).toBe("jira.projects");
+    await expect(row(page, "connections.jira.projects").getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+    await expect.poll(copied).toBe("connections.jira.projects");
     await openMenu(page, "Jira projects");
     await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
-    await expect.poll(copied).toBe('"jira.projects": ["SHOP"]');
+    await expect.poll(copied).toBe('"connections.jira.projects": ["SHOP"]');
     // A token's setting copies the name of its secret, which is all it has.
     await openMenu(page, "Jira: read token");
     await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
-    await expect.poll(copied).toBe('"jira.readToken": "${secret:jira.read}"');
+    await expect.poll(copied).toBe('"connections.jira.readToken": "${secret:jira.read}"');
   });
 
   test("says where settings.jsonc is, and opens it from the command menu where sluis can open a file", async ({ page, request }) => {
@@ -827,7 +848,7 @@ test.describe("settings.jsonc and the page", () => {
     await expect(toast(page, "settings.jsonc didn't open")).toHaveCount(0);
 
     // A row's gear opens the file too, and says which line is the setting's own.
-    const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"jira.projects"')) + 1;
+    const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"connections.jira.projects"')) + 1;
     expect(line).toBeGreaterThan(1);
     await openMenu(page, "Jira projects");
     const show = page.getByRole("menuitem", { name: /^Show in settings\.jsonc/ });
@@ -877,6 +898,34 @@ test.describe("settings.jsonc and the page", () => {
 });
 
 test.describe("the Settings page's sections", () => {
+  test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M36)", async ({ page, request }) => {
+    // Terminals on, as the window would switch them on, so their parts show.
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true } } })).ok()).toBe(true);
+    await page.goto("/settings");
+    await expect(connections(page)).toBeVisible();
+    await expect(page.locator('[data-setting="jobs.dailyCheck.at"]')).toBeVisible();
+    const rows = await page
+      .getByRole("main")
+      .locator("[data-setting]")
+      .evaluateAll((all) =>
+        all.map((one) => {
+          const places: string[] = [];
+          for (let at = one.parentElement; at; at = at.parentElement) if (at.hasAttribute("data-settings-anchor")) places.push(at.id);
+          return { id: one.getAttribute("data-setting") ?? "", places };
+        }),
+      );
+    const seen = new Set<string>();
+    for (const { id, places } of rows) {
+      const section = settingSection(id);
+      const part = settingPart(id);
+      expect(section, id).toBeDefined();
+      expect(places, id).toEqual([...(part ? [`settings-${section}-${part}`] : []), `settings-${section}`]);
+      seen.add(part ? `${section}.${part}` : `${section}`);
+    }
+    // Every part has rows on the page: none is a heading of the file's alone.
+    for (const section of Object.keys(SETTING_PARTS) as SettingSection[]) for (const part of Object.keys(SETTING_PARTS[section])) expect(seen, `${section}.${part}`).toContain(`${section}.${part}`);
+  });
+
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
@@ -1013,7 +1062,7 @@ test.describe("the Settings page's sections", () => {
     await expect(page).toHaveURL(/\/settings\?part=jira$/);
 
     // Another section's parts take their place when it's the one in view.
-    await sections(page).getByRole("link", { name: "AI" }).click();
+    await sections(page).getByRole("link", { name: "AI", exact: true }).click();
     await expect(parts("Connections")).toHaveCount(0);
     // Picking a section takes the part out of the address.
     await expect(page).toHaveURL(/\/settings\?section=ai$/);
@@ -1028,7 +1077,7 @@ test.describe("the Settings page's sections", () => {
     await expect(page).toHaveURL(/\/settings\?section=ai&part=skills$/);
     await parts("AI").getByRole("link", { name: "MCP servers" }).click();
     await expect(ai(page).getByRole("region", { name: "MCP servers", exact: true }).getByRole("heading", { name: "MCP servers", exact: true })).toBeInViewport();
-    await expect(ai(page).getByRole("region", { name: "MCP servers", exact: true }).locator('[data-setting="mcp.servers"]')).toBeVisible();
+    await expect(ai(page).getByRole("region", { name: "MCP servers", exact: true }).locator('[data-setting="ai.mcp.servers"]')).toBeVisible();
     await expect(page).toHaveURL(/\/settings\?section=ai&part=mcp$/);
     // Memories holds the memories' settings: General knowledge first.
     await parts("AI").getByRole("link", { name: "Memories" }).click();
@@ -1066,7 +1115,7 @@ test.describe("the Settings page's sections", () => {
   test("going from section to section isn't a step to go back through", async ({ page }) => {
     await page.goto("/views/list");
     await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Settings" }).click();
-    await sections(page).getByRole("link", { name: "AI" }).click();
+    await sections(page).getByRole("link", { name: "AI", exact: true }).click();
     await sections(page).getByRole("link", { name: "About" }).click();
     await expect(page).toHaveURL(/\/settings\?section=about$/);
     await page.goBack();
@@ -1225,7 +1274,7 @@ test.describe("AI on the Settings page", () => {
     await expect(page.getByRole("option")).toHaveText(["Off (quickest)", "Low", "High", "Extra high"]);
     await page.getByRole("option", { name: "Extra high" }).click();
     await expect(judge).toHaveText("Extra high");
-    await expect(saved(page, "duplicates.judgeEffort")).toHaveText("Saved.");
+    await expect(saved(page, "ai.duplicates.judgeEffort")).toHaveText("Saved.");
 
     // A model the server hasn't loaded: no levels to choose from until I have it loaded.
     await model.click();
@@ -1263,23 +1312,23 @@ test.describe("AI on the Settings page", () => {
     // Address, then the key, then the model, as for the chat model.
     await expect(embeddings(page).locator("[data-setting]")).toHaveCount(3);
     expect(await embeddings(page).locator("[data-setting] label").allTextContents()).toEqual(["Embeddings model: address", "Embeddings model: key", "Embeddings model: name"]);
-    await expect(row(page, "ai.embeddings.model")).toContainText("Give the server's address first: its models are listed here then.");
+    await expect(row(page, "ai.duplicates.embeddingsModel")).toContainText("Give the server's address first: its models are listed here then.");
     await expect(control(page, "Embeddings model: key")).toHaveText("embeddings.key");
 
     // The chat model's server will do.
     const address = control(page, "Embeddings model: address");
     await address.fill(await control(page, "Chat model: address").inputValue());
     await address.press("Enter");
-    await expect(saved(page, "ai.embeddings.address")).toHaveText("Saved.");
+    await expect(saved(page, "ai.duplicates.embeddingsAddress")).toHaveText("Saved.");
     const model = embeddings(page).getByRole("combobox", { name: "Embeddings model: name", exact: true });
     await model.click();
     await page.getByRole("option", { name: "fake", exact: true }).click();
-    await expect(saved(page, "ai.embeddings.model")).toHaveText("Saved.");
+    await expect(saved(page, "ai.duplicates.embeddingsModel")).toHaveText("Saved.");
     await expect(embeddings(page)).toContainText("Compares items by meaning, for the first step.");
 
     await page.reload();
     await expect(embeddings(page).getByRole("combobox", { name: "Embeddings model: name", exact: true })).toHaveText("fake");
-    expect(await fileLines(request)).toMatchObject({ "ai.embeddings.model": "fake" });
+    expect(await fileLines(request)).toMatchObject({ "ai.duplicates.embeddingsModel": "fake" });
   });
 
   test("say in three steps how a scan goes, and who does each", async ({ page, request }) => {
@@ -1312,9 +1361,9 @@ test.describe("AI on the Settings page", () => {
     const address = control(page, "Embeddings model: address");
     await address.fill("localhost:8081");
     await address.press("Enter");
-    await expect(row(page, "ai.embeddings.address").getByRole("alert")).toContainText("Give the model server's address, such as http://localhost:8080/v1.");
+    await expect(row(page, "ai.duplicates.embeddingsAddress").getByRole("alert")).toContainText("Give the model server's address, such as http://localhost:8080/v1.");
     await expect(address).toHaveAttribute("aria-invalid", "true");
-    expect(await fileLines(request)).not.toHaveProperty(["ai.embeddings.address"]);
+    expect(await fileLines(request)).not.toHaveProperty(["ai.duplicates.embeddingsAddress"]);
   });
 
   test("turn compaction off for the chat, and on again", async ({ page, request }) => {
@@ -1338,14 +1387,14 @@ test.describe("AI on the Settings page", () => {
 
     await on.click();
     await expect(on).not.toBeChecked();
-    await expect(saved(page, "duplicates.enabled")).toHaveText("Saved.");
+    await expect(saved(page, "ai.duplicates.enabled")).toHaveText("Saved.");
     await sections(page).getByRole("link", { name: "Background jobs" }).click();
     await expect(job).toContainText("Duplicate detection is off. It's turned on under AI.");
 
-    await sections(page).getByRole("link", { name: "AI" }).click();
+    await sections(page).getByRole("link", { name: "AI", exact: true }).click();
     await on.click();
     await expect(on).toBeChecked();
-    await expect(saved(page, "duplicates.enabled")).toHaveText("Saved.");
+    await expect(saved(page, "ai.duplicates.enabled")).toHaveText("Saved.");
     await sections(page).getByRole("link", { name: "Background jobs" }).click();
     await expect(job).not.toContainText("Duplicate detection is off.");
   });
@@ -1480,5 +1529,46 @@ test.describe("AI on the Settings page", () => {
     await expect(aiState(page)).toHaveText("AI is on");
     await page.goto("/views/list");
     await expect(page.getByRole("complementary", { name: "Agent" })).toBeVisible();
+  });
+});
+
+test.describe("Reset, which only the desktop app answers (M37)", () => {
+  test("has a switch for each kind of data in the database and each file, asks with what goes, and sends the parts picked", async ({ page }) => {
+    // The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one.
+    const asked: unknown[] = [];
+    await page.route("**/api/reset", async (route) => {
+      if (route.request().method() === "POST") {
+        asked.push(route.request().postDataJSON());
+        await route.fulfill({ status: 202, json: { run: "first" } });
+      } else await route.fulfill({ json: { run: asked.length > 0 ? "next" : "first" } });
+    });
+    await page.goto("/settings?section=reset");
+    const reset = page.getByRole("region", { name: "Reset", exact: true });
+    const list = (name: string) => reset.getByRole("list", { name, exact: true });
+    await expect(list("In the database").getByRole("switch")).toHaveCount(7);
+    await expect(list("In the database").locator("label > span:first-child")).toHaveText(["Work items", "Drafts and changes", "Duplicates", "Chats", "Terminals", "Job history", "Secrets"]);
+    await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "memories.jsonc", "Skills"]);
+    await expect(list("This window").getByRole("switch", { name: /This window's choices/ })).toBeVisible();
+
+    const pick = reset.getByRole("button", { name: "Reset…", exact: true });
+    await expect(pick).toBeDisabled();
+    // Picked out of order, sent in the page's order; none turns another on.
+    await reset.getByRole("switch", { name: /^settings\.jsonc/ }).click();
+    await reset.getByRole("switch", { name: /^Secrets/ }).click();
+    await expect(reset.getByRole("switch", { checked: true })).toHaveCount(2);
+    await pick.click();
+
+    const dialog = page.getByRole("dialog", { name: "Reset these?" });
+    await expect(dialog.getByRole("listitem")).toHaveText(["Secrets", "settings.jsonc"]);
+    await expect(dialog).toContainText("The copy of the data folder kept before the last update goes too");
+    await expect(dialog.getByRole("button", { name: "Reset", exact: true })).toBeDisabled();
+    await dialog.getByLabel("Type reset to go on").fill("reset");
+    await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+
+    // sluis starts again, and the section opens afresh and says what was reset and where to go next.
+    await expect(page.getByRole("status")).toContainText("Reset: Secrets, settings.jsonc. Connect your tools again under Connections. Save your tokens and keys again under Secrets.");
+    expect(asked).toEqual([{ kind: "parts", parts: ["secrets", "settings"] }]);
+    await expect(page.getByRole("link", { name: "Go to Secrets" })).toHaveAttribute("href", /section=secrets/);
+    await expect(page.getByRole("link", { name: "Go to Connections" })).toBeVisible();
   });
 });

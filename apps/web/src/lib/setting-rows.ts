@@ -12,12 +12,14 @@ import {
   sameValue,
   secretNameOf,
   SETTINGS,
+  settingSection,
   settingsJsonSchema,
   SYNC_EVERY_MINUTES,
   type DayCount,
   type SecretUse,
   type Setting,
   type SettingId,
+  type SettingSection,
   type SettingsChange,
   type SettingsValues,
   type SettingsView,
@@ -114,11 +116,11 @@ export type SettingControl =
 export const CHOICE_LABELS = {
   "planning.days": { calendar: "Calendar days", working: "Working days" } satisfies Record<DayCount, string>,
   "mapping.azureDevOps.resolvedStatus": { in_progress: "Still in progress", done: "Done" },
-  "sync.changes.everyMinutes": Object.fromEntries(
+  "jobs.syncChanges.everyMinutes": Object.fromEntries(
     SYNC_EVERY_MINUTES.map((minutes) => [String(minutes), scheduleWords("poll", { poll: { on: true, everyMinutes: minutes }, full: { on: true, at: "00:00" }, notifyDaily: { on: true, at: "00:00" } })]),
   ),
   // Its reading gets two fewer: one call is the answer, and one is kept for a value sent back (core's FIELD_AGENT_CALLS).
-  "ai.fieldAgents.calls": { auto: "Automatic: 3, or 5 with an MCP server's tool on", "2": "2: it answers from the item alone", "3": "3: it reads once first", "4": "4: it reads twice first", "5": "5: it reads three times first", "6": "6: it reads four times first", "8": "8: it reads six times first" } satisfies Record<(typeof FIELD_AGENT_CALLS)[number], string>,
+  "ai.memories.fieldAgentCalls": { auto: "Automatic: 3, or 5 with an MCP server's tool on", "2": "2: it answers from the item alone", "3": "3: it reads once first", "4": "4: it reads twice first", "5": "5: it reads three times first", "6": "6: it reads four times first", "8": "8: it reads six times first" } satisfies Record<(typeof FIELD_AGENT_CALLS)[number], string>,
 } as const satisfies Partial<Record<SettingId, Record<string, string>>>;
 
 const choiceLabel = (id: SettingId, value: unknown): string | undefined => (CHOICE_LABELS as Partial<Record<SettingId, Record<string, string>>>)[id]?.[String(value)];
@@ -228,14 +230,12 @@ export function briefOf(description: string): { first: string; rest: string } {
 // What the page lists
 // ---------------------------------------------------------------------------
 
-export type SettingSection = Setting["section"];
-
 /** The settings whose value is from the file, by the section they're set in, in the list's order. Sections with none are left out. */
 export function changedBySection(view: SettingsView): { section: SettingSection; ids: SettingId[] }[] {
   const groups = new Map<SettingSection, SettingId[]>();
   for (const id of SETTING_IDS) {
     if (view.from[id] !== "file") continue;
-    const section = settingOfId(id).section;
+    const section = settingSection(id);
     groups.set(section, [...(groups.get(section) ?? []), id]);
   }
   return [...groups].map(([section, ids]) => ({ section, ids }));
@@ -268,13 +268,13 @@ export function putBack(view: SettingsView, id: SettingId): SettingsChange {
   return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
 }
 
-/** What's wrong in settings.jsonc, besides the lines that wait for my yes, which have a notice of their own. */
+/** What's wrong in settings.jsonc, besides the lines that wait for my yes and the ones under an earlier id, which have a notice each of their own. */
 export function fileProblems(view: SettingsView): { line?: number; message: string }[] {
-  return view.problems.filter((problem) => problem.kind !== "held").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
+  return view.problems.filter((problem) => problem.kind !== "held" && problem.kind !== "renamed").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
 }
 
 /** A tool's connection settings: its rows under Connections. */
-export const connectionSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => settingOfId(id).section === "connections" && id.startsWith(`${tool}.`));
+export const connectionSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`connections.${tool}.`));
 
 /**
  * A tool's part of the mapping: its rows under Mapping. "Remove connection" takes these out of

@@ -66,7 +66,7 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
   // The tool this is a token of, when it's a tool's, and what its connection still needs.
-  const tool = id.startsWith("jira.") ? ({ needs: "jira", name: SOURCE_LABELS.jira } as const) : id.startsWith("azureDevOps.") ? ({ needs: "azureDevOps", name: SOURCE_LABELS["azure-devops"] } as const) : undefined;
+  const tool = id.startsWith("connections.jira.") ? ({ needs: "jira", name: SOURCE_LABELS.jira } as const) : id.startsWith("connections.azureDevOps.") ? ({ needs: "azureDevOps", name: SOURCE_LABELS["azure-devops"] } as const) : undefined;
   const needs = tool ? connectionNeeds(values)[tool.needs] : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");
 

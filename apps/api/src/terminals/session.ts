@@ -10,7 +10,8 @@
  * there's none, so a program that runs while I'm elsewhere isn't left waiting.
  *
  * What's typed goes to the container as it comes. Nothing here reads what a terminal shows for
- * anything but drawing it.
+ * anything but drawing it, and for the lines a read I allowed the agent takes (`lines`; PLAN.md
+ * M33), which life.ts blanks the secrets out of first.
  */
 import type { ContainerStream } from "@planner/clusters";
 import { createScreen, DEFAULT_SIZE, sizeWithin, type ScreenSize } from "./screen";
@@ -38,6 +39,8 @@ export interface Session {
   closed: Promise<void>;
   /** Writes sluis's own lines on the screen: they're never sent to the container. */
   say(lines: readonly string[]): void;
+  /** The screen's lines as plain text (screen.ts): for a read I allowed the agent, and nothing else. */
+  lines(): string[];
   /** A window starts showing it. Returns what ends that. */
   watch(window: TerminalWindow): () => void;
   /** A window says whether I'm looking at it. */
@@ -101,6 +104,7 @@ export function openSession(stream: ContainerStream, options: SessionOptions = {
     opened: stream.opened,
     closed,
     say: (lines) => pass(Buffer.from(lines.map((line) => `${line}\r\n`).join(""))),
+    lines: () => screen.lines(),
 
     watch: (window) => {
       // What comes while the screen takes in what's before it is kept for this window, and sent after the screen: nothing twice, nothing lost.

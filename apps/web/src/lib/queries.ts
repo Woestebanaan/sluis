@@ -22,6 +22,8 @@ export const queryKeys = {
   skillChange: (id: string) => ["settings", "skills", "change", id] as const,
   // Under "terminals": one the chat agent proposed, read again whenever the terminals are.
   terminalProposal: (id: string) => ["terminals", "proposal", id] as const,
+  // Under "settings": a change to them shows its lines' values now.
+  settingsProposal: (id: string) => ["settings", "proposal", id] as const,
   jobs: ["jobs"] as const,
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
@@ -30,7 +32,10 @@ export const queryKeys = {
   mcpServers: ["settings", "mcp-servers"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
   terminalClusters: ["settings", "terminal-clusters"] as const,
+  // Under "settings": a kind's last tests show under the kind.
+  kindTests: ["settings", "kind-tests"] as const,
   terminals: ["terminals"] as const,
+  terminalReads: ["terminals", "reads"] as const,
   reset: ["reset"] as const,
   version: ["version"] as const,
 };
@@ -67,6 +72,20 @@ export function useMemories() {
 /** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
 export function useTerminalProposal(id: string | undefined) {
   return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
+}
+
+/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
+/**
+ * The reads of a terminal's screen the agent asked for (PLAN.md M33), for their cards: read again
+ * when the terminals change, which a read that starts waiting says, and every two seconds while a
+ * card's call waits, in case that word didn't come.
+ */
+export function useTerminalReads(waiting: boolean) {
+  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false });
+}
+
+export function useSettingsProposal(id: string) {
+  return useQuery({ queryKey: queryKeys.settingsProposal(id), queryFn: () => api.settingsProposal(id), retry: false });
 }
 
 /** One change the chat agent proposed to a memory, as it is now (the card in its conversation). Not asked again when it's gone. */
@@ -194,33 +213,33 @@ export function useChangeSettings() {
   return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
 }
 
-/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `skills.on`, whose line goes once none is on. */
+/** Which skills are on, and a way to switch one (PLAN.md M29): the setting `ai.skills.on`, whose line goes once none is on. */
 export function useSwitchSkill() {
-  const on = useSetting("skills.on").value;
+  const on = useSetting("ai.skills.on").value;
   const switching = useChangeSettings();
   const switchSkill = (name: string, to: boolean) => {
     const names = [...on.filter((one) => one !== name), ...(to ? [name] : [])].sort();
-    switching.mutate(names.length > 0 ? { set: { "skills.on": names } } : { reset: ["skills.on"] });
+    switching.mutate(names.length > 0 ? { set: { "ai.skills.on": names } } : { reset: ["ai.skills.on"] });
   };
   return { on, switchSkill, switching };
 }
 
 /**
  * Which tools of sluis's own MCP server are on, and a way to switch them: the setting
- * `mcp.sluis.toolsOff`, whose line goes once every tool is on again. `on` is what a switch on
+ * `ai.mcp.sluisToolsOff`, whose line goes once every tool is on again. `on` is what a switch on
  * its way asked for, until the api answers.
  */
 export function useSwitchSluisTools() {
-  const off = useSetting("mcp.sluis.toolsOff").value;
+  const off = useSetting("ai.mcp.sluisToolsOff").value;
   const switching = useChangeSettings();
   // A reset asks for every tool on: no line, none off.
-  const sent = switching.isPending ? switching.variables.set?.["mcp.sluis.toolsOff"] : undefined;
+  const sent = switching.isPending ? switching.variables.set?.["ai.mcp.sluisToolsOff"] : undefined;
   const offNow = switching.isPending ? (Array.isArray(sent) ? (sent as string[]) : []) : off;
   const switchTools = (on: readonly string[]) => {
     const next = mcpToolsOf("sluis")
       .map((tool) => tool.name)
       .filter((name) => !on.includes(name));
-    switching.mutate(next.length > 0 ? { set: { "mcp.sluis.toolsOff": next } } : { reset: ["mcp.sluis.toolsOff"] });
+    switching.mutate(next.length > 0 ? { set: { "ai.mcp.sluisToolsOff": next } } : { reset: ["ai.mcp.sluisToolsOff"] });
   };
   return { on: sluisToolsOn(offNow), switchTools, switching };
 }
@@ -250,6 +269,16 @@ export function useConfirmSettings() {
   });
 }
 
+/** Rename them (M36): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
+export function useRenameSettingLines() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.renameSettingLines,
+    onSuccess: (view) => showSettings(client, view),
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
+  });
+}
+
 /** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
 const WAITING_FOR_A_CONTEXT_MS = 3000;
 
@@ -259,6 +288,12 @@ const WAITING_FOR_A_CONTEXT_MS = 3000;
  * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
  * until they do, since I add it in a terminal of my own and nothing tells sluis.
  */
+/** Each kind's last test on each cluster (PLAN.md M33): asked only while terminals are on. */
+export function useKindTests() {
+  const on = useSetting("terminals.enabled").value;
+  return useQuery({ queryKey: queryKeys.kindTests, queryFn: api.kindTests, enabled: on === true });
+}
+
 export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
   return useQuery({
     queryKey: queryKeys.terminalClusters,

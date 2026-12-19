@@ -9,11 +9,11 @@ const secret = (name: string, part: Partial<SecretView> = {}): SecretView => ({ 
 /** The settings with Jira and Azure DevOps connected, each naming its tokens' secrets as at the start. */
 const CONNECTED: SettingsValues = {
   ...DEFAULT_SETTINGS,
-  "jira.address": "https://example.atlassian.net",
-  "jira.email": "me@example.com",
-  "jira.projects": ["SHOP"],
-  "azureDevOps.organization": "example",
-  "azureDevOps.projects": ["Phoenix"],
+  "connections.jira.address": "https://example.atlassian.net",
+  "connections.jira.email": "me@example.com",
+  "connections.jira.projects": ["SHOP"],
+  "connections.azureDevOps.organization": "example",
+  "connections.azureDevOps.projects": ["Phoenix"],
 };
 
 describe("daysLeft", () => {
@@ -54,7 +54,7 @@ describe("secretsToMind", () => {
   });
 
   it("goes by the secret a setting names, not by the name it had at the start", () => {
-    const values: SettingsValues = { ...CONNECTED, "jira.readToken": "${secret:work.jira}" };
+    const values: SettingsValues = { ...CONNECTED, "connections.jira.readToken": "${secret:work.jira}" };
     expect(secretsToMind(values, [secret("jira.read"), secret("azure-devops.read")], NOW)).toEqual([{ name: "work.jira", about: "missing", why: "work.jira isn't saved, so nothing is read from Jira." }]);
   });
 

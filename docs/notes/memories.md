@@ -396,7 +396,7 @@ to suggest without a why, a question without the question. After a second value 
 doesn't take, the press says it couldn't (502, in words); a reason that's still missing the
 second time is let be. An answer went back in 9 of 101 presses.
 
-**The model calls** (`ai.fieldAgents.calls`, 2 to 8, 3 as sluis comes): llama.cpp takes tools or
+**The model calls** (`ai.memories.fieldAgentCalls`, 2 to 8, 3 as sluis comes): llama.cpp takes tools or
 an answer's form in one request, not both (`llama-settings.md`), so a press is calls that read,
 then one call for the answer, and one kept for an answer sent back. The reading gets the
 setting less two. With 2 the press sends no tools at all.

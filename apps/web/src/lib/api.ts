@@ -110,6 +110,13 @@ import {
   type terminalStartSchema,
   terminalsViewSchema,
   terminalProposalSchema,
+  settingsProposalSchema,
+  type SettingsProposal,
+  terminalReadSchema,
+  type TerminalRead,
+  kindTestSchema,
+  kindTestsSchema,
+  type KindTest,
   type TerminalProposal,
   type TerminalsView,
   type StoppableJob,
@@ -255,6 +262,8 @@ export const api = {
    * the line said when the page showed it. Refused when a line says something else by now, so a yes never lands on a value I didn't see.
    */
   confirmSettings: (lines: Readonly<Record<string, unknown>>): Promise<SettingsView> => request("/api/settings/confirm", settingsViewSchema, postJson({ lines })),
+  /** Rename them (M36): every line of settings.jsonc under an id its setting had before gets its id of today. */
+  renameSettingLines: (): Promise<SettingsView> => request("/api/settings/rename", settingsViewSchema, postJson({})),
   /** Opens settings.jsonc in this computer's own editor. Only the desktop app can; elsewhere it fails, and says where the file is. */
   openSettingsFile: (): Promise<{ file: string }> => request("/api/settings/open", z.object({ file: z.string() }), { method: "POST" }),
   /** Asks a model server for its own list of models, for the page to pick from. Saves nothing; `problem` says why there's no list. */
@@ -286,6 +295,9 @@ export const api = {
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
   /** On my click: a test container on the cluster says whether it holds a terminal to its network. It can take a minute, for its image. */
   testClusterNetwork: (context: EnabledContext): Promise<ClusterNetwork> => request("/api/terminals/clusters/network", clusterNetworkSchema, postJson(context)),
+  /** A kind tested on an enabled cluster, on my click (PLAN.md M33), and each kind's last tests. */
+  testKind: ({ kind, context }: { kind: string; context: EnabledContext }): Promise<KindTest> => request("/api/terminals/kinds/test", kindTestSchema, postJson({ kind, context })),
+  kindTests: (): Promise<KindTest[]> => request("/api/terminals/kinds/tests", kindTestsSchema).then((answer) => answer.tests),
   // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
   terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
   startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),
@@ -294,6 +306,14 @@ export const api = {
   removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
   terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
   /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
+  /** A change to the settings the chat agent proposed (PLAN.md M33), and my Apply or Don't apply of it. */
+  settingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}`, settingsProposalSchema),
+  applySettingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}/apply`, settingsProposalSchema, { method: "POST" }),
+  declineSettingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}/decline`, settingsProposalSchema, { method: "POST" }),
+  /** The reads of a terminal's screen the agent asked for, waiting or answered lately (PLAN.md M33), and my answer to one. */
+  terminalReads: (): Promise<TerminalRead[]> => request("/api/terminals/reads", z.object({ reads: z.array(terminalReadSchema) })).then((body) => body.reads),
+  allowTerminalRead: (id: string): Promise<TerminalRead> => request(`/api/terminals/reads/${encodeURIComponent(id)}/allow`, terminalReadSchema, { method: "POST" }),
+  declineTerminalRead: (id: string): Promise<TerminalRead> => request(`/api/terminals/reads/${encodeURIComponent(id)}/decline`, terminalReadSchema, { method: "POST" }),
   terminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}`, terminalProposalSchema),
   declineTerminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}/decline`, terminalProposalSchema, { method: "POST" }),
   terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),
@@ -370,7 +390,7 @@ export const api = {
   /** Takes away what's kept for a field: its memory is gone, or back to how sluis came with it. */
   removeMemory: (field: AgentName): Promise<FieldAgent> => request(`/api/memories/${encodeURIComponent(field)}`, fieldAgentSchema, { method: "DELETE" }),
 
-  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `skills.on`. */
+  /** Every skill in the skills folder, and what the agent wrote that wants looking at (PLAN.md M29). Which are on is the setting `ai.skills.on`. */
   skills: (): Promise<SkillsView> => request("/api/skills", skillsViewSchema),
   /** A skill's instructions, or another file of it, to read before it's switched on. */
   skill: (name: string, file?: string): Promise<SkillRead> => request(`/api/skills/${encodeURIComponent(name)}${file ? `?file=${encodeURIComponent(file)}` : ""}`, skillReadSchema),

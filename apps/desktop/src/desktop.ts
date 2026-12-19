@@ -38,11 +38,11 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, secretsResetBy, settingsResetBy, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
+import { AGENT_TOKEN_HEADER, PLANNER_EVENTS_CHANNEL, plannerEventSchema, SKILLS_FOLDER, type AppVersion, type ResetRequest } from "@planner/core";
 import { confirmedSettings, resetData, safeErrorText, type Db } from "@planner/db";
 import { openMemoriesStore } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
-import { openSettingsStore } from "@planner/settings";
+import { openSettingsStore, putSettingsFileAside } from "@planner/settings";
 import { log, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { fromPglite, PgBoss } from "pg-boss";
@@ -51,11 +51,13 @@ import { createApplier } from "../../api/src/apply/applier";
 import { writersFromSettings } from "../../api/src/apply/writers";
 import type { ApiEnv } from "../../api/src/env";
 import { createEventHub } from "../../api/src/events";
+import { settingsStateForAgent } from "../../api/src/agent-settings";
 import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
 import { followSettings } from "../../api/src/settings-follow";
 import { createTerminals } from "../../api/src/terminals/life";
+import { createTerminalReads } from "../../api/src/terminals/reads";
 import { createMcpServers, mcpServersFolderOf } from "../../api/src/mcp-servers/servers";
 import { agentMcp } from "../../api/src/terminals/mcp";
 import { clustersFor } from "../../api/src/terminals/routes";
@@ -250,28 +252,24 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const warn = (message: string): void => log.warn(message);
     if (start.reset?.kind === "parts") {
       const { parts } = start.reset;
-      // The settings as they are, read once: which secrets the lines that go name.
-      const before = await openSettingsStore({ folder: options.folder, watch: false, confirmed, warn });
-      const secrets = secretsResetBy(parts, before.state().values);
-      before.close();
-      // With the lines goes my yes to them: should the file not take the change below, they wait to be asked about.
-      await resetData(db, parts, new Date(), secrets, settingsResetBy(parts));
+      // The database's parts, every secret with Secrets, and with settings.jsonc my yes to its lines:
+      // should the file not go aside below, its restricted lines wait to be asked about.
+      await resetData(db, parts, new Date());
+      // Once the secrets they sealed are gone: folderKeys, below, makes new ones.
+      if (parts.includes("secrets")) forgetKeys(options.folder);
+      // I asked for this in the app's own window: the file goes aside, and every setting is at its default.
+      if (parts.includes("settings")) {
+        await putSettingsFileAside(options.folder).catch((error: unknown) => {
+          log.warn(
+            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
+          );
+        });
+      }
+      log.info(`Reset: ${parts.join(", ")}.`);
     }
     // settings.jsonc, followed from here on.
     const store = await openSettingsStore({ folder: options.folder, confirmed, warn });
     opened.push(() => store.close());
-    if (start.reset?.kind === "parts") {
-      const { parts } = start.reset;
-      // I asked for this in the app's own window: the parts' lines go out of the file, back to their defaults.
-      await store.change({ reset: settingsResetBy(parts) }).catch((error: unknown) => {
-        log.warn(
-          `The reset couldn't take its settings out of settings.jsonc, so those lines stay in the file. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)}`,
-        );
-      });
-      // Once the secrets they sealed are gone: the new keys couldn't open them.
-      if (parts.includes("keys")) forgetKeys(options.folder);
-      log.info(`Reset: ${parts.join(", ")}.`);
-    }
     // memories.jsonc, followed from here on: what the agent knows and the fields' memories (M30).
     const memories = await openMemoriesStore({ folder: options.folder, warn });
     opened.push(() => memories.close());
@@ -387,6 +385,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
+    // A screen the agent asks to read waits for my Allow this once in this window (PLAN.md M33; CLAUDE.md, rules 7 and 8):
+    // the agent's port gets the asking and the waiting as functions, the public port the answering.
+    const terminalReads = createTerminalReads({ life: terminals, values, changed: () => events.publish({ type: "terminals.changed" }) });
+    opened.push(() => terminalReads.close());
     const app = new Hono();
     app.use("*", requireOwnHost(() => port, options.hosts));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
@@ -419,7 +421,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
         memories: { memories, open: openInSystem },
         skills: { skills, open: openInSystem },
         reset: { run: runId, request: start.onReset },
-        terminals: { clusters, life: terminals },
+        terminals: { clusters, life: terminals, reads: terminalReads },
         mcpServers,
         tracer,
         meter,
@@ -437,7 +439,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // Illegal invocation), and at "/" there's nothing to take off its path.
     const internalApp = new Hono();
     internalApp.use("*", writes.middleware);
-    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, tracer, meter }).fetch, { replaceRequest: false });
+    internalApp.mount("/", createInternalApp({ db, token: agentToken, keys: readKeys, values, settingsState: () => settingsStateForAgent(store.state()), sampleData, memories, skills, notifications: jobs, scans: jobs, mcp: mcpServers, terminalReads, tracer, meter }).fetch, { replaceRequest: false });
     const internal = await listen(internalApp, options.internalPort, "INTERNAL_PORT");
     opened.push(() => closeServer(internal.server));
     const internalUrl = `http://${HOST}:${internal.port}`;

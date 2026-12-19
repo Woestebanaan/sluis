@@ -5,13 +5,13 @@
  * the first row of the servers' table, built in, with its address and a lock where a server I
  * added has Change and Remove, and its tools under it in their groups, a tick on each.
  *
- * What a tick switches is the setting `mcp.sluis.toolsOff`: the tools another MCP client and a
+ * What a tick switches is the setting `ai.mcp.sluisToolsOff`: the tools another MCP client and a
  * terminal's program don't get (the agent's MCP endpoint asks for it at each message; New
  * terminal leaves them out). Every tool is on until I switch it off. The chat and the fields'
  * agents keep their own tools either way. Nothing here is a server sluis starts: it's the agent's
  * endpoint, which runs while sluis does.
  *
- * The setting's own row, `SluisToolsControl`, says which are off and points here, as `mcp.tools`'
+ * The setting's own row, `SluisToolsControl`, says which are off and points here, as `ai.mcp.tools`'
  * row does for the servers I added.
  */
 import { aboutTokens, mcpToolsOf, sluisToolsOn, TERMINAL_MCP_TOOLS, TERMINAL_MCP_WORDS } from "@planner/core";
@@ -179,7 +179,7 @@ function SluisToolRows({ on, busy, onSwitch }: { on: readonly string[]; busy: bo
   );
 }
 
-/** `mcp.sluis.toolsOff`'s control: which tools are off, said in a line, and where they're switched. */
+/** `ai.mcp.sluisToolsOff`'s control: which tools are off, said in a line, and where they're switched. */
 export function SluisToolsControl({ controlId, value, pending }: SettingControlProps) {
   const shown = (pending ? pending.value : value) ?? [];
   const off = Array.isArray(shown) ? shown.filter((name): name is string => typeof name === "string") : [];

@@ -21,7 +21,7 @@ let settings: ReturnType<typeof testSettings>;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
-  settings = testSettings({ "duplicates.enabled": true });
+  settings = testSettings({ "ai.duplicates.enabled": true });
   started = [];
   stopped = [];
   scheduled = [];
@@ -117,7 +117,7 @@ describe("POST /api/jobs/:key/run", () => {
     expect((await send(app(), "POST", "/api/jobs/scanItem/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/notify/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/nonsense/run")).status).toBe(404);
-    settings.set({ "duplicates.enabled": false });
+    settings.set({ "ai.duplicates.enabled": false });
     const off = await send(app(), "POST", "/api/jobs/embeddings/run");
     expect(off.status).toBe(409);
     expect(((await off.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");
@@ -168,7 +168,7 @@ describe("POST /api/jobs/:key/stop", () => {
 
 describe("when the jobs run", () => {
   it("is what the settings say: a job's time changed there is the time the page shows", async () => {
-    settings.set({ "sync.changes.everyMinutes": 10, "sync.full.at": "02:30", "dailyCheck.enabled": false });
+    settings.set({ "jobs.syncChanges.everyMinutes": 10, "jobs.fullSync.at": "02:30", "jobs.dailyCheck.enabled": false });
     const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
     expect(overview.schedules).toEqual({ poll: { on: true, everyMinutes: 10 }, full: { on: true, at: "02:30" }, notifyDaily: { on: false, at: "09:00" } } satisfies JobSchedules);
   });

@@ -58,10 +58,10 @@ export interface SettingsFollowing {
 }
 
 /** The settings whose change is tried at once by a run of the embeddings job: the model it asks, and whether it runs at all. */
-const forEmbeddings = (id: string): boolean => id.startsWith("ai.embeddings.") || id === "duplicates.enabled";
+const forEmbeddings = (id: string): boolean => id.startsWith("ai.duplicates.embeddings") || id === "ai.duplicates.enabled";
 
 /** The settings whose change makes what was found in a tool something found elsewhere. */
-const SITE = { "jira.address": "jira", "azureDevOps.organization": "azure-devops" } as const satisfies Partial<Record<SettingId, string>>;
+const SITE = { "connections.jira.address": "jira", "connections.azureDevOps.organization": "azure-devops" } as const satisfies Partial<Record<SettingId, string>>;
 
 export async function followSettings(deps: SettingsFollowDeps): Promise<SettingsFollowing> {
   const { db, store } = deps;
@@ -88,7 +88,7 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
       if (effects.includes("mapping")) await deps.jobs?.runJob("full").catch(() => undefined);
       else if (effects.includes("connections")) await deps.jobs?.runJob("poll").catch(() => undefined);
       // Another embeddings model, or its key, is tried at once: the job's run says whether the server makes embeddings with it.
-      if (options.embeddings && effects.includes("ai") && store.state().values["duplicates.enabled"]) await deps.jobs?.runJob("embeddings").catch(() => undefined);
+      if (options.embeddings && effects.includes("ai") && store.state().values["ai.duplicates.enabled"]) await deps.jobs?.runJob("embeddings").catch(() => undefined);
     }
     if (effects.includes("schedules")) {
       await deps.jobs?.schedule(jobSchedulesOf(store.state().values), deps.timeZone).catch(warn("The job queue didn't take the new times, so the jobs keep their old ones until sluis starts again"));

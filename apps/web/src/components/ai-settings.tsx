@@ -157,7 +157,10 @@ function EmbeddingsDoing({ doing }: { doing: EmbeddingsState }) {
 }
 
 /** A model's name, once its server's address is set too: a model is there with both. */
-const named = (values: SettingsValues, model: "chat" | "embeddings"): string => (values[`ai.${model}.address`] ? (values[`ai.${model}.model`] ?? "") : "");
+const named = (values: SettingsValues, model: "chat" | "embeddings"): string => {
+  const [address, name] = model === "chat" ? (["ai.chat.address", "ai.chat.model"] as const) : (["ai.duplicates.embeddingsAddress", "ai.duplicates.embeddingsModel"] as const);
+  return values[address] ? (values[name] ?? "") : "";
+};
 
 export function AiSettings() {
   const settings = useSettings();
@@ -170,7 +173,7 @@ export function AiSettings() {
   const [chat, embeddings] = [named(values, "chat"), named(values, "embeddings")];
   const doing = embeddingsState(
     jobs.data?.jobs.find((job) => job.key === "embeddings"),
-    { on: values["duplicates.enabled"], model: embeddings },
+    { on: values["ai.duplicates.enabled"], model: embeddings },
   );
 
   return (
@@ -179,7 +182,6 @@ export function AiSettings() {
       <SettingsPart
         section="ai"
         part="chat"
-        title="Chat model"
         badge={<Badge variant={chat ? "secondary" : "outline"}>{chat ? "AI is on" : "AI is off"}</Badge>}
         detail={chat ? "Answers the agent's questions, writes for you, and judges possible duplicates." : "AI is on once this model is set: its server's address, and its name."}
       >
@@ -193,7 +195,6 @@ export function AiSettings() {
       <SettingsPart
         section="ai"
         part="memories"
-        title="Memories"
         detail={
           <>
             What the agent keeps between conversations: the general knowledge, and what each field's agent does. Change them on the{" "}
@@ -207,32 +208,31 @@ export function AiSettings() {
         <Setting id="ai.memories.knowledge" />
         <Setting id="ai.memories.enabled" />
         <Setting id="ai.memories.askBeforeSaving" />
-        <Setting id="ai.fieldAgents.calls" />
+        <Setting id="ai.memories.fieldAgentCalls" />
         <MemoriesFile />
       </SettingsPart>
 
-      <SettingsPart section="ai" part="skills" title="Skills" detail="A skill tells the agent in the sidebar how a kind of task is done. The agent does as a skill says, so read one before you switch it on.">
+      <SettingsPart section="ai" part="skills" detail="A skill tells the agent in the sidebar how a kind of task is done. The agent does as a skill says, so read one before you switch it on.">
         <SkillsFromAgent />
-        <Setting id="skills.enabled" />
-        <Setting id="skills.on" />
-        <Setting id="skills.askBeforeSaving" />
+        <Setting id="ai.skills.enabled" />
+        <Setting id="ai.skills.on" />
+        <Setting id="ai.skills.askBeforeSaving" />
       </SettingsPart>
 
       <SettingsPart
         section="ai"
         part="mcp"
-        title="MCP servers"
         detail="Servers whose tools sluis's agents can use beside their own, and that New terminal can give a terminal. sluis starts one that has a command; one at an address runs where you started it. sluis's own is built in, for other MCP clients and terminals."
       >
         <McpWarning />
-        <Setting id="mcp.servers" />
-        <Setting id="mcp.tools" />
-        <Setting id="mcp.sluis.toolsOff" />
+        <Setting id="ai.mcp.servers" />
+        <Setting id="ai.mcp.tools" />
+        <Setting id="ai.mcp.sluisToolsOff" />
         <McpCalls />
       </SettingsPart>
 
-      <SettingsPart section="ai" part="duplicates" title="Duplicate detection">
-        <Setting id="duplicates.enabled" />
+      <SettingsPart section="ai" part="duplicates">
+        <Setting id="ai.duplicates.enabled" />
         <ScanSteps embeddings={embeddings} chat={chat} failed={doing.state === "failed"} />
         <section aria-label="Embeddings model" className="flex flex-col gap-5">
           <header className="flex flex-col gap-1">
@@ -240,16 +240,16 @@ export function AiSettings() {
             <p className="text-sm text-muted-foreground">{embeddings ? "Compares items by meaning, for the first step." : "None yet, so the first step compares words only."}</p>
           </header>
           <EmbeddingsDoing doing={doing} />
-          <Setting id="ai.embeddings.address" />
-          <Setting id="ai.embeddings.key" />
-          <Setting id="ai.embeddings.model" />
+          <Setting id="ai.duplicates.embeddingsAddress" />
+          <Setting id="ai.duplicates.embeddingsKey" />
+          <Setting id="ai.duplicates.embeddingsModel" />
         </section>
         <section aria-label="The judge" className="flex flex-col gap-5">
           <header className="flex flex-col gap-1">
             <h4 className="text-sm font-medium">The judge</h4>
             <p className="text-sm text-muted-foreground">{chat ? "The chat model above, for the second step." : "Nobody yet: the second step is the chat model's, and there's none above."}</p>
           </header>
-          <Setting id="duplicates.judgeEffort" />
+          <Setting id="ai.duplicates.judgeEffort" />
         </section>
       </SettingsPart>
     </div>

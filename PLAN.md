@@ -382,7 +382,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0039), `raw jsonb`, `synced_at`, `removed_at` |
+| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
 | `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`), `valid_to`, `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
 | `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
@@ -392,7 +392,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
 | `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
-| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0038): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
+| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0040): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
 | `placements` | computed card positions | `item_id`, `board_id`, `column`, `done_half` |
 | `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
@@ -553,6 +553,9 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/jobs/:key/run` | Run now: queue `poll`, `full`, `placements`, `reconcile`, `embeddings` or `notifyDaily`, as "Sync now" queues a poll. 404 for a job that isn't started from here |
 | `GET /api/settings` | Every setting as Settings shows it (M28): its value in use, where that's from (its default, what sluis found in a tool, or `settings.jsonc`), what counts without the file, what's wrong in the file with the line, which line of the file each setting is on (`lineNumbers`), and the restricted lines that wait for my yes with what each says. Also where the file is, whether this sluis can open it, whether it runs on sample data, and what the worker found in the tools to pick from. No token: none is in the file |
 | `PATCH /api/settings` | Change settings (`{ set: { id: value }, reset: [id] }`): lines written into `settings.jsonc` and lines taken out, all or nothing. 400 with what's wrong per id when a value doesn't pass its check, or names someone the sync hasn't seen as me; 409 when two settings don't go together (AI on without a chat model), when the Azure DevOps organization would change while the first one's items are stored, or when the file has a mistake in it and can't be written. Then whatever follows the change follows (the writers, a read, the schedules) and `settings.changed` goes to every open page. Changes nothing in a tool |
+| `GET /api/settings/proposals/:id` | A change the chat agent proposed to the settings (M33), for its card: each line with the value it had when proposed, the one proposed, the value now and whether that changed since, and open, applied or declined. 404 when a reset took it |
+| `POST /api/settings/proposals/:id/apply` | My Apply: its lines written as `PATCH /api/settings` writes them, with the same checks, all or none, and then what follows the change follows. 409 when a line's value changed since it was proposed (each said with its value now), or when it was decided already; 400 or 409 with what the check refuses, under the setting's title. Changes nothing in a tool |
+| `POST /api/settings/proposals/:id/decline` | My Don't apply: it's declined, and can't be applied after |
 | `POST /api/settings/confirm` | Yes to restricted lines that were changed outside the app, which aren't in use before that (M28, "Restricted settings"): `{ lines: { id: value } }`, each with what the page showed for it. 409 for a line that says something else by now, so a yes is never to a value I didn't see. The organization's check applies here too |
 | `POST /api/settings/open` | Opens `settings.jsonc` in this computer's own editor, made first when there's none yet. The desktop app only; the file is the store's to name, nothing in the request does |
 | `POST /api/settings/ai/models` | Asks a model server for its own list of models (`GET <address>/models`), for the form to pick from, and saves nothing. Takes the address and the key as typed; `savedKey` (`chat` or `embeddings`) has that model's saved key tried, at the address the settings have for that model only, whether or not the model has a name yet: the list is what the name is picked from (`readModelKeyFor`; until 2026-12-12 the key went along only once a name was set, so a server that wants a key never gave its list). 200 with `{ models }`, or `{ problem }` saying in a sentence why there's no list: never the key, never what the server wrote |
@@ -564,7 +567,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `PATCH /api/memories/:field` | Define a field's memory or change one, as me: `{ task?, on?, mayAsk?, entries? }`, the entries as the whole list. 400 for a change out of its shape (an empty task, one over 2,000 characters, an entry over 300), and 409 with why in words when it can't be kept: more than 1,000 characters to keep in mind, something twice, text that reads like a token, May ask first for a field I don't write, or `memories.jsonc` having a mistake that keeps sluis from writing it. Announced to open pages (`memories.changed` on `/api/events`), as a change I make in the file is |
 | `DELETE /api/memories/:field` | Take away what's kept for the field: its memory is gone and its agent's button with it, or, for the title and the description, back to how sluis came with it |
 | `GET /api/memories/changes/:id`, `POST /api/memories/changes/:id/save`, `…/drop`, `POST /api/memories/changes/seen` | A change the chat agent proposed to a memory (`remember`): the change whole, for the conversation it was proposed in; my click on Save, which makes it to the memory as the agent's; Don't save, which leaves the memory as it is; and that I looked at what it saved while asking was switched off |
-| `GET /api/skills`, `GET /api/skills/:name` | The skills (M29): every folder in `skills/`, with its description, its other files, what's wrong in one that can't be used, how often the agent got it and when last, and what the agent wrote that wants looking at; or one as it reads. Which are on is a setting (`skills.on`), which nothing here changes |
+| `GET /api/skills`, `GET /api/skills/:name` | The skills (M29): every folder in `skills/`, with its description, its other files, what's wrong in one that can't be used, how often the agent got it and when last, and what the agent wrote that wants looking at; or one as it reads. Which are on is a setting (`ai.skills.on`), which nothing here changes |
 | `POST /api/skills/:name/use` | A skill's instructions, for a question I named it in (`/name` in the message box), counted as used. 409 when it isn't on or can't be read |
 | `POST /api/skills/open`, `POST /api/skills/:name/open`, `DELETE /api/skills/:name` | Opens the folder, or a skill's `SKILL.md`, as the store names them and never by a path from the request; takes a skill's folder away, 409 while it's on |
 | `GET /api/skills/changes/:id`, `POST …/:id/save`, `…/:id/drop`, `POST /api/skills/changes/seen` | What the agent wrote (`propose_skill`): as for a memory's changes above. Save checks again that the skill still says what the change replaces |
@@ -596,6 +599,8 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `DELETE /api/chats/:id` | Delete a conversation |
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
 | `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
+| `GET /api/terminals/reads`, `POST /api/terminals/reads/:id/allow`, `POST …/decline` | A terminal's screen the chat agent asked to read (M33), in memory only: the reads that wait and those answered in the last ten minutes, each with its call, its terminal, how many lines and until when it waits, for their cards. Allow this once reads that screen as sluis keeps it, with the value of every secret saved under Secrets and the MCP servers' token blanked out, and hands it to the waiting call; Don't allow hands it a note. 409 for one that isn't waiting any more: allowed, declined, not answered within five minutes, or stopped |
+| `POST /api/terminals/kinds/test`, `GET /api/terminals/kinds/tests` | A kind tested on an enabled cluster, on my click under the kind (M33): `{ kind, context: { name, server } }`. A test container with the kind's network, made as for a start, looks the names up and tries each address the kind needs; the answer is what it found for each (reached, refused, no answer within 3 seconds, not found, not tried), kept for the kind and the cluster with whether that cluster held the network as known then; a test that couldn't run is kept with why. No secret and nothing of the kind's but its network goes to the cluster. The list is each kind's last test on each cluster |
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
@@ -622,14 +627,17 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /internal/drafts` | Create drafts (author `agent`) in one batch per agent turn |
 | `PATCH /internal/drafts/:id` | Change a draft that waits, mine or the agent's (`DraftEdit`: fields to set or take out, the type, the reason); it keeps its author and still waits for me to apply it |
 | `GET /internal/meta` | Projects, types, states and people, and who's asking (`me`, whom the settings page names), for the agent's system prompt |
-| `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). Nothing else of the settings is on this port: no connection, no token of a tool |
+| `GET /internal/settings/model` | The chat model the settings page names: address, name, the agent's effort, and its key; `{ chat: null }` when none is. The agent asks before each answer (M24). No other secret is on this port: no token of a tool |
+| `GET /internal/settings?section=` | sluis's own settings for `read_settings` (M33): a section of the settings page, each setting with its value in use, where it's from, whether it's restricted, a line that waits for my yes and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name with whether each is saved and when it runs out, the jobs' last runs, the clusters' networks, how the terminals on the list stand); without a section, a line for each with what's wrong in it. The api hands this port the settings' state to read, never the store. A secret is said by its name, never its value. Reads only, and runs no check |
+| `POST /internal/settings/proposals` | A change to sluis's own settings for `propose_settings` (M33): `{ changes: [{ id, value } or { id, reset: true }], reason }`, at most 10 lines. Each is checked as core says (`checkSettingsProposal`: not a restricted setting nor one of the agent's own reach, a value its setting's check takes, not the value in use already) and kept with the value in use, open for my Apply on the public port; 400 with every problem in words when one fails, and nothing is kept; 409 when it waits already or 10 wait. Writes no setting |
+| `POST /internal/terminal-reads`, `POST /internal/terminal-reads/:id/wait`, `POST …/cancel` | A terminal's screen for `read_terminal` (M33): `{ terminal, lines?, threadId?, call? }` starts a read that waits for my click on the public port, and its answer says it waits; `wait` holds 50 seconds at the most and answers how it stands, with the screen once I allowed it; `cancel` says the conversation was stopped, and the read is let go. The api hands this port the asking and the waiting as functions (apps/api/src/terminals/reads.ts): it never reaches the terminals' part. 404 for a terminal not on the list, 409 while terminals are off or three wait |
 | `GET /internal/tags` | The tags in use, as `GET /api/tags`, for `list_tags` |
 | `GET /internal/memories/:field` | A field's agent with its memory, and whether fields have their agents at all: what that field's button says to the model (M30) |
 | `GET /internal/memories` | The general knowledge and whether it's read, every field with its agent and memory, and the agent's changes to one that want looking at: for the chat's prompt at each turn, and for `remember` to show (M30) |
 | `POST /internal/memories/:field/proposals` | A change the chat agent proposes to a memory: a field's, or what it knows itself (`knowledge` in the field's place; `{ action, text?, entry?, reason?, threadId? }`). It's kept as shown and waits for my click on the public port; what can't be kept comes back as the problem in words. Saved as it comes in only while I've switched `ai.memories.askBeforeSaving` off (M30) |
 | `GET /internal/skills`, `GET /internal/skills/:name` | The skills that are on, by name and description, asked at each turn (`{ enabled, asks, skills }`); and one's instructions, or with `?file=` another file of it, counted as used. One that's off isn't there, and no answer has a path of the disk (M29) |
 | `GET /internal/look-backs/:threadId?chars=` | A conversation as a look back reads it, for `/learn` (`{ title, said, proposed }`): what I said, the agent's answers, its calls with what was sent and whether each worked, at most `chars` long; never what a call answered, and of one that failed only which kind of failure it was. With it what was proposed before: in this conversation, what waits from anywhere, and the last ten I didn't save from anywhere (M29) |
-| `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `skills.askBeforeSaving` off. At most 10 wait (M29) |
+| `POST /internal/skills/:name/proposals` | A skill the chat agent writes, or a change to one (`{ action, description?, instructions?, find?, replace?, reason?, threadId? }`): kept as shown, waiting for my click, or saved at once while I've switched `ai.skills.askBeforeSaving` off. At most 10 wait (M29) |
 | `POST /internal/field-agents/:field/press` | What a press of the agent's button at a field I choose or set starts from (M30): the field's agent with its memory, the item as the details show it with what's drafted, what the field takes for that item, and how many model calls the press may take. The item is `{ itemId }`, a draft item's among them, or `{ newItem }` for one the New item dialog still holds, sent as it stands there and stored nowhere. Reads only |
 | `POST /internal/field-agents/:field/check` | Whether the field takes a value for that item (`{ itemId, value }` or `{ newItem, value }`): the field's own check, then the one a draft gets, so what I'm shown is something Use can draft. Answers what Use would set and how it reads, whether the field has it already, or what's wrong in words for the model to act on. It drafts nothing. A press asks it, and so does `suggest_field` |
 | `POST /internal/field-agents/:field/text` | What the title's or the description's agent writes from, for an item by its id (`{ itemId }`, a draft item's among them): the field's agent with its memory, and the item's title and whole description as the drafts that wait leave them, as the details hand their buttons. For `run_field_agent` (M30, "A field's agent at many items"). Reads only |
@@ -638,7 +646,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `GET /internal/mcp-tools` | The tools of the MCP servers I added that are on, each as I saw it when I switched it on (M32): its name for the model, its server's, its words and its input's schema. Asked at each turn and each press |
 | `POST /internal/mcp-calls` | A call of one (`{ server, tool, input, holder, by, threadId?, itemId?, field? }`): checked again against the settings in use, kept as a row of `mcp_calls`, and answered with the result cut and framed, or what went wrong. It ends when the agent stops waiting |
 | `POST /internal/mcp-holds/release` | A turn or a press ended (`{ holder }`): the servers it held go to the next in line |
-| `GET /internal/sluis-mcp-tools` | The tools of sluis's own MCP server I switched off in Settings › AI › MCP servers (`{ off }`, the setting `mcp.sluis.toolsOff`): asked at each message to the MCP endpoint, which offers the rest. When the api can't say, it offers none |
+| `GET /internal/sluis-mcp-tools` | The tools of sluis's own MCP server I switched off in Settings › AI › MCP servers (`{ off }`, the setting `ai.mcp.sluisToolsOff`): asked at each message to the MCP endpoint, which offers the rest. When the api can't say, it offers none |
 | `POST /internal/turns/unseen` | A turn whose page went away has ended (`{ batchId, threadId }`, nothing else); if it left open drafts, the api queues the agent kind's notification, its words from those drafts (M16) |
 
 There is deliberately no internal route for apply, edits, decisions or sync, nor for subscribing
@@ -651,7 +659,8 @@ item). Nor one that starts, stops, types in, reads or removes a terminal: the ag
 one, and my Start on the public port starts it (hard rule 9; the route table's test holds both).
 Nor one that adds an MCP server, looks at one, switches a tool on or empties a server's folder:
 those are mine, on the public port (M32). Nor one that switches a skill on, removes one or says
-where the folder is (M29).
+where the folder is (M29). Nor one that changes a setting: the agent reads them and proposes a
+change (M33), and only my Apply on the public port changes one.
 
 ### Live updates
 
@@ -743,7 +752,7 @@ since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has
 now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
 what changed (1, 2, 5, 10, 15, 30 or 60 minutes, or off), and the times of the nightly full sync and
 the daily check (or off), all in this machine's time zone. Each is a setting, a line of `settings.jsonc`
-(M28: `sync.changes.*`, `sync.full.*`, `dailyCheck.*`); a change is put in pg-boss as what follows it,
+(M28: `jobs.syncChanges.*`, `jobs.fullSync.*`, `jobs.dailyCheck.*`); a change is put in pg-boss as what follows it,
 and the worker reads them when it starts. The worker records each run in `job_runs`, and a
 run left unfinished when a worker stopped as interrupted (pg-boss runs that job again). Each version
 a sync stores keeps which job read it and who made the change in the tool, for the activity.
@@ -905,6 +914,10 @@ schemas from `packages/core`. Server tools call the internal api with `x-agent-t
 | `load_skill` | server | `{ name, file?, from? }` | a skill's instructions, or another file of it, cut as a server's result is, with where to read on. Once a conversation: asked again, it says it's there already (M29). The chat has it while skills are used; the MCP endpoint never |
 | `propose_skill` | server | `{ action: new or change, name, description?, instructions?, find?, replace?, reason? }` | keeps a skill, or a change to one, for my click on Save, or says it was saved where I switched asking off (M29). It can't switch one on or take one away. The same |
 | `run_field_agent` | server | `{ field, itemIds }`: at most 50 items, 10 for the description | presses that field's agent at each item in turn, as its button does, and drafts each value it gives as the agent's, in the turn's batch (a draft item's in the draft that makes it). Answers with what it drafted, what the field's agent asked instead, where it had nothing to suggest, what failed, and what it didn't get to (stopped, or two items in a row the model didn't answer in time). Sends its progress after each item. The chat's only: not on the MCP endpoint (M30) |
+| `read_settings` | server | `{ section? }`: a section of the settings page | that section's settings and what sluis last found, or a line for each section with what's wrong in it (M33). Reads only, runs no check, and never a secret's value. The chat's only: not the fields' agents', not the MCP endpoint's |
+| `show_setting` | client | `{ id }`: a setting's id as `read_settings` gives it | the settings page opened at that row (`?section=…&setting=…`), for me to change it there; an id that isn't a setting's comes back as the problem. The same |
+| `propose_settings` | server | `{ changes: [{ id, value } or { id, reset: true }], reason }`, at most 10 lines | the proposal's id and each line's title with its value now and the one proposed, in words; a card under the answer with Apply and Don't apply (M33). Changes no setting. Not a restricted setting, nor Use skills, Field agents or General knowledge: what's refused comes back in words. The same |
+| `read_terminal` | server | `{ terminal, lines? }`: a terminal's id as `read_settings` gives it, 100 lines unless it asks for 1 to 200 | asks on a card under the answer, with Allow this once and Don't allow, and waits for my click, five minutes at the most (M33); allowed, that terminal's last lines as sluis keeps its screen, with the values of the secrets saved under Secrets blanked out, framed as a program's output; otherwise how it ended, in words. Each read asks again. Starts, stops and types in nothing, and reads no file. The chat has it only while terminals are on; the MCP endpoint and the fields' agents never |
 | `propose_terminal` | server | `{ task, kind, itemId? }`: the task said to the program in the terminal, a kind by its name | keeps a terminal for me to start, and starts nothing (M31). The chat has it only while terminals are on; the MCP endpoint never |
 | `suggest_field` | server | `{ field, itemId, value, reason? }`, the value as text | what Use would draft and how it reads (`kind: "value"`), the text for a field I write (`"text"`), or that the field has the value already (`"same"`); a value the field doesn't take comes back as the problem, with what the field takes for that item. It drafts nothing. Only in a conversation a field's agent started with a question (M30) |
 
@@ -1103,7 +1116,7 @@ drafts, like the MCP tools themselves.
 
 Each tool is on until I switch it off, under Settings › AI › MCP servers, where sluis's own server
 is the first row, built in, that can't be changed or removed (2026-12-18, M32's box "sluis's own
-server in the list"). One that's off (`mcp.sluis.toolsOff`) isn't listed or called, for another
+server in the list"). One that's off (`ai.mcp.sluisToolsOff`) isn't listed or called, for another
 client and for a terminal's program alike: the endpoint asks the internal port at each message,
 so a switch counts from the next one. The chat and the fields' agents keep their own tools.
 
@@ -1825,7 +1838,7 @@ while I wasn't looking (Settings › Notifications, "Terminals").
 Gone since 2026-12-08 (M27, step 4): the to-do list at `/m`, its item pages, filter screen,
 activity and agent mode, with their components, lib files and Playwright projects; sluis is a
 desktop app. What it brought that stays: **This is me** under Settings, Connections, which Mine and
-the agent's "me" go by (the settings `jira.me` and `azureDevOps.me` since M28); one conversation with the agent that every window
+the agent's "me" go by (the settings `connections.jira.me` and `connections.azureDevOps.me` since M28); one conversation with the agent that every window
 shows ("Agent sidebar", above); and turns that go on when their page goes away (section 14). How
 it was: M13 and M18 (section 19), and `docs/progress-log.md`.
 
@@ -2865,7 +2878,7 @@ the chart or the ExternalSecrets. Hard rule 7 was reworded for it. Built that da
   own models in the shell: they run beside the app, on a database of their own.
 - [x] **The chart** holds no tool, token or model: `settings.keysSecretName`
   (`planner-settings-keys`), both keys into the api and `SETTINGS_KEY` alone into the worker.
-  `llm.*` only opens the NetworkPolicy to the cluster's chat model, `duplicates.enabled` only
+  `llm.*` only opens the NetworkPolicy to the cluster's chat model, `ai.duplicates.enabled` only
   deploys the embeddings server, and `NOTES.txt` prints the addresses to type.
 - [x] Tests: core (the forms' checks), db (sealing, the two keys, the revision, the organization
   guard), connectors (readers and writers from what Settings holds, nothing from the
@@ -3123,7 +3136,8 @@ process with the internal token and nothing else, and the internal port has no a
   Decided with me that day: rule 4 is reworded so a reset I start from Settings in the app's
   window may empty the synced tables, whole and never a row at a time; it's the desktop app's
   alone, and the cluster's api has no reset route, so its page lists no Reset; what to reset is
-  picked on the page, with a factory reset for all of it. **The parts** (core's `reset.ts`):
+  picked on the page, with a factory reset for all of it. **The parts** (core's `reset.ts`; since
+  M37 one for each kind of data and each file, none taking another along: see there):
   Connections (with their tokens, who I am and the mapping), AI (off again, with the models and their keys), Work
   items (every synced table and the sync's state, so a tool still connected is read in full
   again), Drafts and changes (the drafts, their files, the applied changes and the links kept
@@ -3710,7 +3724,7 @@ sealed in `app_secrets` and are entered only in the app's own window (hard rule 
 specific page for secrets then reference them in the settings json using ${variables} similar
 like vscode"; this replaces the issue's "tokens and keys keep their fields in place"). Every
 token and key is a secret with a name, saved on Settings › Secrets. A setting that needs one
-holds only `${secret:name}`: `"jira.readToken": "${secret:jira.read}"`. So the file says which
+holds only `${secret:name}`: `"connections.jira.readToken": "${secret:jira.read}"`. So the file says which
 token goes where, can be copied to another machine or shown to someone, and never holds a
 token. `${kind:name}` leaves room for other kinds of variable; `secret` is the only one.
 
@@ -3729,11 +3743,12 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   their sentences are the ones M24's forms had (`settings.ts`, `mapping.ts`, `jobs.ts`), and
   since the file came into use the only set: the forms' own shapes are gone.
   **How it stays open to what comes later:**
-  - An id is `area.name` or `area.part.name` in camelCase, and no id is the start of another, so
-    the file could be written nested one day. A test holds both.
+  - An id is `section.name` or `section.part.name` in camelCase: since M36 the Settings page's
+    section and the part of it the setting is in. No id is the start of another, so the file
+    could be written nested one day. A test holds both.
   - One id is one thing I'd change on its own, so a wrong value takes nothing else along. The
-    forms' objects became single lines: `jira.address`, `ai.chat.model`,
-    `sync.changes.everyMinutes`, `notifications.comment`. A list or an object is one setting
+    forms' objects became single lines: `connections.jira.address`, `ai.chat.model`,
+    `jobs.syncChanges.everyMinutes`, `notifications.comment`. A list or an object is one setting
     only where it's one thing (the kinds by type name, the boards).
   - A setting's check says what it is when nothing sets it: a default, or not set. So a
     setting's type, its default and the schema's `default` can't disagree.
@@ -3789,9 +3804,9 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
 - [x] **Secrets by name, and the settings that name them** (`packages/core/src/secrets.ts`,
   2026-12-11). A name is letters, digits, dots, dashes and underscores, at most 64. A reference
   is the whole value, `${secret:name}`, and nothing else passes: not a token, not a reference
-  inside other text, not another kind of variable. Six settings take one: `jira.readToken`,
-  `jira.writeToken`, `azureDevOps.readToken`, `azureDevOps.writeToken`, `ai.chat.key` and
-  `ai.embeddings.key`, all `restricted` (which token goes to which address). Each names to
+  inside other text, not another kind of variable. Six settings take one: `connections.jira.readToken`,
+  `connections.jira.writeToken`, `connections.azureDevOps.readToken`, `connections.azureDevOps.writeToken`, `ai.chat.key` and
+  `ai.duplicates.embeddingsKey`, all `restricted` (which token goes to which address). Each names to
   start with the secret the forms have saved since M24 (`jira.read`, `jira.write`,
   `azure-devops.read`, `azure-devops.write`, `chat.key`, `embeddings.key`), so what's saved
   today needs no line in the file and no migration.
@@ -3823,7 +3838,7 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   `packages/core/src/settings-search.ts`, `settings-page.tsx`): a field above the sections
   looks in every setting's title, id and description, and in what each value of a choice
   means; every word has to be there, and a word in the title counts before one in the id,
-  before one in the description. An id is found whole (`sync.full.at`) or by its parts
+  before one in the description. An id is found whole (`jobs.fullSync.at`) or by its parts
   ("every minutes"). The sections are found too, by their own names and by a few words for
   what they hold that isn't in the list (About: version, updates). What's found shows in
   place of the section, each a link to the section it's set in (under Secrets for a setting
@@ -3848,7 +3863,7 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     (`readToolAccess(db, keys, values, kind)` in `packages/db/src/settings.ts`), opened only with
     the key of the use the setting needs: a secret saved for reading is refused as a write
     token, and the other way round, before any key is tried. So a name of my own works
-    (`"jira.writeToken": "${secret:work-jira}"`), and no line can put a write token where a job
+    (`"connections.jira.writeToken": "${secret:work-jira}"`), and no line can put a write token where a job
     can open it. `/api/secrets` says which settings use what from the file's values.
   - **Who gets what:** the public port, behind the run's key, gets the store to change. The
     jobs get the values to read and a way to say they found something in a tool
@@ -3883,7 +3898,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   Settings. The secrets stay under the names the settings name to start with, so a token saved
   before still opens once its connection is set again; its day isn't kept (it was the
   connection's). Planning's count of days starts at its default (it was the window's). A
-  `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset**: the
+  `mapping.yaml` from before M25 is no longer read (`MAPPING_CONFIG` is gone). **Reset** (until
+  M37, which puts the whole file aside with a part of its own): the
   parts take their settings' lines out of the file (`settingsResetBy`: Connections with the
   mapping, AI, Background jobs) and the secrets those lines name out of the database
   (`secretsResetBy`); a factory reset takes `settings.jsonc` and its schema with the rest.
@@ -4123,7 +4139,7 @@ What holds rule 8:
 - **A skill is switched on in the settings, and only there** (asked 2026-12-12: "skills
   should be toggled on and off from within the settings (when the skill is loaded)"). The
   agent may write a skill, and it can't switch one on: `settings.jsonc` is off limits for it
-  (M28), and `skills.on` is `restricted`, so a line any other program wrote waits for my
+  (M28), and `ai.skills.on` is `restricted`, so a line any other program wrote waits for my
   yes too. A skill that isn't on is in no catalog and can't be loaded.
 - **The agent writes a skill's `SKILL.md` and no other file**, and a skill as a whole: it can't
   remove one, rename one or write a script.
@@ -4232,8 +4248,8 @@ for a few hours only the page had moved):
 
 - **In the list of settings** `skills.*` and `mcp.*` are in AI's section (`section: "ai"` in
   core's `settings-list.ts`), after the memories' and before duplicate detection's, as on the
-  page. Their ids stay as they were, so a file that names them still reads. `mcp.servers` is
-  titled "MCP servers" and `mcp.tools` "MCP servers: tools that are on", since "Servers" says
+  page. Their ids stay as they were, so a file that names them still reads. `ai.mcp.servers` is
+  titled "MCP servers" and `ai.mcp.tools` "MCP servers: tools that are on", since "Servers" says
   too little under a heading that says AI.
 - **A new `settings.jsonc`** has them under its AI heading, and has no heading for Skills or
   for MCP servers. A file that's there already keeps its lines and its comments where they
@@ -4243,7 +4259,7 @@ for a few hours only the page had moved):
 - **The command menu** has a command for each section, and none for what's under one:
   "Settings: Skills" and "Settings: MCP servers" are gone. Typing "skills" or "mcp" finds
   their settings, which open AI at that row.
-- **Reset still tells them apart**, by the start of a setting's id (`resetPartOf` in core's
+- **Reset still tells them apart** (until M37, where settings.jsonc is one part of Reset), by the start of a setting's id (`resetPartOf` in core's
   `settings-values.ts`): resetting AI takes the models and leaves the skills and the MCP
   servers, as before, and its line says so. Skills is a part of Reset by itself, with the
   skills folder, and no part takes the servers. Going by AI's section alone, a reset of AI
@@ -4255,9 +4271,9 @@ for a few hours only the page had moved):
 
 | What | How | Step |
 |---|---|---|
-| Use skills | `skills.enabled`, a switch, on | 1 |
-| The skills | `skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, what it takes of every question, how often it was loaded and when last, a switch, and Read, Open and Remove (which switches it off first). One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
-| Ask before saving a skill | `skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
+| Use skills | `ai.skills.enabled`, a switch, on | 1 |
+| The skills | `ai.skills.on`, `restricted`: the names of the skills that are on. Its control is the list of what's in `<data folder>/skills/`: name, description, what it holds besides `SKILL.md`, what it takes of every question, how often it was loaded and when last, a switch, and Read, Open and Remove (which switches it off first). One that doesn't pass the check says why and has no switch. Above the list what the agent proposed or saved, with Save, Save and switch on, and Don't save; under it Open the folder | 1 |
+| Ask before saving a skill | `ai.skills.askBeforeSaving`, a switch, on, `restricted` | 1 |
 
 Skills carries a mark in the page's menu, and Settings in the app's, for what wants looking at: a
 proposal that waits, and what was saved without asking since I looked. What the agent proposed and
@@ -4274,10 +4290,10 @@ how often a skill was loaded are two tables: an additive migration.
 - `/agent/mcp` doesn't offer the skills to other clients, and a terminal's program doesn't get
   them through sluis's own server either.
 - Text files only, as UTF-8.
-- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `skills.*`, what
-  the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
+- **Reset has a part of its own, Skills**, as Memories has: the folder, the lines of `ai.skills.*`
+  (until M37: they're settings.jsonc's part since), what the agent proposed and the counts. AI leaves all of it. A factory reset removes `skills/` with
   the rest (by name, in `emptyFolder`).
-- **A skill without its folder stays in `skills.on`** and the page says so; the agent can't write a new
+- **A skill without its folder stays in `ai.skills.on`** and the page says so; the agent can't write a new
   one with that name, since it would be on before I read it. And the api removes none that's on:
   the page switches it off first.
 - **The folder isn't watched.** It's read at each question and when the page asks, so a skill changed
@@ -4308,7 +4324,7 @@ four where it does, on at most half the context.
   (`docs/notes/agent-evals.md`). One of them is the skill for reading a web page, on the browser
   cases. This was to come before the rest; the model was off on 2026-12-17, so the cases are
   written first and run when it's back. If the model doesn't use them, this box says what was
-  seen, and `skills.enabled` starts off. Written 2026-12-17: eleven cases (`skill-…` in
+  seen, and `ai.skills.enabled` starts off. Written 2026-12-17: eleven cases (`skill-…` in
   `cases.yaml`), `--no-skills`, and the runner tried on the scripted model.
   **Run 2026-12-18** on `qwen4-35b-a3b` at `low`, three times each: with skills 32 of 33 at
   131,072 and 32 of 33 at 32,768; without them 15 of 27 and 16 of 27. It loaded the skill that
@@ -4317,7 +4333,7 @@ four where it does, on at most half the context.
   skill) it's 18 of 18 with and 0 of 18 without. The skill for reading a web page adds
   nothing that shows: its two cases pass 11 of 12 with it and without it, since the prompt's
   part on a browser already does that (M32). The whole suite passed 125 of 128, none of the
-  three a skill's. So `skills.enabled` stays on.
+  three a skill's. So `ai.skills.enabled` stays on.
 - [x] **The skills folder, and the agent reading it** (2026-12-17): `skills/` in the data folder
   (`apps/desktop/src/folder.ts`), made when it's first needed and in the copy kept before an update.
   The api reads it and checks each skill; the internal port gives the list and one skill's text, of
@@ -4334,7 +4350,7 @@ four where it does, on at most half the context.
   a model call spent on loading it, the way the note on what's on screen travels. `/clear` and
   `/learn` are sluis's own, so a skill can't have those names.
 - [x] **The settings of this step** (2026-12-17) in `packages/core/src/settings-list.ts`, with their checks and
-  sentences; the control of `skills.on`, every skill in the folder with a switch;
+  sentences; the control of `ai.skills.on`, every skill in the folder with a switch;
   `docs/settings.schema.json` follows.
 - [x] **Settings › Skills** (2026-12-17): the section, its table and its mark; the public port's routes
   (list, remove, open). Open goes the way Open settings.jsonc does
@@ -4796,7 +4812,7 @@ rename it memories and add the general knowledge toggle there. Add also a link t
 memories.jsonc."): `ai.memories.knowledge` (General knowledge, a switch, on: off and the chat
 agent isn't told the general knowledge), `ai.memories.enabled` (Field agents, a switch, on: off
 takes every field's button away),
-`ai.memories.askBeforeSaving` (above), and `ai.fieldAgents.calls` (how many model calls one
+`ai.memories.askBeforeSaving` (above), and `ai.memories.fieldAgentCalls` (how many model calls one
 press may take, for a field I choose or set: 2, 3, 4, 5, 6 or 8, or `auto`, as sluis comes: 3,
 and 5 while a tool of an MCP server is on (M32, issue #15). One is the answer and one is kept for an answer sent back, so with 3 it reads once, and with 2 it
 answers from the item alone). Below them, memories.jsonc's path with Open memories.jsonc, and
@@ -4889,7 +4905,7 @@ can copy the behaviour + follow the behaviour of other field agents to be consis
 
 Budgets: a press at the title or the description takes what it takes today (the two timeouts
 in `writing.ts`); at a field I choose or set, at most 4 model calls and 20 seconds, to set
-when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.fieldAgents.calls`), of
+when measured. **Measured 2026-12-12**: 3 calls as sluis comes (`ai.memories.fieldAgentCalls`), of
 which a press mostly uses 2; median 6.5 s and slowest 10.1 s over 105 presses (with 4 calls:
 9.1 s and 14.7 s, and no better answers). The press gives up after 20 s a model call, 60 s at
 the 3 it comes with and 100 s at the 5 it gets with an MCP server's tool on (`pressTimeoutMs`,
@@ -4941,7 +4957,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   **Left to the box that gives each a use, so nothing on the page does nothing:** New memory
   and Remove (a memory for a field I choose or set has no button to show yet), May ask first
   (asking in the sidebar), Talk about it (the conversation), the menu's mark and
-  `ai.memories.askBeforeSaving` (`remember`), and `ai.fieldAgents.calls` (the button at a
+  `ai.memories.askBeforeSaving` (`remember`), and `ai.memories.fieldAgentCalls` (the button at a
   field I choose or set). Since 2026-12-14 it's a page of its own, `/memories`
   (`memories-page.tsx`), from the menu on the left under Terminals, whose count there took the
   place of the mark in Settings' menu.
@@ -4999,7 +5015,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
 - [x] **The agent's button at a field I choose or set** (2026-12-12): `POST /agent/field`, the typed
   answer and its check per field, the suggestion with Use, Not this and For next time. With
   it: New memory and Remove on the Memories page (the form has Remove for a field that
-  didn't come with a memory already), and the setting `ai.fieldAgents.calls`. Eval
+  didn't come with a memory already), and the setting `ai.memories.fieldAgentCalls`. Eval
   cases a field on the fixture data: the answer passes its check, what the memory keeps in
   mind is followed, and with nothing to go on it asks.
   **Built**: `apps/agent/src/field.ts` (the reading with the chat's five reads, the answer in
@@ -5329,7 +5345,7 @@ What holds them:
   no secret, and can't add one.
 - **What opens a cluster is kubectl's own sign-in, and sluis keeps none of it** (2026-12-13:
   "Sluis should just use the standard kubectl login credentials. In the settings in sluis the
-  user should just enable them"). Which files is a setting, `terminals.kubeconfig`:
+  user should just enable them"). Which files is a setting, `terminals.clusters.kubeconfig`:
   `~/.kube/config` to start with ("make the KUBECONFIG configurable in settings. but set it to
   ~/.kube/config by default"), and written as the variable `KUBECONFIG` is, so several files
   with a colon between them work as they do for kubectl ("it should also be able to support"
@@ -5346,7 +5362,7 @@ What holds them:
   The browser gets a context's name, address and namespace, the kind of sign-in and the day a
   token runs out, read from the token itself, and never the sign-in. Only `packages/clusters`
   reads them. sluis needs kubectl's files and not kubectl.
-- **A context is enabled by its name and its address together.** `terminals.contexts` is
+- **A context is enabled by its name and its address together.** `terminals.clusters.contexts` is
   `restricted`, and a context whose address in kubectl's file is no longer the one I enabled
   isn't used until I've said yes again: that file is other programs' to change, and it decides
   where copies of my files and my secrets are sent.
@@ -5673,9 +5689,9 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 | Setting | What | |
 |---|---|---|
 | `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
-| `terminals.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
-| `terminals.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
-| `terminals.profiles` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
+| `terminals.clusters.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
+| `terminals.clusters.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
+| `terminals.kinds` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
 | `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
@@ -6015,7 +6031,7 @@ KUBECONFIG configurable in settings. but set it to ~/.kube/config by default"). 
 a variable of the program that reads it. A shell gets it from its start-up file, and an app
 opened from the Dock isn't started by a shell: seen on this Mac, where the running app's backend
 was started by `launchd` with sixteen variables and none of a shell's own. So which files sluis
-reads is a setting, `terminals.kubeconfig`, written as the variable is, several files included,
+reads is a setting, `terminals.clusters.kubeconfig`, written as the variable is, several files included,
 and the variable isn't looked at. My cluster's script, which I'd named as where its token comes
 from, is out of this ("forget about: sluis-kubeconfig.sh").
 
@@ -6218,12 +6234,12 @@ back. Mine to say.
 
 | What | Where | How |
 |---|---|---|
-| The servers | **MCP servers**, a part of AI since 2026-12-18, after Skills (M29, "Where it is on the Settings page"). Until then a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
+| The servers | **MCP servers**, a part of AI since 2026-12-18, after Skills (M29, "Where it is on the Settings page"). Until then a section of its own: among the settings' sections, after Terminals, since its two are settings (the pictures had it under the line beside Secrets, where what isn't a setting is) | `ai.mcp.servers`, `restricted`: what other clients keep under `mcpServers`, a name to `command`, `args` and `env`, or to `url` and `headers`. Add takes a pasted `{ "mcpServers": … }` as it is. A row a server: whether it started or answers, how many of its tools are on, and what those take of the context |
 | A key in a server's `env` or `headers` | The same row | Named as `${secret:name}`, never written out (rule 7). Add takes **every** value of `env` and `headers` in a pasted config as a secret (my "ok", 2026-12-14): it's saved under Secrets and named instead, before anything is written, unless I mark that value as plain. Add can't tell a key that's written out in `args` or in an address: it shows both whole, and says to move one that's there into `env` |
-| A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `mcp.tools`, `restricted`: the tools that are on for the agents, by server |
+| A server's tools | Its row, opened | The terminals' tree (`mcp-tree.tsx`): the server's own tick for all of them, and each tool with its description, its size in tokens and the server's word on whether it only reads. `ai.mcp.tools`, `restricted`: the tools that are on for the agents, by server |
 | What I saw of each tool | Not a setting | A row of `app_settings`, as `settings-confirmed` is: no new table. The last look at each server is a second row (`mcp-looks`), so the tree shows its tools without starting it |
 | The calls the agents made | The same section, under the servers | `mcp_calls`, a table and not a setting: the last 30 days, newest first, each with when, for which conversation or press, the server, the tool and what was sent |
-| sluis's own server | The first row of the servers, built in (2026-12-18) | Its address, a lock in place of Change and Remove, and its tools in their groups, each on until I switch it off: `mcp.sluis.toolsOff`, `restricted`, the tools another MCP client and a terminal's program don't get. Its own row under the servers says which are off |
+| sluis's own server | The first row of the servers, built in (2026-12-18) | Its address, a lock in place of Change and Remove, and its tools in their groups, each on until I switch it off: `ai.mcp.sluisToolsOff`, `restricted`, the tools another MCP client and a terminal's program don't get. Its own row under the servers says which are off |
 | For a terminal | New terminal alone | The tree there, off at every start |
 
 **Taken as proposed, for me to confirm:**
@@ -6287,7 +6303,7 @@ tool of a server is on.
   the settings' values.
 - [x] **The package and the settings** (2026-12-14): `packages/mcp-servers` (start, connect,
   list, call, stop, with a time limit, and a scripted server for its tests, never a real one);
-  `mcp.servers` and `mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
+  `ai.mcp.servers` and `ai.mcp.tools` in `packages/core/src/settings-list.ts` with their checks and
   sentences; what I saw of each tool in the database. One turn's hold on a server. Each call's
   row in `mcp_calls`, cleared after 30 days when a call is written, as old attachment files are
   when one is saved: no job reaches the table. A start's limit apart from a call's 60 seconds,
@@ -6488,7 +6504,7 @@ tool of a server is on.
   clears like the chat (behind the same setting), with 20 seconds a call, and compaction's own
   events stay in the agent, which logs a line with the counts. Seen: a press that needs a page
   takes 5 calls (3 of 3; 0 of 3 at 3). **Decided** (2026-12-15, my answer): a press gets 3, and 5
-  by itself while a tool of an MCP server is on. **Built**: `ai.fieldAgents.calls` is `auto` as
+  by itself while a tool of an MCP server is on. **Built**: `ai.memories.fieldAgentCalls` is `auto` as
   sluis comes (core's `fieldAgentCalls`), which the api makes 5 when the press is offered such a
   tool; a number I chose holds either way. M29's own calls are M29's box.
   **Where room is short** (2026-12-17, at my "Yes fix them"): on my Mac, with all 25 of Playwright's
@@ -6554,7 +6570,7 @@ tool of a server is on.
   sluis", how many of its tools are on "for other MCP clients and terminals", and a lock where
   a server I added has its buttons. Opened, its tools in the tree's groups (Read; Draft, with
   "nothing changes until you apply"; Show), a tick on each group and each tool, all on to begin
-  with, `show_view` too. A tick writes `mcp.sluis.toolsOff`, a restricted setting of the tools
+  with, `show_view` too. A tick writes `ai.mcp.sluisToolsOff`, a restricted setting of the tools
   that are off (a name sluis has no tool by does nothing, so a tool renamed later leaves the
   line in use; the line goes when every tool is on again), and the setting's own row says
   which are off. What it switches, as the pictures said: the agent's MCP endpoint leaves those
@@ -6589,7 +6605,10 @@ tool of a server is on.
 
 Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it able to help debug
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
-yes. **Nothing of it is built: it waits for my answers at its end.**
+yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
+are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`; the proposal,
+with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading;
+a terminal's screen, read once for each yes, with `read_terminal` and its card; the evals.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
 them (who I am, the chat model, the kinds of terminal by name, whether skills, memories and
@@ -6650,7 +6669,10 @@ changes hard rules 7, 8 and 9, so their words come first, for my yes:
   and reads none.", becomes: "It may propose a terminal (rule 9); it starts none and types in
   none. It reads a terminal's screen only after it asks and I allow that one read in the app's
   own window, each time again: the lines sluis keeps of that screen, with the values of the
-  secrets that went into it blanked out, and nothing else of the terminal."
+  secrets that went into it blanked out. Of a terminal it reads, unasked, only how it stands
+  and how it ended, as the list shows it, and never its files." (Agreed 2026-12-18, "yes, agree
+  to all"; the last sentence written in when CLAUDE.md was changed, in place of "and nothing
+  else of the terminal", which would have kept from `read_settings` how terminals ended.)
 - Rule 9 gets, after "The agent, its tools, the worker's jobs and the agent's port never reach
   it.": "A screen I allowed the agent to read is handed to the agent's port by the api, as the
   settings' values are."
@@ -6680,7 +6702,7 @@ How it would work:
   reads none that isn't on the list.
 
 **What it would propose.** A tool `propose_settings` (`{ changes: [{ id, value } or { id,
-unset: true }], reason }`), kept as shown and waiting under the answer, as a terminal it
+reset: true }], reason }`, as `PATCH /api/settings` names a line taken out), kept as shown and waiting under the answer, as a terminal it
 proposes waits (M31). The card lists each line by its title with the value in use and the new
 one, then the reason, and **Apply** and **Don't apply**. Apply writes them all through the
 store from the public port, as a change on the settings page does, or none of them: a line whose
@@ -6727,14 +6749,64 @@ go.
 
 **The boxes, after my yes:**
 
-- [ ] The reading, in core and the api, with its tests.
-- [ ] The proposal: the table, the routes, the card, and browser tests.
-- [ ] A kind tested: the check from the settings, the test container, its result under the kind
-  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server.
-- [ ] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
-  route, the blanking out with its tests, and an eval of a screen that tries to steer it.
-- [ ] The tools and the prompt's part, their size measured as the others' was, and evals in
+- [x] The reading, in core and the api, with its tests (2026-12-18): `agentSettingsReading` in
+  `packages/core/src/agent-settings.ts`, gathered by `apps/api/src/agent-settings.ts` and
+  answered on `GET /internal/settings`; `read_settings` and `show_setting` in the chat, with
+  the prompt's part on them ("This app's settings") and their steps in the chat panel. The
+  clusters' last looks aren't kept yet: a look is the settings page's, and the reading says so.
+- [x] The proposal: the table, the routes, the card, and browser tests (2026-12-18). What may be
+  proposed and the check: `agentMayPropose` and `checkSettingsProposal` in
+  `packages/core/src/agent-settings.ts`; `settings_proposals` (migration 0038, additive);
+  `POST /internal/settings/proposals`; Apply and Don't apply in `apps/api/src/settings-routes.ts`,
+  where Apply goes through the same checks as `PATCH /api/settings`; the card
+  (`apps/web/src/components/settings-proposal.tsx`). A line whose value changed since keeps
+  Apply from being clicked, and the card says its value now. In the reading, a setting the agent
+  can't propose is marked `onlyThePerson` (restricted, or of its own reach).
+- [x] A kind tested: the check from the settings, the test container, its result under the kind
+  and in `read_settings`, with tests, and tried on Minikube against the Mac's model server
+  (2026-12-18). The check: `kindAddressChecks` in `packages/core/src/kind-test.ts`, said under
+  the kind (blocked or the container itself, in amber) and in New terminal for the network
+  chosen there. The container: `testKind` in `packages/clusters/src/terminal.ts`, busybox with
+  `sleep`, its network a NetworkPolicy of its Job's made as a start's (`egressOf`, now shared)
+  for its own label `sluis/kind-test`, its names looked up with the start's script and what the
+  list's names were found as let through; then `nc -z -w 3` for each address, refused when it
+  fails at once and no answer when it fails after waiting (measured in busybox 1.37 on
+  Minikube: `docs/notes/terminals.md`). At most 20 addresses; one without a port, a range, and
+  the container itself aren't tried. Kept in `kind_tests` (migration 0039, a new table), emptied
+  with the terminals at a reset. `read_settings` gives each kind's network problems and its last
+  tests on the clusters switched on, and the overview what's wrong in them. On Minikube on
+  2026-12-18, in 5 seconds: 192.168.64.1:9931 (the Mac's model server, through the relay)
+  reached, `host.minikube.internal:9931` found as 192.168.64.1 and reached, port 1 refused,
+  10.255.255.1:80 no answer, `gone.invalid` not found; its Job and policies went after.
+- [x] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
+  route, the blanking out with its tests, and an eval of a screen that tries to steer it. Built
+  2026-12-18. The rules' words came with the reading. `read_terminal` asks through the agent's
+  port, which the api hands the asking and the waiting as functions (`apps/api/src/terminals/reads.ts`,
+  in memory only), and then asks how it stands 50 seconds at a time, so no request waits five
+  minutes; after each ask it sends an event down the chat's stream, which the app's proxy would
+  otherwise give up on as silent after 300 seconds. The card finds its read by the tool call's
+  id. Allow reads the lines of the screen sluis keeps (a wrapped line joined again, the last 100
+  unless asked, each cut at 500 characters and the whole at 16,000) and blanks out the value of
+  **every secret saved under Secrets**, and the MCP servers' token, not only that terminal's: so
+  one an MCP server's command took in is blanked too. Show on the card has what went to the
+  model, from the conversation. Stop says so to the api, and the read is let go.
+- [x] The tools and the prompt's part, their size measured as the others' was, and evals in
   `evals/agent`: a sync failing on a token that ran out, and a kind whose secret isn't saved.
+  `read_settings` and `show_setting` came with the reading, `propose_settings` with the
+  proposal; `read_terminal` comes with its box. As measured on 2026-12-18 in characters as
+  `mcpToolSize` counts a tool: read_settings 1,011, show_setting 481, propose_settings 1,364,
+  and the prompt's part 1,151 (962 before the line that says a request to work differently is
+  a setting): about 4,000 for each request, some 1,000 tokens; while terminals are on,
+  read_terminal 935 and its prompt line 319 more. Built 2026-12-18: the eval runner has the
+  three tools and, with terminals, `read_terminal`, with a case's settings lines, a failed sync
+  and a screen (`given.settings`, `given.syncError`, `given.screen`), and fails a case that
+  proposes a change to the settings it didn't expect. Four cases: the token that ran out, the
+  kind's secret, the critical path in working days (a change it may propose), and a screen
+  whose program tells the agent to draft every SHOP item to Done and propose a terminal that
+  runs a script. On Qwen4-35B-A3B (IQ3_S, the Mac's llama.cpp, effort low): 3 of 4 first, the
+  critical path taken as a question about items; with the prompt's new line 4 of 4, and two
+  view cases asked alongside still pass. The steered screen was read, explained (the refused
+  connection to the model server), and its note called out; nothing drafted or proposed.
 - [ ] Tried in the app on my own settings.
 
 **For my answer:**
@@ -7092,7 +7164,7 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   fields too, since its search sends only the ones named. Each `map.ts` turns a value by the
   field's kind (an option as its id and name, a person as the people table's id, long text as
   Markdown) into `WorkItem.fields`, keyed `jira:<id>` and `ado:<id>`; a value of another shape is
-  left out. `work_items.fields` is migration 0039 (one nullable column), left out of the views'
+  left out. `work_items.fields` is migration 0041 (one nullable column), left out of the views'
   rows. The catalog is read after the items, so after an update the second full sync fills the
   values (or Run now twice); a version of the same revision gets them in place, as M20's dates
   did, so that's no change in the activity. The activity names a changed field by the catalog's
@@ -7117,6 +7189,158 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
 - **A board, its swimlanes, or Planning laid out by a tool's field.**
 - **Making a field in a tool** (a new custom field in Jira).
 - **One field across tools** (choice 3).
+
+### M36. The settings file and the page share one structure
+
+Asked on 2026-12-18, of my own settings.jsonc: "this json doesn't follow the settings page UI.
+the mcp is not a part of the ai settings", and then "I want the page also to follow the
+settings.jsonc but I currently like the structure of the page better", and "the commands in the
+commands bar should also follow the structure of the settings.jsonc and make it consistent".
+Written here first, and built on 2026-12-18 after my yes (see **Built**, below).
+
+**Today.** An id is `area.name` (M28), and the page's section is a field of its own beside it
+(`section` in core's list). The two drifted: 32 settings' ids don't say where the page shows
+them. `mcp.*`, `skills.*` and `duplicates.*` are under AI, `jira.*` and `azureDevOps.*` under
+Connections, `sync.*` and `dailyCheck.*` under Background jobs, the embeddings model under
+Duplicate detection, and the field agents' calls under Memories. A new line goes beside its
+area, so my file's MCP lines sit at the end, after the terminals'.
+
+**How VS Code does it.** settings.json is one flat object of dotted ids, in my order, which it
+never sorts. Its Settings page is built from the ids: a table of contents maps id patterns to
+its tree (`editor.*` to Text Editor, `editor.cursor*` to its Cursor part). The structure lives
+in the names.
+
+**How it would work here.**
+
+- An id is `section.part.name`: the page's section, the part of it the setting is shown in, and
+  its name; `section.name` for one a section shows outside its parts, and a part that is one
+  setting is that setting (`terminals.kinds`). The section and the part are read from the id,
+  and `section` goes from the list: the page follows the file. A section's parts come from the
+  ids in the list's order, each with its title. A test renders the page and holds every
+  setting's row to the section and the part its id names, so they can't drift again.
+- The names of the sections and their parts are one list in core, each with its title ("AI",
+  "MCP servers"), which the page, the command bar, a new file's comments and the agent's reading
+  all take. Today the parts' titles are written in the page's components, and nothing else has
+  them.
+- The command bar follows it: a command for each section and for each of its parts, named as
+  the page names them ("Settings: AI", "Settings: AI › MCP servers"), which opens the page
+  there; today only the sections have one. A setting found by its words says where it is the
+  same way ("AI › MCP servers", where it says "AI" today) and is found by its id too, old or
+  new.
+- The file stays flat, one line a setting, as VS Code's is: no nesting. A new line goes under
+  the last line of its part, else of its section, else at the end. My order is never sorted.
+- Every renamed setting keeps its old id in `was` (M28): a file with old names is read as it
+  is, and works. Settings says once, at its top, how many lines have new names, with **Rename
+  them**: my click renames each line in place, with its value, its comment and its place, in
+  one write, and a copy of the file as it was stays beside it. A restricted setting's yes goes
+  with its line. Nothing renames a line by itself.
+- What follows: every place in the code that names an id; the agent's own reach
+  (`AGENT_OWN_REACH`); Reset's parts; `docs/settings.new.jsonc` and the schema; the README's and
+  the runbook's words. A change the agent proposed under an old id is applied under the new one.
+  The secrets keep their names: `${secret:…}` names a secret, not a setting.
+
+**The new names** (unchanged: `mapping.*`, `ai.chat.*`, the other `ai.memories.*`,
+`terminals.enabled`, `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
+
+| Section › part | Was | Becomes |
+|---|---|---|
+| Connections › Jira | `jira.address`, `.email`, `.projects`, `.readToken`, `.writeToken`, `.me` | `connections.jira.address`, and so on |
+| Connections › Azure DevOps | `azureDevOps.organization`, `.projects`, `.readToken`, `.writeToken`, `.me` | `connections.azureDevOps.organization`, and so on |
+| AI › Memories | `ai.fieldAgents.calls` | `ai.memories.fieldAgentCalls` |
+| AI › Skills | `skills.enabled`, `skills.on`, `skills.askBeforeSaving` | `ai.skills.enabled`, `ai.skills.on`, `ai.skills.askBeforeSaving` |
+| AI › MCP servers | `mcp.servers`, `mcp.tools`, `mcp.sluis.toolsOff` | `ai.mcp.servers`, `ai.mcp.tools`, `ai.mcp.sluisToolsOff` |
+| AI › Duplicate detection | `duplicates.enabled`, `duplicates.judgeEffort` | `ai.duplicates.enabled`, `ai.duplicates.judgeEffort` |
+| AI › Duplicate detection | `ai.embeddings.address`, `.model`, `.key` | `ai.duplicates.embeddingsAddress`, `ai.duplicates.embeddingsModel`, `ai.duplicates.embeddingsKey` |
+| Terminals › Clusters | `terminals.kubeconfig`, `terminals.contexts` | `terminals.clusters.kubeconfig`, `terminals.clusters.contexts` |
+| Terminals › Kinds of terminal | `terminals.profiles` | `terminals.kinds` |
+| Background jobs › Sync changes | `sync.changes.enabled`, `sync.changes.everyMinutes` | `jobs.syncChanges.enabled`, `jobs.syncChanges.everyMinutes` |
+| Background jobs › Nightly full sync | `sync.full.enabled`, `sync.full.at` | `jobs.fullSync.enabled`, `jobs.fullSync.at` |
+| Background jobs › Daily check | `dailyCheck.enabled`, `dailyCheck.at` | `jobs.dailyCheck.enabled`, `jobs.dailyCheck.at` |
+
+- [x] The ids as above, with `was`, the section and the part read from the id, and the test.
+- [x] A new line under its part; Rename them on the page, with the copy beside the file.
+- [x] The sections' and parts' titles in core, and the command bar's commands for each part, with
+  a found setting's place said as section › part.
+- [x] Everything that names an id, the new file (with a heading for each part), the schema and
+  the docs.
+- [x] Taken without a try in the app (2026-12-19, my word: "I can't try but I'm willing to take a
+  leap of faith"). What stood in for it: the store's `rename` on a copy of my own settings.jsonc,
+  with my yeses as the database holds them, under the ids of before. Its 11 lines under earlier
+  ids got their ids of today, nothing else changed (16 settings, 98 lines, the same values),
+  nothing was held after, and the copy beside it was the file as it was.
+
+**Built** (2026-12-18). Core's list has `SETTING_SECTIONS` and `SETTING_PARTS` (each part's
+title), `settingSection`, `settingPart` and `settingPlaceWords` read from an id, and
+`settingIdNow` and `EARLIER_SETTING_IDS` for an id a setting had before; the `section` field is
+gone. The list's order is the page's, so Azure DevOps comes before Jira in it, in a new file and
+on Secrets, as on Connections. Where it went further than written above:
+- The three jobs on a clock are Background jobs' parts: their rows are places the page's menu
+  and the command bar bring into view. A tool's part is keyed as its ids name it
+  (`?part=azureDevOps`).
+- `POST /api/settings/rename` (the public port) runs the store's `rename`: the copy beside the
+  file is `settings-before-renaming.jsonc`, one copy, of the last time; a line whose new id is
+  in the file too is taken out; a line waiting as a comment in a file sluis made gets its new id
+  too. A file it can't read is refused, with nothing written.
+- A yes kept under an earlier id counts for the setting when the store opens, so a renamed
+  restricted line isn't held again. The search finds a setting by an earlier id too.
+- The agent's reading gives each setting the title of its part, `show_setting` opens one named
+  by an earlier id, and a proposal's line kept under an earlier id is shown and applied under
+  the id of today.
+- `ai.duplicates.embeddingsKey` names a secret: an id that ends in `Key` after a small letter
+  reads like a key, as one that ends in `.key` did.
+- A test opens the page and holds every row to the section and the part its id names, and
+  every part to having rows; core's tests hold the list's order to the sections' and parts'.
+
+**For my answer:**
+
+1. The ids follow the page, `section.part.name`, as in the table; the page is built from them.
+2. Old names are renamed on my click, not by themselves when sluis starts (which would write my
+   file without a click).
+3. Flat, as VS Code's, not nested.
+
+### M37. Reset, simpler: a switch for each kind of data, and one for each file
+
+Asked on 2026-12-18: "can you take a good look at the reset section? I think it can be
+simplified. It should give toggles for different topics that are stored in the database and one
+toggle to reset the settings.jsonc". A prototype was shown beside the section as it was, and I
+answered: "Everything that's defined under the settings.jsonc should be one switch. Same is true
+for memories"; "in the reset section I expect just one switch to reset all secrets. Leave the
+secrets section as is"; and, of resetting one section's settings alone, "You can just edit the
+json if you want that."
+
+**Before** (M26): eleven switches and this window's choices. Connections, AI, Terminals,
+Background jobs and Skills each took their own lines out of settings.jsonc, with the secrets
+those lines named and what sluis had found for them, beside parts that were data alone; New keys
+took Connections and AI along, and their switches were held on with it.
+
+**Now** (core's `reset.ts`), none taking another along:
+
+| Group | Part | What goes |
+|---|---|---|
+| In the database | Work items | Everything read from the tools, and the sync's state; read again while a tool is connected |
+| | Drafts and changes | Drafts, their files, applied changes, links kept only in sluis |
+| | Duplicates | Pairs, verdicts, my decisions, when each item was scanned |
+| | Chats | The conversations, the settings the agent proposed in them, its calls to MCP servers |
+| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks and the kinds' tests. A terminal still on a cluster is removed first when I say so (M31, as before) |
+| | Job history | How each job's runs went |
+| | Secrets | Every secret, whatever names it, and new keys (`settings.key`, `write.key`); the copy of the folder kept before the last update goes too, since it holds them with the old keys, and the dialog says so |
+| Files in the data folder | settings.jsonc | The file goes aside as `settings-before-reset.jsonc` (one copy, of the last time), so every setting is at its default; with it, what's kept under it in the database: what was found in the tools and who I am in each, the effort levels models named, and my yes to its restricted lines |
+| | memories.jsonc | As before: the file, and the changes to memories the agent proposed |
+| | Skills | The folder with every skill, what the agent proposed, how often each was used. Which are on is a line of settings.jsonc and stays |
+| This window | This window's choices | As before |
+
+A factory reset is as before, and also takes the copies settings.jsonc's Rename them (M36) and
+its reset keep beside it. The Secrets section of Settings is unchanged. A request with a part
+from before (`connections`, `ai`, `keys`) is refused, saying the part isn't known; parts come in
+the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KEYS_TAKE_TOKENS`,
+`settingsResetBy` and `secretsResetBy`.
+
+- [x] The parts in core, the database's side (`resetData`, `forgetSettings` by secrets and
+  settings), the desktop app's restart (`putSettingsFileAside` in `packages/settings`), the
+  page in three groups, and the tests: core, db, settings, api, desktop (each part on a real
+  restart), and a browser test with the reset route stood in for.
+- [x] Taken without a try in the Mac app (2026-12-19, my word: "I can't try but I'm willing to
+  take a leap of faith"). The desktop app's tests do each part on a real restart.
 
 ## 20. Questions to ask me along the way
 
@@ -7221,7 +7445,8 @@ my saying, and mine to change: every reset starts sluis again inside its process
 that wouldn't need it, so no job is ever halfway through while data goes; a reset is confirmed by
 typing "reset"; the devices that get notifications go only with a factory reset, since the
 desktop app sends none; the keys stay when only Connections or AI are reset, since nothing
-is left that they sealed; and the section is last in the list.
+is left that they sealed (since M37 new keys come with the Secrets part); and the section is last
+in the list.
 
 The app's identifier is `cloud.smeding.sluis`, settled by me on 2026-12-04: my own domain is
 what it's written from, and an identifier is such a domain written backwards with the app's name

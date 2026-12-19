@@ -6,7 +6,10 @@
  * agent started with a question is one as well, with the way to the item (suggest_field). A run
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
  * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
- * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31). A
+ * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31), and a
+ * change to the settings with Apply and Don't apply (settingsProposalIdsOf; M33). A read of a
+ * terminal's screen it asked for says how it went, and its card under the answer has my Allow
+ * this once (read_terminal; M33). A
  * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
  * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
  * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
@@ -16,9 +19,12 @@ import {
   fieldNameSchema,
   fieldRunSchema,
   fieldSuggestionSchema,
+  isSettingId,
   isTempId,
   newItemId,
   readMcpAnswer,
+  SETTING_SECTION_LABELS,
+  SETTINGS,
   showViewInputSchema,
   SLUIS_TOOL_NAMES,
   viewSpecFromInput,
@@ -27,11 +33,11 @@ import {
 } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
-import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
+import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Settings, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
-import { partSearch } from "@/lib/settings-sections";
+import { isListSection, partSearch, sectionOf, settingsSearch, type SettingsSection } from "@/lib/settings-sections";
 import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
@@ -154,6 +160,36 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       const kind = typeof output.kind === "string" ? output.kind : typeof args.kind === "string" ? args.kind : "a";
       return { icon: <SquareTerminal />, text: `Proposed a ${kind} terminal${typeof output.item === "string" ? ` for ${shortId(output.item)}` : ""}: it waits for your Start` };
     }
+    case "read_terminal": {
+      // The card under the answer has my Allow this once; the step says how it went (PLAN.md M33).
+      if (running) return { icon: <SquareTerminal />, text: "Asking to read a terminal's screen: it waits for your answer below" };
+      const name = typeof output.terminal === "string" ? output.terminal : "a terminal";
+      const lines = typeof output.lines === "number" ? output.lines : 0;
+      if (output.status === "allowed") return { icon: <SquareTerminal />, text: typeof output.screen === "string" ? `Read the screen of ${name}: ${plural(lines, "line")}` : `Allowed to read the screen of ${name}, but nothing was read` };
+      if (output.status === "declined") return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: not allowed` };
+      if (output.status === "unanswered") return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: not answered` };
+      return { icon: <SquareTerminal />, text: `Asked to read the screen of ${name}: stopped` };
+    }
+    case "read_settings": {
+      // The settings this app has, read as the settings page shows them (PLAN.md M33).
+      const section = typeof args.section === "string" && isListSection(args.section as SettingsSection) ? (args.section as SettingsSection) : undefined;
+      const title = section ? SETTING_SECTION_LABELS[section as keyof typeof SETTING_SECTION_LABELS] : undefined;
+      if (running) return { icon: <Settings />, text: title ? `Reading the settings: ${title}…` : "Reading the settings…" };
+      return { icon: <Settings />, text: title ? `Read the settings: ${title}` : "Read the settings", link: { to: "/settings", search: section ? settingsSearch(section) : {}, label: "Open" } };
+    }
+    case "show_setting": {
+      const id = typeof args.id === "string" && isSettingId(args.id) ? args.id : undefined;
+      const title = id ? SETTINGS[id].title : "a setting";
+      if (running) return { icon: <Settings />, text: `Opening ${title} in Settings…` };
+      if (!id || output.error) return { icon: <Settings />, text: "Couldn't open that setting", tone: "problem" };
+      return { icon: <Settings />, text: `Opened ${title} in Settings`, link: { to: "/settings", search: settingsSearch(sectionOf(id), id), label: "Open again" } };
+    }
+    case "propose_settings": {
+      // The card under the answer has the lines and my Apply; the step says only that it's there.
+      if (running) return { icon: <Settings />, text: "Proposing a change to the settings…" };
+      const lines = Array.isArray(output.lines) ? output.lines.length : 0;
+      return { icon: <Settings />, text: lines === 1 ? "Proposed a change to a setting: it waits for your Apply" : `Proposed a change to ${lines} settings: it waits for your Apply` };
+    }
     case "suggest_field": {
       if (running) return { icon: <Sparkles />, text: "Handing a field its value…" };
       const handed = fieldSuggestionSchema.safeParse(output);
@@ -234,6 +270,14 @@ export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
 }
 
 /** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
+/** The changes to the settings the agent proposed in these steps (PLAN.md M33), by the ids the tool answered with. */
+export function settingsProposalIdsOf(calls: readonly ToolCall[]): string[] {
+  return calls.flatMap((call) => {
+    const output = call.name === "propose_settings" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && output.id.startsWith("spr_") ? [output.id] : [];
+  });
+}
+
 export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};

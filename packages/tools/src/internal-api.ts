@@ -5,6 +5,16 @@
  * token (CLAUDE.md, hard rule 3).
  */
 import {
+  agentSettingsReadingSchema,
+  settingsProposalResponseSchema,
+  TERMINAL_READ_POLL_MS,
+  terminalReadAnswerSchema,
+  type TerminalReadAnswer,
+  type TerminalReadRequest,
+  type SettingsProposalRequest,
+  type SettingsProposalResponse,
+  type AgentSettingsReading,
+  type AgentSettingsSection,
   agentMcpAnswerSchema,
   agentMcpToolsSchema,
   sluisMcpToolsOffSchema,
@@ -132,6 +142,16 @@ export interface InternalApi {
   terminalKinds(): Promise<TerminalKinds["kinds"]>;
   /** Proposes a terminal (PLAN.md M31). It waits for the person's Start in the app; nothing starts here. */
   proposeTerminal(request: TerminalProposalRequest): Promise<TerminalProposalResponse | ApiProblem>;
+  /** sluis's own settings (PLAN.md M33): one section of the settings page, or a line for each with what's wrong in it. Reads only. */
+  readSettings(section?: AgentSettingsSection): Promise<AgentSettingsReading | ApiProblem>;
+  /** Keeps a change to sluis's settings for the person's Apply (PLAN.md M33): it changes no setting. */
+  proposeSettings(request: SettingsProposalRequest): Promise<SettingsProposalResponse | ApiProblem>;
+  /** Asks to read a terminal's screen: the read waits for the person's click in the app's own window (PLAN.md M33). */
+  askTerminalRead(request: TerminalReadRequest): Promise<TerminalReadAnswer | ApiProblem>;
+  /** How that read stands: answered, or still waiting after a while. Ends early when `signal` does. */
+  waitTerminalRead(id: string, signal?: AbortSignal): Promise<TerminalReadAnswer | ApiProblem>;
+  /** The conversation was stopped while the read waited: it's cancelled. */
+  cancelTerminalRead(id: string): Promise<void>;
   /** `where` goes as the text the model wrote: the api reads it, with every person and sprint it knows. */
   query(query: AgentQuery): Promise<AgentQueryResponse | ApiProblem>;
   /** How many items a query finds, in all and per group: counted over every item, not the 50 rows a query returns. */
@@ -260,6 +280,16 @@ export function createInternalApi(options: InternalApiOptions): InternalApi {
       return "error" in result ? null : result.kinds;
     },
     proposeTerminal: (request) => call("POST", "/internal/terminal-proposals", terminalProposalResponseSchema, request),
+    readSettings: (section) => call("GET", `/internal/settings${section ? `?section=${encodeURIComponent(section)}` : ""}`, agentSettingsReadingSchema),
+    proposeSettings: (request) => call("POST", "/internal/settings/proposals", settingsProposalResponseSchema, request),
+    askTerminalRead: (request) => call("POST", "/internal/terminal-reads", terminalReadAnswerSchema, request),
+    async waitTerminalRead(id, signal) {
+      const answer = await ask("POST", `/internal/terminal-reads/${encodeURIComponent(id)}/wait`, terminalReadAnswerSchema, undefined, TERMINAL_READ_POLL_MS + 15_000, signal);
+      return "value" in answer ? answer.value : { error: answer.error };
+    },
+    async cancelTerminalRead(id) {
+      await ask("POST", `/internal/terminal-reads/${encodeURIComponent(id)}/cancel`, z.unknown());
+    },
     query: (query) => call("POST", "/internal/query", agentQueryResponseSchema, query),
     count: (request) => call("POST", "/internal/count", countResponseSchema, request),
     item: (id) => call("GET", `/internal/items/${encodeURIComponent(id)}`, compactItemSchema),

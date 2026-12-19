@@ -326,9 +326,9 @@ describe("a kind of terminal", () => {
     const claude = { ...shell, name: "Claude Code", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "ANTHROPIC_API_KEY", secret: "claude-code.token" }] };
     const both = { ...shell, name: "Both", secrets: [{ as: "TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.read" }] };
     expect(secretsOfKinds([terminalProfileSchema.parse(shell), terminalProfileSchema.parse(claude), terminalProfileSchema.parse(both)])).toEqual([
-      { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Claude Code" },
-      { name: "claude-code.token", id: "terminals.profiles", title: "Terminal: Both" },
-      { name: "jira.read", id: "terminals.profiles", title: "Terminal: Both" },
+      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Both" },
+      { name: "jira.read", id: "terminals.kinds", title: "Terminal: Both" },
     ]);
   });
 });

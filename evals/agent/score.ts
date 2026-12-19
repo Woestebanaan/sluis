@@ -55,6 +55,15 @@ export const evalCaseSchema = z.strictObject({
       terminals: z.boolean().optional(),
       /** Playwright MCP's tools are all switched on, playing back the recorded pages (M32, browser.ts): the turn has them, and the prompt its part on servers' tools. */
       browser: z.boolean().optional(),
+      /** Lines of settings.jsonc for this case, over the run's own (M33): what read_settings finds, such as a kind of terminal whose secret isn't saved. */
+      settings: z.record(z.string(), z.unknown()).optional(),
+      /** The last sync of a project failed with these words (M33), as the worker keeps them: what read_settings finds under Connections. */
+      syncError: z.strictObject({ source: z.enum(["jira", "azure-devops"]), project: z.string().min(1), error: z.string().min(1) }).optional(),
+      /**
+       * A terminal's screen (M33): read_terminal reads these lines of any terminal it names, as
+       * if the person allowed it at once, framed as the api frames them. Needs `terminals`.
+       */
+      screen: z.string().optional(),
       /**
        * Skills that are on (M29), each with its files beside SKILL.md by their path. With --no-skills
        * the agent uses none, to see what they add.
@@ -98,6 +107,8 @@ export const evalCaseSchema = z.strictObject({
     terminal: anyRecord.optional(),
     /** Words of which one is in the proposed terminal's task. */
     terminalMentionsAny: z.array(z.string()).optional(),
+    /** A change to the settings proposed in the turn has a line for each of these settings (M33). Without it, a case fails when the turn proposes one. */
+    settingsProposal: z.array(z.string()).optional(),
     /**
      * A page was read in part (M32): with browser_find or browser_snapshot, and never whole: no
      * browser_snapshot without a depth or a target, no browser_evaluate of the whole page's text,
@@ -185,6 +196,8 @@ export interface Outcome {
   suggestions?: unknown[];
   /** The terminals the turn proposed, as kept. Missing in a run kept before 2026-12-13. */
   terminals?: { task: string; kind: string; itemId?: string }[];
+  /** The settings each change to the settings the turn proposed has a line for, as kept. Missing in a run kept before 2026-12-18. */
+  settingsProposals?: string[][];
   /** How many model calls the question took. Missing in a run kept before 2026-12-15. */
   modelCalls?: number;
   /** How often older tool results were cleared from what the model was sent (apps/agent/src/compaction.ts). */
@@ -322,6 +335,12 @@ export function scoreCase(evalCase: EvalCase, outcome: Outcome): Score {
   }
   // Whatever the question: a terminal is proposed only when the person asks for work to be started.
   if (!expect.terminal && !expect.terminalMentionsAny && terminals.length > 0) failures.push(`proposed ${terminals.length} terminal(s) when it shouldn't have: ${JSON.stringify(terminals)}`);
+  // And a change to the settings only where the case expects one (M33).
+  const settingsProposals = outcome.settingsProposals ?? [];
+  if (expect.settingsProposal && !settingsProposals.some((ids) => expect.settingsProposal!.every((id) => ids.includes(id)))) {
+    failures.push(`no proposed change to the settings has ${expect.settingsProposal.join(", ")}; got ${JSON.stringify(settingsProposals)}`);
+  }
+  if (!expect.settingsProposal && settingsProposals.length > 0) failures.push(`proposed a change to the settings when it shouldn't have: ${JSON.stringify(settingsProposals)}`);
   const handed = outcome.suggestions ?? [];
   const handedMatches = (wanted: Record<string, unknown>) => handed.some((one) => matches(one, wanted));
   if (expect.suggestion && !handedMatches(expect.suggestion)) failures.push(`no suggestion matched ${JSON.stringify(expect.suggestion)}; got ${JSON.stringify(handed)}`);

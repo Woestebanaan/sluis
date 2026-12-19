@@ -8,7 +8,7 @@
  *
  * They're folders in `skills/` in the data folder, which packages/skills reads and writes; what
  * else needs them is handed `SkillsAccess`. A skill is said to the agent only while it's on, and
- * which are on is a setting (`skills.on`), which only I change: a new one is off until I switch
+ * which are on is a setting (`ai.skills.on`), which only I change: a new one is off until I switch
  * it on, whoever wrote it. The agent writes a skill's SKILL.md and no other file, and takes none
  * away. A skill adds no tool, and nothing in one is run.
  *
@@ -42,7 +42,7 @@ export const skillNameSchema = z.string().superRefine((name, ctx) => {
   if (problem) ctx.addIssue({ code: "custom", message: problem });
 });
 
-/** `skills.on`: the names of the skills that are on, each once, in order. */
+/** `ai.skills.on`: the names of the skills that are on, each once, in order. */
 export const skillsOnSchema = z.array(skillNameSchema).transform((names) => [...new Set(names)].sort());
 
 /** A skill's own words: what its SKILL.md says. */

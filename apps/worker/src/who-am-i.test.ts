@@ -81,12 +81,12 @@ describe("finding out who I am", () => {
 
   it("leaves whom I chose alone, and never fails a sync when a tool can't be asked", async () => {
     // Whom I chose is a line of settings.jsonc; what the sync finds is the layer under it.
-    const settings = testSettings({ "azureDevOps.me": "tom@example.com" }, db());
+    const settings = testSettings({ "connections.azureDevOps.me": "tom@example.com" }, db());
     await detectMe({ db: db(), readers: [reader("azure-devops", { person: sanne }), reader("jira", { fails: true })] });
     expect((await readFound(db())).me).toEqual({ jira: null, azureDevOps: "sanne@example.com" });
     expect(await me(settings)).toEqual(["tom@example.com"]);
     // Once I let go, I'm whom the token belongs to again.
-    settings.set({ "azureDevOps.me": undefined });
+    settings.set({ "connections.azureDevOps.me": undefined });
     expect(myIdsOf(settings.values())).toEqual(["sanne@example.com"]);
   });
 

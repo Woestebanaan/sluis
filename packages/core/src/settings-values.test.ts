@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
-import { RESET_PARTS } from "./reset";
 import { aiOn, aiSettingsSchema, NO_AI } from "./settings";
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
@@ -16,10 +15,8 @@ import {
   modelKeySecretOf,
   myIdsOf,
   notificationSettingsOf,
-  secretsResetBy,
   settingsChangeSchema,
   settingsConfirmSchema,
-  settingsResetBy,
   settingsViewSchema,
   tokenDatesOf,
   tokenExpiryOf,
@@ -36,8 +33,8 @@ function valuesOf(file: Partial<Record<SettingId, unknown>>, found: Partial<Reco
   return resolved.values;
 }
 
-const JIRA = { "jira.address": "https://example.atlassian.net", "jira.email": "me@example.com", "jira.projects": ["SHOP"] } as const;
-const ADO = { "azureDevOps.organization": "example", "azureDevOps.projects": ["Phoenix"] } as const;
+const JIRA = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } as const;
+const ADO = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } as const;
 const AT = "2030-01-01T08:00:00.000Z";
 
 describe("the settings of a new installation", () => {
@@ -57,7 +54,7 @@ describe("the settings of a new installation", () => {
   });
 
   it("knows a setting's id from a word that isn't one", () => {
-    expect(isSettingId("jira.address")).toBe(true);
+    expect(isSettingId("connections.jira.address")).toBe(true);
     for (const word of ["jira", "jira.adress", "constructor", "toString", ""]) expect(isSettingId(word), word).toBe(false);
   });
 });
@@ -70,19 +67,19 @@ describe("the connected tools", () => {
 
   it("has Azure DevOps once its organization and a project are set", () => {
     expect(connectedTools(valuesOf(ADO))).toEqual({ jira: null, azureDevOps: { org: "example", projects: ["Phoenix"] } });
-    expect(connectedTools(valuesOf({ "azureDevOps.organization": "example" })).azureDevOps).toBeNull();
+    expect(connectedTools(valuesOf({ "connections.azureDevOps.organization": "example" })).azureDevOps).toBeNull();
     expect(connectedTools(valuesOf({ ...JIRA, ...ADO }))).toMatchObject({ jira: { projects: ["SHOP"] }, azureDevOps: { org: "example" } });
   });
 
   it("holds no token: a connection is where to ask, and a token is a secret's", () => {
-    expect(JSON.stringify(connectedTools(valuesOf({ ...JIRA, ...ADO, "jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
+    expect(JSON.stringify(connectedTools(valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
   });
 });
 
 describe("what a connection still needs", () => {
   it("is all of it for a tool that isn't begun, which a saved token doesn't change, and nothing once it's connected", () => {
     expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"] });
-    expect(connectionNeeds(valuesOf({ "azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
+    expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
     expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
   });
 
@@ -96,42 +93,42 @@ describe("what a connection still needs", () => {
 
 describe("a connection that's begun and not finished", () => {
   it("says what Jira still lacks, and where to add it", () => {
-    expect(unfinishedConnections(valuesOf({ "jira.address": JIRA["jira.address"] }))).toEqual([
+    expect(unfinishedConnections(valuesOf({ "connections.jira.address": JIRA["connections.jira.address"] }))).toEqual([
       "Jira isn't connected yet: it still needs the account's email and a project. Add them in Settings, under Connections.",
     ]);
-    expect(unfinishedConnections(valuesOf({ ...JIRA, "jira.address": undefined }))).toEqual(["Jira isn't connected yet: it still needs its address. Add it in Settings, under Connections."]);
-    expect(unfinishedConnections(valuesOf({ "jira.projects": ["SHOP"] }))).toEqual([
+    expect(unfinishedConnections(valuesOf({ ...JIRA, "connections.jira.address": undefined }))).toEqual(["Jira isn't connected yet: it still needs its address. Add it in Settings, under Connections."]);
+    expect(unfinishedConnections(valuesOf({ "connections.jira.projects": ["SHOP"] }))).toEqual([
       "Jira isn't connected yet: it still needs its address and the account's email. Add them in Settings, under Connections.",
     ]);
   });
 
   it("says what Azure DevOps still lacks", () => {
-    expect(unfinishedConnections(valuesOf({ "azureDevOps.organization": "example" }))).toEqual(["Azure DevOps isn't connected yet: it still needs a project. Add it in Settings, under Connections."]);
-    expect(unfinishedConnections(valuesOf({ "azureDevOps.projects": ["Phoenix"] }))).toEqual(["Azure DevOps isn't connected yet: it still needs its organization. Add it in Settings, under Connections."]);
+    expect(unfinishedConnections(valuesOf({ "connections.azureDevOps.organization": "example" }))).toEqual(["Azure DevOps isn't connected yet: it still needs a project. Add it in Settings, under Connections."]);
+    expect(unfinishedConnections(valuesOf({ "connections.azureDevOps.projects": ["Phoenix"] }))).toEqual(["Azure DevOps isn't connected yet: it still needs its organization. Add it in Settings, under Connections."]);
   });
 
   it("says each tool's own, and nothing for one that's connected or not begun", () => {
     expect(unfinishedConnections(valuesOf({ ...JIRA, ...ADO }))).toEqual([]);
-    expect(unfinishedConnections(valuesOf({ "jira.email": "me@example.com", "azureDevOps.organization": "example" }))).toHaveLength(2);
+    expect(unfinishedConnections(valuesOf({ "connections.jira.email": "me@example.com", "connections.azureDevOps.organization": "example" }))).toHaveLength(2);
     // A token's name or who I am doesn't begin a connection.
-    expect(unfinishedConnections(valuesOf({ "jira.readToken": "${secret:mine}", "jira.me": "me@example.com" }))).toEqual([]);
+    expect(unfinishedConnections(valuesOf({ "connections.jira.readToken": "${secret:mine}", "connections.jira.me": "me@example.com" }))).toEqual([]);
   });
 });
 
 describe("the secret a setting names", () => {
   it("is the usual one for each token and key to start with, a write token's for changing", () => {
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "read")).toEqual({ id: "jira.readToken", name: "jira.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "write")).toEqual({ id: "jira.writeToken", name: "jira.write", use: "write" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "read")).toEqual({ id: "azureDevOps.readToken", name: "azure-devops.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "write")).toEqual({ id: "azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "read")).toEqual({ id: "connections.jira.readToken", name: "jira.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "jira.write", use: "write" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "azure-devops.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "write")).toEqual({ id: "connections.azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "chat")).toEqual({ id: "ai.chat.key", name: "chat.key", use: "read" });
-    expect(modelKeySecretOf(DEFAULT_SETTINGS, "embeddings")).toEqual({ id: "ai.embeddings.key", name: "embeddings.key", use: "read" });
+    expect(modelKeySecretOf(DEFAULT_SETTINGS, "embeddings")).toEqual({ id: "ai.duplicates.embeddingsKey", name: "embeddings.key", use: "read" });
   });
 
   it("is one of my own naming when the file names it, for the use the setting has and not the name's", () => {
-    const values = valuesOf({ "jira.writeToken": "${secret:work-laptop}", "azureDevOps.readToken": "${secret:jira.write}", "ai.chat.key": "${secret:openrouter}" });
-    expect(tokenSecretOf(values, "jira", "write")).toEqual({ id: "jira.writeToken", name: "work-laptop", use: "write" });
-    expect(tokenSecretOf(values, "azure-devops", "read")).toEqual({ id: "azureDevOps.readToken", name: "jira.write", use: "read" });
+    const values = valuesOf({ "connections.jira.writeToken": "${secret:work-laptop}", "connections.azureDevOps.readToken": "${secret:jira.write}", "ai.chat.key": "${secret:openrouter}" });
+    expect(tokenSecretOf(values, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "work-laptop", use: "write" });
+    expect(tokenSecretOf(values, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "jira.write", use: "read" });
     expect(modelKeySecretOf(values, "chat")?.name).toBe("openrouter");
     // The others stay as they were.
     expect(tokenSecretOf(values, "jira", "read")?.name).toBe("jira.read");
@@ -162,7 +159,7 @@ describe("when tokens run out", () => {
   });
 
   it("follows the setting to a secret of my own naming", () => {
-    expect(tokenDatesOf(valuesOf({ ...JIRA, "jira.readToken": "${secret:spare}" }), secrets)).toEqual([
+    expect(tokenDatesOf(valuesOf({ ...JIRA, "connections.jira.readToken": "${secret:spare}" }), secrets)).toEqual([
       { tool: "jira", token: "read", date: "2026-12-12" },
       { tool: "jira", token: "write", date: "2027-01-15" },
     ]);
@@ -176,10 +173,10 @@ describe("when tokens run out", () => {
 
 describe("who I am in each tool", () => {
   it("is whom I chose in the file, else whom the read token belongs to, each person once", () => {
-    const found = { "jira.me": "sanne@example.com", "azureDevOps.me": "sanne@example.com" };
+    const found = { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com" };
     expect(myIdsOf(valuesOf({}, found))).toEqual(["sanne@example.com"]);
-    expect(myIdsOf(valuesOf({ "jira.me": "tom@example.com" }, found))).toEqual(["tom@example.com", "sanne@example.com"]);
-    expect(myIdsOf(valuesOf({ "azureDevOps.me": "sanne@example.com" }))).toEqual(["sanne@example.com"]);
+    expect(myIdsOf(valuesOf({ "connections.jira.me": "tom@example.com" }, found))).toEqual(["tom@example.com", "sanne@example.com"]);
+    expect(myIdsOf(valuesOf({ "connections.azureDevOps.me": "sanne@example.com" }))).toEqual(["sanne@example.com"]);
   });
 });
 
@@ -276,8 +273,8 @@ describe("what sluis found in the tools, as the layer under the file", () => {
       "mapping.jira.kinds": USUAL_KINDS,
       "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"],
       "mapping.azureDevOps.kinds": USUAL_KINDS,
-      "jira.me": "me@example.com",
-      "azureDevOps.me": "me@example.org",
+      "connections.jira.me": "me@example.com",
+      "connections.azureDevOps.me": "me@example.org",
     });
   });
 
@@ -310,7 +307,7 @@ describe("what sluis found in the tools, as the layer under the file", () => {
     });
     expect(myIdsOf(byItself.values)).toEqual(["bot@example.com"]);
 
-    const mine = resolveSettings(SETTINGS, { found, file: { "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.kinds": {}, "jira.me": "me@example.com" } }).values;
+    const mine = resolveSettings(SETTINGS, { found, file: { "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.kinds": {}, "connections.jira.me": "me@example.com" } }).values;
     expect(mappingOf(mine).jira).toMatchObject({ storyPointsField: "customfield_10028", sprintField: "customfield_10020", kinds: {} });
     expect(myIdsOf(mine)).toEqual(["me@example.com"]);
   });
@@ -327,25 +324,25 @@ describe("AI as its users take it", () => {
     });
     expect(aiSettingsOf(valuesOf({ "ai.chat.address": chat["ai.chat.address"] })).chat).toBeNull();
     expect(aiSettingsOf(valuesOf({ "ai.chat.model": "qwen" })).chat).toBeNull();
-    expect(aiSettingsOf(valuesOf({ "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" })).embeddings).toEqual({ baseUrl: "http://localhost:8081/v1", model: "bge-m3" });
-    expect(aiSettingsOf(valuesOf({ "ai.embeddings.model": "bge-m3" })).embeddings).toBeNull();
+    expect(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toEqual({ baseUrl: "http://localhost:8081/v1", model: "bge-m3" });
+    expect(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toBeNull();
   });
 
   it("takes how much the chat model thinks, and the judge's from the duplicates' settings", () => {
-    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.chat.effort": "high", "duplicates.enabled": true, "duplicates.judgeEffort": "medium" }));
+    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.chat.effort": "high", "ai.duplicates.enabled": true, "ai.duplicates.judgeEffort": "medium" }));
     expect(ai.chat).toMatchObject({ reasoningEffort: "high", judgeEffort: "medium" });
     expect(ai.duplicates).toBe(true);
   });
 
   it("is what its own check reads, holds no key, and is on with a chat model and off without one: there's no switch", () => {
-    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.chat.key": "${secret:openrouter}", "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" }));
+    const ai = aiSettingsOf(valuesOf({ ...chat, "ai.chat.key": "${secret:openrouter}", "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" }));
     expect(aiSettingsSchema.parse(ai)).toEqual(ai);
     expect(JSON.stringify(ai)).not.toMatch(/secret|key/i);
     expect(aiOn(ai)).toBe(true);
     // The address alone, or the name alone, is no model yet; nor is an embeddings model one to talk to.
     expect(aiOn(aiSettingsOf(valuesOf({ "ai.chat.address": chat["ai.chat.address"] })))).toBe(false);
     expect(aiOn(aiSettingsOf(valuesOf({ "ai.chat.model": "qwen" })))).toBe(false);
-    expect(aiOn(aiSettingsOf(valuesOf({ "ai.embeddings.address": "http://localhost:8081/v1", "ai.embeddings.model": "bge-m3" })))).toBe(false);
+    expect(aiOn(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" })))).toBe(false);
     expect(aiOn(aiSettingsOf(DEFAULT_SETTINGS))).toBe(false);
     expect(Object.keys(SETTINGS)).not.toContain("ai.enabled");
   });
@@ -353,7 +350,7 @@ describe("AI as its users take it", () => {
 
 describe("the jobs on a clock", () => {
   it("run when their lines say, each on or off by its own", () => {
-    const schedules = jobSchedulesOf(valuesOf({ "sync.changes.everyMinutes": 10, "sync.full.enabled": false, "sync.full.at": "03:17", "dailyCheck.at": "07:30" }));
+    const schedules = jobSchedulesOf(valuesOf({ "jobs.syncChanges.everyMinutes": 10, "jobs.fullSync.enabled": false, "jobs.fullSync.at": "03:17", "jobs.dailyCheck.at": "07:30" }));
     expect(schedules).toEqual({ poll: { on: true, everyMinutes: 10 }, full: { on: false, at: "03:17" }, notifyDaily: { on: true, at: "07:30" } });
     expect(jobSchedulesSchema.parse(schedules)).toEqual(schedules);
   });
@@ -368,75 +365,19 @@ describe("the notifications that show", () => {
   });
 });
 
-describe("what a reset takes out", () => {
-  const sectionOf = (id: SettingId) => (SETTINGS[id] as Setting).section;
-
-  it("takes the connections with the mapping, AI with its models and the duplicates, and the jobs' clocks", () => {
-    expect(new Set(settingsResetBy(["connections"]).map(sectionOf))).toEqual(new Set(["connections", "mapping"]));
-    expect(settingsResetBy(["connections"])).toEqual(expect.arrayContaining(["jira.address", "jira.me", "azureDevOps.writeToken", "mapping.jira.boards", "mapping.azureDevOps.timeZone"]));
-    expect(settingsResetBy(["ai"])).toEqual([
-      "ai.chat.address",
-      "ai.chat.model",
-      "ai.chat.key",
-      "ai.chat.effort",
-      "ai.chat.compaction",
-      "ai.embeddings.address",
-      "ai.embeddings.model",
-      "ai.embeddings.key",
-      "ai.memories.knowledge",
-      "ai.memories.enabled",
-      "ai.memories.askBeforeSaving",
-      "ai.fieldAgents.calls",
-      "duplicates.enabled",
-      "duplicates.judgeEffort",
-    ]);
-    expect(settingsResetBy(["jobs"])).toEqual(["sync.changes.enabled", "sync.changes.everyMinutes", "sync.full.enabled", "sync.full.at", "dailyCheck.enabled", "dailyCheck.at"]);
-  });
-
-  it("leaves the skills and the MCP servers at a reset of AI, though they're in AI's section: Skills takes the skills', and no part the servers", () => {
-    const inAi = (Object.keys(SETTINGS) as SettingId[]).filter((id) => sectionOf(id) === "ai");
-    expect(inAi).toEqual(expect.arrayContaining(["skills.enabled", "skills.on", "skills.askBeforeSaving", "mcp.servers", "mcp.tools"]));
-    expect(settingsResetBy(["ai"]).filter((id) => id.startsWith("skills.") || id.startsWith("mcp."))).toEqual([]);
-    expect(settingsResetBy(["skills"])).toEqual(["skills.enabled", "skills.on", "skills.askBeforeSaving"]);
-    expect(settingsResetBy(RESET_PARTS).filter((id) => id.startsWith("mcp."))).toEqual([]);
-  });
-
-  it("keeps the list's order whatever order the parts come in, each setting once", () => {
-    const both = settingsResetBy(["jobs", "ai", "connections", "ai"]);
-    const own = (id: SettingId) => id.startsWith("skills.") || id.startsWith("mcp.");
-    expect(both).toEqual((Object.keys(SETTINGS) as SettingId[]).filter((id) => ["connections", "mapping", "ai", "jobs"].includes(sectionOf(id)) && !own(id)));
-  });
-
-  it("leaves the file alone for the parts that are data and not settings, and never touches what no part names", () => {
-    expect(settingsResetBy(["items", "drafts", "duplicates", "chats", "keys"])).toEqual([]);
-    expect(settingsResetBy([])).toEqual([]);
-    const everything = settingsResetBy(RESET_PARTS);
-    expect(everything.filter((id) => ["planning", "notifications"].includes(sectionOf(id)))).toEqual([]);
-  });
-
-  it("takes along the secrets the connections and the models name, also those of my own naming", () => {
-    expect(secretsResetBy(["connections"], DEFAULT_SETTINGS)).toEqual(["jira.read", "jira.write", "azure-devops.read", "azure-devops.write"]);
-    expect(secretsResetBy(["ai"], DEFAULT_SETTINGS)).toEqual(["chat.key", "embeddings.key"]);
-    expect(secretsResetBy(["items", "jobs", "keys"], DEFAULT_SETTINGS)).toEqual([]);
-
-    const mine = valuesOf({ "jira.readToken": "${secret:shared}", "azureDevOps.readToken": "${secret:shared}", "ai.embeddings.key": "${secret:chat.key}" });
-    expect(secretsResetBy(["connections", "ai"], mine)).toEqual(["shared", "jira.write", "azure-devops.write", "chat.key"]);
-  });
-});
-
 describe("what the page gets and sends", () => {
   const view = {
     file: "/data/settings.jsonc",
     canOpen: true,
     sampleData: false,
-    values: { "jira.address": "https://example.atlassian.net", "sync.full.at": "02:00" },
-    from: { "jira.address": "file", "sync.full.at": "default", "jira.me": "found" },
-    withoutFile: { "sync.full.at": "02:00" },
+    values: { "connections.jira.address": "https://example.atlassian.net", "jobs.fullSync.at": "02:00" },
+    from: { "connections.jira.address": "file", "jobs.fullSync.at": "default", "connections.jira.me": "found" },
+    withoutFile: { "jobs.fullSync.at": "02:00" },
     problems: [
-      { kind: "held", id: "jira.address", message: "jira.address was changed outside sluis." },
+      { kind: "held", id: "connections.jira.address", message: "connections.jira.address was changed outside sluis." },
       { kind: "syntax", line: 3, message: "Line 3 can't be read." },
     ],
-    held: { "jira.address": "https://elsewhere.example" },
+    held: { "connections.jira.address": "https://elsewhere.example" },
     mappingFound: { azureDevOps: { at: AT } },
   };
 
@@ -450,25 +391,25 @@ describe("what the page gets and sends", () => {
 
   it("refuses a view with a kind of problem or a layer it doesn't know, or without what's held", () => {
     expect(settingsViewSchema.safeParse({ ...view, problems: [{ kind: "odd", message: "x" }] }).success).toBe(false);
-    expect(settingsViewSchema.safeParse({ ...view, from: { "jira.address": "env" } }).success).toBe(false);
+    expect(settingsViewSchema.safeParse({ ...view, from: { "connections.jira.address": "env" } }).success).toBe(false);
     const { held: _held, ...withoutHeld } = view;
     expect(settingsViewSchema.safeParse(withoutHeld).success).toBe(false);
   });
 
   it("takes a change as lines to write and ids to take out, either left out, and nothing else", () => {
     expect(settingsChangeSchema.parse({})).toEqual({ set: {}, reset: [] });
-    expect(settingsChangeSchema.parse({ set: { "jira.projects": ["SHOP"], "jira.me": null }, reset: ["sync.full.at"] })).toEqual({ set: { "jira.projects": ["SHOP"], "jira.me": null }, reset: ["sync.full.at"] });
-    expect(settingsChangeSchema.safeParse({ set: {}, remove: ["sync.full.at"] }).success).toBe(false);
-    expect(settingsChangeSchema.safeParse({ set: ["jira.projects"] }).success).toBe(false);
+    expect(settingsChangeSchema.parse({ set: { "connections.jira.projects": ["SHOP"], "connections.jira.me": null }, reset: ["jobs.fullSync.at"] })).toEqual({ set: { "connections.jira.projects": ["SHOP"], "connections.jira.me": null }, reset: ["jobs.fullSync.at"] });
+    expect(settingsChangeSchema.safeParse({ set: {}, remove: ["jobs.fullSync.at"] }).success).toBe(false);
+    expect(settingsChangeSchema.safeParse({ set: ["connections.jira.projects"] }).success).toBe(false);
     expect(settingsChangeSchema.safeParse({ reset: [7] }).success).toBe(false);
   });
 
   it("takes a yes to held settings by id, at least one, and nothing else", () => {
     // A yes names each setting with what its line said when the page showed it.
-    expect(settingsConfirmSchema.parse({ lines: { "jira.address": "https://elsewhere.example" } })).toEqual({ lines: { "jira.address": "https://elsewhere.example" } });
+    expect(settingsConfirmSchema.parse({ lines: { "connections.jira.address": "https://elsewhere.example" } })).toEqual({ lines: { "connections.jira.address": "https://elsewhere.example" } });
     expect(settingsConfirmSchema.safeParse({ lines: {} }).error?.issues[0]?.message).toBe("Name at least one setting to use.");
     expect(settingsConfirmSchema.safeParse({}).success).toBe(false);
     // By id alone it's no yes: it could land on a value nobody looked at.
-    expect(settingsConfirmSchema.safeParse({ ids: ["jira.address"] }).success).toBe(false);
+    expect(settingsConfirmSchema.safeParse({ ids: ["connections.jira.address"] }).success).toBe(false);
   });
 });

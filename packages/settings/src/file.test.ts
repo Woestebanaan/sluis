@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { changeSettingsText, readSettingsText } from "./file";
+import { changeSettingsText, readSettingsText, renameSettingLines } from "./file";
 
 const FILE = `{
   "$schema": "./settings.schema.json",
 
   // Where the work is
-  "jira.address": "https://example.atlassian.net", // the test site
-  "jira.projects": ["SHOP", "OPS"],
+  "connections.jira.address": "https://example.atlassian.net", // the test site
+  "connections.jira.projects": ["SHOP", "OPS"],
 
   /* The VPN is slow */
-  "sync.changes.everyMinutes": 5,
+  "jobs.syncChanges.everyMinutes": 5,
 }
 `;
 
@@ -20,15 +20,15 @@ describe("reading settings.jsonc", () => {
     expect(read.problems).toEqual([]);
     expect({ ...read.values }).toEqual({
       $schema: "./settings.schema.json",
-      "jira.address": "https://example.atlassian.net",
-      "jira.projects": ["SHOP", "OPS"],
-      "sync.changes.everyMinutes": 5,
+      "connections.jira.address": "https://example.atlassian.net",
+      "connections.jira.projects": ["SHOP", "OPS"],
+      "jobs.syncChanges.everyMinutes": 5,
     });
   });
 
   it("knows the line each id is on", () => {
     const { lineOf } = readSettingsText(FILE);
-    expect([lineOf("$schema"), lineOf("jira.address"), lineOf("sync.changes.everyMinutes"), lineOf("jira.email")]).toEqual([2, 5, 9, undefined]);
+    expect([lineOf("$schema"), lineOf("connections.jira.address"), lineOf("jobs.syncChanges.everyMinutes"), lineOf("connections.jira.email")]).toEqual([2, 5, 9, undefined]);
   });
 
   it("reads an empty file, or one with only a comment, as one that sets nothing", () => {
@@ -51,7 +51,7 @@ describe("reading settings.jsonc", () => {
     expect(said('{\n  "ai.enabled" true\n}')).toMatch(/near line 2, the colon between an id and its value is missing\.$/);
     expect(said('{\n  "ai.enabled": true\n')).toMatch(/the closing } is missing\.$/);
     expect(said("{\n  ai.enabled: true\n}")).toMatch(/near line 2, /);
-    expect(said('{ "jira.address": "https://example }')).toMatch(/a text isn't closed with a double quote\.$/);
+    expect(said('{ "connections.jira.address": "https://example }')).toMatch(/a text isn't closed with a double quote\.$/);
     expect(said("{} []")).toMatch(/there's something after the closing }\.$/);
   });
 
@@ -78,20 +78,30 @@ describe("reading settings.jsonc", () => {
 
 describe("changing a line of settings.jsonc", () => {
   it("replaces a value where it is, and leaves every other line as it was", () => {
-    expect(changeSettingsText(FILE, { set: { "sync.changes.everyMinutes": 10 } })).toBe(FILE.replace('"sync.changes.everyMinutes": 5,', '"sync.changes.everyMinutes": 10,'));
-    expect(changeSettingsText(FILE, { set: { "jira.address": "https://other.atlassian.net" } })).toBe(FILE.replace("https://example.atlassian.net", "https://other.atlassian.net"));
+    expect(changeSettingsText(FILE, { set: { "jobs.syncChanges.everyMinutes": 10 } })).toBe(FILE.replace('"jobs.syncChanges.everyMinutes": 5,', '"jobs.syncChanges.everyMinutes": 10,'));
+    expect(changeSettingsText(FILE, { set: { "connections.jira.address": "https://other.atlassian.net" } })).toBe(FILE.replace("https://example.atlassian.net", "https://other.atlassian.net"));
+  });
+
+  it("puts a new line below the last of its part, else of its section (M36)", () => {
+    const text = '{\n  "ai.chat.model": "qwen",\n  "ai.mcp.servers": {},\n  "ai.chat.effort": "low",\n  "planning.days": "working",\n}\n';
+    // Beside the MCP servers' line, not below the chat model's that came after it.
+    expect(changeSettingsText(text, { set: { "ai.mcp.tools": {} } })).toBe('{\n  "ai.chat.model": "qwen",\n  "ai.mcp.servers": {},\n  "ai.mcp.tools": {},\n  "ai.chat.effort": "low",\n  "planning.days": "working",\n}\n');
+    // No line of its part yet: below the last of AI's.
+    expect(changeSettingsText(text, { set: { "ai.skills.enabled": false } })).toBe('{\n  "ai.chat.model": "qwen",\n  "ai.mcp.servers": {},\n  "ai.chat.effort": "low",\n  "ai.skills.enabled": false,\n  "planning.days": "working",\n}\n');
+    // A setting of a section outside its parts: below the section's last.
+    expect(changeSettingsText(text, { set: { "planning.other": 1 } })).toContain('"planning.days": "working",\n  "planning.other": 1');
   });
 
   it("puts a new line below the last of its area, and the comment on the line above stays there", () => {
-    expect(changeSettingsText(FILE, { set: { "jira.email": "me@example.com" } })).toBe(
-      FILE.replace('  "jira.projects": ["SHOP", "OPS"],\n', '  "jira.projects": ["SHOP", "OPS"],\n  "jira.email": "me@example.com",\n'),
+    expect(changeSettingsText(FILE, { set: { "connections.jira.email": "me@example.com" } })).toBe(
+      FILE.replace('  "connections.jira.projects": ["SHOP", "OPS"],\n', '  "connections.jira.projects": ["SHOP", "OPS"],\n  "connections.jira.email": "me@example.com",\n'),
     );
-    const below = changeSettingsText('{\n  "jira.address": "https://example.atlassian.net", // the test site\n  "ai.enabled": true\n}\n', { set: { "jira.email": "me@example.com" } });
-    expect(below).toBe('{\n  "jira.address": "https://example.atlassian.net", // the test site\n  "jira.email": "me@example.com",\n  "ai.enabled": true\n}\n');
+    const below = changeSettingsText('{\n  "connections.jira.address": "https://example.atlassian.net", // the test site\n  "ai.enabled": true\n}\n', { set: { "connections.jira.email": "me@example.com" } });
+    expect(below).toBe('{\n  "connections.jira.address": "https://example.atlassian.net", // the test site\n  "connections.jira.email": "me@example.com",\n  "ai.enabled": true\n}\n');
   });
 
   it("puts a line of a new area at the end", () => {
-    expect(changeSettingsText(FILE, { set: { "ai.enabled": true } })).toBe(FILE.replace('"sync.changes.everyMinutes": 5,\n', '"sync.changes.everyMinutes": 5,\n  "ai.enabled": true,\n'));
+    expect(changeSettingsText(FILE, { set: { "ai.enabled": true } })).toBe(FILE.replace('"jobs.syncChanges.everyMinutes": 5,\n', '"jobs.syncChanges.everyMinutes": 5,\n  "ai.enabled": true,\n'));
   });
 
   it("gives the last line its comma when another comes after it, and keeps that line's comment", () => {
@@ -113,8 +123,8 @@ describe("changing a line of settings.jsonc", () => {
   });
 
   it("takes a line out whole, with the comment that ends it, and leaves the comments around it", () => {
-    expect(changeSettingsText(FILE, { remove: ["jira.address"] })).toBe(FILE.replace('  "jira.address": "https://example.atlassian.net", // the test site\n', ""));
-    expect(changeSettingsText(FILE, { remove: ["sync.changes.everyMinutes"] })).toBe(FILE.replace('  "sync.changes.everyMinutes": 5,\n', ""));
+    expect(changeSettingsText(FILE, { remove: ["connections.jira.address"] })).toBe(FILE.replace('  "connections.jira.address": "https://example.atlassian.net", // the test site\n', ""));
+    expect(changeSettingsText(FILE, { remove: ["jobs.syncChanges.everyMinutes"] })).toBe(FILE.replace('  "jobs.syncChanges.everyMinutes": 5,\n', ""));
   });
 
   it("takes the comma off the line above when the last line goes, and not that line's comment", () => {
@@ -151,19 +161,39 @@ describe("changing a line of settings.jsonc", () => {
 
   it("leaves a text that reads the same after every change it makes", () => {
     let text = FILE;
-    text = changeSettingsText(text, { set: { "jira.email": "me@example.com", "ai.enabled": true, "mapping.jira.kinds": { Initiative: "epic" } }, remove: ["jira.projects"] });
-    text = changeSettingsText(text, { remove: ["sync.changes.everyMinutes", "ai.enabled"] });
+    text = changeSettingsText(text, { set: { "connections.jira.email": "me@example.com", "ai.enabled": true, "mapping.jira.kinds": { Initiative: "epic" } }, remove: ["connections.jira.projects"] });
+    text = changeSettingsText(text, { remove: ["jobs.syncChanges.everyMinutes", "ai.enabled"] });
     const read = readSettingsText(text);
     expect(read.problems).toEqual([]);
     expect({ ...read.values }).toEqual({
       $schema: "./settings.schema.json",
-      "jira.address": "https://example.atlassian.net",
-      "jira.email": "me@example.com",
+      "connections.jira.address": "https://example.atlassian.net",
+      "connections.jira.email": "me@example.com",
       "mapping.jira.kinds": { Initiative: "epic" },
     });
     expect(text).toContain("// Where the work is");
     expect(text).toContain("// the test site");
     expect(text).toContain("/* The VPN is slow */");
+  });
+});
+
+describe("giving lines their ids of today (M36)", () => {
+  const RENAMES = { "mcp.servers": "ai.mcp.servers", "mcp.tools": "ai.mcp.tools", "sync.full.at": "jobs.fullSync.at" };
+
+  it("renames a line in place, with its value, its comment and its place, and leaves every other line as it was", () => {
+    const text = '{\n  // My servers\n  "mcp.servers": {\n    "web": { "command": "npx" }\n  }, // two\n  "planning.days": "working",\n  /* nightly */ "sync.full.at": "03:00"\n}\n';
+    expect(renameSettingLines(text, RENAMES)).toBe('{\n  // My servers\n  "ai.mcp.servers": {\n    "web": { "command": "npx" }\n  }, // two\n  "planning.days": "working",\n  /* nightly */ "jobs.fullSync.at": "03:00"\n}\n');
+  });
+
+  it("takes out a line whose id of today is in the file too, since that one counts", () => {
+    const text = '{\n  "mcp.tools": { "web": [] },\n  "ai.mcp.tools": { "web": ["open"] },\n  "planning.days": "working"\n}\n';
+    expect(renameSettingLines(text, RENAMES)).toBe('{\n  "ai.mcp.tools": { "web": ["open"] },\n  "planning.days": "working"\n}\n');
+  });
+
+  it("renames a line that waits as a comment too, and changes nothing in a file without earlier ids", () => {
+    const text = '{\n  // When the full sync runs.\n  // "sync.full.at": "02:00",\n  "planning.days": "working",\n}\n';
+    expect(renameSettingLines(text, RENAMES)).toBe(text.replace('// "sync.full.at"', '// "jobs.fullSync.at"'));
+    expect(renameSettingLines(FILE, RENAMES)).toBe(FILE);
   });
 });
 
@@ -251,9 +281,9 @@ describe("a setting's line that waits as a comment, as in a file sluis made", ()
   });
 
   it("goes by a line I commented out myself, in a file that isn't filled in", () => {
-    const mine = '{\n  "jira.email": "me@example.com",\n  // "planning.days": "working",\n  "ai.enabled": true\n}\n';
+    const mine = '{\n  "connections.jira.email": "me@example.com",\n  // "planning.days": "working",\n  "ai.enabled": true\n}\n';
     const set = changeSettingsText(mine, { set: { "planning.days": "calendar" } }, waiting);
-    expect(set).toBe('{\n  "jira.email": "me@example.com",\n  "planning.days": "calendar",\n  "ai.enabled": true\n}\n');
+    expect(set).toBe('{\n  "connections.jira.email": "me@example.com",\n  "planning.days": "calendar",\n  "ai.enabled": true\n}\n');
   });
 
   it("isn't taken in by a comment that only mentions the id, or by one that's half a line", () => {

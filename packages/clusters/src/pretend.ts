@@ -15,7 +15,7 @@
  * name server knows `model.example.com`, with two addresses of the documentation range, and no
  * other. `network` prints what the terminal may reach, its policies added up.
  */
-import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
+import { kindAddressVerdict, type KindTried, MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
@@ -480,6 +480,15 @@ export function pretendClusters(): Clusters {
     holdsNetwork: async () => true,
     // A pretend cluster holds its terminals to their network, as one with a network plugin does.
     testNetwork: async () => true,
+    // And a kind's test finds what its network lets through: model.example.com as lookUp has it, a name under .invalid nowhere, any other at 192.0.2.20.
+    testKind: async ({ choice, tries }) =>
+      tries.map((one): KindTried => {
+        const named = !/^\d{1,3}(\.\d{1,3}){3}$/.test(one.host);
+        const found = !named ? undefined : one.host.endsWith(".invalid") || choice.network === "none" ? [] : one.host === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : ["192.0.2.20"];
+        if (found && found.length === 0) return { ...one, result: "not-found" };
+        const { verdict } = kindAddressVerdict(one, choice);
+        return { ...one, ...(found ? { found } : {}), result: verdict === "through" || (verdict === "maybe" && choice.network === "internet") ? "reached" : verdict === "itself" ? "refused" : "silent" };
+      }),
     lookUp: async (_pod, names) => new Map(names.map((name) => [name, name === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : []])),
     allow: async (name, to) => {
       const terminal = terminals.get(name);

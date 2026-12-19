@@ -23,12 +23,13 @@ describe("settings.jsonc's schema", () => {
 
   it("has every setting with its title, its description and its default, and the file's own $schema line", () => {
     const properties = propertiesOf(SETTINGS);
-    expect(Object.keys(properties)).toEqual(["$schema", ...Object.keys(SETTINGS)]);
+    // Each setting's id, and after it the ids it had before, which an editor marks as ones to rename.
+    expect(Object.keys(properties)).toEqual(["$schema", ...Object.entries<Setting>(SETTINGS).flatMap(([id, setting]) => [id, ...(setting.was ?? [])])]);
     for (const [id, setting] of Object.entries(SETTINGS)) expect(properties[id], id).toMatchObject({ title: setting.title, description: setting.description });
-    expect(properties["sync.changes.everyMinutes"]).toMatchObject({ type: "number", enum: [1, 2, 5, 10, 15, 30, 60], default: 2 });
-    expect(properties["sync.full.at"]).toMatchObject({ type: "string", default: "02:00" });
-    expect(properties["jira.address"]).toMatchObject({ type: "string", examples: ["https://your-site.atlassian.net"] });
-    expect(properties["jira.address"]).not.toHaveProperty("default");
+    expect(properties["jobs.syncChanges.everyMinutes"]).toMatchObject({ type: "number", enum: [1, 2, 5, 10, 15, 30, 60], default: 2 });
+    expect(properties["jobs.fullSync.at"]).toMatchObject({ type: "string", default: "02:00" });
+    expect(properties["connections.jira.address"]).toMatchObject({ type: "string", examples: ["https://your-site.atlassian.net"] });
+    expect(properties["connections.jira.address"]).not.toHaveProperty("default");
   });
 
   it("describes what may be written, before it's tidied", () => {
@@ -72,15 +73,15 @@ describe("settings.jsonc's schema", () => {
 
   it("keeps a setting's earlier name, marked as one to rename", () => {
     const list = {
-      "paint.width": { section: "planning", title: "Width", description: "How wide.", schema: z.number().int().optional(), was: ["paint.size"] },
+      "paint.width": { title: "Width", description: "How wide.", schema: z.number().int().optional(), was: ["paint.size"] },
     } satisfies SettingList;
     expect(propertiesOf(list)["paint.size"]).toEqual({
-      description: "This is called paint.width now. sluis still reads it; give it its new name.",
+      description: "This is called paint.width now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       type: "integer",
       minimum: Number.MIN_SAFE_INTEGER,
       maximum: Number.MAX_SAFE_INTEGER,
       deprecated: true,
-      deprecationMessage: "This is called paint.width now. sluis still reads it; give it its new name.",
+      deprecationMessage: "This is called paint.width now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
     });
   });
 });

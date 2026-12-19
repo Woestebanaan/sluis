@@ -569,7 +569,7 @@ test("General knowledge, under AI's Memories, switched off: the Memories page sa
     "ai.memories.knowledge",
     "ai.memories.enabled",
     "ai.memories.askBeforeSaving",
-    "ai.fieldAgents.calls",
+    "ai.memories.fieldAgentCalls",
   ]);
   const general = part.getByRole("switch", { name: "General knowledge", exact: true });
   await expect(general).toBeChecked();

@@ -10,6 +10,42 @@ shown beside it.
 
 ## Unreleased
 
+## 0.69.0 — 2026-12-19
+
+- **Reset is simpler.** Settings › Reset has a switch for each kind of data sluis keeps in its database (work items,
+  drafts and changes, duplicates, chats, terminals, job history and secrets) and one for each file in its data folder
+  (settings.jsonc, memories.jsonc and the skills). None turns another on. **Secrets** removes every saved token and key
+  and makes new keys; **settings.jsonc** puts every setting back to its default and keeps the file as it was beside it,
+  as `settings-before-reset.jsonc`. The switches for Connections, AI, Background jobs and New keys are gone: to reset part
+  of your settings, edit settings.jsonc or use **Reset setting** on a row.
+
+- **settings.jsonc follows the Settings page.** Each setting's name now says where Settings shows it: its section,
+  then its part, as in `ai.mcp.servers` (MCP servers, under AI) or `connections.jira.address`. A new file has a
+  heading for each part, and a new line goes beside the others of its part. The command bar has a command for each
+  part, such as **Settings: AI › MCP servers**, and a setting it finds says where it is the same way. Your file keeps
+  working as it is: Settings says which lines have new names, and **Rename them** renames them where they are, with
+  their values and comments, and keeps a copy of the file as it was beside it.
+
+- **The agent can read a terminal's screen, when you allow it.** Ask why a terminal failed, and the agent can ask to
+  read its last lines. A card under its answer says which terminal and how many lines, with **Allow this once** and
+  **Don't allow**; it waits five minutes at the most. Allowed, the values of your saved secrets are blanked out
+  before anything goes to the chat model, and **Show** on the card has exactly what went. The next read asks again.
+
+- **Test a kind of terminal.** Under each kind in Settings › Terminals, sluis says which addresses its config files
+  and network list name that its network won't let through: a server on your own network with the internet, or
+  localhost, which in a container is the container itself. New terminal says it too for the network you choose.
+  **Test it** starts a small container on a cluster you switched on, with the kind's network, and tries each
+  address: reached, refused, no answer, or a name not found. No secret goes in. The last test is kept under the kind,
+  and the agent reads it with the settings.
+
+- **The agent knows sluis's own settings.** Ask it why a sync, a model or a terminal doesn't work, or what a
+  setting is set to: it reads the settings as the settings page shows them, with what sluis last found (each
+  project's last sync, which secrets are saved and when they run out, the background jobs' last runs, the
+  clusters' networks, how the last terminals ended), and opens the setting to change at its row. It can propose a
+  change too: a card in the chat shows each setting with its value now and the new one, and only your **Apply**
+  changes them. It can't propose a change to a setting only you change (where a token goes, what's written, where a
+  terminal runs), nor to what it may reach itself, and it never sees a secret's value.
+
 - **A simpler Memories page.** The menu has one entry for each field that has an agent, and **Add a field
   agent** finds the others by their name. A field's page has a section for each place its button is: the
   Details side panel, and the New item dialog for the title, the description and the parent, each with an
