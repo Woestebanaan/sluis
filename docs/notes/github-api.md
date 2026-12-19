@@ -2,8 +2,9 @@
 
 The spike of PLAN.md M34 (issue #7). **Not done yet**: what an issue is and offers was read on
 2026-12-13, and a project's items and fields over REST on 2026-12-19, on a public Project of
-GitHub's own, because I have no Project yet. What a Project of mine has to show is listed where
-that read ends. Nothing here was written to GitHub, and no mutation was called.
+GitHub's own, because I had no Project yet. I have one since that evening (below), and what it
+still has to show is listed there. No issue was changed for any of this. One thing was written
+to GitHub, at my word: that Project was made and 94 open issues were added to it.
 
 How it was read: `gh api` with my own login, against an organization of mine (three
 repositories with 442 issues, the largest 348) and my personal account (four issues). The
@@ -231,11 +232,34 @@ On the organization read before, with the scope: `Issue.projectItems` is 0 on ev
 "none", not "hidden". And the issues' list has no `parent_issue_url`, nor any other key that
 says an issue has a parent (36 keys, read again).
 
-**Not seen, and for a Project of my own to show**: a draft and a pull request among the items;
-an archived item; a text, a number and an iteration's value; a filled assignees, type, parent
-and sub-issues field; a personal account's Project, and which tokens read one (the plan's
-choice 7); what a fine-grained token gets; whether the Project's workflows close an issue whose
-Status becomes Done; and, with one field changed by me on GitHub, `updated_at` moving.
+## A Project of my own
+
+Made on 2026-12-19 at my word ("Yes you can do it"), with `gh` and the `project` scope added to
+the login for it: one Project in my organization, private, and the 94 open issues of two
+repositories added to it, one a second, none refused. Then read back over REST.
+
+- **A new Project has 11 fields over REST**: Title, Assignees, Status, Labels, Linked pull
+  requests, Milestone, Repository, Type, Reviewers, Parent issue and Sub-issues progress.
+  Status has Todo, In Progress and Done, with the same option ids every new Project gets
+  (`f75ad846`, `47fc9ee4`, `98236657`): **an option's id says nothing without its Project**.
+- **Its own workflows are all on from the start**: Item added to project, Item closed, Pull
+  request merged, Pull request linked to issue, Auto-close issue, and Auto-add sub-issues to
+  project. So every added issue had Status Todo a second or two later, with nobody setting it.
+  And "Auto-close issue" is what the plan's choice 9 leans on: by its name it closes an issue
+  whose Status becomes Done. Not tried.
+- **An item's `updated_at` moves when only a field changes, and the issue's doesn't.** Each
+  item's `updated_at` is 1 to 3 seconds after its `created_at`, which is the workflow setting
+  Status; no issue's own `updated_at` moved when it was added.
+- **The list is in the order the issues were added**, the last one last.
+- The count `gh project view` gives ran one behind for a moment after the last add; the list
+  had all 94.
+- 94 items with every field are 1.6 MB.
+
+**Still not seen**, since my issues have none: a draft and a pull request among the items; an
+archived item; a text, a number and an iteration's value; a filled assignees, type, milestone,
+parent and sub-issues field; a personal account's Project, and which tokens read one (the
+plan's choice 7); what a fine-grained token gets; and an issue closing when its Status becomes
+Done.
 
 ## Limits and scopes
 

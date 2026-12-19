@@ -6995,10 +6995,13 @@ One request brings each issue whole, with its description, labels, assignees, ty
 so a Project's issues need no read of their own. Not in it: the comments' text (a repository's
 comments come 100 a page, changed since a time), the parent and the links.
 
-Still the spike's, on a Project of my own, which I don't have yet: a draft and a pull request
-among the items, the values of an iteration, a number and a text field, which tokens read a
-personal account's Project over REST (choice 7), and whether the Project's own workflows close
-an issue whose Status becomes Done.
+A Project of my own exists since 2026-12-19: one in my organization, with the 94 open issues
+of two repositories. A new Project's workflows are all on, "Auto-close issue" among them, which
+is what a card move that sets only Status leans on (choice 9's other way); "Item added to
+project" gives each new item Status Todo. Still the spike's, since that Project has none: a
+draft and a pull request among the items, the values of an iteration, a number and a text
+field, which tokens read a personal account's Project over REST (choice 7), and an issue seen
+closing when its Status becomes Done, which is tried from the app's window.
 
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
@@ -7021,10 +7024,12 @@ an issue whose Status becomes Done.
   nor my organization has one. Settled there: REST is enough for reading (one request for 100
   items, each issue whole); the items come in the Project's own order, so a rank is an item's
   place in the list; `updated_at` moves with the issue and with a field, and the list's filter
-  asks for what changed since a day. *Open, for a Project of my own:* a personal account's
-  Project and its tokens, a draft, a pull request and an archived item, the fields not seen
-  filled, the workflows on Done, where issue status overlaps Status, an image of a private
-  repository, and the budgets. The update and delete endpoints are in the reference and are
+  asks for what changed since a day. Then a Project of my own, made that evening at my word
+  with 94 open issues: a field's change moves the item's `updated_at` and not the issue's, and
+  a new Project's workflows are all on. *Open:* a personal account's Project and its tokens, a
+  draft, a pull request and an archived item, the fields not seen filled, an issue seen closing
+  on Done, where issue status overlaps Status, an image of a private repository, and the
+  budgets. The update and delete endpoints are in the reference and are
   tried from the app's window, in the writing box.
 - [x] **Room for a third tool, and nothing else changes.** *Built 2026-12-19.* `sourceSchema`
   has `"github"`, and so does a relation's `source.system`. What the tools do differently sits
