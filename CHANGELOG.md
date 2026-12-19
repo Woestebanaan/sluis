@@ -10,6 +10,10 @@ shown beside it.
 
 ## Unreleased
 
+- **Variables is shorter.** Its tables no longer have the **Used by** column, and **Open variables.jsonc** is gone from
+  the page; the command bar still opens the file. Removing a variable still says which settings name it.
+- **A kind of terminal no longer lists what its variables are now.** The Variables page does.
+
 ## 0.70.2 — 2026-12-19
 
 - **The advice about a terminal's network fits your cluster.** On a cluster that doesn't hold a terminal to its network,

@@ -266,10 +266,6 @@ const variableViewSchema = z.object({
 export type VariableView = z.infer<typeof variableViewSchema>;
 
 export const variablesViewSchema = z.object({
-  /** Where variables.jsonc is. */
-  file: z.string(),
-  /** Whether this sluis can open it in the computer's own editor. */
-  canOpen: z.boolean(),
   variables: z.array(variableViewSchema),
   /** What's wrong in the file, each with its line when it has one. */
   problems: z.array(z.object({ name: z.string().optional(), line: z.number().optional(), message: z.string() })),

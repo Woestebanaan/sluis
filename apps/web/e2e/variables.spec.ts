@@ -25,6 +25,7 @@ test("lists this computer's own, above Secrets in the menu, with what each is no
   await expect(own.getByRole("row", { name: "machine.clusterAddress" })).toContainText("192.0.2.1");
   await expect(own.getByRole("row", { name: "machine.home" })).toContainText("/Users/sanne");
   await expect(page.getByText("None yet.")).toBeVisible();
+  await expect(own.getByRole("columnheader")).toHaveText(["Name", "Value", "Actions"]);
 });
 
 test("one of mine: added, named in a setting that shows it as written with what it is, changed, and asked about before it goes", async ({ page }) => {
@@ -54,16 +55,16 @@ test("one of mine: added, named in a setting that shows it as written with what 
   await value.fill("other.example.com");
   await value.press("Enter");
   await expect(page.getByRole("table", { name: "sluis's own variables" }).getByRole("row", { name: "sluis.chatAddress" })).toContainText("https://other.example.com/v1");
-  await expect(mine.getByRole("link", { name: ADDRESS })).toBeVisible();
 
   await mine.getByRole("button", { name: "Remove model.host" }).click();
+  await expect(mine.getByRole("group", { name: "Remove model.host?" })).toContainText(`${ADDRESS} names it.`);
   await mine.getByRole("group", { name: "Remove model.host?" }).getByRole("button", { name: "Remove", exact: true }).click();
   // Still named by the setting: it stays in the table without a value, to add where it shows.
   await expect(value).toHaveValue("");
-  await expect(mine.getByText("A setting names it and it has no value")).toBeVisible();
+  await expect(mine.getByText(`No value yet, so what needs it isn't used. Named by ${ADDRESS}.`)).toBeVisible();
   await value.fill("third.example.com");
   await value.press("Enter");
-  await expect(mine.getByText("A setting names it and it has no value")).toBeHidden();
+  await expect(mine.getByText(`No value yet, so what needs it isn't used. Named by ${ADDRESS}.`)).toBeHidden();
 });
 
 test("Qwen Code's kind is added on sluis's own chat model, with nothing of this computer typed", async ({ page, request }) => {
@@ -74,6 +75,6 @@ test("Qwen Code's kind is added on sluis's own chat model, with nothing of this 
   await page.getByRole("menuitem", { name: "Qwen Code" }).click();
   const kind = page.locator('[data-kind="Qwen Code"]');
   await expect(kind.getByLabel("Qwen Code: ~/.qwen/settings.json")).toHaveValue(/\$\{variable:sluis\.chatAddress\}/);
-  await expect(kind.getByRole("list", { name: "Variables in it" })).toContainText("sluis.chatAddress is http://192.0.2.1:9931/v1");
-  await expect(kind.getByRole("list", { name: "Variables in it" })).toContainText("sluis.chatModel is qwen");
+  // What they are now is on the Variables page, not here.
+  await expect(kind.getByRole("list", { name: "Variables in it" })).toHaveCount(0);
 });

@@ -240,7 +240,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
         </div>
       </div>
       {!beside && <Control {...props} />}
-      {/* A kind of terminal says them in its own box (terminal-controls.tsx). */}
+      {/* Not for the kinds of terminal (2026-12-19): the Variables page says what each is. */}
       {state.names && id !== "terminals.kinds" && <VariablesNow names={variablesNamedIn(state.written)} />}
       {refused ? (
         <p role="alert" className="text-xs text-destructive">

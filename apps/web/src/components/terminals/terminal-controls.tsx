@@ -44,7 +44,6 @@ import {
   networkEntriesOf,
   NO_NETWORK_WARNING,
   sameValue,
-  variablesNamedIn,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
@@ -67,7 +66,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { VariablesNow } from "@/components/variables-now";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
@@ -588,7 +586,6 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   const unheld = useNetworkHeld().none;
   // None or a list, where no cluster holds it: what it's for isn't so there, and only that is said.
   const cantHold = unheld && !networkChoosable(network, { held: false });
-  const variables = variablesNamedIn(kind);
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all once the last is taken out, as a kind that never had one. */
@@ -640,11 +637,6 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           >
             <KindFiles kind={kind} onSave={setFiles} />
           </Field>
-          {variables.length > 0 && (
-            <Field label="Variables" hint="What the ones it names are now. Change yours under Variables.">
-              <VariablesNow names={variables} />
-            </Field>
-          )}
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />

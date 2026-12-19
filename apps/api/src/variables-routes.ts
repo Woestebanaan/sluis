@@ -40,7 +40,7 @@ export function registerVariablesRoutes(app: Hono, deps: VariablesRouteDeps): vo
     const { written, held, variables: now } = store.state();
     // A line that waits for my yes names its variables as well: what it would use is there to see.
     const users = [written, held].flatMap((lines) => variableUsers(lines, (id) => (isSettingId(id) ? SETTINGS[id].title : id)));
-    return { file: variables.file, canOpen: deps.open !== undefined, variables: variablesView(now.mine, now.system, users), problems: [...variables.problems()] };
+    return { variables: variablesView(now.mine, now.system, users), problems: [...variables.problems()] };
   };
 
   const changed = async (c: Context, change: VariablesChange): Promise<Response> => {

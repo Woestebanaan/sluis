@@ -615,7 +615,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       expect(readFileSync(file, "utf8")).toContain('"model.host": "models.example.com"');
       expect(linesIn(folder)).toMatchObject({ "ai.chat.address": "https://${variable:model.host}/v1" });
       const before = await json<VariablesView>(desktop, "/api/variables");
-      expect(before).toMatchObject({ file, canOpen: true, problems: [] });
+      expect(before.problems).toEqual([]);
       expect(before.variables[0]).toEqual({ name: "model.host", value: "models.example.com", system: false, usedBy: [{ id: "ai.chat.address", title: "Chat model: address" }] });
       expect(before.variables.find((variable) => variable.name === "sluis.chatAddress")?.value).toBe("https://models.example.com/v1");
 

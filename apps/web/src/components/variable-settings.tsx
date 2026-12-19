@@ -9,15 +9,13 @@
  * Then sluis's own, which only show: what this computer is called and where it is, and the
  * chat model as a container reaches it. They follow the computer by themselves.
  *
- * Every row has Copy, for the text a setting takes, and says which settings name it, as ways
- * back to them. Mine are lines of variables.jsonc in the data folder, which opens in this
- * computer's editor from beside the title; what's wrong in that file is said on top.
+ * Every row has Copy, for the text a setting takes. Which settings name one is said only where
+ * it matters: when it has no value, and before it's removed. Mine are lines of variables.jsonc
+ * in the data folder; what's wrong in that file is said on top.
  */
-import { SETTINGS, variableNameProblem, variableReference, type SettingId, type VariablesView, type VariableView } from "@planner/core";
-import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { variableNameProblem, variableReference, type VariablesView, type VariableView } from "@planner/core";
 import { cn } from "cn";
-import { Check, Copy, FileJson, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { draftKeys, useDraftText } from "@/components/setting-row";
@@ -26,12 +24,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useChangeVariable, useVariables } from "@/lib/queries";
-import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 
-const COLUMNS = 4;
+const COLUMNS = 3;
 const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
 const usedIn = (variable: VariableView): string => new Intl.ListFormat("en", { type: "conjunction" }).format(variable.usedBy.map((by) => by.title));
 
@@ -61,29 +57,6 @@ function CopyReference({ name }: { name: string }) {
     >
       {said === "copied" ? <Check /> : <Copy />}
     </Button>
-  );
-}
-
-function UsedBy({ variable }: { variable: VariableView }) {
-  if (variable.usedBy.length === 0) return <span className="text-muted-foreground">Nothing</span>;
-  return (
-    <ul aria-label={`Settings that use ${variable.name}`} className="flex flex-col gap-0.5">
-      {variable.usedBy.map((by) => (
-        <li key={`${by.id} ${by.title}`}>
-          {Object.hasOwn(SETTINGS, by.id) ? (
-            <Link
-              to="/settings"
-              search={settingsSearch(sectionOf(by.id as SettingId), by.id as SettingId)}
-              className="rounded-sm underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              {by.title}
-            </Link>
-          ) : (
-            by.title
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -125,9 +98,6 @@ function MineRows({ variable }: { variable: VariableView }) {
             })}
           />
         </TableCell>
-        <TableCell className="whitespace-normal">
-          <UsedBy variable={variable} />
-        </TableCell>
         <TableCell className="sticky right-0 bg-background pr-3">
           <div className="flex items-center justify-end gap-1">
             <CopyReference name={variable.name} />
@@ -154,7 +124,7 @@ function MineRows({ variable }: { variable: VariableView }) {
         <TableRow>
           <TableCell colSpan={COLUMNS} className="px-3 pt-0 whitespace-normal">
             <div className="flex flex-col gap-2">
-              {missing && !change.isError && <p className="text-xs text-amber-700 dark:text-amber-400">A setting names it and it has no value, so what needs it isn&apos;t used.</p>}
+              {missing && !change.isError && <p className="text-xs text-amber-700 dark:text-amber-400">No value yet, so what needs it isn&apos;t used. Named by {usedIn(variable)}.</p>}
               {sure && (
                 <div role="group" aria-label={`Remove ${variable.name}?`} className="flex flex-wrap items-center gap-2 text-sm">
                   <span>
@@ -194,9 +164,6 @@ function OwnRow({ variable }: { variable: VariableView }) {
         <p className="text-xs text-muted-foreground">{variable.description}</p>
       </TableCell>
       <TableCell className="align-top font-mono text-xs/6 whitespace-normal wrap-anywhere">{variable.value ?? <span className="font-sans text-muted-foreground">Not set: there&apos;s no chat model</span>}</TableCell>
-      <TableCell className="align-top whitespace-normal">
-        <UsedBy variable={variable} />
-      </TableCell>
       <TableCell className="sticky right-0 bg-background pr-3 align-top">
         <div className="flex justify-end">
           <CopyReference name={variable.name} />
@@ -209,12 +176,11 @@ function OwnRow({ variable }: { variable: VariableView }) {
 function VariablesTable({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="overflow-hidden rounded-lg border">
-      <Table aria-label={label} className="min-w-2xl table-fixed">
+      <Table aria-label={label} className="min-w-lg table-fixed">
         <TableHeader>
           <TableRow className={cn("hover:bg-transparent", HEAD)}>
-            <TableHead className="w-[36%] pl-3">Name</TableHead>
-            <TableHead className="w-[32%]">Value</TableHead>
-            <TableHead>Used by</TableHead>
+            <TableHead className="w-[45%] pl-3">Name</TableHead>
+            <TableHead>Value</TableHead>
             <TableHead className={cn("sticky right-0 w-20 pr-3", HEAD)}>
               <span className="sr-only">Actions</span>
             </TableHead>
@@ -269,36 +235,25 @@ function NewVariable({ view, onSaved }: { view: VariablesView; onSaved: () => vo
   );
 }
 
-/** Beside the section's title: the file, where sluis can open one, and New variable. */
+/** Beside the section's title: New variable. */
 export function VariableActions() {
   const view = useVariables().data;
   const [open, setOpen] = useState(false);
-  const file = useMutation({ mutationFn: api.openVariablesFile });
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {view?.canOpen && (
-          <Button type="button" size="sm" variant="ghost" disabled={file.isPending} title={`Edit yours as text, in your editor: ${view.file}`} onClick={() => file.mutate()}>
-            <FileJson /> Open variables.jsonc
-          </Button>
-        )}
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button type="button" size="sm" variant="outline" disabled={!view}>
-              <Plus /> New variable
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>New variable</DialogTitle>
-              <DialogDescription>A text to name in any setting, and change in one place.</DialogDescription>
-            </DialogHeader>
-            {view && <NewVariable view={view} onSaved={() => setOpen(false)} />}
-          </DialogContent>
-        </Dialog>
-      </div>
-      <Problem text={file.isError ? errorMessage(file.error) : null} />
-    </div>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" size="sm" variant="outline" disabled={!view}>
+          <Plus /> New variable
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New variable</DialogTitle>
+          <DialogDescription>A text to name in any setting, and change in one place.</DialogDescription>
+        </DialogHeader>
+        {view && <NewVariable view={view} onSaved={() => setOpen(false)} />}
+      </DialogContent>
+    </Dialog>
   );
 }
 

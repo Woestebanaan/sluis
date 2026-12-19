@@ -7355,9 +7355,12 @@ the lines that name it, except one that already waited, and one I never said yes
 its variable had no value.
 
 **The page**: Settings › Variables, above Secrets. Yours, each value changed in place, with a name
-a setting uses that isn't there among them; then sluis's, which only show. Each has Copy and
-which settings name it. A setting's row shows the text as it's written, with what each variable in
-it is now under it. The agent reads both (`read_settings`) and may name one in a proposal; it
+a setting uses that isn't there among them; then sluis's, which only show. Each has Copy. Which
+settings name one is said where it matters only, when it has no value and before it's removed:
+a column for it was there until 2026-12-19 ("its irrelevant"), as was a button that opens
+`variables.jsonc`, which the command bar still does. A setting's row shows the text as it's
+written, with what each variable in it is now under it; a kind of terminal doesn't, also since
+2026-12-19. The agent reads both (`read_settings`) and may name one in a proposal; it
 changes none. Reset has a switch for `variables.jsonc`, which takes mine alone.
 
 **Out of the box**: the Qwen Code kind asks sluis's own chat model, by the three `sluis.chat…`

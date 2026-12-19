@@ -55,10 +55,10 @@ const errorOf = async (response: Response) => ((await response.json()) as { erro
 describe("the variables' routes", () => {
   it("list sluis's own with what they are now, and no file is made for it", async () => {
     const view = await viewOf(await ask("GET", "/api/variables"));
-    expect(view).toMatchObject({ file: path.join(folder, "variables.jsonc"), canOpen: false, problems: [] });
+    expect(view.problems).toEqual([]);
     expect(view.variables.every((variable) => variable.system && variable.description && variable.usedBy.length === 0)).toBe(true);
     expect(Object.fromEntries(view.variables.map(({ name, value }) => [name, value]))).toMatchObject({ "machine.clusterAddress": "192.0.2.1", "machine.address": "192.0.2.10", "machine.user": "sanne", "sluis.chatAddress": null });
-    expect(existsSync(view.file)).toBe(false);
+    expect(existsSync(path.join(folder, "variables.jsonc"))).toBe(false);
   });
 
   it("change one of mine: the setting that names it follows, keeps its name in the file, and it's listed with who uses it", async () => {
