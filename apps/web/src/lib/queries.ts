@@ -210,7 +210,12 @@ export function useSetting<Id extends SettingId>(id: Id): SettingState<Id> {
  */
 export function useChangeSettings() {
   const client = useQueryClient();
-  return useMutation({ mutationFn: api.changeSettings, onSuccess: (view) => showSettings(client, view) });
+  return useMutation(settingsChange(client));
+}
+
+/** What useChangeSettings sends and what follows its answer, apart from React (and its test). */
+export function settingsChange(client: QueryClient, send: typeof api.changeSettings = api.changeSettings) {
+  return { mutationFn: send, onSuccess: (view: SettingsView) => showSettings(client, view) };
 }
 
 /** Which skills are on, and a way to switch one (PLAN.md M29): the setting `ai.skills.on`, whose line goes once none is on. */
@@ -244,8 +249,16 @@ export function useSwitchSluisTools() {
   return { on: sluisToolsOn(offNow), switchTools, switching };
 }
 
-/** The page shows the settings the api answered with, and what goes by them is read again. */
-function showSettings(client: QueryClient, view: SettingsView): void {
+/**
+ * The page shows the settings the api answered with, and what goes by them is read again. A read
+ * of the settings still on its way is dropped first: it may have been answered before this change
+ * was saved, and coming back after it, it would put the settings from before on the page, so that
+ * the next change, built on them, takes this one out again (seen with two quick changes of a kind
+ * of terminal, 2026-12-19). Dropping one puts back what the page had before it, so it's done before
+ * the answer is shown. A change made elsewhere since is announced again, and read again then.
+ */
+async function showSettings(client: QueryClient, view: SettingsView): Promise<void> {
+  await client.cancelQueries({ queryKey: queryKeys.settings, exact: true });
   client.setQueryData(queryKeys.settings, view);
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });

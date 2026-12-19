@@ -113,6 +113,8 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
   const now = deps.now ?? (() => new Date());
 
   const view = async (): Promise<SettingsView> => {
+    // The values as they are when this answers, after the database: a change saved while it was read is in them.
+    const mappingFound = await readMappingFound(db);
     const state = store.state();
     return {
       file: store.file,
@@ -124,7 +126,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       problems: state.problems,
       held: state.held,
       lineNumbers: state.lineNumbers,
-      mappingFound: await readMappingFound(db),
+      mappingFound,
     };
   };
 
