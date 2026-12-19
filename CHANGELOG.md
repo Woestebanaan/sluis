@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.70.0 — 2026-12-19
+
 - **Variables.** Settings has a new section, **Variables**, above Secrets: texts that any setting can name, as
   `${variable:name}`, also in settings.jsonc. sluis fills in its own, such as this computer's address as a terminal's
   container reaches it, your user name and your chat model's address, and they follow your computer. Add yours with
