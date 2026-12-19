@@ -5554,7 +5554,7 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. My words from Context go first, and are the task alone without an item. With neither, the file says there's no task and to ask me, since a harness's command reads it (2026-12-18) |
 | The kind's config files | Each at its path, `~` the container's home | The kind's own, as Settings has it at the start: its program's own settings, Claude Code's `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json` with telemetry off to start with, written before the setup (2026-12-18, below) |
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
-| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
+| Secrets | Its environment, or a config file that names one | The ones I added, to the profile or to this start, each under its name, and the ones the kind's config files name as `${secret:name}`, filled in there (2026-12-19). The first: In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
 | A network | | The one chosen in New terminal for this start, the kind's to start with, as a NetworkPolicy, and a second one for the names in its list once its container looked them up (below) |
 | sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
 | The first lines on screen | | Written by the page: the task's file or that there's none, the config files by path, the copies, the secrets by name, the network, the MCP servers, the image |
@@ -5924,9 +5924,10 @@ the line to it does).
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in its `env`; Qwen Code's has
   `~/.qwen/settings.json` with `privacy.usageStatisticsEnabled` and `telemetry.enabled` false,
   and its command reads sluis's MCP file as the system settings, over the user's
-  (`docs/notes/terminals.md`). No secret is in a config file: `PATCH /api/settings` refuses one
+  (`docs/notes/terminals.md`). No secret is written in a config file: `PATCH /api/settings` refuses one
   that holds a saved secret's value, as the file is plain text; a secret goes in as a variable
-  from the kind's Secrets, which Qwen Code's file can name as `$VAR`. A kind saved before keeps
+  from the kind's Secrets, which Qwen Code's file can name as `$VAR`, or by its name in the file
+  (below). A kind saved before keeps
   its setup and gets none, and a terminal kept from before shows none. **The task**: chosen in
   New terminal by searching, or cleared, whatever it opened on; Context (`words` on a start, at
   most 8,000 characters) goes first in the task's file as "In their words", or is its task
@@ -5944,8 +5945,13 @@ the line to it does).
   server for its models and writes the first one's name into `~/.qwen/.env` unless
   `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
   beside Setup now shows only when a setup or command writes over a config file. A config file
-  that names a secret as `${secret:name}` is kept, and the kind, New terminal and the agent's
-  reading say that none is filled in there and where it goes (2026-12-19). What was read in
+  can name a secret as `${secret:name}` (2026-12-19: "I dont think there is anything wrong with
+  defining the following in the settings"), filled in when a terminal starts, as JSON text in a
+  `.json` file. The value goes into the container's file over the cluster's connection and
+  nowhere else: the setting, the terminal's row, the page and the agent have the name, and a
+  screen the agent may read has it blanked out in both ways it can be written. The kind and New
+  terminal list it under Secrets with the file it's in; one that isn't saved starts nothing. It
+  can't be left out of one start, as the file would say nothing in its place. What was read in
   Qwen Code 0.30.6's code: `docs/notes/terminals.md`. Its network is its model's
   server alone, as `${variable:sluis.chatServer}` (2026-12-19: "Can you make this default?"), or
   the internet where no cluster I switched on holds a terminal to its network.

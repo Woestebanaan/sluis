@@ -11,6 +11,7 @@
  * Pure: the screen, the secrets and the clock come in as arguments.
  */
 import { z } from "zod";
+import { inJson } from "./variables";
 
 /** The lines read unless the agent asks for fewer or more, and the most it gets. */
 export const TERMINAL_READ_LINES = 100;
@@ -101,7 +102,9 @@ export const framedScreen = (name: string, text: string): string => `The last li
 export function blankSecrets(text: string, secrets: readonly { name: string; value: string }[]): { text: string; blanked: number } {
   let blanked = 0;
   let out = text;
-  for (const secret of [...secrets].filter((one) => one.value.length > 0).sort((one, other) => other.value.length - one.value.length)) {
+  // A config file that's JSON holds a value as JSON writes it, which is another text when it has a quote or a backslash.
+  const forms = secrets.flatMap(({ name, value }) => [...new Set([value, inJson(value)])].map((form) => ({ name, value: form })));
+  for (const secret of forms.filter((one) => one.value.length > 0).sort((one, other) => other.value.length - one.value.length)) {
     const parts = out.split(secret.value);
     blanked += parts.length - 1;
     out = parts.join(`[secret ${secret.name}]`);

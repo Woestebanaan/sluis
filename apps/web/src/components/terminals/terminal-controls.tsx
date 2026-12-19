@@ -29,7 +29,6 @@ import {
   type ClusterLook,
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
-  configFileSecretWords,
   configFilesOverwritten,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
@@ -50,6 +49,7 @@ import {
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
+  secretsInFiles,
   type TerminalConfigFile,
   type TerminalNetworkKind,
   type TerminalProfile,
@@ -454,10 +454,19 @@ function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets
     setAs("");
     setSecret("");
   };
+  const note = (name: string) => {
+    const known = saved.find((entry) => entry.name === name && entry.saved);
+    if (!known)
+      return (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          No secret is saved as {name} yet. Save it under <SecretsLink secret={name}>Secrets</SecretsLink>.
+        </p>
+      );
+    return known.use === "write" && <p className="text-xs text-amber-700 dark:text-amber-400">Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>;
+  };
   return (
     <>
       {kind.secrets.map((one) => {
-        const known = saved.find((entry) => entry.name === one.secret && entry.saved);
         return (
           <div key={one.as} className="flex flex-col">
             <div className="flex items-center gap-2 pt-1 text-sm">
@@ -467,16 +476,20 @@ function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets
                 <X />
               </Button>
             </div>
-            {!known ? (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                No secret is saved as {one.secret} yet. Save it under <SecretsLink secret={one.secret}>Secrets</SecretsLink>.
-              </p>
-            ) : (
-              known.use === "write" && <p className="text-xs text-amber-700 dark:text-amber-400">Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>
-            )}
+            {note(one.secret)}
           </div>
         );
       })}
+      {/* Named in a config file: it goes in there, and is taken out there. */}
+      {secretsInFiles(kind.files).map(({ secret: name, paths }) => (
+        <div key={`file ${name}`} className="flex flex-col">
+          <div className="flex items-center gap-2 pt-1 text-sm">
+            <span className="font-mono text-xs">{name}</span>
+            <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">in {paths.join(" and ")}</span>
+          </div>
+          {note(name)}
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <Input aria-label={`A secret's name in ${kind.name}'s container`} value={as} placeholder="NAME_IN_THE_CONTAINER" autoComplete="off" spellCheck={false} className="h-8 w-56 font-mono md:text-xs" onChange={(event) => setAs(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
         <span className="text-xs text-muted-foreground">from</span>
@@ -588,7 +601,8 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   const unheld = useUnheld();
   // A list, where no cluster holds it: what it's for isn't so there, and only that is said.
   const cantHold = unheld && !networkChoosable(network, { held: false });
-  const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
+  const secretCount = kind.secrets.length + secretsInFiles(kind.files).length;
+  const secrets = secretCount === 0 ? "no secret" : secretCount === 1 ? "1 secret" : `${secretCount} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all once the last is taken out, as a kind that never had one. */
   const setFiles = (change: (files: TerminalConfigFile[]) => TerminalConfigFile[]) =>
@@ -635,14 +649,9 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field
             label="Config files"
-            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below. A variable can be named in any text here, as ${variable:name}."
+            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. It's kept as plain text in settings.jsonc, so name a secret here and never write one: ${secret:name} is filled in when a terminal starts, and so is ${variable:name}."
           >
             <KindFiles kind={kind} onSave={setFiles} />
-            {configFileSecretWords(kind.files).map((words) => (
-              <p key={words} className="text-xs wrap-anywhere text-amber-700 dark:text-amber-400">
-                {words}
-              </p>
-            ))}
           </Field>
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">

@@ -8,6 +8,7 @@
  * writes what it saw. No secret's value is in a row, only its name.
  */
 import type { CopiedFolder, TaskSource, Terminal, TerminalItem, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, WorkItem } from "@planner/core";
+import { secretsInFiles } from "@planner/core";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { readItemDetail } from "./items";
@@ -141,6 +142,7 @@ function stored(row: LightRow): StoredTerminal {
 
 /** A terminal as the page lists it. It wants me while it rang or ended after I last looked. */
 export function terminalView(terminal: StoredTerminal): Terminal {
+  const fileSecrets = secretsInFiles(terminal.profile.files).map((one) => one.secret);
   const wantsMe = terminal.rangAt !== undefined && terminal.state !== "gone" && (terminal.seenAt === undefined || terminal.rangAt > terminal.seenAt);
   return {
     id: terminal.id,
@@ -154,6 +156,7 @@ export function terminalView(terminal: StoredTerminal): Terminal {
     context: terminal.context,
     namespace: terminal.namespace,
     secrets: terminal.secrets.map(({ as, secret }) => ({ as, secret })),
+    ...(fileSecrets.length > 0 ? { fileSecrets } : {}),
     mcp: terminal.mcp,
     folders: terminal.folders,
     hasTask: terminal.hasTask,

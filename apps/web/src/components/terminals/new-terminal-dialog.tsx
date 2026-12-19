@@ -31,7 +31,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { configFileSecretWords, COPIES_ASK_BYTES, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -233,11 +233,6 @@ function ConfigFiles({ kind }: { kind: { name: string; files?: readonly { path: 
           {shown === file.path && <Code code={file.text} language={isJsonFile(file.path) ? "json" : "text"} label={file.path} className="max-h-56" />}
         </div>
       ))}
-      {configFileSecretWords(files).map((words) => (
-        <p key={words} className={`${amber} wrap-anywhere`}>
-          {words}
-        </p>
-      ))}
       <p className="text-xs text-muted-foreground">
         {files.length > 0 ? `Written in before the setup. ${kind.name}'s own settings, its telemetry among them, are changed in ` : `${kind.name} has no config files. Add one in `}
         <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
@@ -351,6 +346,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
+  const inFiles = secretsInFiles(kind?.files);
   // The network: the kind's, until I choose another for this start.
   const network = networkChoice?.network ?? kind?.network ?? "addresses";
   const addressesText = networkChoice?.addresses ?? kind?.addresses.join(", ") ?? "";
@@ -532,7 +528,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Row>
           <Row label="Secrets">
             {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
-            {secrets.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
+            {secrets.length === 0 && inFiles.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
             {secrets.map((one) => {
               const known = saved.find((entry) => entry.name === one.secret && entry.saved);
               return (
@@ -546,6 +542,23 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                   </div>
                   {!known ? (
                     <p className={amber}>No secret is saved as {one.secret}. Save it under Secrets in Settings, or leave it out.</p>
+                  ) : (
+                    known.use === "write" && <p className={amber}>Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>
+                  )}
+                </div>
+              );
+            })}
+            {/* Named in the kind's config files, which every start of it writes in: not left out here, but there. */}
+            {inFiles.map(({ secret: name, paths }) => {
+              const known = saved.find((entry) => entry.name === name && entry.saved);
+              return (
+                <div key={`file ${name}`} className="flex flex-col pt-1">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="font-mono text-xs">{name}</span>
+                    <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">in {paths.join(" and ")}</span>
+                  </div>
+                  {!known ? (
+                    <p className={amber}>No secret is saved as {name}. Save it under Secrets in Settings.</p>
                   ) : (
                     known.use === "write" && <p className={amber}>Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>
                   )}

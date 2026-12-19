@@ -363,6 +363,28 @@ describe("a start", () => {
     expect(plain.configFiles).toEqual([]);
   });
 
+  it("fills in the secrets a config file names in the container alone, and starts nothing without one", async () => {
+    const file = { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }' };
+    settings = { ...ON, "terminals.kinds": [{ ...SHELL, name: "Qwen Code", files: [file] }] };
+    const { clusters, specs } = keeping();
+    const { start, started, until, type, screenUntil } = world(clusters);
+    const refused = await start({ kind: "Qwen Code" });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: "No secret is saved as chat.key. Save it in Settings, under Secrets, or take it out of Qwen Code's config files in Settings, under Terminals. Nothing was started." }]);
+    expect(specs).toEqual([]);
+
+    await saveNamedSecret(db, keys, { name: "chat.key", use: "read", value: "made-up-chat-key-0123" }, new Date());
+    const terminal = await started({ kind: "Qwen Code" });
+    expect(terminal.fileSecrets).toEqual(["chat.key"]);
+    await until(terminal.id, (now) => now.state === "running");
+    // In the file, and nowhere else: not in its environment, its row or sluis's lines on the screen.
+    expect(specs[0]?.secrets).toEqual({});
+    expect(JSON.stringify(await db.select().from(terminalsTable))).not.toContain("made-up-chat-key-0123");
+    const before = await screenUntil(terminal.id, (screen) => screen.includes("[sluis] Secrets  chat.key in a config file"));
+    expect(before.text).not.toContain("made-up-chat-key-0123");
+    await type(terminal.id, "cat ~/.qwen/settings.json\r");
+    await screenUntil(terminal.id, (screen) => screen.includes('{ "env": { "OPENAI_API_KEY": "made-up-chat-key-0123" } }'));
+  });
+
   it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
     await seedSampleData(db);
     const { started, start, until, type, screenUntil, json } = world();

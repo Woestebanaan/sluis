@@ -224,7 +224,7 @@ describe("PATCH /api/settings", () => {
     const text = await response.text();
     expect(text).not.toContain("sk-made-up-qwen-key-0123");
     expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.kinds"]).toBe(
-      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to Qwen Code under Secrets, as a variable its program reads.",
+      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write ${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.",
     );
     expect(existsSync(store.file)).toBe(false);
     // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.

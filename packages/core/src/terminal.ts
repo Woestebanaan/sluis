@@ -210,6 +210,8 @@ export const terminalSchema = z.object({
   namespace: z.string(),
   /** The secrets in its container, each by the name its programs see and the name it has in Settings › Secrets. Never a value. */
   secrets: z.array(z.object({ as: z.string(), secret: secretNameSchema })),
+  /** The secrets its config files name, filled in there when it started. Not there when they name none. */
+  fileSecrets: z.array(secretNameSchema).optional(),
   /** The MCP servers sluis passes through to it, each with its tools that are on. */
   mcp: terminalMcpSchema.default({}),
   folders: z.array(copiedFolderSchema),
@@ -295,7 +297,7 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
  * its network's list had in its container when it started.
  */
 export function firstLines(
-  terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined; addresses?: readonly string[] | undefined },
+  terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined; fileSecrets?: readonly string[] | undefined; addresses?: readonly string[] | undefined },
   cut: readonly string[] = [],
   found: ReadonlyMap<string, readonly string[]> = new Map(),
 ): string[] {
@@ -305,7 +307,8 @@ export function firstLines(
   for (const path of terminal.configFiles ?? []) lines.push(`Config   ${path}`);
   for (const folder of terminal.folders) lines.push(`Copy     /workspace/${folder.name} (${filesText(folder.files)}, ${sizeText(folder.bytes)})`);
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
-  lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);
+  const secrets = [...terminal.secrets.map((secret) => secret.as), ...(terminal.fileSecrets ?? []).map((name) => `${name} in a config file`)];
+  lines.push(`Secrets  ${secrets.length > 0 ? secrets.join(", ") : "none"}`);
   const entryText = (text: string) => {
     const name = networkNameOf(text)?.name;
     const addresses = name ? found.get(name) : undefined;

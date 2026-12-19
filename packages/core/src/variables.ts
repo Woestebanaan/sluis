@@ -53,7 +53,7 @@ const fill = (text: string, values: Variables, as: (value: string) => string = (
   text.replaceAll(IN_TEXT, (written, name: string) => (Object.hasOwn(values, name) ? as(values[name]!) : written));
 
 /** A text as it stands between the quotes of a JSON string: a folder of Windows has backslashes. */
-const inJson = (value: string): string => JSON.stringify(value).slice(1, -1);
+export const inJson = (value: string): string => JSON.stringify(value).slice(1, -1);
 
 /** A kind's config file: a path with its text. */
 const isConfigFile = (value: object): value is { path: string; text: string } => typeof (value as { path?: unknown }).path === "string" && typeof (value as { text?: unknown }).text === "string";

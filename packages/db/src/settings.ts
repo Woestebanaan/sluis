@@ -300,9 +300,10 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
  * the name it has under Secrets, opened with the key of the use it was saved for: one saved for
  * changing only where the key for those is, which is the app's own window's side and never the
  * jobs'. For the start of a terminal alone, which sends them to the cluster and keeps none. A
- * name that can't be opened is a problem in words, and no value comes back for it.
+ * name that can't be opened is a problem in words, and no value comes back for it; `orElse` is
+ * what to do besides saving it.
  */
-export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: readonly string[]): Promise<{ values: Map<string, string>; problems: string[] }> {
+export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: readonly string[], orElse = "leave it out of this start"): Promise<{ values: Map<string, string>; problems: string[] }> {
   const values = new Map<string, string>();
   const problems: string[] = [];
   const wanted = [...new Set(names)];
@@ -311,7 +312,7 @@ export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: rea
   for (const name of wanted) {
     const row = rows.find((candidate) => candidate.name === name);
     if (!row) {
-      problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, or leave it out of this start.`);
+      problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, or ${orElse}.`);
       continue;
     }
     const key = row.key === "write" ? keys.write : row.key === "settings" ? keys.settings : undefined;

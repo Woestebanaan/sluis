@@ -13,6 +13,8 @@ describe("a terminal's screen as the agent reads it (PLAN.md M33)", () => {
       blanked: 3,
     });
     expect(blankSecrets("nothing here", secrets)).toEqual({ text: "nothing here", blanked: 0 });
+    // As a JSON config file holds it, and as it is.
+    expect(blankSecrets('"KEY": "a\\"b\\\\c", and a"b\\c', [{ name: "odd", value: 'a"b\\c' }])).toEqual({ text: '"KEY": "[secret odd]", and [secret odd]', blanked: 2 });
   });
 
   it("gives the last lines asked for, without the empty ones at the end, a long line cut and the whole kept short", () => {

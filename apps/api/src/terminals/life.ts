@@ -37,7 +37,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -585,7 +585,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return { found };
   };
 
-  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[], large: boolean): Promise<void> => {
+  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[], large: boolean, files: readonly TerminalConfigFile[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
     // Before each step: terminals, or this one's context, may have been switched off meanwhile.
@@ -607,8 +607,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await change(id, { manifest });
       }
       on();
-      // The kind's config files, as it was at the start: before the setup, which may read them.
-      for (const file of terminal.profile.files ?? []) await cluster.writeConfigFile(pod, file.path, file.text);
+      // The kind's config files, as it was at the start, with their secrets filled in: before the setup, which may read them.
+      for (const file of files) await cluster.writeConfigFile(pod, file.path, file.text);
       // A file with no task says so, since a harness's command reads it.
       await cluster.writeTask(pod, (task ?? noTaskFile(now().toISOString())).text);
       // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
@@ -787,6 +787,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
       const opened = await readTerminalSecrets(db, deps.keys, secrets.map((secret) => secret.secret));
       if (opened.problems.length > 0) throw new TerminalRefusal(409, `${opened.problems.join(" ")} Nothing was started.`);
+      // The ones its config files name. The row keeps the files as the kind has them, by name: the filled ones are held until they're written, and dropped.
+      const inFiles = await readTerminalSecrets(db, deps.keys, secretsInFiles(profile.files).map((one) => one.secret), `take it out of ${profile.name}'s config files in Settings, under Terminals`);
+      if (inFiles.problems.length > 0) throw new TerminalRefusal(409, `${inFiles.problems.join(" ")} Nothing was started.`);
+      const configFiles = fillFileSecrets(profile.files, inFiles.values);
 
       const id = newTerminalId();
       // A proposal starts once: it's taken here, in one step, before anything reaches the cluster, so a second Start at the same moment is refused. A start the cluster doesn't take gives it back.
@@ -818,7 +822,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await giveBack();
         throw error;
       }
-      // The only place a secret's value is: handed to the cluster here, and dropped with this object.
+      // The only place a secret's value is, besides the config files above: handed to the cluster here, and dropped with this object.
       const spec: TerminalSpec = {
         name: jobName(id),
         image: profile.image,
@@ -839,7 +843,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         throw refusalOf(error);
       }
       announce();
-      const rest = bringUp(row, cluster, task, copies, request.largeCopies === true);
+      const rest = bringUp(row, cluster, task, copies, request.largeCopies === true, configFiles);
       deps.underWay?.(rest);
       return terminalView(row);
     },

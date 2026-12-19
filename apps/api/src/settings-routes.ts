@@ -189,7 +189,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if (Object.hasOwn(set, "terminals.kinds")) {
       const saved = await readTerminalSecrets(db, keys, (await listSecrets(db)).map((secret) => secret.name));
       const found = secretInConfigFiles(candidate["terminals.kinds"], saved.values.values());
-      if (found) fields["terminals.kinds"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
+      if (found) fields["terminals.kinds"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write \${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.`;
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.

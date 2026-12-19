@@ -118,6 +118,7 @@ describe("sluis's first lines on a terminal's screen", () => {
   it("say so when nothing went in, and what the task's file left out", () => {
     // With no task, its file says so, since a harness's command reads it.
     expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Task     none, which /sluis/task.md says", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  nothing: no address is listed"]);
+    expect(firstLines(terminal({ secrets: [{ as: "TOKEN", secret: "one" }], fileSecrets: ["chat.key"] }))).toContain("[sluis] Secrets  TOKEN, chat.key in a config file");
     expect(firstLines(terminal({ item: shop14, hasTask: true }), ["3 comments are left out."])[1]).toBe("[sluis] Task     /sluis/task.md, from SHOP-14. 3 comments are left out.");
     // From a proposal of the agent's that names no item.
     expect(firstLines(terminal({ hasTask: true }))[1]).toBe("[sluis] Task     /sluis/task.md");

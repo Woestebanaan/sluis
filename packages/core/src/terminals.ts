@@ -7,9 +7,9 @@
  * network it gets, and the MCP servers sluis passes through to it.
  */
 import { z } from "zod";
-import { secretsNamedIn, serverNameProblem } from "./mcp-servers";
-import { secretNameSchema, secretReference, type SecretUser } from "./secrets";
-import { variableReference, variablesNamedIn } from "./variables";
+import { fillSecrets, secretsNamedIn, serverNameProblem } from "./mcp-servers";
+import { secretNameSchema, type SecretUser } from "./secrets";
+import { inJson, variableReference, variablesNamedIn } from "./variables";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -162,8 +162,9 @@ export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { err
  * A kind's config file (2026-12-18): its program's own settings, such as Claude Code's
  * `~/.claude/settings.json` or Qwen Code's `~/.qwen/settings.json`, as text. sluis writes it into
  * the container at its path before the setup runs, `~` being the container's home. It's kept as
- * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7): a secret goes in
- * from Secrets as a variable, which the program reads, or which its file names.
+ * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7), only the name of
+ * one, as `${secret:name}`, which is filled in on its way into the container (`fillFileSecrets`).
+ * A secret goes in as a variable too, from the kind's Secrets.
  */
 /** The most config files a kind writes, and the most characters one holds. */
 const MOST_CONFIG_FILES = 8;
@@ -241,19 +242,22 @@ export function configFilesOverwritten(profile: Pick<TerminalProfile, "setup" | 
     });
 }
 
+/** The secrets a kind's config files name as `${secret:name}`, each once, with the files that name it. */
+export function secretsInFiles(files: readonly TerminalConfigFile[] | undefined): { secret: string; paths: string[] }[] {
+  const found = new Map<string, string[]>();
+  for (const file of files ?? []) for (const secret of secretsNamedIn(file.text)) found.set(secret, [...(found.get(secret) ?? []), file.path]);
+  return [...found].map(([secret, paths]) => ({ secret, paths }));
+}
+
 /**
- * What's said of a config file that names a secret as a setting does, `${secret:name}`: sluis
- * fills in none there, so the program would get that text as its key, as my Qwen Code kind did
- * (2026-12-19). It says where the secret goes, with the variable its line sets when it sets one.
+ * A kind's config files with each secret they name filled in, for one start (2026-12-19). What
+ * this answers goes into the container and nowhere else (CLAUDE.md, hard rule 7): the setting,
+ * the terminal's row, the page and the agent keep the name. In a JSON file a value is written as
+ * JSON has it, since its reference stands inside a text there.
  */
-export function configFileSecretWords(files: readonly TerminalConfigFile[] | undefined): string[] {
-  return (files ?? []).flatMap((file) =>
-    secretsNamedIn(file.text).map((name) => {
-      const written = secretReference(name);
-      const as = new RegExp(String.raw`\b([A-Z][A-Z0-9_]*)["']?\s*[:=]\s*["']?${escaped(written)}`).exec(file.text)?.[1];
-      return `${file.path} says ${written}, and sluis fills in no secret in a config file: the program gets that text itself. Add ${name} under the kind's Secrets${as ? ` as ${as}` : ""}, and take it out of the file.`;
-    }),
-  );
+export function fillFileSecrets(files: readonly TerminalConfigFile[] | undefined, values: ReadonlyMap<string, string>): TerminalConfigFile[] {
+  const asJson = new Map([...values].map(([name, value]) => [name, inJson(value)]));
+  return (files ?? []).map((file) => ({ ...file, text: fillSecrets(file.text, isJsonFile(file.path) ? asJson : values) }));
 }
 
 /**
@@ -610,9 +614,9 @@ export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConf
   { label: "Qwen Code's settings", file: QWEN_CODE_SETTINGS },
 ];
 
-/** The secrets the kinds name, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
+/** The secrets the kinds name, in their config files too, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
 export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser[] {
-  return profiles.flatMap((profile) => [...new Set(profile.secrets.map((one) => one.secret))].map((name) => ({ name, id: "terminals.kinds", title: `Terminal: ${profile.name}` })));
+  return profiles.flatMap((profile) => [...new Set([...profile.secrets, ...secretsInFiles(profile.files)].map((one) => one.secret))].map((name) => ({ name, id: "terminals.kinds", title: `Terminal: ${profile.name}` })));
 }
 
 /** A kind with nothing filled in but what has to be something. */

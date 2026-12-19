@@ -197,6 +197,28 @@ test.describe("Terminals", () => {
     expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("In their words"));
   });
 
+  test("a secret the kind's config file names is shown before Start, and filled in in the container", async ({ page, request }) => {
+    const file = { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }' };
+    await switchOn(request, [{ ...SHELL, name: "Qwen Code", files: [file] }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(dialog(page)).toContainText("No secret is saved as chat.key. Save it under Secrets in Settings.");
+    expect((await request.put(`${API}/api/secrets/chat.key`, { data: { use: "read", value: "made-up-chat-key-0123" } })).ok()).toBe(true);
+    // Still open after a reload, and the secret is saved now.
+    await page.reload();
+    await expect(dialog(page)).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(dialog(page)).not.toContainText("No secret is saved as chat.key");
+    await dialog(page).getByRole("button", { name: "Show ~/.qwen/settings.json" }).click();
+    await expect(dialog(page).getByLabel("~/.qwen/settings.json", { exact: true })).toContainText("${secret:chat.key}");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Secrets  chat.key in a config file");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "cat ~/.qwen/settings.json");
+    await expect(screen(page)).toContainText('"OPENAI_API_KEY": "made-up-chat-key-0123"');
+  });
+
   test("with my own words alone they're its task, and with nothing its file says so", async ({ page, request }) => {
     await switchOn(request);
     await open(page);

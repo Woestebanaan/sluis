@@ -19,8 +19,9 @@ shown beside it.
   its **Network** and put that in.
 - **A dialog keeps its buttons inside it on Windows.** A long folder name, as in **Remove** for an MCP server, pushed
   them over its edge.
-- **A kind of terminal says when its config file names a secret.** `${secret:name}` isn't filled in there, so Qwen Code
-  got that text as its key. The kind now says so, and where the secret goes: under its **Secrets**.
+- **A kind of terminal's config file can name a secret.** Write `"OPENAI_API_KEY": "${secret:chat.key}"` in Qwen Code's
+  settings, and sluis fills the key in when a terminal starts. The kind and New terminal list it under **Secrets**, and
+  the file keeps only the name.
 
 ## 0.70.3 — 2026-12-19
 

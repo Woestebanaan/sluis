@@ -16,7 +16,7 @@
  * setting (CLAUDE.md, hard rule 7), and a secret is said by its name.
  */
 import { z } from "zod";
-import { configFileSecretWords, type ClusterNetwork, type TerminalProfile } from "./terminals";
+import type { ClusterNetwork, TerminalProfile } from "./terminals";
 import type { JobKey, JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
 import { kindAddressChecks, kindAddressLabel } from "./kind-addresses";
@@ -233,14 +233,13 @@ function heldAnywhere(facts: AgentSettingsFacts): false | undefined {
   return used.length > 0 && used.every((one) => loose.has(one)) ? false : undefined;
 }
 
-/** What's wrong in the kinds, from the settings alone, a line for each: what a kind needs that its network won't let through, and a secret named in a config file, where none is filled in. */
-const kindLines = (facts: AgentSettingsFacts): string[] =>
-  kindsOf(facts).flatMap((kind) => [
-    ...kindAddressChecks(kind.files, kind, heldAnywhere(facts))
+/** What a kind's network won't let through of what it needs, from the settings alone: a line for each. */
+const kindNetworkLines = (facts: AgentSettingsFacts): string[] =>
+  kindsOf(facts).flatMap((kind) =>
+    kindAddressChecks(kind.files, kind, heldAnywhere(facts))
       .filter((check) => check.verdict === "blocked" || check.verdict === "itself")
       .map((check) => `${kind.name} needs ${kindAddressLabel(check)} (from ${check.from.join(" and ")}), and its network won't let it through: ${check.words}`),
-    ...configFileSecretWords(kind.files).map((words) => `${kind.name}: ${words}`),
-  ]);
+  );
 
 /** What's wrong in a section besides its settings' lines, for the overview. */
 function wrongFound(section: AgentSettingsSection, facts: AgentSettingsFacts): string[] {
@@ -251,7 +250,7 @@ function wrongFound(section: AgentSettingsSection, facts: AgentSettingsFacts): s
     const used = enabledContexts(facts);
     const networks = facts.clusterNetworks.filter((network) => network.held === false && used.has(`${network.context} ${network.server}`)).map(networkLine);
     const failed = facts.terminals.filter((terminal) => terminal.state === "failed").slice(0, 3).map(terminalLine);
-    return [...secrets, ...networks, ...kindLines(facts), ...failed];
+    return [...secrets, ...networks, ...kindNetworkLines(facts), ...failed];
   }
   return secrets;
 }
@@ -279,7 +278,7 @@ function sectionFound(section: AgentSettingsSection, facts: AgentSettingsFacts):
       return [
         ...secrets,
         ...networks,
-        ...kindLines(facts),
+        ...kindNetworkLines(facts),
         ...(terminals.length > 0 ? terminals : ["No terminal is on the list."]),
         "Not kept here: what a terminal's screen shows, and whether a cluster answers now. Settings, under Terminals, looks at a cluster again when it's switched on.",
       ];

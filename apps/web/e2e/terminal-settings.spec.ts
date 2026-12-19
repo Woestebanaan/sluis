@@ -358,13 +358,14 @@ test.describe("Settings, Terminals", () => {
     await settings.blur();
     await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { files: unknown[] }[])[0]?.files).toEqual([{ path: "~/.qwen/settings.json", text: '{ "telemetry": { "enabled": false } }' }]);
 
-    // A secret named in it isn't filled in, and it's said where it goes (2026-12-19).
+    // A secret named in it is listed with the kind's, and is filled in at a start (2026-12-19).
     await settings.fill('{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }');
     await settings.blur();
-    await expect(qwen).toContainText("sluis fills in no secret in a config file: the program gets that text itself. Add chat.key under the kind's Secrets as OPENAI_API_KEY");
+    await expect(qwen).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(qwen).toContainText("No secret is saved as chat.key yet. Save it under Secrets.");
     await settings.fill('{ "telemetry": { "enabled": false } }');
     await settings.blur();
-    await expect(qwen).not.toContainText("sluis fills in no secret");
+    await expect(qwen).not.toContainText("chat.key");
 
     // Add a file: a harness's own, once each, or an empty one.
     await qwen.getByRole("button", { name: "Add a file" }).click();

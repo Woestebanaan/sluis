@@ -6,7 +6,7 @@ import {
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
-  configFileSecretWords,
+  fillFileSecrets,
   configFilesOverwritten,
   QWEN_CODE_MODEL_STEP,
   secretInConfigFiles,
@@ -34,6 +34,7 @@ import {
   namesReach,
   networkOf,
   reachesNothing,
+  secretsInFiles,
   secretsOfKinds,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
@@ -338,15 +339,22 @@ describe("a kind of terminal", () => {
     expect(configFilesOverwritten({ setup: "", command: "bash" })).toEqual([]);
   });
 
-  it("says that a secret named in a config file isn't filled in there, and where it goes", () => {
-    const file = (text: string) => [{ path: "~/.qwen/settings.json", text }];
-    const words = "~/.qwen/settings.json says ${secret:chat.key}, and sluis fills in no secret in a config file: the program gets that text itself. Add chat.key under the kind's Secrets";
-    expect(configFileSecretWords(file('{ "env": { "OPENAI_MODEL": "qwen", "OPENAI_API_KEY": "${secret:chat.key}" } }'))).toEqual([`${words} as OPENAI_API_KEY, and take it out of the file.`]);
-    expect(configFileSecretWords(file("OPENAI_API_KEY=${secret:chat.key}"))).toEqual([`${words} as OPENAI_API_KEY, and take it out of the file.`]);
-    // A name that's no variable's, or the secret inside another text: there's no name to give.
-    expect(configFileSecretWords(file('{ "apiKey": "${secret:chat.key}", "OTHER": "Bearer ${secret:chat.key}" }'))).toEqual([`${words}, and take it out of the file.`]);
-    for (const template of TERMINAL_PROFILE_TEMPLATES) expect(configFileSecretWords(template.files), template.name).toEqual([]);
-    expect(configFileSecretWords(undefined)).toEqual([]);
+  it("fills in the secrets a config file names, as JSON writes them in a JSON file, and leaves the kind's own as it is", () => {
+    const files = [
+      { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" }, "auth": "Bearer ${secret:chat.key}" }' },
+      { path: "/etc/app.conf", text: "key = ${secret:other}\nagain = ${secret:chat.key}\nnone = ${secret:gone}" },
+    ];
+    expect(secretsInFiles(files)).toEqual([
+      { secret: "chat.key", paths: ["~/.qwen/settings.json", "/etc/app.conf"] },
+      { secret: "other", paths: ["/etc/app.conf"] },
+      { secret: "gone", paths: ["/etc/app.conf"] },
+    ]);
+    const value = 'made"up\\key$&';
+    const [json, conf] = fillFileSecrets(files, new Map([["chat.key", value], ["other", "two"]]));
+    expect(JSON.parse(json!.text)).toEqual({ env: { OPENAI_API_KEY: value }, auth: `Bearer ${value}` });
+    expect(conf).toEqual({ path: "/etc/app.conf", text: `key = two\nagain = ${value}\nnone = \${secret:gone}` });
+    expect(files[0]?.text).toContain("${secret:chat.key}");
+    expect([secretsInFiles(undefined), fillFileSecrets(undefined, new Map())]).toEqual([[], []]);
   });
 
   it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {
@@ -360,6 +368,8 @@ describe("a kind of terminal", () => {
   it("says which secrets the kinds use, each kind's once, for Settings › Secrets", () => {
     const claude = { ...shell, name: "Claude Code", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "ANTHROPIC_API_KEY", secret: "claude-code.token" }] };
     const both = { ...shell, name: "Both", secrets: [{ as: "TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.read" }] };
+    const named = { ...shell, name: "Named", secrets: [{ as: "KEY", secret: "chat.key" }], files: [{ path: "/etc/app.conf", text: "${secret:chat.key} ${secret:other}" }] };
+    expect(secretsOfKinds([terminalProfileSchema.parse(named)]).map((one) => one.name)).toEqual(["chat.key", "other"]);
     expect(secretsOfKinds([terminalProfileSchema.parse(shell), terminalProfileSchema.parse(claude), terminalProfileSchema.parse(both)])).toEqual([
       { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
       { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Both" },
