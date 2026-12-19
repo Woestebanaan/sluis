@@ -5,6 +5,7 @@ import {
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
+  configFileSecretWords,
   configFilesOverwritten,
   QWEN_CODE_MODEL_STEP,
   secretInConfigFiles,
@@ -323,6 +324,17 @@ describe("a kind of terminal", () => {
     expect(over("cp /tmp/a ~/.qwen/settings.json.bak")).toEqual([]);
     expect(over("npm install -g @qwen-code/qwen-code")).toEqual([]);
     expect(configFilesOverwritten({ setup: "", command: "bash" })).toEqual([]);
+  });
+
+  it("says that a secret named in a config file isn't filled in there, and where it goes", () => {
+    const file = (text: string) => [{ path: "~/.qwen/settings.json", text }];
+    const words = "~/.qwen/settings.json says ${secret:chat.key}, and sluis fills in no secret in a config file: the program gets that text itself. Add chat.key under the kind's Secrets";
+    expect(configFileSecretWords(file('{ "env": { "OPENAI_MODEL": "qwen", "OPENAI_API_KEY": "${secret:chat.key}" } }'))).toEqual([`${words} as OPENAI_API_KEY, and take it out of the file.`]);
+    expect(configFileSecretWords(file("OPENAI_API_KEY=${secret:chat.key}"))).toEqual([`${words} as OPENAI_API_KEY, and take it out of the file.`]);
+    // A name that's no variable's, or the secret inside another text: there's no name to give.
+    expect(configFileSecretWords(file('{ "apiKey": "${secret:chat.key}", "OTHER": "Bearer ${secret:chat.key}" }'))).toEqual([`${words}, and take it out of the file.`]);
+    for (const template of TERMINAL_PROFILE_TEMPLATES) expect(configFileSecretWords(template.files), template.name).toEqual([]);
+    expect(configFileSecretWords(undefined)).toEqual([]);
   });
 
   it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {

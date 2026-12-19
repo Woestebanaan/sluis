@@ -7,8 +7,8 @@
  * network it gets, and the MCP servers sluis passes through to it.
  */
 import { z } from "zod";
-import { serverNameProblem } from "./mcp-servers";
-import { secretNameSchema, type SecretUser } from "./secrets";
+import { secretsNamedIn, serverNameProblem } from "./mcp-servers";
+import { secretNameSchema, secretReference, type SecretUser } from "./secrets";
 import { variableReference, variablesNamedIn } from "./variables";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
@@ -237,6 +237,21 @@ export function configFilesOverwritten(profile: Pick<TerminalProfile, "setup" | 
         new RegExp(String.raw`\btee\b(?![^;&|\n]*\s(?:-a|--append)\b)[^;&|\n]*\s${at}${ends}`, "m"),
       ].some((write) => write.test(lines));
     });
+}
+
+/**
+ * What's said of a config file that names a secret as a setting does, `${secret:name}`: sluis
+ * fills in none there, so the program would get that text as its key, as my Qwen Code kind did
+ * (2026-12-19). It says where the secret goes, with the variable its line sets when it sets one.
+ */
+export function configFileSecretWords(files: readonly TerminalConfigFile[] | undefined): string[] {
+  return (files ?? []).flatMap((file) =>
+    secretsNamedIn(file.text).map((name) => {
+      const written = secretReference(name);
+      const as = new RegExp(String.raw`\b([A-Z][A-Z0-9_]*)["']?\s*[:=]\s*["']?${escaped(written)}`).exec(file.text)?.[1];
+      return `${file.path} says ${written}, and sluis fills in no secret in a config file: the program gets that text itself. Add ${name} under the kind's Secrets${as ? ` as ${as}` : ""}, and take it out of the file.`;
+    }),
+  );
 }
 
 /**

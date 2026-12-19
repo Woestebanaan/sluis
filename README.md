@@ -1026,8 +1026,9 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off. Change
    them here as text, or **Add a file**; New terminal shows them and changes nothing. A `.json` file has to be
    strict JSON, without comments. No key goes in one: the file is kept in `settings.jsonc` as it is, and sluis
-   refuses one that holds a saved secret. Add the key under the kind's secrets instead, and name its variable
-   where the program reads one (`"$OPENAI_API_KEY"` in Qwen Code's file). A Qwen Code kind added before 0.68.2
+   refuses one that holds a saved secret. `${secret:name}` isn't filled in there either, and the kind says so.
+   Add the key under the kind's secrets instead: Qwen Code finds it there as `OPENAI_API_KEY`, with no line for
+   it in its file. A Qwen Code kind added before 0.68.2
    copies `/sluis/mcp.json` over its settings in its setup, and the kind says so: add it again from its start,
    or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
    command.

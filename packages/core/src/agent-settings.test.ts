@@ -124,6 +124,12 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(wrong).toEqual([expect.stringContaining("Qwen Code needs 192.168.64.1:9931")]);
   });
 
+  it("says that a secret named in a kind's config file isn't filled in there", () => {
+    const qwen = { ...QWEN, files: [{ path: "~/.qwen/settings.json", text: '{"env":{"OPENAI_API_KEY":"${secret:chat.key}"}}' }] };
+    const reading = agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.kinds": [qwen] } }), "terminals");
+    expect(agentSettingsSectionSchema.parse(reading).found.join("\n")).toContain("Qwen Code: ~/.qwen/settings.json says ${secret:chat.key}, and sluis fills in no secret in a config file");
+  });
+
   it("says where the settings page shows a setting, and nothing for an id that isn't one", () => {
     expect(settingPlace("terminals.kinds")).toEqual({ section: "terminals", setting: "terminals.kinds" });
     expect(settingPlace("ai.skills.on")).toEqual({ section: "ai", setting: "ai.skills.on" });

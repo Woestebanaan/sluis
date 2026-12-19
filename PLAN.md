@@ -5935,7 +5935,9 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   which asks before nothing, a read outside `/workspace` included; and a setup that asks the
   server for its models and writes the first one's name into `~/.qwen/.env` unless
   `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
-  beside Setup now shows only when a setup or command writes over a config file. What was read in
+  beside Setup now shows only when a setup or command writes over a config file. A config file
+  that names a secret as `${secret:name}` is kept, and the kind, New terminal and the agent's
+  reading say that none is filled in there and where it goes (2026-12-19). What was read in
   Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
   model's server: the internet, or that server's addresses.
 - [x] **Whether a cluster holds the network** (2026-12-18): the test container after a switch-on

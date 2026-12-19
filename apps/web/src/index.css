@@ -111,6 +111,15 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /*
+   * A dialog is a grid, which grows with its longest unbroken word, and its buttons with it: a
+   * folder on Windows is one, since a line may break after a `/` and not after a `\`. `anywhere`
+   * breaks it and counts for that width, which `break-words` doesn't.
+   */
+  [data-slot="dialog-title"],
+  [data-slot="dialog-description"] {
+    overflow-wrap: anywhere;
+  }
   html,
   body,
   #root {

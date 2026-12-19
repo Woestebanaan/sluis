@@ -29,6 +29,7 @@ import {
   type ClusterLook,
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
+  configFileSecretWords,
   configFilesOverwritten,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
@@ -120,7 +121,7 @@ export function KubeconfigControl({ value, changed, controlId, describedBy, inva
       />
       {problems.map((file) => (
         <p key={file.path} className="text-xs text-destructive">
-          <span className="font-mono">{file.path}</span>: {file.problem}
+          <span className="font-mono wrap-anywhere">{file.path}</span>: {file.problem}
         </p>
       ))}
     </div>
@@ -279,7 +280,7 @@ function Context({
               <span className="font-mono">{row.server}</span>, namespace <span className="font-mono">{row.namespace}</span>
               {several && (
                 <>
-                  , from <span className="font-mono">{row.file}</span>
+                  , from <span className="font-mono wrap-anywhere">{row.file}</span>
                 </>
               )}
             </p>
@@ -636,6 +637,11 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
             hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below. A variable can be named in any text here, as ${variable:name}."
           >
             <KindFiles kind={kind} onSave={setFiles} />
+            {configFileSecretWords(kind.files).map((words) => (
+              <p key={words} className="text-xs wrap-anywhere text-amber-700 dark:text-amber-400">
+                {words}
+              </p>
+            ))}
           </Field>
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">

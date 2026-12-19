@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **A dialog keeps its buttons inside it on Windows.** A long folder name, as in **Remove** for an MCP server, pushed
+  them over its edge.
+- **A kind of terminal says when its config file names a secret.** `${secret:name}` isn't filled in there, so Qwen Code
+  got that text as its key. The kind now says so, and where the secret goes: under its **Secrets**.
+
 ## 0.70.3 — 2026-12-19
 
 - **Variables is shorter.** Its tables no longer have the **Used by** column, and **Open variables.jsonc** is gone from
