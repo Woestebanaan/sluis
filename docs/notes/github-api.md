@@ -1,7 +1,8 @@
 # GitHub's API, for GitHub Projects as a third tool
 
 The spike of PLAN.md M34 (issue #7). **Half done**: what an issue is and offers was read on
-2026-12-13; everything about a project waits for a login that may read projects. Nothing here
+2026-12-13; everything about a project waits for a login that may read projects. What the
+reference says of a project over REST was added on 2026-12-19, read and not tried. Nothing here
 was written to GitHub, and no mutation was called.
 
 How it was read: `gh api` with my own login, against an organization of mine (three
@@ -117,6 +118,52 @@ Reading the schema needs no project scope. A query may use `__Type.fields` at mo
 
 A rank can go only after another item (`afterId`), never before one.
 
+## A project over REST, as the reference has it
+
+Read in GitHub's reference on 2026-12-19, for the first version of M34. **Not tried**: the
+login here still lacks `read:project`. The pages give `X-GitHub-Api-Version: 2026-03-10` as the
+current version. `{owner}` below is `orgs/{org}` or `users/{username}`: every call exists for
+both.
+
+- **Items**: `GET /{owner}/projectsV2/{project_number}/items`, with `q` (the project's own
+  filter words), `fields` (field ids; "If not specified, the title field will be returned"),
+  `per_page` (at most 100, 30 unasked) and `before` and `after` (cursors from the `Link`
+  header). One item: `GET …/items/{item_id}`. A view's items: `GET …/views/{view_number}/items`.
+- **An item**: `id`, `node_id`, `content_type` (`Issue`, `PullRequest`, `DraftIssue`),
+  `content`, `fields`, `creator`, `created_at`, `updated_at`, `archived_at`. The list's schema
+  doesn't say what a value in `fields` looks like, nor how much of the issue `content` holds;
+  the answer to adding an item shows the issue whole.
+- **A field's value changed**: `PATCH …/items/{item_id}` with
+  `{"fields": [{"id": 123, "value": …}]}`. Text, a number and a date go in as they are; a
+  single select takes its option's id and an iteration its iteration's id; `null` clears it.
+  This is the call issue #7 had as not confirmed.
+- **An issue added to a project**: `POST …/items` with `"type": "Issue"` and either the issue's
+  `id` or its `owner`, `repo` and `number`. **An item removed**: `DELETE …/items/{item_id}`.
+- **Fields**: `GET /{owner}/projectsV2/{project_number}/fields`, and one by its id. A field has
+  `id`, `name`, `data_type` (`title`, `text`, `number`, `date`, `single_select`, `iteration`,
+  `assignees`, `labels`, `milestone`, `repository`, `issue_type`, `parent_issue`,
+  `sub_issues_progress`, `linked_pull_requests`, `reviewers`), `options` (a single select's:
+  `id`, `name`, `description`, `color`) and `configuration` (an iteration field's:
+  `start_day`, `duration`, and `iterations` with `id`, `title`, `start_date`, `duration`,
+  `completed`).
+- **Projects**: `GET /{owner}/projectsV2` and `GET /{owner}/projectsV2/{project_number}`.
+
+What the pages don't have:
+
+- **An item's place in the project.** No call sets it or names it, so a rank is GraphQL's alone
+  (`updateProjectV2ItemPosition`).
+- **"Changed since"** for a project's items, or a word on whether `updated_at` moves when only a
+  field's value changes.
+- **Which tokens each call takes.** The box that says so wasn't in the pages as they were read
+  here, so whether a fine-grained token reads a personal account's project over REST is still
+  open (the plan's choice 7).
+
+One thing to look at again: the reference lists `parent_issue_url` on an issue, where the list
+read on 2026-12-13 showed nothing that says an issue has a parent.
+
+Links block issues one way in REST: `POST` and `DELETE` exist for `…/dependencies/blocked_by`
+only, and `…/dependencies/blocking` is read only.
+
 ## Limits and scopes
 
 - Every REST answer has `x-ratelimit-limit` (5,000), `-remaining`, `-used`, `-reset` and
@@ -155,4 +202,7 @@ them first, made by me on GitHub.
   [issue types](https://docs.github.com/en/rest/orgs/issue-types)
 - [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 - [Using the API to manage Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+- REST: [a project's items](https://docs.github.com/en/rest/projects/items),
+  [fields](https://docs.github.com/en/rest/projects/fields),
+  [projects](https://docs.github.com/en/rest/projects/projects) (read 2026-12-19)
 - The rest is what the API answered on 2026-12-13.

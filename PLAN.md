@@ -6863,7 +6863,9 @@ to confirm):
 
 1. **A project is a GitHub Project** (its owner and number, or its address); only the issues in
    it are read, from whichever repositories they're in. Whole repositories would lose Status,
-   sprints and dates.
+   sprints and dates. **Confirmed 2026-12-19**: asked whether my issues are in a Project
+   with Status columns or only in their repositories, "yes they should go in a separate project
+   with status columns".
 2. **Pull requests and draft issues** in a project are left out. `pnpm sync:check` says how
    many there were.
 3. **An issue in two connected projects** is one work item, whose state, sprint and project
@@ -6936,6 +6938,54 @@ GraphQL answer of 200 with `errors`, which becomes an error in words.
 - The views' budgets (M9, M11, M12, M20) don't move: GitHub's items are rows like the others.
 - No new dependency: `fetch` and zod, no Octokit or GraphQL client, so rule 5's check stays as
   it is.
+
+**The first version** (proposed 2026-12-19, for me to confirm; asked: "think about what a good
+mvp will be to support GitHub. which features should it have?"). It reads a Project, as choice
+1 has it. What the plan above didn't count on: GitHub's REST API has a project's items and its
+fields, and changes an item's field (the reference, read 2026-12-19 and not tried;
+`docs/notes/github-api.md`). So the first version reads with GET alone and writes with REST
+alone. **It needs no GraphQL**, and nothing of "What holds rule 2 for GitHub's GraphQL" is
+built for it: the reader's client stays as it is. Only the order of a project's items has no
+REST call, and that waits.
+
+In it:
+
+- **Connect**: Settings takes one or more Projects (owner and number, or the address), a read
+  token and a write token; github.com only.
+- **Read**: the Project's issues, with pull requests and drafts left out and counted (choice
+  2). Of each: title, description, comments, labels, the first assignee (choice 4), the kind
+  (choice 10), its parent and its blocked-by links, open or closed, and its Status in the
+  Project.
+- **The board**: one for each Project, its Status options in order as the columns. Each
+  option's category is guessed from its name (Todo, In Progress and Done are GitHub's own) and
+  set right under Mapping; a closed issue is done whatever its Status says.
+- **Everywhere an item shows**: the list, the graph, the details, search and `tool = github`.
+- **Duplicates** across the three tools; and **the agent** reads GitHub's items and drafts
+  changes to them, as for the other two.
+- **Apply**: the title, the description, labels, the assignee and a comment; a card moved to
+  another column, which sets Status and nothing else (choice 9's other way: closing is left to
+  the Project's own workflows, so a move is one write and never half done); a new issue, made
+  in the repository the dialog asks for and added to the Project (choice 8).
+
+Later, each a step of its own:
+
+- **Sprints and Planning**: the iteration field as sprints, and priority, points, start and
+  end. They show first as the Project's own fields (M35's dictionary, `github:<field id>`),
+  which needs no part under Mapping for each, and are mapped onto sluis's own after that.
+- **A card reordered within its column**: GraphQL's `updateProjectV2ItemPosition`, and with it
+  the fixed queries above.
+- **A parent or a link changed**, a type changed, and "same work" closing one issue as a
+  duplicate of the other.
+- What "Not in M34" lists stays out.
+
+What a poll costs: the reference has no "changed since" for a project's items, so each poll
+reads them whole, 100 a page. A project of 500 issues is 5 requests a poll and 150 an hour at
+a poll every 2 minutes, of the 5,000.
+
+Still the spike's, with `read:project`: whether the items' list brings the issue whole or only
+what's asked for by field, the order it gives them in, which tokens read a personal account's
+Project over REST (choice 7; the reference as read didn't say), and whether the Project's own
+workflows close an issue whose Status becomes Done.
 
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub.
