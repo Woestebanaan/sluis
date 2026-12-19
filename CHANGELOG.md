@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+- **A folder of any size can go into a terminal.** The limit of 200 MB is gone. New terminal says how big a folder is,
+  and above 1 GB **Start** waits until you say it goes in.
 - **A terminal's network is a list of addresses or the internet.** **None** is gone, since a list with nothing in it is
   the same: it reaches nothing. A kind that had None now lists nothing.
 - **Qwen Code reaches only your chat model's server.** A kind you add now lists it by itself, as

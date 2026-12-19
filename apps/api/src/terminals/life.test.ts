@@ -82,7 +82,7 @@ function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; s
   };
 }
 
-function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"], valuesFor?: TerminalsDeps["valuesFor"]) {
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"], valuesFor?: TerminalsDeps["valuesFor"], copiesAskBytes?: number) {
   const events = createEventHub();
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
@@ -90,7 +90,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}), ...(copiesAskBytes ? { copiesAskBytes } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -535,6 +535,20 @@ describe("copies of my folders", () => {
     // Without what's in a .git, which the Files list leaves out too.
     expect(manifest.map(([at]) => at).sort()).toEqual(["shop-2/notes.txt", "shop/.gitignore", "shop/readme.md", "shop/src/app.ts"]);
     expect((await one(terminal.id))?.folders).toHaveLength(2);
+  });
+
+  it("go in above the size sluis asks about only when I said so", async () => {
+    const { clusters, specs } = keeping();
+    const { start, started, until } = world(clusters, undefined, undefined, undefined, undefined, 20);
+    const folders = [{ path: path.join(mine, "shop") }];
+    for (const largeCopies of [undefined, false]) {
+      const refused = await start({ folders, largeCopies });
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/^The copies are \d+ B\. Add the folders again in New terminal, and say there that they go in\. Nothing was started\.$/);
+    }
+    expect(specs).toEqual([]);
+    const terminal = await started({ folders, largeCopies: true });
+    await until(terminal.id, (now) => now.state === "running");
   });
 
   it("take a .git/config's sign-ins out, unless I said they go in", async () => {

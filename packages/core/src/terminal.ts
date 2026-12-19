@@ -46,6 +46,9 @@ export const startFolderSchema = z.strictObject({
   withSignIns: z.boolean().optional(),
 });
 
+/** Above this, New terminal asks whether the copies go in, all of a start's together (2026-12-19). There's no size it refuses. */
+export const COPIES_ASK_BYTES = 1_000_000_000;
+
 /**
  * What a start asks for, all of it my own choice in New terminal: a kind by its name, a cluster
  * by its context's name, the item it's for, my own words for it, the folders to copy, and the
@@ -62,6 +65,8 @@ export const terminalStartSchema = z.strictObject({
     .max(START_WORDS_MAX, { error: `Context holds at most ${START_WORDS_MAX.toLocaleString("en-US")} characters. Say it shorter, or put the rest in a file you copy in.` })
     .optional(),
   folders: z.array(startFolderSchema).max(MOST_FOLDERS, { error: `A terminal takes at most ${MOST_FOLDERS} folders.` }).default([]),
+  /** I said yes to copies of more than `COPIES_ASK_BYTES` together. */
+  largeCopies: z.boolean().optional(),
   /** The kind's secrets left out of this start, each by its name in the container. */
   without: z.array(z.string().max(200)).max(32).default([]),
   /** Secrets added to this start alone. */
@@ -112,6 +117,8 @@ export const folderLookSchema = z.object({
   name: z.string(),
   files: z.number().int().nonnegative(),
   bytes: z.number().nonnegative(),
+  /** Some of it stays out of the copy, as its own ignore files say. Not there when all of it goes in. */
+  leftOut: z.literal(true).optional(),
   /** What its `.git` holds of sign-ins, which go in only when I say so. Not there when it holds none. */
   signIns: z.object({ addresses: z.number().int().nonnegative(), headers: z.number().int().nonnegative() }).optional(),
 });

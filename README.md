@@ -1046,7 +1046,8 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a
-   cluster that doesn't hold a terminal to its network, only the internet can be chosen. A name
+   cluster that doesn't hold a terminal to its network, only the internet can be chosen. A folder goes in as a copy,
+   without what its `.gitignore` leaves out; above 1 GB, **Start** waits until you say it goes in. A name
    in its list is looked up inside the container once it's up, as its programs would, and its first lines say
    which addresses that found. **Task** searches for a work item, whose text with what's around it goes in as
    `/sluis/task.md`; **Context** is your own words, at the top of that file, or the task alone without an item.

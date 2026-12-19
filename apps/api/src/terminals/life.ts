@@ -37,7 +37,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -66,7 +66,7 @@ import {
 import { log } from "@planner/telemetry";
 import type { EventHub } from "../events";
 import type { NotificationQueue } from "../jobs";
-import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
+import { copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
 import { homeLook, homeOf, homeWriter, lookHere } from "./home";
 import { relayMcp, type McpAnswer, type McpOpen, type McpPassage, type McpRelay } from "./mcp";
@@ -91,6 +91,8 @@ export interface TerminalsDeps {
   lookEveryMs?: number;
   /** How long until each next try at a cluster that didn't answer. A test's. */
   tryAgainMs?: readonly number[];
+  /** Above how many bytes a start's copies need my yes. A test's. */
+  copiesAskBytes?: number;
   /** What never goes into a container besides kubectl's files: sluis's data folder and the copies kept beside it (apps/desktop). */
   guarded?: () => Guarded[];
   /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
@@ -204,6 +206,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const now = deps.now ?? (() => new Date());
   const lookEvery = deps.lookEveryMs ?? 1000;
   const tryAgain = deps.tryAgainMs ?? TRY_AGAIN_MS;
+  const askAbove = deps.copiesAskBytes ?? COPIES_ASK_BYTES;
   /** How long until the next try after this many in a row: longer each time, up to the last. */
   const tryAgainAfter = (count: number) => tryAgain[Math.min(count, tryAgain.length - 1)] ?? lookEvery;
   const sessions = new Map<string, Session>();
@@ -543,8 +546,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return [...(deps.guarded?.() ?? []), ...kubectl.map((file) => ({ path: file, what: "kubectl's file or a file it points at" }))];
   };
 
-  /** The folders of a start, read: refused as a whole when one is, or when together they're more than a terminal takes. */
-  const readCopies = async (wanted: TerminalStart["folders"], guarded: readonly Guarded[]): Promise<CopyOf[]> => {
+  /** The folders of a start, read: refused as a whole when one is, or when together they're large and I didn't say yes to that (`large`). */
+  const readCopies = async (wanted: TerminalStart["folders"], guarded: readonly Guarded[], large: boolean): Promise<CopyOf[]> => {
     const read: ReadFolder[] = [];
     for (const one of wanted) {
       try {
@@ -556,7 +559,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
     if (new Set(read.map((folder) => folder.path)).size !== read.length) throw new TerminalRefusal(400, "A folder is listed twice. Leave one of them out.");
     const total = read.reduce((sum, folder) => sum + folder.bytes, 0);
-    if (total > COPIES_LIMIT_BYTES) throw new TerminalRefusal(400, `The folders are ${Math.round(total / 1_000_000)} MB together, which is more than the ${COPIES_LIMIT_BYTES / 1_000_000} MB a terminal takes. Leave one out. Nothing was started.`);
+    if (total > askAbove && !large) throw new TerminalRefusal(409, `The copies are ${sizeText(total)}. Add the folders again in New terminal, and say there that they go in. Nothing was started.`);
     const names = namesFor(read);
     return read.map((folder, index) => ({ folder, name: names[index] ?? folder.name, withSignIns: wanted[index]?.withSignIns === true }));
   };
@@ -582,7 +585,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return { found };
   };
 
-  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
+  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[], large: boolean): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
     // Before each step: terminals, or this one's context, may have been switched off meanwhile.
@@ -600,7 +603,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (copies.length > 0) {
         on();
         const manifest: Manifest = [];
-        await cluster.copyIn(pod, copiesArchive(copies, manifest));
+        await cluster.copyIn(pod, copiesArchive(copies, manifest, large ? undefined : askAbove));
         await change(id, { manifest });
       }
       on();
@@ -768,7 +771,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       let copies: CopyOf[];
       try {
         const kubectl = await deps.clusters.read(files);
-        copies = await readCopies(request.folders, await guardedNow(files, kubectl.sensitive));
+        copies = await readCopies(request.folders, await guardedNow(files, kubectl.sensitive), request.largeCopies === true);
         const described = kubectl.contexts.find((one) => one.name === context.name);
         if (!described) throw new TerminalRefusal(409, `kubectl's file no longer has the context ${context.name}. Look at Settings, under Terminals.`);
         if (described.cant) throw new TerminalRefusal(409, `sluis can't use the context ${context.name}: ${described.cant}`);
@@ -836,7 +839,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         throw refusalOf(error);
       }
       announce();
-      const rest = bringUp(row, cluster, task, copies);
+      const rest = bringUp(row, cluster, task, copies, request.largeCopies === true);
       deps.underWay?.(rest);
       return terminalView(row);
     },
@@ -996,8 +999,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
       try {
-        const { path, name, files, bytes, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
-        return { path, name, files, bytes, ...(signIns ? { signIns } : {}) };
+        const { path, name, files, bytes, leftOut, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
+        return { path, name, files, bytes, ...(leftOut ? { leftOut } : {}), ...(signIns ? { signIns } : {}) };
       } catch (error) {
         if (error instanceof FolderRefusal) throw new TerminalRefusal(400, error.message);
         throw error;

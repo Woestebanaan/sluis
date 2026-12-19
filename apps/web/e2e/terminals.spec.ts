@@ -331,6 +331,50 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
   });
 
+  test("asks before it copies more than a GB, by the folder's size, and refuses none for it", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-large-"));
+    try {
+      for (const name of ["golang", "notes"]) {
+        mkdirSync(path.join(mine, name));
+        writeFileSync(path.join(mine, name, "readme.md"), "# Here\n");
+      }
+      await switchOn(request);
+      // The first is said to be large: the copy itself is small.
+      await page.route("**/api/terminals/folder", async (route) => {
+        const { path: at } = route.request().postDataJSON() as { path: string };
+        if (path.basename(at) === "golang") await route.fulfill({ json: { path: at, name: "golang", files: 1, bytes: 1_400_000_000 } });
+        else await route.continue();
+      });
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      const folder = dialog(page).getByLabel("A folder to copy in");
+      const start = dialog(page).getByRole("button", { name: "Start" });
+      await folder.fill(path.join(mine, "golang"));
+      await folder.press("Enter");
+      await expect(dialog(page)).toContainText("1 file, 1.4 GB, to /workspace/golang");
+      await expect(dialog(page)).toContainText("1.4 GB is a lot to copy: it can take a while, and it takes that much of the cluster's disk.");
+      await expect(dialog(page)).not.toContainText("git");
+      await expect(start).toBeDisabled();
+      await dialog(page).getByRole("button", { name: "Copy it anyway" }).click();
+      await expect(dialog(page)).toContainText("1.4 GB goes in, which can take a while.");
+      await expect(start).toBeEnabled();
+      // Another folder is another size to say yes to.
+      await folder.fill(path.join(mine, "notes"));
+      await folder.press("Enter");
+      await expect(dialog(page)).toContainText("Together 1.4 GB.");
+      await expect(start).toBeDisabled();
+      await dialog(page).getByRole("button", { name: "Copy it anyway" }).click();
+      const sent = page.waitForRequest((one) => one.method() === "POST" && new URL(one.url()).pathname === "/api/terminals");
+      await start.click();
+      expect((await sent).postDataJSON()).toMatchObject({ largeCopies: true });
+      await expect(dialog(page)).toBeHidden();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/golang (1 file");
+    } finally {
+      await page.unrouteAll({ behavior: "wait" });
+      rmSync(mine, { recursive: true, force: true });
+    }
+  });
+
   test("copies a folder in, without what its .gitignore leaves out, and its .git's sign-in only when I say so", async ({ page, request }) => {
     const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-folder-"));
     try {
@@ -356,6 +400,7 @@ test.describe("Terminals", () => {
       await dialog(page).getByLabel("A folder to copy in").press("Enter");
       await expect(dialog(page)).toContainText("4 files");
       await expect(dialog(page)).toContainText("to /workspace/shop");
+      await expect(dialog(page)).toContainText("Copies: yours stay as they are. Files your project ignores stay out.");
       await expect(dialog(page)).toContainText("Its .git/config goes in without 1 address with a sign-in.");
       await dialog(page).getByRole("button", { name: "Copy them too" }).click();
       await expect(dialog(page)).toContainText("Its .git/config goes in with 1 address with a sign-in.");

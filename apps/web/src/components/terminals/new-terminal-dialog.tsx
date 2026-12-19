@@ -16,7 +16,8 @@
  *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
  * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
- * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
+ * in, and whether its `.git` holds a sign-in, which goes in only when I say so here. No size is
+ * refused: above a GB together Start waits for my yes (2026-12-19).
  *
  * A secret is here by its name only. One of the kind's can be left out of this start, and one
  * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
@@ -30,7 +31,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { configFileSecretWords, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { configFileSecretWords, COPIES_ASK_BYTES, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -98,7 +99,7 @@ function namesOf(folders: readonly Pick<FolderLook, "name">[]): string[] {
 }
 
 /** The folders whose copies go in: each looked at by sluis before it's listed, with a way to take it out again. */
-function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Picked[]) => void }) {
+function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onChange: (next: Picked[]) => void; large: boolean; onLarge: (next: boolean) => void }) {
   const [typed, setTyped] = useState("");
   // The folders of earlier terminals, offered again: my own history, and no setting.
   const before = [...new Set((useTerminals().data?.terminals ?? []).flatMap((terminal) => terminal.folders.map((folder) => folder.path)))];
@@ -192,7 +193,18 @@ function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Pick
           {errorMessage(look.error)}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">Copies, without what .gitignore leaves out. Yours stay as they are.{total > 0 ? ` ${sizeText(total)} of 200 MB.` : ""}</p>
+      {total > COPIES_ASK_BYTES && (
+        <p className={amber}>
+          {large ? `${sizeText(total)} goes in, which can take a while. ` : `${sizeText(total)} is a lot to copy: it can take a while, and it takes that much of the cluster's disk. `}
+          <button type="button" className={settingsLink} onClick={() => onLarge(!large)}>
+            {large ? "Don't copy it" : "Copy it anyway"}
+          </button>
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Copies: yours stay as they are.{picked.some((folder) => folder.leftOut) && " Files your project ignores stay out."}
+        {picked.length > 1 && ` Together ${sizeText(total)}.`}
+      </p>
     </>
   );
 }
@@ -302,6 +314,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   const [words, setWords] = useState("");
   const item = pickedItem === undefined ? openedOn : (pickedItem ?? undefined);
   const [folders, setFolders] = useState<Picked[]>([]);
+  /** I said yes to copies of more than a GB together: asked again for another folder. */
+  const [large, setLarge] = useState(false);
   /** The MCP servers for this start with their tools, once one was ticked: none until then. */
   const [mcp, setMcp] = useState<TerminalMcp>();
   /** The network chosen for this start, its list as typed: the kind's until I choose. */
@@ -329,6 +343,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
     setPickedItem(undefined);
     setWords("");
     setFolders([]);
+    setLarge(false);
     setMcp(undefined);
     setNetworkChoice(undefined);
     if (proposedKind) setKindName(proposedKind);
@@ -362,6 +377,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
     servers.includes("sluis") && "the work items it reads through sluis's MCP server",
     addedOn.length > 0 && "what the MCP servers you added give it",
   ].filter((part): part is string => part !== false);
+  const isLarge = folders.reduce((sum, folder) => sum + folder.bytes, 0) > COPIES_ASK_BYTES;
   const leaveOut = (one: TerminalSecret) => {
     if (addedSecrets.some((other) => other.as === one.as)) setAdded((before) => before.filter((other) => other.as !== one.as));
     else setWithout((before) => [...before, one.as]);
@@ -504,7 +520,15 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             )}
           </Row>
           <Row label="Files">
-            <Folders picked={folders} onChange={setFolders} />
+            <Folders
+              picked={folders}
+              onChange={(next) => {
+                if (next.length > folders.length) setLarge(false);
+                setFolders(next);
+              }}
+              large={large}
+              onLarge={setLarge}
+            />
           </Row>
           <Row label="Secrets">
             {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
@@ -633,8 +657,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Button>
           <Button
             type="button"
-            disabled={!kind || !place || !networkReady || (itemPending && pickedItem === undefined) || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen, network, ...(network === "addresses" ? { addresses: entries } : {}) })}
+            disabled={!kind || !place || !networkReady || (isLarge && !large) || (itemPending && pickedItem === undefined) || start.isPending}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), ...(isLarge ? { largeCopies: large } : {}), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen, network, ...(network === "addresses" ? { addresses: entries } : {}) })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

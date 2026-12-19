@@ -1,5 +1,5 @@
 /** A folder read for a terminal's copy (folders.ts; PLAN.md M31): what goes in, what's refused, and the archive. */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readTar, type TarEntry } from "@planner/clusters";
@@ -85,8 +85,15 @@ describe("a folder read for a copy", () => {
     await expect(readFolder(path.join(top, "a-link-to-data"), GUARDED())).rejects.toBeInstanceOf(FolderRefusal);
   });
 
-  it("refuses a folder that's more than a terminal takes", async () => {
-    await expect(readFolder(shop, GUARDED(), { limit: 100 })).rejects.toThrow("which is more than a terminal takes");
+  it("takes a folder of any size, and refuses one with more files than sluis copies, with no word of git", async () => {
+    const big = path.join(top, "large");
+    mkdirSync(big);
+    writeFileSync(path.join(big, "one.bin"), "");
+    // A file with a hole in it: its size is 3 GB, and it takes no room.
+    truncateSync(path.join(big, "one.bin"), 3_000_000_000);
+    expect(await readFolder(big, GUARDED())).toMatchObject({ files: 1, bytes: 3_000_000_000, leftOut: false });
+    expect((await readFolder(shop, GUARDED())).leftOut).toBe(true);
+    await expect(readFolder(shop, GUARDED(), { mostEntries: 3 })).rejects.toThrow(`${shop} has more than 3 files and folders, which is more than sluis copies. Pick a folder inside it.`);
   });
 
   it("names two folders with one name apart", () => {
@@ -173,7 +180,7 @@ describe("the copies' archive", () => {
     expect(withThem.get("big/.git/config")?.text).toBe(config);
   });
 
-  it("is held to the limit again as it's written", async () => {
+  it("is held to a limit again as it's written, when there is one", async () => {
     const folder = await readFolder(shop, GUARDED());
     await expect(unpacked(copiesArchive([{ folder, name: "shop", withSignIns: false }], [], 20))).rejects.toThrow("grew past");
   });

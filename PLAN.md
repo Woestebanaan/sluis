@@ -5710,11 +5710,15 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 
 Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
 answers a ping in 20; a terminal back on screen within two seconds of opening it; eight at
-once without the page slowing; the task's file at most 60,000 characters and the copies at
-most 200 MB, each refused or cut with a line that says so. Set 2026-12-13: the copies at 200 MB
-and 100,000 files and folders, checked when a folder is looked at, at Start, and again as they
-go in; a download at 2 GB, a Files list at 50,000 files. Measured on Minikube: a start with a
-copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s.
+once without the page slowing; the task's file at most 60,000 characters, cut
+with a line that says so. Set 2026-12-13: a folder to copy at most 100,000 files and folders;
+the copies at any size since 2026-12-19 (they were refused above 200 MB: "why is there a
+limit?"), with the folder's size said and, above 1 GB together, a Start that waits for my yes,
+which the backend asks for too; a download at 2 GB, a Files list at 50,000 files. Measured on Minikube: a start with a
+copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s. A folder of 1.4 GB in
+10,300 files was in its container in 4.5 s, every file's checksum right, with about 100 MB more
+memory in use meanwhile (2026-12-19, Minikube on this Mac; a cluster elsewhere takes as long as
+the line to it does).
 
 - [ ] **Does it hold?** First, before the rules are reworded: on Minikube on my Mac, once I
   installed it. To see: kubectl's file read by hand with `yaml`, which sluis already has,

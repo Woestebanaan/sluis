@@ -1,5 +1,5 @@
 /** Tar written and read by hand (tar.ts; PLAN.md M31), against itself and against the system's own tar. */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -52,6 +52,20 @@ const SAMPLE = [
   { path: "shop/far", type: "link", size: 0, runs: false, mtime: 1_800_000_000, linkTo: `${"../".repeat(40)}somewhere/else` } as TarEntry,
   file("shop/exactly-a-block", "x".repeat(512)),
 ];
+
+describe("a file past 8 GB", () => {
+  it("has its whole size in its header, read back by sluis and by the system's tar", () => {
+    for (const size of [8 ** 11 - 1, 8 ** 11, 20_000_000_123]) {
+      const header = tarHeader({ path: "large.bin", type: "file", size, runs: false, mtime: 1_800_000_000 });
+      const found: number[] = [];
+      readTar({ entry: (entry) => (found.push(entry.size), false), data: () => undefined, done: () => undefined, other: () => undefined }).write(header);
+      expect(found).toEqual([size]);
+      // It complains that the file's bytes aren't there, after it listed it.
+      const listed = spawnSync("tar", ["-tvf", "-"], { input: header, encoding: "utf8" });
+      expect(listed.stdout).toContain(String(size));
+    }
+  });
+});
 
 describe("an archive sluis writes", () => {
   it("is read back as it was written, in pieces of any size", () => {
